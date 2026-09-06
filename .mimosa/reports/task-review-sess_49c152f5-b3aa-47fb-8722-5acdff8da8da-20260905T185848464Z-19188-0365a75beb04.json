@@ -1,0 +1,993 @@
+{
+  "schema_version": "mimosa-task-review/v2",
+  "run_id": "20260905T185848464Z-19188-0365a75beb04",
+  "run_status": "inconclusive",
+  "errors": [
+    {
+      "stage": "candidate-select",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiRuleTemplateRequest.java",
+      "reason": "candidate_limit_exceeded: 31 changed reviewable file(s) were not scanned because the limit is 20"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/test/java/com/sentinel/sentinel_x/service/VulnEvidenceServiceImplTest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/AiProxyControllerTest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/service/AiServiceClient.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeCryptoRequest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeJsRequest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeVulnRequest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiChatRequest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiGenerateRuleRequest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    }
+  ],
+  "coverage": {
+    "schema_version": "mimosa-hook-coverage/v1",
+    "status": "partial",
+    "scope": "hook_observed_diff",
+    "baseline": {
+      "complete": true,
+      "captured_files": 249,
+      "candidate_limit": 5000,
+      "truncated": false,
+      "enumeration_error_count": 0,
+      "snapshot_error_count": 0,
+      "compensated_target_count": 12
+    },
+    "change_tracking": {
+      "touched_observed": 10,
+      "touched_retained": 10,
+      "truncated": false,
+      "bash_mutation": true,
+      "bash_discovered": 51,
+      "bash_discovery_limit": 80,
+      "bash_discovery_truncated": false
+    },
+    "candidates": {
+      "eligible_files": 51,
+      "selected_files": 20,
+      "limit": 20,
+      "truncated": true
+    },
+    "scanning": {
+      "required_files": 18,
+      "scanned_files": 18,
+      "skipped_files": 0,
+      "failed_files": 0,
+      "project_checks_required": 1,
+      "project_checks_completed": 1
+    },
+    "notification": {
+      "eligible_findings": 10,
+      "detailed_findings": 0,
+      "detail_limit": 3,
+      "truncated": true
+    },
+    "reason_counts": {
+      "candidate_limit_exceeded": 1,
+      "baseline_snapshot_unreadable": 8,
+      "project_check_failed": 9
+    },
+    "reasons": [
+      {
+        "code": "candidate_limit_exceeded",
+        "stage": "candidate-select",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiRuleTemplateRequest.java",
+        "detail": "31 changed reviewable file(s) were not scanned because the limit is 20",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/test/java/com/sentinel/sentinel_x/service/VulnEvidenceServiceImplTest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/AiProxyControllerTest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/service/AiServiceClient.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeCryptoRequest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeJsRequest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeVulnRequest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiChatRequest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiGenerateRuleRequest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "candidate-select",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiRuleTemplateRequest.java",
+        "detail": "candidate_limit_exceeded: 31 changed reviewable file(s) were not scanned because the limit is 20",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/test/java/com/sentinel/sentinel_x/service/VulnEvidenceServiceImplTest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/AiProxyControllerTest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/service/AiServiceClient.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeCryptoRequest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeJsRequest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeVulnRequest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiChatRequest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiGenerateRuleRequest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      }
+    ],
+    "reasons_truncated": false
+  },
+  "generated_at": "2026-09-05T18:58:48.464Z",
+  "session_id": "sess_49c152f5-b3aa-47fb-8722-5acdff8da8da",
+  "target": ".",
+  "revision": null,
+  "rules_version": "unavailable",
+  "diff_hash": "06651c37d9b0159b6e79f44e4b0bc30beb00401b51dbf31bca0b99592fc9f951",
+  "diff": {
+    "algorithm": "sha256",
+    "changed_file_count": 20,
+    "changed_files": [
+      {
+        "file": "ai-platform/app/__init__.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 1
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "7a81d4bcc9427e39c3ff56c1e7c26faef00700622616862d65121197b22a6073"
+      },
+      {
+        "file": "ai-platform/app/config.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 62
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "654c07fd7f59b73ed9ec5b517349d2305a709d6ff4d5e561f575cc8fa9b8945a"
+      },
+      {
+        "file": "ai-platform/app/kb/vector_store.py",
+        "ranges": [
+          {
+            "start": 20,
+            "end": 22
+          },
+          {
+            "start": 166,
+            "end": 170
+          },
+          {
+            "start": 176,
+            "end": 176
+          },
+          {
+            "start": 180,
+            "end": 187
+          }
+        ],
+        "before_hash": "8bccda034f76b8342ca3f2dddfd76698c9e904e54975cd416b6fdfbdfe90a681",
+        "after_hash": "39fd8811b8a4784dc46a4f596bea38b38865f27827d9a6c2eb320c6e4d19e010"
+      },
+      {
+        "file": "ai-platform/app/main.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 71
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "5b30bf44bd88b441ca4c67b284efec4fdc776ced65b665342a9ac09389e45a20"
+      },
+      {
+        "file": "ai-platform/app/routers/__init__.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 1
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "2fdc56b81e5d68f1c728b8f6d7cd949b030b7ed0de897167b3d719895b75b1b4"
+      },
+      {
+        "file": "ai-platform/app/routers/chat.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 33
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "82c67e91c349b720edbf81fb57e4d018261a039c1d1f20c57f014cdbe27e5975"
+      },
+      {
+        "file": "ai-platform/app/routers/health.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 10
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "6e961a9f9523d7fb4ac6aad62ac17aba131d6741a9e4e7322393678729dbc984"
+      },
+      {
+        "file": "ai-platform/requirements-dev.txt",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 4
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "17e9bf273e81ed01b94be821183b3a6f0dd81bd38925ab65244b5e4128af0c6e"
+      },
+      {
+        "file": "ai-platform/requirements.txt",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 10
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "e1cded55855e224652d81a8109d3fdf8a7f569caeefa3c2ac6ed02736072c15f"
+      },
+      {
+        "file": "ai-platform/tests/test_health.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 32
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "2f62caab880b8d8433114004f32ab31261034f5d49b986c50219d5d5b2d34fe8"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeCryptoRequest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 55
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "a5ea5274637ba6b9ce88fd616aaf10567399ac1032276bf89f00aea5f99178ee"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeJsRequest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 33
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "33185be1a521343573a8781c33ee38d8fd71d8aac7907d4d122f0b4420e3b3fd"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeVulnRequest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 80
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "c7b61fb07a3003f8d1727eac01a853a8b169ea8ddcb550b7501199e899db4fbb"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiChatRequest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 57
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "49e958e6fea03927917f925208af04623be65c34bf8196637a6dddf6eebf02d8"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiGenerateRuleRequest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 33
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "e782aa73b9d596e15b7118f94cb00dd60f2416e8e21067156201b8d253e80a29"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/service/AiServiceClient.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 79
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "dae0cdbdc9dc5e2d8dd8c681193da9eccc9267175e7486c90a6b111484092515"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/service/VulnEvidenceService.java",
+        "ranges": [
+          {
+            "start": 18,
+            "end": 24
+          }
+        ],
+        "before_hash": "f89ffc8cb00b5421db18dc48adba98c1cd1b5102acae6505b72f831eb4044b21",
+        "after_hash": "6edcad516dc18aa56cde47f7821bd46a6606876f4c0efdb9dae76c2fb5fe2d86"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/service/VulnEvidenceServiceImpl.java",
+        "ranges": [
+          {
+            "start": 4,
+            "end": 6
+          },
+          {
+            "start": 18,
+            "end": 19
+          },
+          {
+            "start": 59,
+            "end": 85
+          }
+        ],
+        "before_hash": "b93f4ce5f4a6e32f42df1510ec4c14cad5d9b038c15b2ef520a31111013feeb4",
+        "after_hash": "b789a432e499af2bfcb8e1e86cde43abf1983998040f173c80221b93090e6fb6"
+      },
+      {
+        "file": "sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/AiProxyControllerTest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 440
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "a522ab4f064f0b83eae532950a26294f89baeb00496f36ca93fe2bee264e9cdc"
+      },
+      {
+        "file": "sentinel-x/src/test/java/com/sentinel/sentinel_x/service/VulnEvidenceServiceImplTest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 84
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "f7c684c59e1be4e94fbe101c4639086a2bb162677353aca5c2e13c9f3aa61c53"
+      }
+    ]
+  },
+  "timing": {
+    "started_at": "2026-09-05T18:58:46.517Z",
+    "completed_at": "2026-09-05T18:58:48.464Z",
+    "duration_ms": 1947,
+    "measurement": "hook_wall_clock"
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "model_calls": 0,
+    "measurement": "known-zero"
+  },
+  "telemetry": {
+    "schemaVersion": "mimosa-gate-telemetry/v1",
+    "profile": "gate",
+    "operation": "Stop",
+    "outcome": "partial/INCONCLUSIVE",
+    "latencyMs": 1947,
+    "peakMemoryBytes": 146849792,
+    "memoryMeasurement": "max-observed-process-rss",
+    "scannedFiles": 18,
+    "cache": {
+      "hits": 0,
+      "misses": 0,
+      "measurement": "not-applicable"
+    },
+    "denyCount": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "total": 0,
+      "modelCalls": 0,
+      "measurement": "known-zero"
+    }
+  },
+  "finding_count": 10,
+  "rewake_finding_count": 0,
+  "evidence_boundary": {
+    "scan": "candidate",
+    "static_fix_verification": "observed_static_only",
+    "runtime_verification": "not_performed"
+  },
+  "finding_events": [
+    {
+      "finding_id": "mimosa-736deb7af00042bd05644e1d",
+      "file": "ai-platform/requirements.txt",
+      "line": 2,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "c9efe606c4aa4b6262b11d2b9dbf4cb01840d7d4ec97c8701eed7ff56c26f835",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-f7b93c6a562fb946bf116ea4",
+      "file": "ai-platform/requirements.txt",
+      "line": 3,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "c8c0d3076a6d244cfe36fd5b8240b84dad9620821aa0cc962c055d2891770759",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-94bf49a6019f681a4e3cdf5e",
+      "file": "ai-platform/requirements.txt",
+      "line": 4,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "cff27a6bf0fc5a58c238828439697d5b5c9f0d17751d9d2460877b2407b13b2d",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-f3ea2fdd82d7a6444634b9cb",
+      "file": "ai-platform/requirements.txt",
+      "line": 5,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "5aba868db050d327f336a501f8ca80e5278efd132412f334b88bdf4e2308f584",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-b5575d6dc64c34e374ae5031",
+      "file": "ai-platform/requirements.txt",
+      "line": 6,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "27860a164ecd3df22b62d531dffda17664dcdfc870ea1e45bf0ef10be8c94e4a",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-78104cecc2f725a47e671e43",
+      "file": "ai-platform/requirements.txt",
+      "line": 7,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "2090d30328516e4392875644bab6a7975b42f2bbe6cb2409a1914161dbb37a2d",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-8c7fc420561c8d383351d487",
+      "file": "ai-platform/requirements.txt",
+      "line": 8,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "48b96354c9be1f20c8492c5e957a08b27818266c4e39ef3dc2e9c29524c0cf77",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-d32bb574bdd92943b29883ac",
+      "file": "ai-platform/requirements.txt",
+      "line": 10,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "c6390798949cfd3e33be496792af30aea5981a8199da4f5c336fcd911949f045",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-c80ff8410b2af50f57719f82",
+      "file": "ai-platform/requirements-dev.txt",
+      "line": 3,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "8554614dc459151d6b0134f441bef0856df306dc0f06515ddf4197d05adfe1be",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-5fb93be508fcad501abc3133",
+      "file": "ai-platform/requirements-dev.txt",
+      "line": 4,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T18:58:48.464Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "a04671302d8a86cfbe8018210767f3a36c33b7e523e79d9108da389967533e58",
+        "runtime_oracle": false
+      }
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "mimosa-736deb7af00042bd05644e1d",
+      "file": "ai-platform/requirements.txt",
+      "line": 2,
+      "end_line": 2,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 2,
+          "evidence_hash": "c9efe606c4aa4b6262b11d2b9dbf4cb01840d7d4ec97c8701eed7ff56c26f835",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-f7b93c6a562fb946bf116ea4",
+      "file": "ai-platform/requirements.txt",
+      "line": 3,
+      "end_line": 3,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 3,
+          "evidence_hash": "c8c0d3076a6d244cfe36fd5b8240b84dad9620821aa0cc962c055d2891770759",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-94bf49a6019f681a4e3cdf5e",
+      "file": "ai-platform/requirements.txt",
+      "line": 4,
+      "end_line": 4,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 4,
+          "evidence_hash": "cff27a6bf0fc5a58c238828439697d5b5c9f0d17751d9d2460877b2407b13b2d",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-f3ea2fdd82d7a6444634b9cb",
+      "file": "ai-platform/requirements.txt",
+      "line": 5,
+      "end_line": 5,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 5,
+          "evidence_hash": "5aba868db050d327f336a501f8ca80e5278efd132412f334b88bdf4e2308f584",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-b5575d6dc64c34e374ae5031",
+      "file": "ai-platform/requirements.txt",
+      "line": 6,
+      "end_line": 6,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 6,
+          "evidence_hash": "27860a164ecd3df22b62d531dffda17664dcdfc870ea1e45bf0ef10be8c94e4a",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-78104cecc2f725a47e671e43",
+      "file": "ai-platform/requirements.txt",
+      "line": 7,
+      "end_line": 7,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 7,
+          "evidence_hash": "2090d30328516e4392875644bab6a7975b42f2bbe6cb2409a1914161dbb37a2d",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-8c7fc420561c8d383351d487",
+      "file": "ai-platform/requirements.txt",
+      "line": 8,
+      "end_line": 8,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 8,
+          "evidence_hash": "48b96354c9be1f20c8492c5e957a08b27818266c4e39ef3dc2e9c29524c0cf77",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-d32bb574bdd92943b29883ac",
+      "file": "ai-platform/requirements.txt",
+      "line": 10,
+      "end_line": 10,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 10,
+          "evidence_hash": "c6390798949cfd3e33be496792af30aea5981a8199da4f5c336fcd911949f045",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-c80ff8410b2af50f57719f82",
+      "file": "ai-platform/requirements-dev.txt",
+      "line": 3,
+      "end_line": 3,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements-dev.txt",
+          "line": 3,
+          "evidence_hash": "8554614dc459151d6b0134f441bef0856df306dc0f06515ddf4197d05adfe1be",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-5fb93be508fcad501abc3133",
+      "file": "ai-platform/requirements-dev.txt",
+      "line": 4,
+      "end_line": 4,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements-dev.txt",
+          "line": 4,
+          "evidence_hash": "a04671302d8a86cfbe8018210767f3a36c33b7e523e79d9108da389967533e58",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    }
+  ],
+  "artifacts": {
+    "immutable_report": ".mimosa/reports/task-review-sess_49c152f5-b3aa-47fb-8722-5acdff8da8da-20260905T185848464Z-19188-0365a75beb04.json",
+    "latest_report": ".mimosa/reports/task-review-sess_49c152f5-b3aa-47fb-8722-5acdff8da8da.json",
+    "history_summary": ".mimosa/history/run-20260905T185848464Z-19188-0365a75beb04.json"
+  }
+}

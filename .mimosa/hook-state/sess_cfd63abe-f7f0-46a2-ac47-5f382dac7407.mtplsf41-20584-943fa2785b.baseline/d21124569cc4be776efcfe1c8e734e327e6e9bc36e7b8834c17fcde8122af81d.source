@@ -1,0 +1,14 @@
+# Sentinel-X AI 中台运行时依赖
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30
+openai>=1.40
+qdrant-client>=1.11
+redis>=5.0
+httpx>=0.27
+pyyaml>=6.0
+# BM25 关键词检索（纯 Python，无外部依赖）
+rank-bm25>=0.2.2
+# JS AST 解析（业务逻辑分析静态特征提取）
+esprima>=4.0
+# Prometheus 监控指标
+prometheus-client>=0.20

@@ -1,0 +1,205 @@
+{
+  "schema_version": "mimosa-task-review/v2",
+  "run_id": "20260905T144422990Z-8996-85e63739279d",
+  "run_status": "inconclusive",
+  "errors": [
+    {
+      "stage": "baseline-read",
+      "target": "src/test/java/com/sentinel/sentinel_x/config/JacksonConfigTest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "src/main/java/com/sentinel/sentinel_x/config/JacksonConfig.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    }
+  ],
+  "coverage": {
+    "schema_version": "mimosa-hook-coverage/v1",
+    "status": "partial",
+    "scope": "hook_observed_diff",
+    "baseline": {
+      "complete": true,
+      "captured_files": 144,
+      "candidate_limit": 5000,
+      "truncated": false,
+      "enumeration_error_count": 0,
+      "snapshot_error_count": 0,
+      "compensated_target_count": 2
+    },
+    "change_tracking": {
+      "touched_observed": 0,
+      "touched_retained": 0,
+      "truncated": false,
+      "bash_mutation": true,
+      "bash_discovered": 4,
+      "bash_discovery_limit": 80,
+      "bash_discovery_truncated": false
+    },
+    "candidates": {
+      "eligible_files": 4,
+      "selected_files": 4,
+      "limit": 20,
+      "truncated": false
+    },
+    "scanning": {
+      "required_files": 4,
+      "scanned_files": 4,
+      "skipped_files": 0,
+      "failed_files": 0,
+      "project_checks_required": 0,
+      "project_checks_completed": 0
+    },
+    "notification": {
+      "eligible_findings": 0,
+      "detailed_findings": 0,
+      "detail_limit": 3,
+      "truncated": false
+    },
+    "reason_counts": {
+      "baseline_snapshot_unreadable": 2,
+      "project_check_failed": 2
+    },
+    "reasons": [
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "src/test/java/com/sentinel/sentinel_x/config/JacksonConfigTest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "src/main/java/com/sentinel/sentinel_x/config/JacksonConfig.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "src/test/java/com/sentinel/sentinel_x/config/JacksonConfigTest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "src/main/java/com/sentinel/sentinel_x/config/JacksonConfig.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      }
+    ],
+    "reasons_truncated": false
+  },
+  "generated_at": "2026-09-05T14:44:22.990Z",
+  "session_id": "sess_05010b52-be95-43ed-b698-7d5795ae112b",
+  "target": ".",
+  "revision": "8a30d1e27fe6634d0be56ff57f3c76c0aef5c764",
+  "rules_version": "unavailable",
+  "diff_hash": "a3248e75ccc9292a1bf5a4b2a0b4634021f05f8d3f73d470ed000e9cb037ac25",
+  "diff": {
+    "algorithm": "sha256",
+    "changed_file_count": 4,
+    "changed_files": [
+      {
+        "file": "src/main/java/com/sentinel/sentinel_x/config/JacksonConfig.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 26
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "16315d45f0deba50a77d80c01a3d0f46062b154034e0452ef07677c0edc0a6f9"
+      },
+      {
+        "file": "src/main/java/com/sentinel/sentinel_x/config/SecurityConfig.java",
+        "ranges": [
+          {
+            "start": 70,
+            "end": 75
+          },
+          {
+            "start": 77,
+            "end": 77
+          }
+        ],
+        "before_hash": "8151b6defde6e4bce15e9a0937458a0a23cbdbf838d8b75666d080c9f4226ad7",
+        "after_hash": "cf3a61d4ce82ce0c69800713e5da2f21bcda989020d2c6ee0fbfeb5aca79b086"
+      },
+      {
+        "file": "src/main/java/com/sentinel/sentinel_x/service/UserAccountServiceImpl.java",
+        "ranges": [
+          {
+            "start": 357,
+            "end": 365
+          }
+        ],
+        "before_hash": "21bc221d92302f2b7cd7f1636019eb4623caae26f927c85dee9145d8c604f294",
+        "after_hash": "7741b19efbab16f1f450981d3c1b1788f0f95069ccba54f0d548c34fff6c9b7d"
+      },
+      {
+        "file": "src/test/java/com/sentinel/sentinel_x/config/JacksonConfigTest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 41
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "d6303cdbc7af451c04baa861929a4d2087fdb918f53bfde31f966a55ef59787c"
+      }
+    ]
+  },
+  "timing": {
+    "started_at": "2026-09-05T14:44:21.821Z",
+    "completed_at": "2026-09-05T14:44:22.990Z",
+    "duration_ms": 1169,
+    "measurement": "hook_wall_clock"
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "model_calls": 0,
+    "measurement": "known-zero"
+  },
+  "telemetry": {
+    "schemaVersion": "mimosa-gate-telemetry/v1",
+    "profile": "gate",
+    "operation": "Stop",
+    "outcome": "partial/INCONCLUSIVE",
+    "latencyMs": 1169,
+    "peakMemoryBytes": 135114752,
+    "memoryMeasurement": "max-observed-process-rss",
+    "scannedFiles": 4,
+    "cache": {
+      "hits": 0,
+      "misses": 0,
+      "measurement": "not-applicable"
+    },
+    "denyCount": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "total": 0,
+      "modelCalls": 0,
+      "measurement": "known-zero"
+    }
+  },
+  "finding_count": 0,
+  "rewake_finding_count": 0,
+  "evidence_boundary": {
+    "scan": "candidate",
+    "static_fix_verification": "observed_static_only",
+    "runtime_verification": "not_performed"
+  },
+  "finding_events": [],
+  "findings": [],
+  "artifacts": {
+    "immutable_report": ".mimosa/reports/task-review-sess_05010b52-be95-43ed-b698-7d5795ae112b-20260905T144422990Z-8996-85e63739279d.json",
+    "latest_report": ".mimosa/reports/task-review-sess_05010b52-be95-43ed-b698-7d5795ae112b.json",
+    "history_summary": ".mimosa/history/run-20260905T144422990Z-8996-85e63739279d.json"
+  }
+}

@@ -1,0 +1,55 @@
+package com.sentinel.sentinel_x.controller;
+
+import com.sentinel.sentinel_x.common.Result;
+import com.sentinel.sentinel_x.service.CheckpointService;
+import com.sentinel.sentinel_x.service.UserAccountService;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/scan-tasks")
+public class CheckpointController {
+
+    private final CheckpointService checkpointService;
+    private final UserAccountService userAccountService;
+
+    public CheckpointController(CheckpointService checkpointService,
+                                UserAccountService userAccountService) {
+        this.checkpointService = checkpointService;
+        this.userAccountService = userAccountService;
+    }
+
+    /**
+     * 查询任务的检查点信息
+     */
+    @GetMapping("/{taskId}/checkpoints")
+    public Result<Map<String, Object>> getTaskCheckpoints(@PathVariable Long taskId) {
+        Long userId = getCurrentUserId();
+        return Result.success(checkpointService.getTaskCheckpoints(taskId, userId));
+    }
+
+    /**
+     * 重试某个分片
+     */
+    @PostMapping("/{taskId}/retry-shard")
+    public Result<String> retryShard(@PathVariable Long taskId,
+                                     @RequestParam String shardKey) {
+        Long userId = getCurrentUserId();
+        checkpointService.retryShard(taskId, userId, shardKey);
+        return Result.success("重试指令已发送");
+    }
+
+    private Long getCurrentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        String username = authentication.getName();
+        Long userId = userAccountService.getUserIdByUsername(username);
+        if (userId == null) {
+            throw new com.sentinel.sentinel_x.common.BusinessException(
+                    com.sentinel.sentinel_x.common.ErrorCode.USER_NOT_FOUND, "当前用户不存在");
+        }
+        return userId;
+    }
+}

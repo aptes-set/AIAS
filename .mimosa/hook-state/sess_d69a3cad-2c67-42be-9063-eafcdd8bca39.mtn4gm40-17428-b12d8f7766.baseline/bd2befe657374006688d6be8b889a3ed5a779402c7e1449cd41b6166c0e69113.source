@@ -1,0 +1,64 @@
+import asyncio
+import aiohttp
+from core.base_plugin import BasePlugin
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+class ConfigCheckPlugin(BasePlugin):
+    plugin_name = "config_check"
+    plugin_type = "web"
+    plugin_version = "1.0.0"
+    plugin_description = "配置风险核查：检测中间件/框架常见配置风险"
+
+    CONFIG_CHECKS = [
+        {"path": "/actuator", "detail": "Spring Boot Actuator 端点暴露", "expect": "spring"},
+        {"path": "/actuator/env", "detail": "Spring Boot Env 端点暴露", "expect": "propertySources"},
+        {"path": "/druid/index.html", "detail": "Druid 监控页面暴露", "expect": "druid"},
+        {"path": "/swagger-ui.html", "detail": "Swagger UI 暴露", "expect": "swagger"},
+        {"path": "/swagger-ui/index.html", "detail": "Swagger UI 暴露", "expect": "swagger"},
+        {"path": "/api-docs", "detail": "API文档暴露", "expect": "openapi|swagger"},
+        {"path": "/actuator/health", "detail": "Spring Boot Health 端点", "expect": "status"},
+        {"path": "/admin", "detail": "后台管理入口", "expect": "login|admin"},
+        {"path": "/console", "detail": "管理控制台", "expect": "login|console"},
+    ]
+
+    def run(self, target, options=None):
+        options = options or {}
+        timeout = options.get("timeout", 8)
+        max_concurrency = options.get("max_concurrency", 20)
+        return asyncio.run(self._scan_async(target, timeout, max_concurrency))
+
+    async def _scan_async(self, target, timeout, max_concurrency):
+        target = target.rstrip("/") if target.startswith(("http://", "https://")) else f"http://{target}".rstrip("/")
+        sem = asyncio.Semaphore(max_concurrency)
+        findings = []
+
+        client_timeout = aiohttp.ClientTimeout(total=timeout)
+
+        async def check(item):
+            async with sem:
+                url = target + item["path"]
+                try:
+                    async with aiohttp.ClientSession(timeout=client_timeout) as session:
+                        async with session.get(url) as resp:
+                            text = await resp.text(errors='ignore')
+                            if item["expect"].lower() in text.lower():
+                                return {"path": item["path"], "detail": item["detail"], "status": resp.status}
+                except Exception:
+                    pass
+                return None
+
+        tasks = [asyncio.create_task(check(item)) for item in self.CONFIG_CHECKS]
+        for task in asyncio.as_completed(tasks):
+            result = await task
+            if result:
+                findings.append(result)
+
+        return {
+            "target": target,
+            "findings": findings,
+            "total_tested": len(self.CONFIG_CHECKS),
+            "detail": f"发现 {len(findings)} 个配置风险" if findings else "未发现配置风险"
+        }

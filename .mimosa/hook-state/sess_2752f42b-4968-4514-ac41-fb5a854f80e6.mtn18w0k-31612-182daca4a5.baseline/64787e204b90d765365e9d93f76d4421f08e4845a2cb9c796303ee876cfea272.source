@@ -1,0 +1,76 @@
+package com.sentinel.sentinel_x.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.sentinel.sentinel_x.entity.Asset;
+import com.sentinel.sentinel_x.entity.ScanTask;
+import com.sentinel.sentinel_x.entity.Vulnerability;
+import com.sentinel.sentinel_x.mapper.AssetMapper;
+import com.sentinel.sentinel_x.mapper.ScanTaskMapper;
+import com.sentinel.sentinel_x.mapper.VulnerabilityMapper;
+import com.sentinel.sentinel_x.mapper.OperationLogMapper;
+import com.sentinel.sentinel_x.service.DashboardService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+public class DashboardServiceImpl implements DashboardService {
+
+    private final AssetMapper assetMapper;
+    private final ScanTaskMapper scanTaskMapper;
+    private final VulnerabilityMapper vulnerabilityMapper;
+    private final OperationLogMapper operationLogMapper;
+
+    @Override
+    public Map<String, Object> getStats(Long userId) {
+        Map<String, Object> stats = new HashMap<>();
+
+        // 资产总数
+        QueryWrapper<Asset> assetWrapper = new QueryWrapper<>();
+        assetWrapper.eq("user_id", userId).eq("deleted", 0);
+        long assetCount = assetMapper.selectCount(assetWrapper);
+
+        // 任务总数
+        QueryWrapper<ScanTask> taskWrapper = new QueryWrapper<>();
+        taskWrapper.eq("user_id", userId);
+        long taskCount = scanTaskMapper.selectCount(taskWrapper);
+
+        // 漏洞总数
+        QueryWrapper<Vulnerability> vulnWrapper = new QueryWrapper<>();
+        vulnWrapper.eq("user_id", userId);
+        long vulnCount = vulnerabilityMapper.selectCount(vulnWrapper);
+
+        // 今日新增漏洞
+        LocalDate today = LocalDate.now();
+        QueryWrapper<Vulnerability> todayWrapper = new QueryWrapper<>();
+        todayWrapper.eq("user_id", userId)
+                .ge("create_time", today.atStartOfDay());
+        long todayNewVuln = vulnerabilityMapper.selectCount(todayWrapper);
+
+        stats.put("assetCount", assetCount);
+        stats.put("taskCount", taskCount);
+        stats.put("vulnCount", vulnCount);
+        stats.put("todayNewVulnCount", todayNewVuln);
+        return stats;
+    }
+
+    @Override
+    public List<Map<String, Object>> getLoginTrend(int days) {
+        return operationLogMapper.countLoginTrendByDays(days);
+    }
+
+    @Override
+    public Map<String, Long> getVulnDistribution(Long userId) {
+        List<Map<String, Object>> rows = vulnerabilityMapper.countByLevelGroup(userId);
+        Map<String, Long> distribution = new LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            String level = (String) row.get("level");
+            Long count = ((Number) row.get("count")).longValue();
+            distribution.put(level, count);
+        }
+        return distribution;
+    }
+}

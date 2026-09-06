@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20260905T112050173Z-40316-b085faee5d63",
+  "runId": "20260905T112050173Z-40316-b085faee5d63",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": [
+      {
+        "code": "baseline_partial",
+        "stage": "baseline",
+        "target": ".",
+        "detail": "baseline capture had enumeration or snapshot errors",
+        "affectsCompletion": false
+      }
+    ]
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": "92b81ff8099231868de77978707b833b27acf645",
+  "diffHash": "7995c7dba23b1fac0e075ed55918809ae71971dd1144ddef2e4bb425225875eb",
+  "rulesVersion": "unavailable",
+  "sessionHash": "2c3cb426fd46c7c8fe162e5c26673e419e2df9eb34db214b4d13ba1d31bc5e3a",
+  "reportRef": ".mimosa/reports/task-review-sess_3e9c1439-93eb-4eff-b04c-f4b029a0f39f-20260905T112050173Z-40316-b085faee5d63.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "src/main/java/com/sentinel/sentinel_x/service/MonitorService.java",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "src/main/java/com/sentinel/sentinel_x/service/EngineStatusService.java",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "src/main/java/com/sentinel/sentinel_x/service/ScanReportServiceImpl.java",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-09-05T11:20:50.589Z"
+}

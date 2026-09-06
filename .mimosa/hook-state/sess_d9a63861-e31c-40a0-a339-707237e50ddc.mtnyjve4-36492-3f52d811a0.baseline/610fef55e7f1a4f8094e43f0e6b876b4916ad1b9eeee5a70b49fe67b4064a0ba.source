@@ -1,0 +1,87 @@
+import asyncio
+import aiohttp
+from core.base_plugin import BasePlugin
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+class SensitiveFilePlugin(BasePlugin):
+    plugin_name = "sensitive_file"
+    plugin_type = "web"
+    plugin_version = "2.0.0"
+    plugin_description = "敏感文件探测：探测 .git、.env、备份文件、配置文件等敏感路径"
+
+    SENSITIVE_FILES = [
+        "/.git/config", "/.git/HEAD", "/.env", "/.svn/entries",
+        "/backup.zip", "/backup.sql", "/db.sql", "/database.sql",
+        "/config.php.bak", "/web.config", "/.DS_Store",
+        "/robots.txt", "/sitemap.xml", "/crossdomain.xml",
+        "/phpinfo.php", "/.htaccess", "/.bash_history",
+        "/id_rsa", "/id_rsa.pub", "/.ssh/id_rsa",
+        "/admin/config.php", "/config/config.php",
+        "/logs/error.log", "/debug/default/view",
+    ]
+
+    async def run(self, target, options=None):
+        options = options or {}
+        timeout = options.get("timeout", 8)
+        max_concurrency = options.get("max_concurrency", 20)
+        return await self._scan_async(target, timeout, max_concurrency)
+
+    async def _scan_async(self, target, timeout, max_concurrency):
+        target = target.rstrip("/") if target.startswith(("http://", "https://")) else f"http://{target}".rstrip("/")
+        sem = asyncio.Semaphore(max_concurrency)
+        found = []
+
+        client_timeout = aiohttp.ClientTimeout(total=timeout)
+
+        async def check(path):
+            async with sem:
+                url = target + path
+                try:
+                    async with aiohttp.ClientSession(timeout=client_timeout) as session:
+                        async with session.get(url) as resp:
+                            if resp.status == 200:
+                                content = await resp.read()
+                                text = content[:500].decode(errors='ignore').lower()
+                                if self._is_real_sensitive_file(path, text, len(content)):
+                                    return {"path": path, "url": url, "size": len(content)}
+                except Exception:
+                    pass
+                return None
+
+        tasks = [asyncio.create_task(check(path)) for path in self.SENSITIVE_FILES]
+        for task in asyncio.as_completed(tasks):
+            result = await task
+            if result:
+                found.append(result)
+
+        return {
+            "target": target,
+            "found_files": found,
+            "total_tested": len(self.SENSITIVE_FILES),
+            "detail": f"发现 {len(found)} 个敏感文件" if found else "未发现敏感文件"
+        }
+
+    def _is_real_sensitive_file(self, path, text, size):
+        if ".git/config" in path:
+            return "repositoryformatversion" in text or "[core]" in text
+        if ".env" in path:
+            return "=" in text and ("app_" in text or "database" in text or "secret" in text or "key" in text)
+        if ".svn" in path:
+            return "dir" in text and "file" in text
+        if "backup" in path or ".sql" in path:
+            return "create table" in text or "insert into" in text or size > 100
+        if "config" in path:
+            return "<?php" in text or "<configuration" in text or "connectionstring" in text
+        if "phpinfo" in path:
+            return "php version" in text or "phpinfo" in text
+        if ".htaccess" in path:
+            return "rewrite" in text or "deny" in text or "allow" in text
+        if "id_rsa" in path:
+            return "begin rsa private key" in text or "ssh-rsa" in text
+        if "error.log" in path:
+            return "error" in text
+        # 其他默认通过（robots等本身就有价值）
+        return True

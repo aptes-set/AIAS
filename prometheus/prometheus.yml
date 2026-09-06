@@ -1,0 +1,45 @@
+# Sentinel-X Prometheus 抓取配置
+#
+# 抓取目标二选一（按部署形态修改）：
+#   1. host.docker.internal:8080 —— 后端在宿主机直跑（IDE/裸进程），
+#      Docker Desktop(Windows/macOS) 默认可用；Linux 依赖 extra_hosts: host-gateway
+#      （docker-compose.monitoring.yml 已配置），且宿主机端口需可达；
+#   2. backend:8080 —— compose 全栈部署（prometheus 已加入 sentinel-net，直连容器）。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# 告警规则文件（引擎离线、队列积压、服务 down 等）
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # Spring Boot Actuator 指标
+  - job_name: sentinel-x-backend
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['host.docker.internal:8080']
+        labels:
+          service: sentinel-backend
+    # compose 全栈部署时改为：
+    # - targets: ['backend:8080']
+
+  # AI 中台指标（随一键部署默认启动；宿主机直跑时用 host.docker.internal:8100）
+  - job_name: sentinel-x-ai-platform
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['ai-platform:8100']
+        labels:
+          service: sentinel-ai
+    # AI 服务在宿主机直跑时改为：
+    # - targets: ['host.docker.internal:8100']
+
+  # 可选：RabbitMQ 指标需启用 rabbitmq_prometheus 插件或部署 rabbitmq-exporter
+  # - job_name: rabbitmq
+  #   static_configs:
+  #     - targets: ['rabbitmq-exporter:9419']
+
+  # Prometheus 自监控
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

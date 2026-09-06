@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20260905T185848464Z-19188-0365a75beb04",
+  "runStatus": "inconclusive",
+  "errors": [
+    "candidate-select:sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiRuleTemplateRequest.java: candidate_limit_exceeded: 31 changed reviewable file(s) were not scanned because the limit is 20",
+    "baseline-read:sentinel-x/src/test/java/com/sentinel/sentinel_x/service/VulnEvidenceServiceImplTest.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/AiProxyControllerTest.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/main/java/com/sentinel/sentinel_x/service/AiServiceClient.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeCryptoRequest.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeJsRequest.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAnalyzeVulnRequest.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiChatRequest.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiGenerateRuleRequest.java: baseline_snapshot_unreadable: file is missing from task baseline"
+  ],
+  "target": ".",
+  "revision": null,
+  "diffHash": "06651c37d9b0159b6e79f44e4b0bc30beb00401b51dbf31bca0b99592fc9f951",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-09-05T18:58:48.464Z",
+  "timing": {
+    "startedAt": "2026-09-05T18:58:46.517Z",
+    "completedAt": "2026-09-05T18:58:48.464Z",
+    "durationMs": 1947
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 10,
+    "bySeverity": {
+      "medium": 10
+    },
+    "byStatus": {
+      "candidate": 10
+    }
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "candidate_limit_exceeded": 1,
+      "baseline_snapshot_unreadable": 8,
+      "project_check_failed": 9
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_49c152f5-b3aa-47fb-8722-5acdff8da8da-20260905T185848464Z-19188-0365a75beb04.json"
+}

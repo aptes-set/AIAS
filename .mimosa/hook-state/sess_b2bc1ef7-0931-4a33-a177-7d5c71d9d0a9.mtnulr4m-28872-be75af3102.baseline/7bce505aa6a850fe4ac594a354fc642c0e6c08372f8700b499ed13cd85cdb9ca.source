@@ -1,0 +1,73 @@
+import asyncio
+import signal
+import sys
+
+from config import Config
+from core.db_manager import DBManager
+from core.heartbeat import HeartbeatManager
+from core.mq_client import MqClient
+from core.plugin_manager import PluginManager
+from core.scheduler import Scheduler
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+# Windows 下默认的 Proactor 事件循环不支持部分异步 API（如 add_reader），
+# 切换为 Selector 事件循环策略，避免 aiohttp/asyncio 抛出 NotImplementedError
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+
+def load_config() -> Config:
+    return Config()
+
+
+def load_plugin_manager(config: Config) -> PluginManager:
+    pm = PluginManager(plugin_package=config.plugin_dir)
+    pm.load_plugins()
+    return pm
+
+
+def main() -> None:
+    logger.info("启动 Sentinel-X Python 扫描引擎")
+
+    config = load_config()
+    db_manager = DBManager(config)
+    plugin_manager = load_plugin_manager(config)
+
+    if not plugin_manager.list_plugins():
+        logger.warning("未加载到任何插件，请检查 plugins 目录")
+
+    mq_client = MqClient(config)
+    if not mq_client.connect():
+        logger.error("RabbitMQ 连接失败，退出")
+        sys.exit(1)
+
+    scheduler = Scheduler(config, plugin_manager, mq_client, db_manager)
+
+    # 启动心跳
+    heartbeat = HeartbeatManager(config, scheduler)
+    heartbeat.start()
+
+    def signal_handler(signum, frame):
+        logger.info("收到退出信号，准备关闭")
+        heartbeat.stop()
+        scheduler.shutdown()
+        mq_client.close()
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+
+    try:
+        mq_client.start_consuming(scheduler.handle_message)
+    except KeyboardInterrupt:
+        logger.info("收到键盘中断，退出")
+    finally:
+        heartbeat.stop()
+        scheduler.shutdown()
+        mq_client.close()
+
+
+if __name__ == "__main__":
+    main()

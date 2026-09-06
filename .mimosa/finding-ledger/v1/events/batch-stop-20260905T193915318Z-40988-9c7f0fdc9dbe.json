@@ -1,0 +1,239 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20260905T193915318Z-40988-9c7f0fdc9dbe",
+  "runId": "20260905T193915318Z-40988-9c7f0fdc9dbe",
+  "runStatus": "inconclusive",
+  "coverage": {
+    "status": "partial",
+    "reasons": [
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAssessAuthzRequest.java",
+        "detail": "file is missing from task baseline",
+        "affectsCompletion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiSummarizeScanRequest.java",
+        "detail": "file is missing from task baseline",
+        "affectsCompletion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/config/AiRateLimitInterceptor.java",
+        "detail": "file is missing from task baseline",
+        "affectsCompletion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "ai-platform/tests/test_retrieval_quality.py",
+        "detail": "file is missing from task baseline",
+        "affectsCompletion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "ai-platform/scripts/mock_openai_server.py",
+        "detail": "file is missing from task baseline",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAssessAuthzRequest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiSummarizeScanRequest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/config/AiRateLimitInterceptor.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "ai-platform/tests/test_retrieval_quality.py",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "ai-platform/scripts/mock_openai_server.py",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affectsCompletion": true
+      }
+    ]
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": null,
+  "diffHash": "657b8f4facd453197288040a0b0334ae4110ea08fcf61a9fb67eb6190670efaf",
+  "rulesVersion": "unavailable",
+  "sessionHash": "1381874e7ff561c33dc05316d83bc05ea904d80274e9d2394659c3977fcf1d4c",
+  "reportRef": ".mimosa/reports/task-review-sess_49c152f5-b3aa-47fb-8722-5acdff8da8da-20260905T193915318Z-40988-9c7f0fdc9dbe.json",
+  "events": [
+    {
+      "eventId": "hook-beb7b1a95548aa8f7ad814d783d28ea3",
+      "findingId": "mimosa-ee014f2432013892615d6175",
+      "type": "finding_observed",
+      "at": "2026-09-05T19:39:15.318Z",
+      "identity": {
+        "projectRelativeFile": "ai-platform/requirements.txt",
+        "ruleId": "mimosa.supply.unpinned-python-dependency",
+        "codeEvidenceHash": "938312a8cff2c628cefea8f241031a17d72308f8f844e59113f03f80fc2e6e51",
+        "confidence": "stable"
+      },
+      "scope": "direct",
+      "line": 12,
+      "endLine": 12,
+      "reasonCode": "observe",
+      "reportedToAgent": false,
+      "evidence": {
+        "kind": "source",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "evidenceHash": "938312a8cff2c628cefea8f241031a17d72308f8f844e59113f03f80fc2e6e51"
+      },
+      "sequence": 0
+    },
+    {
+      "eventId": "hook-e657f813817d45f2a92b43cc0c61a356",
+      "findingId": "mimosa-acdddfd5778045c8061ec40a",
+      "type": "finding_observed",
+      "at": "2026-09-05T19:39:15.318Z",
+      "identity": {
+        "projectRelativeFile": "ai-platform/requirements.txt",
+        "ruleId": "mimosa.supply.unpinned-python-dependency",
+        "codeEvidenceHash": "b4ee3ad271e781905c84269065c6be8c6410c16e8957acb28a8b9fba133f6874",
+        "confidence": "stable"
+      },
+      "scope": "direct",
+      "line": 14,
+      "endLine": 14,
+      "reasonCode": "observe",
+      "reportedToAgent": false,
+      "evidence": {
+        "kind": "source",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "evidenceHash": "b4ee3ad271e781905c84269065c6be8c6410c16e8957acb28a8b9fba133f6874"
+      },
+      "sequence": 1
+    }
+  ],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "ai-platform/app/services/js_ast.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/app/rules.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/app/services/analyzer.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/app/services/vuln_analysis.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/app/config.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/app/kb/retriever.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/app/metrics.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/app/main.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/app/llm.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/app/routers/analyze.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/AiProxyControllerTest.java",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAssessAuthzRequest.java",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiSummarizeScanRequest.java",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/controller/AiProxyController.java",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/config/AiRateLimitInterceptor.java",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/config/WebMvcConfig.java",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/tests/test_retrieval_quality.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/scripts/mock_openai_server.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "ai-platform/scripts/perf_test.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-09-05T19:39:15.690Z"
+}

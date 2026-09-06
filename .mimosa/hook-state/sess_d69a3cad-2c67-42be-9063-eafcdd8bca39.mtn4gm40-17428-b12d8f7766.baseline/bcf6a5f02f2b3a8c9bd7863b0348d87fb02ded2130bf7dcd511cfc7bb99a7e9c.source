@@ -1,0 +1,68 @@
+import asyncio
+import aiohttp
+from core.base_plugin import BasePlugin
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+class HttpHeaderPlugin(BasePlugin):
+    plugin_name = "http_header"
+    plugin_type = "web"
+    plugin_version = "2.0.0"
+    plugin_description = "HTTP安全头检测：检查缺失和配置错误的安全响应头"
+
+    SECURITY_HEADERS = {
+        "Content-Security-Policy": "防止XSS和数据注入攻击",
+        "X-Content-Type-Options": "防止MIME类型嗅探",
+        "X-Frame-Options": "防止点击劫持",
+        "Strict-Transport-Security": "强制使用HTTPS",
+        "Referrer-Policy": "控制Referrer信息泄露",
+        "Permissions-Policy": "控制浏览器特性权限"
+    }
+
+    def run(self, target, options=None):
+        options = options or {}
+        timeout = options.get("timeout", 10)
+        verify_ssl = options.get("verify_ssl", False)
+        return asyncio.run(self._scan_async(target, timeout, verify_ssl))
+
+    async def _scan_async(self, target, timeout, verify_ssl):
+        target = target if target.startswith(("http://", "https://")) else f"http://{target}"
+        client_timeout = aiohttp.ClientTimeout(total=timeout)
+        try:
+            async with aiohttp.ClientSession(timeout=client_timeout) as session:
+                async with session.get(target, ssl=verify_ssl) as resp:
+                    headers = resp.headers
+                    missing = []
+                    present = []
+                    for header, desc in self.SECURITY_HEADERS.items():
+                        if header in headers:
+                            present.append({"header": header, "value": headers[header]})
+                        else:
+                            missing.append({"header": header, "description": desc})
+
+                    total = len(self.SECURITY_HEADERS)
+                    score = len(present)
+                    confidence = round(score / total, 2) if total > 0 else 0
+
+                    return {
+                        "target": target,
+                        "missing_headers": missing,
+                        "present_headers": present,
+                        "score": score,
+                        "total": total,
+                        "confidence": confidence,
+                        "detail": f"缺失 {len(missing)} 个安全头"
+                    }
+        except Exception as e:
+            logger.error(f"HTTP安全头检测失败: {e}")
+            return {
+                "target": target,
+                "missing_headers": [],
+                "present_headers": [],
+                "score": 0,
+                "total": len(self.SECURITY_HEADERS),
+                "confidence": 0,
+                "error": str(e)
+            }

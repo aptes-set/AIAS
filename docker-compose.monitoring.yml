@@ -1,0 +1,56 @@
+# =============================================================
+# Sentinel-X 监控告警启用文件（override，不改动主 docker-compose.yml）
+#
+# 用法（在项目根目录执行）：
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d prometheus grafana
+#
+# 说明：
+#   - prometheus 同时加入 sentinel-net（可抓 compose 全栈内的 backend:8080），
+#     并经 host.docker.internal 抓取宿主机（支持后端在宿主机 IDE 直跑的场景，
+#     Windows/macOS Docker Desktop 默认可用；Linux 需保留 extra_hosts: host-gateway）。
+#   - Grafana 仅绑定 127.0.0.1:3000，公网访问请经反向代理并加认证。
+#   - 抓取配置与告警规则：prometheus/prometheus.yml、prometheus/alerts.yml
+# =============================================================
+services:
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: sentinel-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - sentinel-net
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: sentinel-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-ChangeMe_GrafanaAdmin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - sentinel-net
+
+networks:
+  sentinel-net:
+    external: true
+    name: sentinel-net
+
+volumes:
+  prometheus_data:
+  grafana_data:

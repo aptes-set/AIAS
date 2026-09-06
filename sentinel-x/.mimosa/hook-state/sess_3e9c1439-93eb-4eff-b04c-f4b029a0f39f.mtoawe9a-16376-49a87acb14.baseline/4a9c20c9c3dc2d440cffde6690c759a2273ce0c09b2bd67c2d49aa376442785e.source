@@ -1,0 +1,14 @@
+package com.sentinel.sentinel_x.service;
+
+import com.sentinel.sentinel_x.entity.VulnEvidence;
+
+import java.util.List;
+
+public interface VulnEvidenceService {
+    List<VulnEvidence> getEvidenceByVulnId(Long vulnId);
+    void saveEvidence(Long vulnId, String type, String content);
+    /**
+     * 删除指定漏洞的全部证据，返回删除数量
+     */
+    int deleteByVulnId(Long vulnId);
+}

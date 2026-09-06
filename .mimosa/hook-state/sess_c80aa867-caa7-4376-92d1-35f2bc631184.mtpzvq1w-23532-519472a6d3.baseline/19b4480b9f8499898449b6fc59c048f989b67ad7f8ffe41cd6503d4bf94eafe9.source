@@ -1,0 +1,22 @@
+import com.sentinel.sentinel_x.utils.HtmlPdfConverter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class PdfSmokeTest {
+    public static void main(String[] args) throws Exception {
+        String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'><style>" +
+                "table{border-collapse:collapse;width:100%;}th,td{border:1px solid #ccc;padding:6px;}" +
+                "</style></head><body><h2>扫描报告测试</h2>" +
+                "<p>目标: example.com 中文内容验证</p>" +
+                "<table><tr><th>端口</th><th>服务</th></tr><tr><td>80</td><td>http</td></tr></table>" +
+                "</body></html>";
+        byte[] pdf = HtmlPdfConverter.convertToPdf(html);
+        Path out = Path.of("target/pdf-smoke-test.pdf");
+        Files.write(out, pdf);
+        System.out.println("PDF size: " + pdf.length + " bytes -> " + out.toAbsolutePath());
+        if (pdf.length < 500 || pdf[0] != '%' || pdf[1] != 'P') {
+            throw new IllegalStateException("输出不是有效的 PDF");
+        }
+        System.out.println("PDF SMOKE TEST PASSED");
+    }
+}

@@ -1,0 +1,92 @@
+package com.sentinel.sentinel_x.controller;
+
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.sentinel.sentinel_x.annotation.RequirePermission;
+import com.sentinel.sentinel_x.common.Result;
+import com.sentinel.sentinel_x.dto.VulnImportDTO;
+import com.sentinel.sentinel_x.dto.VulnerabilityDTO;
+import com.sentinel.sentinel_x.dto.VulnerabilityQueryDTO;
+import com.sentinel.sentinel_x.dto.VulnerabilityStatusDTO;
+import com.sentinel.sentinel_x.entity.VulnEvidence;
+import com.sentinel.sentinel_x.entity.Vulnerability;
+import com.sentinel.sentinel_x.service.UserAccountService;
+import com.sentinel.sentinel_x.service.VulnEvidenceService;
+import com.sentinel.sentinel_x.service.VulnerabilityService;
+import jakarta.validation.Valid;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/vulns")
+public class VulnerabilityController {
+
+    private final VulnerabilityService vulnerabilityService;
+    private final UserAccountService userAccountService;
+    private final VulnEvidenceService vulnEvidenceService;
+
+    public VulnerabilityController(VulnerabilityService vulnerabilityService, UserAccountService userAccountService, VulnEvidenceService vulnEvidenceService) {
+        this.vulnerabilityService = vulnerabilityService;
+        this.userAccountService = userAccountService;
+        this.vulnEvidenceService = vulnEvidenceService;
+    }
+
+    @GetMapping
+    @RequirePermission("vuln:list")
+    public Result<IPage<Vulnerability>> list(VulnerabilityQueryDTO dto) {
+        Long userId = getCurrentUserId();
+        return Result.success(vulnerabilityService.getVulnerabilityPage(dto, userId));
+    }
+
+    @PostMapping
+    @RequirePermission("vuln:add")
+    public Result<String> add(@Valid @RequestBody VulnerabilityDTO dto) {
+        Long userId = getCurrentUserId();
+        vulnerabilityService.addVulnerability(dto, userId);
+        return Result.success("新增成功");
+    }
+
+    @PutMapping
+    @RequirePermission("vuln:edit")
+    public Result<String> update(@Valid @RequestBody VulnerabilityDTO dto) {
+        Long userId = getCurrentUserId();
+        vulnerabilityService.updateVulnerability(dto, userId);
+        return Result.success("修改成功");
+    }
+
+    @PutMapping("/status")
+    @RequirePermission("vuln:status")
+    public Result<String> updateStatus(@Valid @RequestBody VulnerabilityStatusDTO dto) {
+        Long userId = getCurrentUserId();
+        vulnerabilityService.updateStatus(dto, userId);
+        return Result.success("状态更新成功");
+    }
+
+    @DeleteMapping("/{id}")
+    @RequirePermission("vuln:delete")
+    public Result<String> delete(@PathVariable Long id) {
+        Long userId = getCurrentUserId();
+        vulnerabilityService.deleteVulnerability(id, userId);
+        return Result.success("删除成功");
+    }
+
+    @PostMapping("/import")
+    public Result<Integer> importVulns(@Valid @RequestBody VulnImportDTO dto) {
+        Long userId = getCurrentUserId();
+        int imported = vulnerabilityService.importVulns(dto, userId);
+        return Result.success(imported);
+    }
+    @GetMapping("/{id}/evidence")
+    public Result<List<VulnEvidence>> getEvidence(@PathVariable Long id) {
+        return Result.success(vulnEvidenceService.getEvidenceByVulnId(id));
+    }
+
+    // 获取当前用户ID（真实）
+    private Long getCurrentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        String username = authentication.getName();
+        return userAccountService.getUserIdByUsername(username);
+    }
+}

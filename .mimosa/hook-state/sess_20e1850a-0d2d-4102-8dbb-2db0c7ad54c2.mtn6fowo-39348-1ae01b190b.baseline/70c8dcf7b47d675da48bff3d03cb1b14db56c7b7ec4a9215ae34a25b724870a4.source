@@ -1,0 +1,76 @@
+package com.sentinel.sentinel_x.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Service
+public class EngineStatusService {
+
+    private final RedisTemplate<String, String> redisTemplate;
+    private final ObjectMapper objectMapper;
+    private static final String ENGINE_KEY_PREFIX = "engine:status:";
+
+    public EngineStatusService(RedisTemplate<String, String> redisTemplate, ObjectMapper objectMapper) {
+        this.redisTemplate = redisTemplate;
+        this.objectMapper = objectMapper;
+    }
+
+
+
+    /**
+     * 获取所有在线引擎的负载信息
+     */
+
+    public boolean isEngineOnline() {
+        Set<String> keys = redisTemplate.keys(ENGINE_KEY_PREFIX + "*");
+        return keys != null && !keys.isEmpty();
+    }
+    public List<Map<String, Object>> getOnlineEngines() {
+        Set<String> keys = redisTemplate.keys(ENGINE_KEY_PREFIX + "*");
+        List<Map<String, Object>> engines = new ArrayList<>();
+        if (keys != null) {
+            for (String key : keys) {
+                String json = redisTemplate.opsForValue().get(key);
+                if (json != null) {
+                    try {
+                        Map<String, Object> data = objectMapper.readValue(json, Map.class);
+                        engines.add(data);
+                    } catch (Exception e) { }
+                }
+            }
+        }
+        return engines;
+    }
+
+    /**
+     * 判断是否有引擎空闲可用
+     */
+    public boolean hasAvailableEngine() {
+        List<Map<String, Object>> engines = getOnlineEngines();
+        if (engines.isEmpty()) return false;
+        long now = System.currentTimeMillis() / 1000;
+        for (Map<String, Object> engine : engines) {
+            // 检查心跳时间戳，超过30秒视为陈旧，跳过
+            Object tsObj = engine.get("timestamp");
+            long ts = tsObj != null ? ((Number) tsObj).longValue() : 0;
+            if (now - ts > 30) {
+                continue;
+            }
+            double cpu = ((Number) engine.getOrDefault("cpuPercent", 100)).doubleValue();
+            double mem = ((Number) engine.getOrDefault("memoryPercent", 100)).doubleValue();
+            int active = ((Number) engine.getOrDefault("activeTasks", 999)).intValue();
+            int maxWorkers = ((Number) engine.getOrDefault("maxWorkers", 5)).intValue();
+            // 调整阈值：CPU<90%、内存<98%、活跃任务数 <= 最大任务数
+            if (cpu < 90 && mem < 98 && active <= maxWorkers) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

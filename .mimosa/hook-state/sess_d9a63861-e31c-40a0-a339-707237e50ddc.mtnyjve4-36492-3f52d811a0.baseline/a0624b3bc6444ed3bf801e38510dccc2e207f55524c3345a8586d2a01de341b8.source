@@ -1,0 +1,163 @@
+"""
+Sentinel-X XSS 检测引擎
+支持：反射型、DOM型、存储型（基础）
+编码绕过：HTML实体、URL编码、Unicode
+多上下文逃逸
+"""
+
+import asyncio
+import re
+import urllib.parse
+from typing import Dict, Any, Optional, List
+
+import aiohttp
+
+from core.vuln_engine.base_engine import BaseVulnEngine
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+class XSSEngine(BaseVulnEngine):
+    """XSS检测引擎"""
+
+    def __init__(self):
+        super().__init__()
+        self.vuln_name = "XSS"
+        self.level = "中危"
+
+        # 基本 payload
+        self.basic_payloads = [
+            "<script>alert(1)</script>",
+            "<img src=x onerror=alert(1)>",
+            "\"><script>alert(1)</script>",
+            "';alert(1);//",
+            "<svg onload=alert(1)>",
+            "<body onload=alert(1)>",
+            "<iframe src=javascript:alert(1)>",
+        ]
+
+        # 编码绕过 payload
+        self.encoded_payloads = [
+            "%3Cscript%3Ealert(1)%3C/script%3E",
+            "%22%3E%3Cscript%3Ealert(1)%3C/script%3E",
+            "&lt;script&gt;alert(1)&lt;/script&gt;",
+            "&#60;script&#62;alert(1)&#60;/script&#62;",
+            "\\u003cscript\\u003ealert(1)\\u003c/script\\u003e",
+            "%253Cscript%253Ealert(1)%253C/script%253E",
+        ]
+
+        # DOM型危险sink
+        self.dom_sinks = [
+            "innerHTML", "outerHTML", "document.write", "eval",
+            "location.href", "location.hash", "document.URL",
+            "setTimeout", "setInterval", "jQuery.html",
+        ]
+
+    async def scan(self, target: str, options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        options = options or {}
+        timeout = options.get("timeout", 10)
+        verify_ssl = options.get("verify_ssl", False)
+        follow_redirects = options.get("follow_redirects", True)
+        user_agent = options.get("user_agent", "Mozilla/5.0")
+
+        params = self._extract_params(target)
+        if not params:
+            return self.build_result(target, None, 0, detail="未发现可测试参数")
+
+        headers = {"User-Agent": user_agent, "Accept": "text/html,*/*"}
+        timeout_obj = aiohttp.ClientTimeout(total=timeout)
+        connector = aiohttp.TCPConnector(ssl=verify_ssl)
+
+        async with aiohttp.ClientSession(timeout=timeout_obj, connector=connector, headers=headers) as session:
+            for param, value in params.items():
+                # 1. 基本反射型检测
+                result = await self._test_reflected(session, target, param, self.basic_payloads, follow_redirects)
+                if result:
+                    return result
+
+                # 2. 编码绕过检测
+                result = await self._test_reflected(session, target, param, self.encoded_payloads, follow_redirects)
+                if result:
+                    return result
+
+                # 3. DOM型检测
+                result = await self._test_dom(session, target, param, follow_redirects)
+                if result:
+                    return result
+
+        return self.build_result(target, None, 0, detail="未发现XSS")
+
+    async def _test_reflected(self, session, target, param, payloads, follow_redirects):
+        """反射型XSS检测"""
+        for payload in payloads:
+            test_url = self._replace_param(target, param, payload)
+            resp_text, _ = await self._fetch(session, test_url, follow_redirects)
+            if resp_text and self._is_payload_reflected(resp_text, payload):
+                snippet = self._extract_snippet(resp_text, payload)
+                evidence = {
+                    "param": param,
+                    "payload": payload,
+                    "response_snippet": snippet,
+                    "type": "reflected",
+                }
+                return self.build_result(target, evidence, 0.9, detail="反射型XSS")
+        return None
+
+    async def _test_dom(self, session, target, param, follow_redirects):
+        """DOM型XSS检测（启发式）"""
+        test_value = "xssdomtest"
+        test_url = self._replace_param(target, param, test_value)
+        resp_text, _ = await self._fetch(session, test_url, follow_redirects)
+        if resp_text:
+            for sink in self.dom_sinks:
+                if sink in resp_text and test_value in resp_text:
+                    evidence = {
+                        "param": param,
+                        "sink": sink,
+                        "test_value": test_value,
+                        "response_snippet": resp_text[:500],
+                        "type": "dom",
+                    }
+                    return self.build_result(target, evidence, 0.75, detail="疑似DOM型XSS")
+        return None
+
+    async def _fetch(self, session, url, follow_redirects):
+        try:
+            async with session.get(url, allow_redirects=follow_redirects) as resp:
+                return await resp.text(errors='ignore'), resp.status
+        except Exception:
+            return None, 0
+
+    def _extract_params(self, url):
+        parsed = urllib.parse.urlparse(url)
+        params = urllib.parse.parse_qs(parsed.query)
+        return {k: v[0] if isinstance(v, list) else v for k, v in params.items()}
+
+    def _replace_param(self, url, param, value):
+        parsed = urllib.parse.urlparse(url)
+        params = urllib.parse.parse_qs(parsed.query)
+        params[param] = [value]
+        new_query = urllib.parse.urlencode(params, doseq=True)
+        return urllib.parse.urlunparse(parsed._replace(query=new_query))
+
+    def _is_payload_reflected(self, text, payload):
+        if not text:
+            return False
+        if payload in text:
+            return True
+        # HTML实体解码后判断
+        html_unescaped = payload.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&#39;", "'")
+        if html_unescaped in text:
+            return True
+        return False
+
+    def _extract_snippet(self, text, payload):
+        index = text.find(payload)
+        if index == -1:
+            index = text.lower().find(payload.lower())
+        if index == -1:
+            return ""
+        start = max(0, index - 80)
+        end = min(len(text), index + len(payload) + 80)
+        return text[start:end]

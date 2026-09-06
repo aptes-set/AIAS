@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "mimosa-hook-status/v1",
+  "recordedAt": "2026-09-05T14:31:01.669Z",
+  "sessionId": "sess_05010b52-be95-43ed-b698-7d5795ae112b",
+  "event": "PostToolUse",
+  "toolName": "Write",
+  "file": "D:\\sentinel\\projects\\sentinel-x\\src\\test\\java\\com\\sentinel\\sentinel_x\\config\\JacksonConfigTest.java",
+  "outcome": "inconclusive",
+  "coverage": "partial",
+  "findingCount": 0,
+  "durationMs": 8,
+  "hostState": "hook_complete",
+  "reportHint": ".mimosa/reports/"
+}

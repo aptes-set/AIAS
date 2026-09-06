@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20260905T121330120Z-33136-54b096166758",
+  "runStatus": "inconclusive",
+  "errors": [
+    "baseline-read:frontend/entrypoint.sh: baseline_snapshot_unreadable: file is missing from task baseline"
+  ],
+  "target": ".",
+  "revision": null,
+  "diffHash": "d9df45bfec2894a679930deb5c662c78830bd7b42ec55551a391bc2660b85dd3",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-09-05T12:13:30.120Z",
+  "timing": {
+    "startedAt": "2026-09-05T12:13:28.663Z",
+    "completedAt": "2026-09-05T12:13:30.120Z",
+    "durationMs": 1457
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 12,
+    "bySeverity": {
+      "medium": 11,
+      "high": 1
+    },
+    "byStatus": {
+      "candidate": 11,
+      "blocked": 1
+    }
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "baseline_snapshot_unreadable": 1,
+      "project_check_failed": 1
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_05010b52-be95-43ed-b698-7d5795ae112b-20260905T121330120Z-33136-54b096166758.json"
+}

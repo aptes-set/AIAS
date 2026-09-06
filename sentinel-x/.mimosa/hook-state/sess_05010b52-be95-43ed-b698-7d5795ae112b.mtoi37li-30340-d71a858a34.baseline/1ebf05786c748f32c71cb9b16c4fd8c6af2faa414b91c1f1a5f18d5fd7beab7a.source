@@ -1,0 +1,54 @@
+package com.sentinel.sentinel_x.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.sentinel.sentinel_x.entity.VulnEvidence;
+import com.sentinel.sentinel_x.mapper.VulnEvidenceMapper;
+import com.sentinel.sentinel_x.service.VulnEvidenceService;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Service
+public class VulnEvidenceServiceImpl implements VulnEvidenceService {
+
+    private final VulnEvidenceMapper vulnEvidenceMapper;
+
+    public VulnEvidenceServiceImpl(VulnEvidenceMapper vulnEvidenceMapper) {
+        this.vulnEvidenceMapper = vulnEvidenceMapper;
+    }
+
+    @Override
+    public List<VulnEvidence> getEvidenceByVulnId(Long vulnId) {
+        QueryWrapper<VulnEvidence> wrapper = new QueryWrapper<>();
+        wrapper.eq("vuln_id", vulnId).orderByAsc("create_time");
+        return vulnEvidenceMapper.selectList(wrapper);
+    }
+
+    @Override
+    public List<VulnEvidence> getJsAnalysisEvidence(Long vulnId) {
+        QueryWrapper<VulnEvidence> wrapper = new QueryWrapper<>();
+        wrapper.eq("vuln_id", vulnId)
+                .eq("evidence_type", "JS_ANALYSIS")
+                .orderByAsc("create_time");
+        return vulnEvidenceMapper.selectList(wrapper);
+    }
+
+    @Override
+    public void saveEvidence(Long vulnId, String type, String content) {
+        if (content == null || content.isBlank()) return;
+        VulnEvidence evidence = new VulnEvidence();
+        evidence.setVulnId(vulnId);
+        evidence.setEvidenceType(type);
+        evidence.setContent(content);
+        evidence.setCreateTime(LocalDateTime.now());
+        vulnEvidenceMapper.insert(evidence);
+    }
+
+    @Override
+    public int deleteByVulnId(Long vulnId) {
+        QueryWrapper<VulnEvidence> wrapper = new QueryWrapper<>();
+        wrapper.eq("vuln_id", vulnId);
+        return vulnEvidenceMapper.delete(wrapper);
+    }
+}

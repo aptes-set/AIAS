@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "mimosa-hook-status/v1",
+  "recordedAt": "2026-09-05T08:02:46.148Z",
+  "sessionId": "sess_e5db1a5c-2311-4248-8b69-f043474674a9",
+  "event": "PostToolUse",
+  "toolName": "Write",
+  "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/service/ReportTemplateServiceImpl.java",
+  "outcome": "clear",
+  "coverage": "complete",
+  "findingCount": 0,
+  "durationMs": 12,
+  "hostState": "hook_complete",
+  "reportHint": ".mimosa/reports/"
+}

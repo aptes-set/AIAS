@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "mimosa-hook-status/v1",
+  "recordedAt": "2026-09-04T15:40:57.332Z",
+  "sessionId": "sess_26aa4bd5-c8ce-4bc3-bce9-fd6808d6fcd2",
+  "event": "PostToolUse",
+  "toolName": "Edit",
+  "file": "sentinel-x-engine/plugins/dir_scan_plugin.py",
+  "outcome": "clear",
+  "coverage": "complete",
+  "findingCount": 0,
+  "durationMs": 12,
+  "hostState": "hook_complete",
+  "reportHint": ".mimosa/reports/"
+}

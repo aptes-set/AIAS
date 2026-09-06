@@ -1,0 +1,73 @@
+# Sentinel-X 告警规则
+# 需要引擎心跳指标：引擎心跳写入 Redis，后端 EngineStatusService 聚合为
+# sentinel_engine_up（1=在线 0=离线）与 sentinel_engine_active_tasks 指标时，
+# 可在 backend 侧通过 MeterRegistry 自行注册（预留口径，指标缺失时以下
+# alert 不会触发，不会产生误报）。
+groups:
+  - name: sentinel-availability
+    rules:
+      # 服务 down：任意抓取目标失联超过 1 分钟
+      - alert: SentinelTargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Sentinel-X 服务失联: {{ $labels.job }} / {{ $labels.instance }}"
+          description: "目标 {{ $labels.instance }} 已连续 1 分钟无法抓取，请检查容器状态。"
+
+      # 后端进程异常
+      - alert: SentinelBackendHighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+              / sum(rate(http_server_requests_seconds_count[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "后端 5xx 错误率超过 5%（持续 5 分钟）"
+          description: "当前错误率 {{ $value | humanizePercentage }}，请检查 backend 日志。"
+
+  - name: sentinel-engine
+    rules:
+      # 引擎离线：心跳指标为 0 持续 2 分钟（EngineStatusService 上报）
+      - alert: SentinelEngineOffline
+        expr: sentinel_engine_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "扫描引擎离线超过 2 分钟"
+          description: "引擎心跳停止，任务将无法执行。请检查 sentinel-engine 容器与 RabbitMQ 连接。"
+
+      # 引擎全部离线
+      - alert: SentinelAllEnginesOffline
+        expr: sum(sentinel_engine_up) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "所有扫描引擎均离线"
+          description: "平台当前没有任何在线引擎，新任务将堆积。"
+
+  - name: sentinel-queue
+    rules:
+      # 队列积压：scan_task_queue 消息堆积超过 100 条持续 5 分钟
+      # （需启用 RabbitMQ exporter，指标名为 rabbitmq_queue_messages）
+      - alert: SentinelTaskQueueBacklog
+        expr: rabbitmq_queue_messages{queue="scan_task_queue"} > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "扫描任务队列积压（>100 条，持续 5 分钟）"
+          description: "当前积压 {{ $value }} 条任务，请检查引擎消费能力或增加 MAX_WORKERS。"
+
+      # Redis 内存告警（需 redis-exporter）
+      - alert: SentinelRedisMemoryHigh
+        expr: redis_memory_used_bytes / redis_total_system_memory_bytes > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis 内存使用超过 80%"
+          description: "当前使用率 {{ $value | humanizePercentage }}。"

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20260905T134211910Z-15780-9e60f6c9b768",
+  "runStatus": "inconclusive",
+  "errors": [
+    "candidate-select:sentinel-x/src/main/java/com/sentinel/sentinel_x/service/VulnEvidenceServiceImpl.java: candidate_limit_exceeded: 8 changed reviewable file(s) were not scanned because the limit is 20",
+    "baseline-read:sentinel-x-frontend/vitest.config.js: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x-frontend/tests/asset-management.test.js: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x-engine/test_xss_false_positive.py: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/AssetControllerTest.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/ScanTaskControllerTest.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/VulnerabilityControllerTest.java: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:sentinel-x/src/main/java/com/sentinel/sentinel_x/utils/JsAnalysisParser.java: baseline_snapshot_unreadable: file is missing from task baseline"
+  ],
+  "target": ".",
+  "revision": null,
+  "diffHash": "39292c796c1e6a8f1a1bf51bade5278ba41f5aa205825bd7a7bbcfe2ae0679e3",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-09-05T13:42:11.910Z",
+  "timing": {
+    "startedAt": "2026-09-05T13:42:09.795Z",
+    "completedAt": "2026-09-05T13:42:11.910Z",
+    "durationMs": 2115
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 3,
+    "bySeverity": {
+      "low": 3
+    },
+    "byStatus": {
+      "candidate": 3
+    }
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "candidate_limit_exceeded": 1,
+      "baseline_snapshot_unreadable": 7,
+      "project_check_failed": 8
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_05010b52-be95-43ed-b698-7d5795ae112b-20260905T134211910Z-15780-9e60f6c9b768.json"
+}

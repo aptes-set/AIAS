@@ -1,0 +1,39 @@
+"""Sentinel-X AI 中台服务入口。
+
+模块一（基础框架）：FastAPI 应用工厂 + 路由注册。
+后续模块（知识库检索 / JS 业务逻辑分析 / RAG 问答）以独立 router 挂载，互不耦合。
+"""
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="Sentinel-X AI Platform",
+        version="1.0.0",
+        description="Sentinel-X V3.0 AI 智能分析中台（知识库检索 / 业务逻辑漏洞分析 / RAG 问答）",
+    )
+
+    # CORS：供前端直连调试使用；生产建议统一走后端代理（/api/ai/**），不暴露本服务
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    _register_routers(app)
+    return app
+
+
+def _register_routers(app: FastAPI) -> None:
+    # 延迟导入，避免模块级循环依赖；后续模块在此追加 search / analyze 路由
+    from app.routers import chat, health
+
+    app.include_router(health.router)
+    app.include_router(chat.router)
+
+
+app = create_app()

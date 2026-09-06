@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "mimosa-hook-status/v1",
+  "recordedAt": "2026-09-05T20:26:21.576Z",
+  "sessionId": "sess_49c152f5-b3aa-47fb-8722-5acdff8da8da",
+  "event": "PostToolUse",
+  "toolName": "Edit",
+  "file": "D:\\sentinel\\projects\\README.md",
+  "outcome": "clear",
+  "coverage": "complete",
+  "findingCount": 0,
+  "durationMs": 5,
+  "hostState": "hook_complete",
+  "reportHint": ".mimosa/reports/"
+}

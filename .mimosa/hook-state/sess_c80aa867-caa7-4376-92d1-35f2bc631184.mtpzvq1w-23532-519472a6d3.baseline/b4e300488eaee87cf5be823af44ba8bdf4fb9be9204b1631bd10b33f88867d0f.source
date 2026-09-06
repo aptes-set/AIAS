@@ -1,0 +1,72 @@
+import asyncio
+import re
+import aiohttp
+from core.base_plugin import BasePlugin
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+class ApiRoutePlugin(BasePlugin):
+    plugin_name = "api_route"
+    plugin_type = "web"
+    plugin_version = "1.0.0"
+    plugin_description = "接口路由探测：从JS文件和页面中提取API接口路径"
+
+    API_PATTERNS = [
+        r'["\'](/api/[a-zA-Z0-9/_-]+)["\']',
+        r'["\'](/v[0-9]+/[a-zA-Z0-9/_-]+)["\']',
+        r'["\'](/rest/[a-zA-Z0-9/_-]+)["\']',
+        r'["\'](/admin/[a-zA-Z0-9/_-]+)["\']',
+        r'["\'](/internal/[a-zA-Z0-9/_-]+)["\']',
+    ]
+
+    async def run(self, target, options=None):
+        options = options or {}
+        timeout = options.get("timeout", 10)
+        max_concurrency = options.get("max_concurrency", 50)
+        return await self._scan_async(target, timeout, max_concurrency)
+
+    async def _scan_async(self, target, timeout, max_concurrency):
+        target = target if target.startswith(("http://", "https://")) else f"http://{target}"
+        headers = {"User-Agent": "Mozilla/5.0"}
+        routes = set()
+
+        client_timeout = aiohttp.ClientTimeout(total=timeout)
+
+        try:
+            async with aiohttp.ClientSession(headers=headers, timeout=client_timeout) as session:
+                async with session.get(target) as resp:
+                    page_text = await resp.text(errors='ignore')
+                    for pattern in self.API_PATTERNS:
+                        matches = re.findall(pattern, page_text, re.IGNORECASE)
+                        routes.update(matches)
+
+                    js_files = re.findall(r'<script[^>]+src=["\']([^"\']+\.js)["\']', page_text, re.IGNORECASE)
+                    js_files += re.findall(r'<script[^>]+src=["\']([^"\']+\.mjs)["\']', page_text, re.IGNORECASE)
+
+                    sem = asyncio.Semaphore(max_concurrency)
+                    async def fetch_js(js_path):
+                        async with sem:
+                            js_url = js_path if js_path.startswith("http") else target.rstrip("/") + "/" + js_path.lstrip("/")
+                            try:
+                                async with session.get(js_url) as js_resp:
+                                    js_text = await js_resp.text(errors='ignore')
+                                    for pattern in self.API_PATTERNS:
+                                        matches = re.findall(pattern, js_text, re.IGNORECASE)
+                                        routes.update(matches)
+                            except Exception:
+                                pass
+
+                    await asyncio.gather(*[fetch_js(js) for js in js_files[:20]])
+
+        except Exception as e:
+            logger.error(f"接口路由探测失败: {e}")
+
+        route_list = sorted(list(routes))
+        return {
+            "target": target,
+            "found_routes": route_list,
+            "total_found": len(route_list),
+            "detail": f"发现 {len(route_list)} 个API接口"
+        }

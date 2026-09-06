@@ -1,0 +1,62 @@
+import asyncio
+import aiohttp
+from core.base_plugin import BasePlugin
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+class CookieAuditPlugin(BasePlugin):
+    plugin_name = "cookie_audit"
+    plugin_type = "web"
+    plugin_version = "1.0.0"
+    plugin_description = "Cookie安全审计：检测Cookie是否设置Secure/HttpOnly/SameSite"
+
+    def run(self, target, options=None):
+        options = options or {}
+        timeout = options.get("timeout", 10)
+        return asyncio.run(self._scan_async(target, timeout))
+
+    async def _scan_async(self, target, timeout):
+        target = target if target.startswith(("http://", "https://")) else f"http://{target}"
+        issues = []
+
+        # 关键修复：添加总超时
+        client_timeout = aiohttp.ClientTimeout(total=timeout)
+        try:
+            async with aiohttp.ClientSession(timeout=client_timeout) as session:
+                async with session.get(target) as resp:
+                    for cookie_name, cookie in resp.cookies.items():
+                        cookie_info = {
+                            "name": cookie_name,
+                            "value_preview": cookie.value[:20] if cookie.value else "",
+                            "secure": "secure" in str(cookie).lower(),
+                            "httponly": "httponly" in str(cookie).lower(),
+                            "samesite": self._extract_samesite(str(cookie)),
+                        }
+                        if not cookie_info["secure"]:
+                            issues.append({"cookie": cookie_name, "issue": "未设置 Secure 标志", "risk": "可能被明文传输窃取"})
+                        if not cookie_info["httponly"]:
+                            issues.append({"cookie": cookie_name, "issue": "未设置 HttpOnly 标志", "risk": "可能被XSS读取"})
+                        if not cookie_info["samesite"]:
+                            issues.append({"cookie": cookie_name, "issue": "未设置 SameSite 属性", "risk": "可能被CSRF攻击"})
+
+        except Exception as e:
+            logger.error(f"Cookie安全审计失败: {e}")
+
+        return {
+            "target": target,
+            "issues": issues,
+            "total_issues": len(issues),
+            "detail": f"发现 {len(issues)} 个Cookie安全问题" if issues else "Cookie安全配置良好"
+        }
+
+    def _extract_samesite(self, cookie_str):
+        lower = cookie_str.lower()
+        if "samesite=strict" in lower:
+            return "Strict"
+        elif "samesite=lax" in lower:
+            return "Lax"
+        elif "samesite=none" in lower:
+            return "None"
+        return None

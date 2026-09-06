@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20260905T035945795Z-20460-858dd6a07616",
+  "runId": "20260905T035945795Z-20460-858dd6a07616",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": []
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": null,
+  "diffHash": "125500e5cc4aad2ee0124471e364267c3c9e88966453044c348c565ac985d992",
+  "rulesVersion": "unavailable",
+  "sessionHash": "1ac0c4ded1eb033eacf20bae9a560949abde30f37818d214c2fad7973eecd4f2",
+  "reportRef": ".mimosa/reports/task-review-sess_c050ccd4-95fd-4851-b450-9d9101fe99e9-20260905T035945795Z-20460-858dd6a07616.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "sentinel-x-engine/core/auto_scan_engine.py",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-09-05T03:59:46.153Z"
+}

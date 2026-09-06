@@ -1,0 +1,736 @@
+{
+  "schema_version": "mimosa-task-review/v2",
+  "run_id": "20260905T193915318Z-40988-9c7f0fdc9dbe",
+  "run_status": "inconclusive",
+  "errors": [
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAssessAuthzRequest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiSummarizeScanRequest.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/config/AiRateLimitInterceptor.java",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "ai-platform/tests/test_retrieval_quality.py",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    },
+    {
+      "stage": "baseline-read",
+      "target": "ai-platform/scripts/mock_openai_server.py",
+      "reason": "baseline_snapshot_unreadable: file is missing from task baseline"
+    }
+  ],
+  "coverage": {
+    "schema_version": "mimosa-hook-coverage/v1",
+    "status": "partial",
+    "scope": "hook_observed_diff",
+    "baseline": {
+      "complete": true,
+      "captured_files": 290,
+      "candidate_limit": 5000,
+      "truncated": false,
+      "enumeration_error_count": 0,
+      "snapshot_error_count": 0,
+      "compensated_target_count": 15
+    },
+    "change_tracking": {
+      "touched_observed": 11,
+      "touched_retained": 11,
+      "truncated": false,
+      "bash_mutation": true,
+      "bash_discovered": 20,
+      "bash_discovery_limit": 80,
+      "bash_discovery_truncated": false
+    },
+    "candidates": {
+      "eligible_files": 20,
+      "selected_files": 20,
+      "limit": 20,
+      "truncated": false
+    },
+    "scanning": {
+      "required_files": 19,
+      "scanned_files": 19,
+      "skipped_files": 0,
+      "failed_files": 0,
+      "project_checks_required": 1,
+      "project_checks_completed": 1
+    },
+    "notification": {
+      "eligible_findings": 2,
+      "detailed_findings": 0,
+      "detail_limit": 3,
+      "truncated": true
+    },
+    "reason_counts": {
+      "baseline_snapshot_unreadable": 5,
+      "project_check_failed": 5
+    },
+    "reasons": [
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAssessAuthzRequest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiSummarizeScanRequest.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/config/AiRateLimitInterceptor.java",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "ai-platform/tests/test_retrieval_quality.py",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "baseline_snapshot_unreadable",
+        "stage": "baseline-read",
+        "target": "ai-platform/scripts/mock_openai_server.py",
+        "detail": "file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAssessAuthzRequest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiSummarizeScanRequest.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "sentinel-x/src/main/java/com/sentinel/sentinel_x/config/AiRateLimitInterceptor.java",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "ai-platform/tests/test_retrieval_quality.py",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline-read",
+        "target": "ai-platform/scripts/mock_openai_server.py",
+        "detail": "baseline_snapshot_unreadable: file is missing from task baseline",
+        "affects_completion": true
+      }
+    ],
+    "reasons_truncated": false
+  },
+  "generated_at": "2026-09-05T19:39:15.318Z",
+  "session_id": "sess_49c152f5-b3aa-47fb-8722-5acdff8da8da",
+  "target": ".",
+  "revision": null,
+  "rules_version": "unavailable",
+  "diff_hash": "657b8f4facd453197288040a0b0334ae4110ea08fcf61a9fb67eb6190670efaf",
+  "diff": {
+    "algorithm": "sha256",
+    "changed_file_count": 20,
+    "changed_files": [
+      {
+        "file": "ai-platform/app/config.py",
+        "ranges": [
+          {
+            "start": 31,
+            "end": 39
+          },
+          {
+            "start": 65,
+            "end": 68
+          }
+        ],
+        "before_hash": "654c07fd7f59b73ed9ec5b517349d2305a709d6ff4d5e561f575cc8fa9b8945a",
+        "after_hash": "247ae635621df0af7b7bcdb5069831f0ea723b6fd09a85048f9735ce25f74347"
+      },
+      {
+        "file": "ai-platform/app/kb/retriever.py",
+        "ranges": [
+          {
+            "start": 97,
+            "end": 152
+          },
+          {
+            "start": 201,
+            "end": 209
+          }
+        ],
+        "before_hash": "a9e6eec5bc3c6c70d3b7b8b279d04919bcdfb141fa73b57566da54bbb2565af1",
+        "after_hash": "4ff371c946aa409c3bce24dcef63ce3e4ddee372480f0826c8fd05a06a6fc986"
+      },
+      {
+        "file": "ai-platform/app/llm.py",
+        "ranges": [
+          {
+            "start": 15,
+            "end": 15
+          },
+          {
+            "start": 78,
+            "end": 78
+          },
+          {
+            "start": 95,
+            "end": 95
+          },
+          {
+            "start": 102,
+            "end": 102
+          },
+          {
+            "start": 115,
+            "end": 115
+          },
+          {
+            "start": 134,
+            "end": 134
+          },
+          {
+            "start": 142,
+            "end": 142
+          }
+        ],
+        "before_hash": "f573357da12407ca469cfde3798dd7fc6ee1f85aee1288d3641821f838e03930",
+        "after_hash": "533eb60c6ec9994b4786aedca428fce4f1074097c0f40127a36044930213bcd3"
+      },
+      {
+        "file": "ai-platform/app/main.py",
+        "ranges": [
+          {
+            "start": 43,
+            "end": 43
+          },
+          {
+            "start": 47,
+            "end": 52
+          }
+        ],
+        "before_hash": "5b30bf44bd88b441ca4c67b284efec4fdc776ced65b665342a9ac09389e45a20",
+        "after_hash": "d45125f4c96b6ddf4b25eb53223bec64fcadeaed455577dcc54ecf5a36c8afe9"
+      },
+      {
+        "file": "ai-platform/app/metrics.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 76
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "d991be5be0836a57fede13131b14e75eccc7566871b9b4c6277b516fa1b31148"
+      },
+      {
+        "file": "ai-platform/app/routers/analyze.py",
+        "ranges": [
+          {
+            "start": 89,
+            "end": 89
+          },
+          {
+            "start": 91,
+            "end": 91
+          }
+        ],
+        "before_hash": "21bad992aafd2a190370d640086f2d76b252ef8dff4bb551082a016532e8afd4",
+        "after_hash": "8f9b511cd28e2731f3a36d6af1a1d86b206bef86627c265f7dde340fb2fa042a"
+      },
+      {
+        "file": "ai-platform/app/rules.py",
+        "ranges": [
+          {
+            "start": 37,
+            "end": 61
+          },
+          {
+            "start": 94,
+            "end": 94
+          },
+          {
+            "start": 98,
+            "end": 98
+          },
+          {
+            "start": 108,
+            "end": 108
+          }
+        ],
+        "before_hash": "748208e73f4d73962f9b8a1cf350a033ec64627ad307006aebb32f4821a4de4d",
+        "after_hash": "5405c5adc59e21372a0ca1ce1d8f0b1d769ec681768598e36c5422f982a1dcd2"
+      },
+      {
+        "file": "ai-platform/app/services/analyzer.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 1
+          },
+          {
+            "start": 3,
+            "end": 6
+          },
+          {
+            "start": 10,
+            "end": 10
+          },
+          {
+            "start": 18,
+            "end": 19
+          },
+          {
+            "start": 22,
+            "end": 22
+          },
+          {
+            "start": 85,
+            "end": 85
+          },
+          {
+            "start": 87,
+            "end": 88
+          },
+          {
+            "start": 93,
+            "end": 93
+          },
+          {
+            "start": 108,
+            "end": 110
+          },
+          {
+            "start": 118,
+            "end": 118
+          },
+          {
+            "start": 126,
+            "end": 138
+          }
+        ],
+        "before_hash": "42df975cee7f5cb5f7a5d495e32d600d4cee2611e320cdac0091ada0730f0f9e",
+        "after_hash": "3a6909c729c8a53820b498ca4bd6cb6852db4cd96625bf7e40705b61d13e9120"
+      },
+      {
+        "file": "ai-platform/app/services/js_ast.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 212
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "6b0e1a3190c550733d68b751bbfd6f8478c6f28c9c57bc72ba04ecceeaaa5008"
+      },
+      {
+        "file": "ai-platform/app/services/vuln_analysis.py",
+        "ranges": [
+          {
+            "start": 24,
+            "end": 24
+          },
+          {
+            "start": 26,
+            "end": 30
+          },
+          {
+            "start": 33,
+            "end": 33
+          },
+          {
+            "start": 87,
+            "end": 89
+          },
+          {
+            "start": 94,
+            "end": 107
+          },
+          {
+            "start": 109,
+            "end": 109
+          },
+          {
+            "start": 116,
+            "end": 120
+          },
+          {
+            "start": 123,
+            "end": 123
+          },
+          {
+            "start": 125,
+            "end": 125
+          },
+          {
+            "start": 143,
+            "end": 143
+          },
+          {
+            "start": 175,
+            "end": 175
+          },
+          {
+            "start": 183,
+            "end": 183
+          },
+          {
+            "start": 186,
+            "end": 189
+          }
+        ],
+        "before_hash": "8ef87eee8e205c6dd67ee90125da84ab1841ce201312c3a79c692a6d6d2160e7",
+        "after_hash": "71067b650ea1b6b1b5d960d36a97050ddb4b8e96c5e811a8f01e7de74f654af8"
+      },
+      {
+        "file": "ai-platform/requirements.txt",
+        "ranges": [
+          {
+            "start": 11,
+            "end": 14
+          }
+        ],
+        "before_hash": "e1cded55855e224652d81a8109d3fdf8a7f569caeefa3c2ac6ed02736072c15f",
+        "after_hash": "c763ee2a9a47457835e69436982c9803612f2c1b016120087c242081b8ad1508"
+      },
+      {
+        "file": "ai-platform/scripts/mock_openai_server.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 135
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "ccc93dc4576ad213494fe7cca9183e6227703a385ffd24cddcd82080d61a788a"
+      },
+      {
+        "file": "ai-platform/scripts/perf_test.py",
+        "ranges": [
+          {
+            "start": 26,
+            "end": 29
+          },
+          {
+            "start": 101,
+            "end": 101
+          },
+          {
+            "start": 106,
+            "end": 108
+          },
+          {
+            "start": 130,
+            "end": 130
+          }
+        ],
+        "before_hash": "556404ac778a59a882e396888ebcede85ca7a86cf8097d5eac683f34cb0cf673",
+        "after_hash": "f6ef67c8ead4f4d963cb559a4e74e3a332024d4666adcd08a312bf1af87d42a4"
+      },
+      {
+        "file": "ai-platform/tests/test_retrieval_quality.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 116
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "7a01447ba1a8f54dc43ab7be8bf5f583349b563873f007df1519787b72f193d7"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/config/AiRateLimitInterceptor.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 64
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "1c840a0fcb59bea93e744e57a6ec531b529ffa81148eb08851c1da79459ccc7a"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/config/WebMvcConfig.java",
+        "ranges": [
+          {
+            "start": 9,
+            "end": 11
+          },
+          {
+            "start": 18,
+            "end": 18
+          },
+          {
+            "start": 24,
+            "end": 25
+          }
+        ],
+        "before_hash": "62c8967fe883e1e6c50baa3c09ca83c2de63dcb1e769c67194dc1a09b0d233db",
+        "after_hash": "f7c4116ba319d1afd38947944688eac4cfbde2c66d2d0b028a5b980c4c08099b"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/controller/AiProxyController.java",
+        "ranges": [
+          {
+            "start": 13,
+            "end": 13
+          },
+          {
+            "start": 18,
+            "end": 19
+          },
+          {
+            "start": 22,
+            "end": 23
+          },
+          {
+            "start": 39,
+            "end": 39
+          },
+          {
+            "start": 63,
+            "end": 64
+          },
+          {
+            "start": 70,
+            "end": 72
+          },
+          {
+            "start": 78,
+            "end": 79
+          },
+          {
+            "start": 196,
+            "end": 196
+          },
+          {
+            "start": 198,
+            "end": 208
+          },
+          {
+            "start": 318,
+            "end": 446
+          }
+        ],
+        "before_hash": "5a76249393d1c592fcd59fd8b438c0ed7d95d5e20227329299d3bf48c5a594ee",
+        "after_hash": "590c8f2f1ed6ed65c18cba3671d4506025bf3950576b72e1bb265947d95dba11"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiAssessAuthzRequest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 104
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "6e7a72db661ff172adf805927f0de7bb4bb02a1d2b65d92a449ad11c365b2c8c"
+      },
+      {
+        "file": "sentinel-x/src/main/java/com/sentinel/sentinel_x/dto/AiSummarizeScanRequest.java",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 76
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "dcd7653e13765ed7561af85ada3a72e22b7962b70c0d5308ba2add0487274ef2"
+      },
+      {
+        "file": "sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/AiProxyControllerTest.java",
+        "ranges": [
+          {
+            "start": 48,
+            "end": 49
+          },
+          {
+            "start": 59,
+            "end": 60
+          },
+          {
+            "start": 64,
+            "end": 65
+          },
+          {
+            "start": 445,
+            "end": 542
+          }
+        ],
+        "before_hash": "a522ab4f064f0b83eae532950a26294f89baeb00496f36ca93fe2bee264e9cdc",
+        "after_hash": "b27ecb3144ab8ba86d95ab34e8acb381490b597a95a14374876132fd6fb88ac5"
+      }
+    ]
+  },
+  "timing": {
+    "started_at": "2026-09-05T19:39:13.101Z",
+    "completed_at": "2026-09-05T19:39:15.318Z",
+    "duration_ms": 2217,
+    "measurement": "hook_wall_clock"
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "model_calls": 0,
+    "measurement": "known-zero"
+  },
+  "telemetry": {
+    "schemaVersion": "mimosa-gate-telemetry/v1",
+    "profile": "gate",
+    "operation": "Stop",
+    "outcome": "partial/INCONCLUSIVE",
+    "latencyMs": 2217,
+    "peakMemoryBytes": 132595712,
+    "memoryMeasurement": "max-observed-process-rss",
+    "scannedFiles": 19,
+    "cache": {
+      "hits": 0,
+      "misses": 0,
+      "measurement": "not-applicable"
+    },
+    "denyCount": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "total": 0,
+      "modelCalls": 0,
+      "measurement": "known-zero"
+    }
+  },
+  "finding_count": 2,
+  "rewake_finding_count": 0,
+  "evidence_boundary": {
+    "scan": "candidate",
+    "static_fix_verification": "observed_static_only",
+    "runtime_verification": "not_performed"
+  },
+  "finding_events": [
+    {
+      "finding_id": "mimosa-ee014f2432013892615d6175",
+      "file": "ai-platform/requirements.txt",
+      "line": 12,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T19:39:15.318Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "938312a8cff2c628cefea8f241031a17d72308f8f844e59113f03f80fc2e6e51",
+        "runtime_oracle": false
+      }
+    },
+    {
+      "finding_id": "mimosa-acdddfd5778045c8061ec40a",
+      "file": "ai-platform/requirements.txt",
+      "line": 14,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "status": "candidate",
+      "decision": "observe",
+      "at": "2026-09-05T19:39:15.318Z",
+      "evidence": {
+        "kind": "static_scan",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "source": "semgrep",
+        "evidence_hash": "b4ee3ad271e781905c84269065c6be8c6410c16e8957acb28a8b9fba133f6874",
+        "runtime_oracle": false
+      }
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "mimosa-ee014f2432013892615d6175",
+      "file": "ai-platform/requirements.txt",
+      "line": 12,
+      "end_line": 12,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 12,
+          "evidence_hash": "938312a8cff2c628cefea8f241031a17d72308f8f844e59113f03f80fc2e6e51",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    },
+    {
+      "finding_id": "mimosa-acdddfd5778045c8061ec40a",
+      "file": "ai-platform/requirements.txt",
+      "line": 14,
+      "end_line": 14,
+      "rule_id": "mimosa.supply.unpinned-python-dependency",
+      "severity": "medium",
+      "category": "manifest",
+      "kind": "semgrep",
+      "advisory": false,
+      "status": "candidate",
+      "evidence_boundary": "candidate",
+      "evidence": [
+        {
+          "kind": "static_scan",
+          "boundary": "candidate",
+          "producer": "deterministic",
+          "source": "semgrep",
+          "file": "ai-platform/requirements.txt",
+          "line": 14,
+          "evidence_hash": "b4ee3ad271e781905c84269065c6be8c6410c16e8957acb28a8b9fba133f6874",
+          "runtime_oracle": false
+        }
+      ],
+      "already_reported_to_agent": false,
+      "selected_for_rewake": false
+    }
+  ],
+  "artifacts": {
+    "immutable_report": ".mimosa/reports/task-review-sess_49c152f5-b3aa-47fb-8722-5acdff8da8da-20260905T193915318Z-40988-9c7f0fdc9dbe.json",
+    "latest_report": ".mimosa/reports/task-review-sess_49c152f5-b3aa-47fb-8722-5acdff8da8da.json",
+    "history_summary": ".mimosa/history/run-20260905T193915318Z-40988-9c7f0fdc9dbe.json"
+  }
+}

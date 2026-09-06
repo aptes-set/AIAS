@@ -1,0 +1,59 @@
+import asyncio
+import socket
+from core.base_plugin import BasePlugin
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+class AliveDetectPlugin(BasePlugin):
+    plugin_name = "alive_detect"
+    plugin_type = "asset"
+    plugin_version = "2.0.0"
+    plugin_description = "主机存活探测：TCP Connect 探测常见端口，支持自定义端口列表"
+
+    DEFAULT_PORTS = [80, 443, 22, 3389, 8080, 8443]
+
+    async def run(self, target, options=None):
+        options = options or {}
+        timeout = options.get("timeout", 3)
+        ports = options.get("ports", self.DEFAULT_PORTS)
+        max_concurrency = options.get("max_concurrency", 100)
+        return await self._scan_async(target, timeout, ports, max_concurrency)
+
+    async def _scan_async(self, target, timeout, ports, max_concurrency):
+        host = target.replace("http://", "").replace("https://", "").rstrip("/")
+        if ":" in host:
+            host, _ = host.rsplit(":", 1)
+
+        sem = asyncio.Semaphore(max_concurrency)
+        open_ports = []
+
+        async def check_port(port):
+            async with sem:
+                try:
+                    reader, writer = await asyncio.wait_for(
+                        asyncio.open_connection(host, port), timeout=timeout
+                    )
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except:
+                        pass
+                    return port, True
+                except Exception:
+                    return port, False
+
+        tasks = [asyncio.create_task(check_port(p)) for p in ports]
+        for task in asyncio.as_completed(tasks):
+            port, is_open = await task
+            if is_open:
+                open_ports.append(port)
+
+        alive = len(open_ports) > 0
+        return {
+            "target": target,
+            "alive": alive,
+            "open_ports": sorted(open_ports),
+            "detail": "主机存活" if alive else "主机不存活或端口全部关闭"
+        }
