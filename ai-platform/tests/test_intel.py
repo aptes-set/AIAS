@@ -205,7 +205,7 @@ def test_fuse_evidence_weighted_score():
     body = res.json()
     assert body["evidence_count"] == 3
     assert 0.6 <= body["fused_score"] <= 0.95
-    assert body["risk_level"] in ("high", "medium")
+    assert body["risk_level"] in ("critical", "high", "medium")  # ≥.85 为 critical（新阈值）
     assert len(body["contributions"]) == 3
     assert body["rule_score"] > 0
 
@@ -226,5 +226,5 @@ def test_fuse_evidence_llm_path(monkeypatch):
     }).json()
     assert body["fallback"] is False
     assert body["llm_score"] == pytest.approx(0.9)
-    assert body["rule_score"] == pytest.approx((0.7 * 0.9 + 0.7 * 0.7) / 1.4, abs=1e-3)  # 权重 0.7/0.7
+    assert body["rule_score"] == pytest.approx((0.7 * 0.9 + 0.75 * 0.7) / 1.45, abs=1e-3)  # 权重 0.7/0.75
     assert body["fused_score"] == pytest.approx((body["rule_score"] + 0.9) / 2, abs=1e-3)

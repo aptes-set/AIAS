@@ -1,8 +1,15 @@
+# ==============================================================
+# Sentinel-X V4.0 源码仓库 .gitignore
+# 部署资产位于独立仓库 sentinel-docker/（本仓库不追踪）
+# ==============================================================
+
 # 环境变量（真实密钥，绝对不能提交）
 .env
 .env.local
 .env.production
 .env.bak
+.env.bak-*
+.env.pre-rollback-*
 
 # 证书
 certs/
@@ -11,30 +18,61 @@ certs/
 
 # 备份
 backups/
+*.bundle
+*.sql.gz
 
-# 构建产物
-**/target/
+# Docker 部署仓库（独立 Git 仓库，物理上位于本仓库目录内）
+/sentinel-docker/
+
+# Python 缓存
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+*.pyc
+*.pyo
+
+# Node 缓存与构建产物
 **/node_modules/
 **/dist/
-**/__pycache__/
-**/venv/
-**/.venv/
-**/*.pyc
+**/.vite/
+**/coverage/
+*.tsbuildinfo
+.eslintcache
+
+# Java 构建产物
+**/target/
 **/*.class
+*.jar
+
+# Docker 运行产物
+*.tar
+
+# 日志
+logs/
+*.log
+
+# 临时文件
+tmp/
+cache/
+*.tmp
+*.bak
+
+# 历史遗留垃圾（已清理，防止复发）
+.mimosa/
+.tmp_docs/
+ai-platform.zip
+ai-platform_backup_S7/
+result.txt
+
+# 源码导出脚本产物
+result/
 
 # IDE 配置
 .idea/
 .vscode/
 *.iml
 
-# 日志
-logs/
-*.log
-
 # 系统文件
 .DS_Store
 Thumbs.db
-
-# 测试产物
-**/.pytest_cache/
-**/coverage/

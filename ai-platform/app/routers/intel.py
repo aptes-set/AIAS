@@ -1,4 +1,5 @@
-"""AI 辅助研判类接口（模块九/十/十一）：
+"""
+AI 辅助研判类接口（模块九/十/十一）：
 - /api/v1/generate-rule   检测规则辅助编写
 - /api/v1/summarize-scan  批量扫描结果归纳
 - /api/v1/assess-authz    授权 vs 匿名响应越权研判
@@ -7,9 +8,13 @@
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from app.services.assessment import assess_authz, fuse_evidence
+from app.services.assessment import _score_to_level, assess_authz, fuse_evidence
 from app.services.batch import summarize_scan
 from app.services.rule_gen import generate_rule
+
+from app.services.evidence_adapter import (
+    evidence_adapter
+)
 
 router = APIRouter()
 
@@ -33,7 +38,12 @@ class GenerateRuleResponse(BaseModel):
 
 @router.post("/api/v1/generate-rule", response_model=GenerateRuleResponse)
 async def generate_rule_endpoint(req: GenerateRuleRequest) -> GenerateRuleResponse:
-    result = await generate_rule(vuln_description=req.vuln_description, target_type=req.target_type)
+    result = await generate_rule(
+        vuln_type="unknown",
+        description=req.vuln_description,
+        evidence=None,
+        context={"target_type": req.target_type},
+    )
     return GenerateRuleResponse(**result)
 
 
@@ -103,12 +113,11 @@ class AssessAuthzResponse(BaseModel):
 @router.post("/api/v1/assess-authz", response_model=AssessAuthzResponse)
 async def assess_authz_endpoint(req: AssessAuthzRequest) -> AssessAuthzResponse:
     result = await assess_authz(
-        url=req.url,
-        method=req.method,
-        authz_response=req.authz_response,
-        anon_response=req.anon_response,
+        authorized_response=req.authz_response,
+        anonymous_response=req.anon_response,
+        context={"url": req.url, "method": req.method},
     )
-    return AssessAuthzResponse(**result)
+    return AssessAuthzResponse(url=req.url, method=req.method, **result)
 
 
 class EvidenceItem(BaseModel):
@@ -123,7 +132,7 @@ class FuseEvidenceRequest(BaseModel):
 
 class FuseEvidenceResponse(BaseModel):
     fused_score: float
-    risk_level: str              # high | medium | low | info
+    risk_level: str              # critical | high | medium | low | info
     reasoning: str
     rule_score: float
     llm_score: float | None = None
@@ -137,4 +146,78 @@ class FuseEvidenceResponse(BaseModel):
 @router.post("/api/v1/fuse-evidence", response_model=FuseEvidenceResponse)
 async def fuse_evidence_endpoint(req: FuseEvidenceRequest) -> FuseEvidenceResponse:
     result = await fuse_evidence([item.model_dump() for item in req.evidence_list])
-    return FuseEvidenceResponse(**result)
+    # 最终融合分与等级由路由侧计算；服务层只提供融合要素
+    llm_score = result.get("llm_score")
+    rule_score = result.get("rule_score", 0.0)
+    fused_score = (rule_score + llm_score) / 2 if llm_score is not None else rule_score
+    return FuseEvidenceResponse(
+        fused_score=fused_score,
+        risk_level=_score_to_level(fused_score),
+        **result,
+    )
+
+
+# ---------------- 新增：Sentinel-X V4 证据融合接口 ----------------
+
+class EvidenceAnalyzeRequest(BaseModel):
+    """
+    Sentinel-X V4 Engine Evidence Request
+    """
+
+    evidences: list[dict]
+
+    context: dict | None = None
+
+
+@router.post("/v2/analyze-evidence")
+async def analyze_evidence_v4(request: EvidenceAnalyzeRequest):
+    """
+    Sentinel-X V4
+
+    多源异构安全证据智能融合。
+
+    输入:
+
+    Engine V4:
+
+    [
+        {
+            "plugin":
+                "ssrf",
+
+            "confidence":
+                0.92,
+
+            "payload":
+                "...",
+
+            "response":
+                {}
+        }
+    ]
+
+    输出:
+
+    {
+        score,
+        level,
+        evidence_chain,
+        reasoning
+    }
+
+    """
+
+    # Step 1
+    # Engine Result
+    #
+    # 转换为统一Evidence模型
+    normalized = evidence_adapter.adapt_batch(request.evidences)
+
+    # Step 2
+    result = await fuse_evidence(normalized, context=request.context)
+
+    return {
+        "success": True,
+        "version": "v4",
+        "data": result
+    }

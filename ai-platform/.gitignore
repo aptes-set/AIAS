@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 工具/IDE
+.mimosa/
+.idea/
+.vscode/
+
+# 运行期数据与本地索引
+data/
+
+# 环境变量（仅保留 .env.example 模板）
+.env
+
+# 备份目录
+*_backup_S*/
+_backup/

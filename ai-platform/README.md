@@ -42,7 +42,7 @@ Sentinel-X V3.0 AI 智能分析中台：基于 FastAPI 的独立 Python 服务�
 `dataflow_capture_count`、`psychology_analysis_count`、`knowledge_contribution_count`、
 `ai_code_detection_count`。
 
-测试：`pytest`（105 例，含 `test_dev_mindset` / `test_expert_signal` / `test_dataflow` /
+测试：`pytest`（117 例，含 `test_dev_mindset` / `test_expert_signal` / `test_dataflow` /
 `test_psychology` / `test_contribution` / `test_five_dim_integration` 全链路集成）。
 
 ## 目录结构
@@ -59,11 +59,12 @@ ai-platform/
 │   ├── routers/           # health / search / analyze / chat / batch / intel
 │   ├── services/          # analyzer / crypto_audit / vuln_analysis / chat / batch / rule_gen / assessment
 │   └── kb/                # loader（front matter 解析分块）/ embeddings / vector_store / retriever
-├── knowledge/             # Markdown + YAML front matter 知识文档（12 篇，规范见 knowledge/README.md）
+├── knowledge/             # Markdown + YAML front matter 知识文档（主库 58 篇 + dev_mindset 35 篇 +
+│   │                         psychology 5 篇，共 398 分块，规范见 knowledge/README.md）
 ├── scripts/
 │   ├── import_knowledge.py  # 知识库导入（Qdrant 或本地索引 data/local_index.json）
 │   └── perf_test.py         # 并发压测（100 并发验证，asyncio + httpx）
-├── tests/                 # pytest：50 个用例（离线可重复，LLM/Redis 均可模拟）
+├── tests/                 # pytest：117 个用例（离线可重复，LLM/Redis 均可模拟）
 ├── requirements.txt       # 运行依赖
 ├── Dockerfile             # python:3.11-slim，非 root 运行，内置 /health 自检
 └── .env.example           # 环境变量模板
@@ -93,15 +94,69 @@ OPENAI_API_KEY=mock-key OPENAI_BASE_URL=http://127.0.0.1:8200/v1 uvicorn app.mai
 
 ## 检索质量基线（本地哈希嵌入 + 词法 Rerank）
 
-57 篇知识文档 / 228 分块的离线基准（`tests/test_retrieval_quality.py`，57 个基准查询）：
+98 篇知识文档 / 398 分块的离线基准（`tests/test_retrieval_quality.py`，58 个基准查询）：
 
 | 指标 | 结果 | 验收阈值 |
 | --- | --- | --- |
-| top-1 命中率 | 94.74% | ≥ 85% |
+| top-1 命中率 | 92.98% | ≥ 85% |
 | top-3 召回率 | 98.25% | ≥ 95% |
 
 切换真实 OpenAI Embeddings 后需全量重新导入（导入脚本自动按 embedding 签名隔离向量空间）。
 
+
+## 测试基线（真实运行结果）
+
+`python -m pytest tests/ -q` 实际运行结果：**117 passed**（0 failed / 0 error）。
+
+覆盖 `test_analyze_js` / `test_crypto` / `test_intel` / `test_chat_vuln` / `test_perf` /
+`test_search` / `test_retrieval_quality` / `test_dev_mindset` / `test_expert_signal` /
+`test_dataflow` / `test_psychology` / `test_contribution` / `test_five_dim_integration` /
+`test_evidence_v4` / `test_fusion_chain` / `test_health`。全部离线可重复（LLM/Redis/Qdrant 均为模拟或进程内降级）。
+
+## V3 / V4 接口契约
+
+V3 保留接口（模块一至十二）：
+
+`analyze-js`、`analyze-crypto`、`analyze-vuln`、`generate-rule`、`summarize-scan`、
+`assess-authz`、`fuse-evidence`、`summarize-batch`、`search`、`chat`。
+
+V4 新增能力：
+
+`/v2/analyze-evidence`、`/analyze-evidence`、`/analyze-vuln`（V4 深度分析契约）、
+`extract-keywords`、`analyze-dataflow`、`convert-expert-signal`、`detect-ai-code`、
+`analyze-developer-psychology`、`ingest-contribution`、`knowledge-stats`、`summarize-increment`。
+
+说明：`app/services/evidence_schema.py` 是统一 `SecurityEvidence` 基准
+（字段：evidence_id / source / evidence_type / vuln_type / title / asset / request /
+response / raw_data / confidence / fusion_score / metadata / created_at），
+`evidence_adapter` 与各引擎证据构造均以该 schema 为准。
+
+## 环境变量（.env）
+
+| 键 | 默认值 | 用途 |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | 空 | LLM 调用凭据；未配置时所有 AI 链路降级为规则引擎/知识库摘录 |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI 兼容网关地址（DeepSeek/通义等） |
+| `LLM_MODEL` | `gpt-4o-mini` | 对话/分析模型名 |
+| `LLM_TIMEOUT_SECONDS` | `30` | 单次 LLM 调用超时（秒） |
+| `LLM_MAX_RETRIES` | `2` | LLM 失败重试次数 |
+| `QDRANT_URL` | 空 | Qdrant 地址；留空使用进程内向量索引 |
+| `QDRANT_API_KEY` | 空 | Qdrant 鉴权密钥 |
+| `QDRANT_COLLECTION` | `sentinel_knowledge` | 主知识库集合名 |
+| `REDIS_URL` | 空 | Redis 地址；留空使用进程内 TTL 缓存 |
+| `CACHE_TTL_SECONDS` | `3600` | 分析结果缓存 TTL（秒） |
+| `KNOWLEDGE_DIR` | `knowledge` | 主知识库 Markdown 目录 |
+| `DEV_MINDSET_DIR` | `knowledge/dev_mindset` | 开发者思维库目录 |
+| `DEV_MINDSET_COLLECTION` | `dev_mindset` | 开发者思维库向量集合名 |
+| `PSYCHOLOGY_DIR` | `knowledge/psychology` | 心理学知识目录 |
+| `CONTRIBUTIONS_COLLECTION` | `contributions` | 用户贡献库向量集合名 |
+| `CONTRIBUTION_MAX_CHARS` | `4000` | 单条贡献文本最大字符数 |
+| `EMBEDDING_MODEL` | `local-hash` | 嵌入模型；`local-hash` 为本地哈希嵌入（离线可用） |
+| `RETRIEVAL_VECTOR_WEIGHT` / `RETRIEVAL_BM25_WEIGHT` | `0.6` / `0.4` | 混合检索权重参考 |
+| `ANALYZE_CONCURRENCY` | `4` | analyze 类接口最大并发 LLM 调用数 |
+| `CHAT_CONCURRENCY` | `8` | chat 类接口最大并发 LLM 调用数 |
+
+所有凭据仅从环境变量读取，源码与测试不写入可用凭据字面量。
 
 ## 与主栈集成
 

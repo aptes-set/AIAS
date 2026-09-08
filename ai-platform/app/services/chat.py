@@ -1,84 +1,584 @@
-"""RAG 问答服务（模块六）：知识库检索增强 + LLM 生成。
+import hashlib
 
-流程：混合检索 top_k 知识片段 → 拼装上下文提示词 → LLM 生成回答。
-降级链：LLM 不可用/失败时退回"知识库摘录模式"（直接引用检索片段）；
-知识库也为空时返回引导性提示。sources 统一返回结构化来源列表供前端展示。
-"""
-from __future__ import annotations
+from typing import Any
 
-import logging
+import time
 
-from app.concurrency import chat_semaphore
-from app.kb.retriever import SearchHit, retriever
+
+from app.config import settings
+
 from app.llm import llm
 
-logger = logging.getLogger(__name__)
 
-CHAT_SYSTEM_PROMPT = """你是 Sentinel-X 平台的 AI 安全助手，面向Web安全工程师与漏洞运营人员。
-仅依据提供的【知识库上下文】回答用户的安全问题；上下文不足时如实说明并给出通用安全建议。
-要求：使用简体中文，回答结构清晰（要点可用短段落或列表），控制在 500 字以内。不要编造知识库中不存在的事实。"""
+try:
 
+    from app.kb.retriever import (
+        hybrid_search
+    )
 
-def _format_context(hits: list[SearchHit]) -> str:
-    blocks = []
-    for i, h in enumerate(hits, 1):
-        meta = h.metadata
-        blocks.append(f"[{i}] 来源：{meta.get('title', '')}（{meta.get('source', '')}）\n{h.text}")
-    return "\n\n".join(blocks)
+except Exception:
+
+    hybrid_search = None
 
 
-def _sources_payload(hits: list[SearchHit]) -> list[dict]:
-    return [
-        {
-            "title": h.metadata.get("title", ""),
-            "source": h.metadata.get("source", ""),
-            "category": h.metadata.get("category", ""),
-            "score": h.score,
-        }
-        for h in hits
-    ]
+
+try:
+
+    from app.cache import (
+        cache_get,
+        cache_set
+    )
+
+except Exception:
 
 
-def _fallback_answer(question: str, hits: list[SearchHit]) -> str:
-    """LLM 不可用时：摘录知识库片段作答（明确标注为摘录）。"""
-    if not hits:
-        return (
-            "知识库中暂未检索到与该问题直接相关的内容，且 AI 生成服务暂不可用。"
-            "建议先在知识库目录补充相关文档并运行导入脚本（scripts/import_knowledge.py），"
-            "或稍后重试。"
+    cache_get = None
+
+    cache_set = None
+
+
+
+# =====================================================
+# Config
+# =====================================================
+
+
+MAX_CONTEXT_LENGTH = 6000
+
+
+CHAT_CACHE_TTL = 1800
+
+
+
+# =====================================================
+# Prompt
+# =====================================================
+
+CHAT_SYSTEM_PROMPT = """
+
+你是一名网络安全专家助手。
+
+
+回答要求：
+
+1. 基于提供的知识库内容回答
+
+2. 不确定的信息明确说明
+
+3. 涉及漏洞时说明：
+
+- 漏洞原理
+- 利用条件
+- 风险影响
+- 修复建议
+
+
+4. 回答必须引用知识来源。
+
+
+输出JSON：
+
+{
+ "answer":"",
+ "citations":[]
+}
+
+"""
+
+
+
+
+# =====================================================
+# Context
+# =====================================================
+
+
+def _trim_history(
+        history:list[dict]
+):
+
+    """
+    控制多轮上下文长度
+    """
+
+
+    if not history:
+
+        return []
+
+
+    result=[]
+
+    length=0
+
+
+
+    for item in reversed(history):
+
+
+        text=str(item)
+
+
+        length+=len(text)
+
+
+        if length > MAX_CONTEXT_LENGTH:
+            break
+
+
+        result.insert(
+            0,
+            item
         )
-    lines = [f"【知识库摘录】关于“{question}”，检索到 {len(hits)} 条相关内容（AI 生成服务暂不可用，以下为知识库原文摘录）："]
-    for i, h in enumerate(hits, 1):
-        meta = h.metadata
-        lines.append(f"\n{i}. {meta.get('title', '')}：{h.text[:400]}")
+
+
+    return result
+
+
+
+
+
+# =====================================================
+# Knowledge Retrieval
+# =====================================================
+
+
+async def _retrieve_context(
+        question:str,
+        top_k:int=5
+):
+
+
+    """
+    RAG检索
+
+    Hit -> dict(title, source, score, content, category)
+    """
+
+
+    if not hybrid_search:
+
+
+        return []
+
+
+
+    try:
+
+
+        hits = await hybrid_search(
+            query=question,
+            top_k=top_k
+        )
+
+
+        docs=[]
+
+
+        for hit in hits or []:
+
+
+            meta=hit.metadata or {}
+
+
+            docs.append(
+                {
+                    "title":
+                        meta.get("title", ""),
+
+                    "source":
+                        meta.get("source", ""),
+
+                    "score":
+                        float(hit.score),
+
+                    "content":
+                        hit.text,
+
+                    "category":
+                        meta.get("category", "")
+                }
+            )
+
+
+        return docs
+
+
+    except Exception:
+
+
+        return []
+
+
+
+
+
+def _format_sources(
+        docs:list[Any]
+):
+
+
+    """
+    格式化引用来源：{title, source, score}
+    """
+
+
+    sources=[]
+
+
+    for doc in docs:
+
+
+        if isinstance(
+            doc,
+            dict
+        ):
+
+
+            sources.append(
+                {
+                    "title":
+                        doc.get(
+                            "title",
+                            "unknown"
+                        ),
+
+
+                    "source":
+                        doc.get(
+                            "source",
+                            ""
+                        ),
+
+                    "score":
+                        float(doc.get("score", 0.0) or 0.0)
+                }
+            )
+
+
+    return sources
+
+
+
+
+
+# =====================================================
+# Fallback
+# =====================================================
+
+
+def _fallback_answer(
+        question:str,
+        docs:list[Any]
+):
+
+
+    """
+    LLM不可用降级
+
+    返回知识库摘录
+    """
+
+
+    if not docs:
+
+
+        return {
+
+
+            "answer":
+                "当前无法连接AI模型，暂无匹配安全知识。",
+
+
+            "sources":
+                [],
+
+
+            "citations":
+                [],
+
+            "model":
+                settings.llm_model,
+
+            "fallback":
+                True
+
+        }
+
+
+
+    contents=[]
+
+
+    for item in docs[:3]:
+
+
+        if isinstance(
+            item,
+            dict
+        ):
+
+
+            contents.append(
+                item.get(
+                    "content",
+                    ""
+                )
+            )
+
+
+
+    return {
+
+
+        "answer":
+
+            "知识库摘录：\n\n"
+            +
+            "\n\n".join(
+                contents
+            ),
+
+
+        "sources":
+
+            _format_sources(
+                docs
+            ),
+
+
+        "citations":
+
+            _format_sources(
+                docs
+            ),
+
+        "model":
+            settings.llm_model,
+
+        "fallback":
+            True,
+
+        "mode":
+            "fallback"
+
+    }
+
+
+
+
+
+# =====================================================
+# Main Chat
+# =====================================================
+
+
+def _build_user_text(
+        question:str,
+        history:list[dict],
+        docs:list[dict]
+) -> str:
+
+
+    """
+    构造纯文本 user 内容：问题 + 历史 + 知识库上下文。
+    """
+
+
+    lines=[]
+
+
+    lines.append("用户问题：")
+    lines.append(question)
+
+
+    if history:
+
+        lines.append("")
+        lines.append("对话历史：")
+
+        for item in history:
+
+            lines.append(
+                f"{item.get('role', 'user')}: {item.get('content', '')}"
+            )
+
+
+    lines.append("")
+    lines.append("知识库上下文：")
+
+
+    if docs:
+
+        for index, doc in enumerate(docs, 1):
+
+            meta=f"{doc.get('title', '')} ({doc.get('source', '')}) score={doc.get('score', 0)}"
+
+            lines.append(f"[{index}] {meta}")
+            lines.append(doc.get("content", ""))
+
+    else:
+
+        lines.append("（未检索到相关知识库内容）")
+
+
+    lines.append("")
+    lines.append("请基于以上知识库上下文回答用户问题，并引用知识来源。")
+
+
     return "\n".join(lines)
 
 
-async def answer(question: str, history: list[dict] | None = None) -> dict:
-    """RAG 问答主入口：返回 {answer, sources, model, fallback}。"""
-    hits = await retriever.search(question, top_k=4)
-    answer_text: str | None = None
-    fallback = False
 
+async def chat(
+        question:str,
+        history:list[dict]|None=None,
+        context:dict|None=None
+):
+
+
+    """
+    V4 RAG安全助手
+
+
+    支持:
+
+    - 多轮对话
+    - 知识库检索
+    - 引用来源
+    - LLM降级
+
+    """
+
+
+    cache_key = (
+        "chat:"
+        +
+        hashlib.sha256(
+            question.encode("utf-8")
+        ).hexdigest()
+    )
+
+
+
+    if cache_get:
+
+
+        try:
+
+
+            cached = await cache_get(
+                cache_key
+            )
+
+
+            if cached:
+
+                return cached
+
+
+        except Exception:
+
+            pass
+
+
+
+
+    docs = await _retrieve_context(
+        question
+    )
+
+
+
+    trimmed_history = _trim_history(
+        history or []
+    )
+
+
+
+    result = None
+
+
+    # LLM 仅在可用时调用；纯文本网关 chat_text
     if llm.available:
-        user_prompt = (
-            f"【知识库上下文】\n{_format_context(hits) if hits else '（未检索到相关内容）'}\n\n"
-            f"【用户问题】{question}"
+
+
+        user_text = _build_user_text(
+            question,
+            trimmed_history,
+            docs
         )
-        # 并发限制（模块七）：LLM 生成段受信号量保护
-        async with chat_semaphore:
-            answer_text = await llm.chat_text(CHAT_SYSTEM_PROMPT, user_prompt, history=history)
-        if answer_text is None:
-            fallback = True
-    else:
-        fallback = True
 
-    if answer_text is None:
-        answer_text = _fallback_answer(question, hits)
 
-    return {
-        "answer": answer_text,
-        "sources": _sources_payload(hits),
-        "model": llm.model_name if not fallback else "rule-engine",
-        "fallback": fallback,
-    }
+        try:
+
+            answer_text = await llm.chat_text(
+                CHAT_SYSTEM_PROMPT,
+                user_text
+            )
+
+
+            if not answer_text or not str(answer_text).strip():
+
+                raise ValueError(
+                    "empty llm response"
+                )
+
+
+            sources = _format_sources(docs)
+
+
+            result = {
+                "answer":
+                    str(answer_text),
+                "sources":
+                    sources,
+                "citations":
+                    sources,
+                "model":
+                    settings.llm_model,
+                "fallback":
+                    False
+            }
+
+
+        except Exception:
+
+            result = None
+
+
+
+    if result is None:
+
+        result = _fallback_answer(
+            question,
+            docs
+        )
+
+
+
+    if cache_set:
+
+
+        try:
+
+
+            await cache_set(
+                cache_key,
+                result,
+                ttl=CHAT_CACHE_TTL
+            )
+
+
+        except Exception:
+
+            pass
+
+
+    return result
+
+# =====================================================
+# Legacy Compatibility
+# =====================================================
+
+answer = chat

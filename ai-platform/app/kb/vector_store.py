@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.config import settings
-from app.kb.embeddings import EmbeddingProvider
 from app.kb.loader import Chunk
 
 # Qdrant 点 ID 必须是 UUID 或无符号整数，用固定命名空间从 chunk id 派生
@@ -229,3 +228,4 @@ def ensure_data_dir() -> Path:
     path = Path(__file__).resolve().parents[2] / "data"
     path.mkdir(parents=True, exist_ok=True)
     return path
+

@@ -54,23 +54,60 @@ def _case_document_text(record: dict) -> str:
     )
 
 
-def _case_chunks(record: dict, contribution_id: str) -> list[Chunk]:
-    """将案例文档按段落分块（复用 loader 的分块策略思想，单案例体积小、直接按标题分节）。"""
-    from app.kb.loader import chunk_document, KnowledgeDoc
+def _case_chunks(contribution_id: str, record: dict, raw_text: str) -> list[Chunk]:
+    """将案例文档直接构造为 Chunk 列表（不经过 KnowledgeDocument）。
+
+    - 按 Markdown 标题分块（复用 loader.split_chunks），至少 1 块；
+    - chunk id = sha256(contribution_id + "::" + chunk_text)，确定性生成，
+      相同内容重复入库 upsert 幂等，不产生重复 chunk；
+    - 文本长度受 settings.contribution_max_chars 约束。
+    """
+    from app.kb.loader import split_chunks as _split_chunks
 
     vuln_type = str(record.get("vuln_type") or "other")
-    doc = KnowledgeDoc(
-        meta={
-            "title": f"贡献案例：{vuln_type}",
-            "category": "用户贡献案例",
-            "tags": [vuln_type, "contribution", str(record.get("target_type") or "web").lower()],
-            "cwe_refs": record.get("cwe_refs") or [],
-            "severity": "",
-        },
-        content=_case_document_text(record),
-        source=f"contributions/{contribution_id}.md",
-    )
-    return chunk_document(doc)
+    texts = _split_chunks(raw_text) or [raw_text.strip() or "（空案例）"]
+    max_chars = settings.contribution_max_chars
+
+    chunks: list[Chunk] = []
+    for index, text in enumerate(texts):
+        text = text.strip()[:max_chars]
+        if not text:
+            continue
+        chunks.append(
+            Chunk(
+                id=hashlib.sha256(
+                    f"{contribution_id}::{text}".encode("utf-8")
+                ).hexdigest()[:32],
+                text=text,
+                source=f"contributions/{contribution_id}.md",
+                title=f"贡献案例：{vuln_type}",
+                category="用户贡献案例",
+                tags=[vuln_type, "contribution", str(record.get("target_type") or "web").lower()],
+                cve_id="",
+                chunk_index=index,
+                cwe_refs=list(record.get("cwe_refs") or []),
+                severity="",
+            )
+        )
+    if not chunks:
+        fallback_text = raw_text.strip()[:max_chars] or "（空案例）"
+        chunks.append(
+            Chunk(
+                id=hashlib.sha256(
+                    f"{contribution_id}::{fallback_text}".encode("utf-8")
+                ).hexdigest()[:32],
+                text=fallback_text,
+                source=f"contributions/{contribution_id}.md",
+                title=f"贡献案例：{vuln_type}",
+                category="用户贡献案例",
+                tags=[vuln_type, "contribution", str(record.get("target_type") or "web").lower()],
+                cve_id="",
+                chunk_index=0,
+                cwe_refs=list(record.get("cwe_refs") or []),
+                severity="",
+            )
+        )
+    return chunks
 
 
 async def ingest_contribution(record: dict, contribution_id: str | None = None) -> dict:
@@ -100,7 +137,7 @@ async def ingest_contribution(record: dict, contribution_id: str | None = None) 
                 "elapsed_ms": int((time.monotonic() - started) * 1000)}
 
     vuln_type = str(record.get("vuln_type") or "other")
-    chunks = _case_chunks(record, contribution_id)
+    chunks = _case_chunks(contribution_id, record, _case_document_text(record))
     # 单案例体积上限保护
     total_chars = sum(len(c.text) for c in chunks)
     if total_chars > settings.contribution_max_chars:

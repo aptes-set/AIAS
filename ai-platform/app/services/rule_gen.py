@@ -12,9 +12,10 @@ import re
 import time
 
 from app.concurrency import analyze_semaphore
+from app.config import settings
 from app.llm import llm
 
-RULE_SYSTEM_PROMPT = """你是漏洞检测规则工程师。根据漏洞描述为目标类型编写检测规则草案，只输出 JSON：
+RULE_GENERATION_PROMPT = """你是漏洞检测规则工程师。根据漏洞描述为目标类型编写检测规则草案，只输出 JSON：
 {
   "rule_name": "规则名称（英文短横线命名，如 unauthorized-redis-access）",
   "rule_type": "regex|ast|semantic 之一",
@@ -59,30 +60,48 @@ def _fallback_rule(vuln_description: str, target_type: str) -> dict:
     }
 
 
-def _validate_regex_rule(rule_content: str) -> tuple[bool, str]:
-    """校验 regex 规则可编译，返回 (是否有效, 说明)。"""
+def validate_regex(rule_content: str) -> tuple[bool, str]:
+    """校验 regex 规则：必须是 JSON 字符串、含 pattern 与 target 字段、pattern 可编译。"""
     try:
         parsed = json.loads(rule_content)
-        pattern = parsed.get("pattern", "")
-        re.compile(pattern)
-        return True, "正则编译通过"
-    except (json.JSONDecodeError, re.error, AttributeError, TypeError) as exc:
+    except (json.JSONDecodeError, TypeError) as exc:
         return False, f"规则无效：{exc}"
+    if not isinstance(parsed, dict) or "pattern" not in parsed or "target" not in parsed:
+        return False, "规则无效：缺少 pattern 或 target 字段"
+    try:
+        re.compile(str(parsed["pattern"]))
+    except re.error as exc:
+        return False, f"正则不可编译：{exc}"
+    return True, "正则编译通过"
 
 
-async def generate_rule(vuln_description: str, target_type: str = "") -> dict:
-    """规则生成主入口（模块九契约）。"""
+async def generate_rule(
+    vuln_type: str,
+    description: str,
+    evidence=None,
+    context: dict | None = None,
+) -> dict:
+    """规则生成主入口（模块九契约）。
+
+    服务负责补齐全部响应字段：target_type 等请求辅助信息经 context 透传，
+    evidence 为可选的结构化佐证（dict/str），存在时并入 LLM 提示。
+    """
     started = time.monotonic()
+    context = context or {}
+    target_type = str(context.get("target_type") or "")
     result: dict | None = None
     fallback = False
 
     if llm.available:
-        user_prompt = (
-            f"【漏洞描述】{vuln_description}\n"
-            f"【目标类型】{target_type or '未指定（http 响应/JS 代码/配置文件）'}"
-        )
+        payload = {
+            "漏洞描述": description,
+            "漏洞类型": vuln_type or "unknown",
+            "目标类型": target_type or "未指定（http 响应/JS 代码/配置文件）",
+        }
+        if evidence:
+            payload["佐证材料"] = str(evidence)[:1000]
         async with analyze_semaphore:
-            raw = await llm.chat_json(RULE_SYSTEM_PROMPT, user_prompt)
+            raw = await llm.chat_json(RULE_GENERATION_PROMPT, payload)
         if raw is not None:
             rule_type = str(raw.get("rule_type") or "").strip().lower()
             rule_name = str(raw.get("rule_name") or "").strip()
@@ -100,22 +119,28 @@ async def generate_rule(vuln_description: str, target_type: str = "") -> dict:
     else:
         fallback = True
 
-    if result is None:
-        result = _fallback_rule(vuln_description, target_type)
-        fallback = True
-
-    # regex 类型执行编译验证（ast/semantic 由引擎侧消费时校验）
+    # regex 类型执行编译校验；校验失败（JSON 非法/缺 pattern/target/正则不可编译）即整体降级
     regex_valid = None
-    if result["rule_type"] == "regex":
-        regex_valid, note = _validate_regex_rule(result["rule_content"])
+    if result is not None and result["rule_type"] == "regex":
+        regex_valid, note = validate_regex(result["rule_content"])
         result["explanation"] = f"{result['explanation']}（校验：{note}）"
+        if not regex_valid:
+            result = None
+            fallback = True
 
-    payload = {
+    if result is None:
+        result = _fallback_rule(description, target_type)
+        fallback = True
+        if result["rule_type"] == "regex":
+            regex_valid, note = validate_regex(result["rule_content"])
+            result["explanation"] = f"{result['explanation']}（校验：{note}）"
+
+    payload_out = {
         **result,
         "target_type": target_type,
         "regex_valid": regex_valid,
-        "model": llm.model_name if not fallback else "rule-engine",
+        "model": settings.llm_model if not fallback else "rule-engine",
         "fallback": fallback,
         "elapsed_ms": int((time.monotonic() - started) * 1000),
     }
-    return payload
+    return payload_out

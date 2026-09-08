@@ -1,5 +1,14 @@
 # Sentinel-X V3.0 Docker 一键部署
 
+> **V4.0 结构变更提示（2026-09）**：本项目已完成工程化重构——
+> **Docker 部署资产已迁移至独立仓库 [`sentinel-docker/`](sentinel-docker/README.md)**
+> （compose / deploy.sh / deploy.ps1 / rollback.sh / health-check.sh / mysql / prometheus / nginx / env），
+> 本仓库仅保留业务源码（`engine` / `ai-platform` / `sentinel-x` / `sentinel-x-engine` /
+> `sentinel-x-frontend` / `docs` / `migration` / `scripts`）。
+> 镜像版本升级为 `4.0`；3.0 → 4.0 升级指引见
+> [docs/upgrade/Sentinel_3.0_to_4.0_upgrade.md](docs/upgrade/Sentinel_3.0_to_4.0_upgrade.md)。
+> 下文中的 3.0 部署说明仅供历史参考。
+
 Sentinel-X 是一个自动化安全扫描平台，由四个业务组件与三个基础设施组成：
 
 | 组件 | 技术栈 | 镜像 | 说明 |

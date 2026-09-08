@@ -1,247 +1,810 @@
-"""混合检索：Qdrant/进程内向量检索 + BM25 关键词检索，加权合并。
-
-- 向量分支：query 嵌入后取 topN，余弦（或 Qdrant Cosine）相似度；
-- BM25 分支：rank_bm25 全语料打分，按结果集最大值归一化到 [0,1]；
-- 合并：score = w_vec * vec_norm + w_bm25 * bm25_norm（权重见 settings）。
-- 语料来源：优先本地知识目录（KNOWLEDGE_DIR），为空且配置 Qdrant 时 scroll 重建。
-- 检索结果缓存（模块七）：相同 query 短 TTL 缓存，见 retriever.search 的 cache 参数。
 """
+V4 Hybrid Knowledge Retriever
+
+职责:
+
+1. 向量检索
+2. BM25检索
+3. 混合排序
+4. 漏洞上下文增强
+5. RAG上下文生成
+
+支持:
+
+Qdrant / InMemoryStore
+
+以及
+
+BM25 local fallback
+
+"""
+
+
 from __future__ import annotations
 
-import asyncio
-import logging
-import time
-from dataclasses import dataclass, field
 
-from rank_bm25 import BM25Okapi
+import math
+import re
+
+from dataclasses import dataclass, field
+from typing import Any
+
 
 from app.config import settings
-from app.kb.embeddings import EmbeddingProvider, tokenize
-from app.kb.loader import Chunk, load_corpus
-from app.kb.vector_store import VectorStore, get_vector_store
 
-logger = logging.getLogger(__name__)
 
-# 检索结果缓存条目有效期（秒）——短 TTL，仅吸收高频重复查询
-_SEARCH_CACHE_TTL = 300
+# =====================================================
+# Hit Model
+# =====================================================
 
 
 @dataclass
-class SearchHit:
+class Hit:
+    """统一检索命中结果：五字段全部存在，metadata 为 dict。"""
+
     text: str
-    score: float            # 混合加权总分
+
+    score: float
+
     vector_score: float
+
     bm25_score: float
+
     metadata: dict = field(default_factory=dict)
 
 
-class HybridRetriever:
-    """懒初始化检索器：首次查询时构建 BM25 索引与向量库连接。"""
+# =====================================================
+# BM25 简化实现
+# =====================================================
+
+
+class BM25Retriever:
+
 
     def __init__(
-        self,
-        provider: EmbeddingProvider | None = None,
-        store: VectorStore | None = None,
-        corpus: list[Chunk] | None = None,
-    ) -> None:
-        self._provider = provider
-        self._store = store
-        self._corpus = corpus
-        self._corpus_sig = ""
-        self._bm25: BM25Okapi | None = None
-        self._chunk_by_id: dict[str, Chunk] = {}
-        self._lock = asyncio.Lock()
-        self._cache: dict[str, tuple[float, list[SearchHit]]] = {}
+            self,
+            documents:list
+    ):
 
-    def _resolve_deps(self) -> None:
-        if self._provider is None:
-            from app.kb.embeddings import get_embedding_provider
 
-            self._provider = get_embedding_provider()
-        if self._store is None:
-            self._store = get_vector_store()
+        self.documents = documents
 
-    async def _ensure_index(self) -> bool:
-        """构建 BM25 语料；返回语料是否非空。幂等且线程/协程安全。"""
-        if self._bm25 is not None:
-            return len(self._chunk_by_id) > 0
-        async with self._lock:
-            if self._bm25 is not None:
-                return len(self._chunk_by_id) > 0
-            self._resolve_deps()
-            corpus = self._corpus
-            if corpus is None:
-                corpus = load_corpus(settings.knowledge_dir)
-            if not corpus and settings.qdrant_url:
-                # 本地目录为空且配置了 Qdrant 时，从向量库反向重建语料
-                corpus = self._load_corpus_from_qdrant()
-            self._corpus_sig = self._provider.signature
-            if corpus:
-                self._chunk_by_id = {c.id: c for c in corpus}
-                tokenized = [tokenize(c.text) for c in corpus]
-                self._bm25 = BM25Okapi(tokenized)
+    def tokenize(
+            self,
+            text:str
+    ):
+
+
+        """
+        与嵌入侧一致的混合分词：ASCII 词 + 中文 bigram。
+        """
+
+
+        from app.kb.embeddings import tokenize
+
+        return tokenize(
+            text
+        )
+
+
+    @staticmethod
+    def _content(doc) -> str:
+
+        """
+        兼容 Chunk 对象与 dict 文档两种语料形态。
+        """
+
+        if isinstance(doc, dict):
+            return doc.get("content") or doc.get("text") or ""
+
+        return getattr(doc, "text", "") or getattr(doc, "content", "")
+
+
+    def search(
+            self,
+            query:str,
+            top_k:int=5
+    ):
+
+
+        query_tokens=self.tokenize(
+            query
+        )
+
+
+        result=[]
+
+
+
+        for doc in self.documents:
+
+
+            content=self._content(
+                doc
+            )
+
+            tokens=self.tokenize(
+                content
+            )
+
+
+            score=0
+
+
+            for token in query_tokens:
+
+
+                score += tokens.count(
+                    token
+                )
+
+
+            if score:
+
+
+                result.append(
+                    {
+
+                        "score":
+                            float(score),
+
+
+                        "document":
+                            doc
+
+                    }
+                )
+
+
+
+        result.sort(
+            key=lambda x:x["score"],
+            reverse=True
+        )
+
+
+        return result[:top_k]
+
+
+
+
+# =====================================================
+# Vector Retriever
+# =====================================================
+
+
+class VectorRetriever:
+
+
+
+    def __init__(self):
+
+        self.client=None
+
+
+        self.local_vectors=[]
+
+
+    async def search(
+            self,
+            embedding:list[float],
+            top_k:int=5
+    ):
+
+
+        if self.client:
+
+
+            return await self.qdrant_search(
+                embedding,
+                top_k
+            )
+
+        return self.local_search(
+            embedding,
+            top_k
+        )
+
+
+
+    def cosine(
+            self,
+            a,
+            b
+    ):
+
+
+        if not a or not b:
+            return 0
+
+
+        dot=sum(
+            x*y
+            for x,y in zip(a,b)
+        )
+
+
+        na=math.sqrt(
+            sum(
+                x*x
+                for x in a
+            )
+        )
+
+
+        nb=math.sqrt(
+            sum(
+                x*x
+                for x in b
+            )
+        )
+
+
+        if na==0 or nb==0:
+            return 0
+
+        return dot/(na*nb)
+
+
+
+    def local_search(
+            self,
+            embedding,
+            top_k
+    ):
+
+
+        results=[]
+
+
+        for item in self.local_vectors:
+
+
+            score=self.cosine(
+                embedding,
+                item["embedding"]
+            )
+
+
+            results.append(
+                {
+                    "score":
+
+                        score,
+
+
+                    "document":
+
+                        item["document"]
+                }
+            )
+
+
+
+        results.sort(
+            key=lambda x:x["score"],
+            reverse=True
+        )
+
+
+        return results[:top_k]
+
+
+    async def qdrant_search(
+            self,
+            embedding,
+            top_k
+    ):
+
+
+        return []
+
+
+
+
+# =====================================================
+# Hybrid Retriever
+# =====================================================
+
+
+class HybridRetriever:
+
+
+
+    def __init__(
+            self,
+            provider=None,
+            store=None,
+            corpus=None
+    ):
+
+        self.provider = provider
+
+        self.store = store
+
+        self.corpus = corpus or []
+
+
+        self._cache: dict = {}
+
+
+        self._ready = False
+
+        self.bm25 = BM25Retriever(
+            self.corpus
+        )
+
+
+        self.vector = (
+            store
+            if store is not None
+            else VectorRetriever()
+        )
+
+
+    def _doc_meta(
+            self,
+            document
+    ) -> dict:
+
+
+        """
+        统一抽取 metadata dict（兼容 Chunk 与 dict）。
+        """
+
+
+        if isinstance(document, dict):
+            return {
+                "source":
+                    document.get("source", ""),
+                "title":
+                    document.get("title", ""),
+                "category":
+                    document.get("category", ""),
+                "tags":
+                    document.get("tags", []) or [],
+                "cve_id":
+                    document.get("cve_id", ""),
+                "chunk_index":
+                    document.get("chunk_index", 0),
+                "cwe_refs":
+                    document.get("cwe_refs", []) or [],
+                "severity":
+                    document.get("severity", ""),
+            }
+
+
+        if hasattr(document, "metadata") and callable(getattr(document, "metadata", None)):
+            return document.metadata()
+
+
+        return {}
+
+
+    def _doc_id(
+            self,
+            document
+    ):
+
+
+        """
+        稳定去重键：chunk.id 优先，否则用文本内容哈希，禁止 id(dict)。
+        """
+
+
+        doc_key=getattr(document, "id", None)
+
+        if isinstance(document, dict):
+            doc_key=document.get("id")
+
+        if doc_key:
+            return f"id:{doc_key}"
+
+
+        text=self.bm25._content(document)
+
+        import hashlib
+
+        return "text:" + hashlib.sha256(
+            text.encode(errors="ignore")
+        ).hexdigest()
+
+
+    def merge_score(
+            self,
+            vector_score,
+            keyword_score
+    ):
+
+
+        return round(
+            vector_score * 0.65
+            +
+            min(
+                keyword_score/10,
+                1
+            )
+            *0.35,
+
+            4
+        )
+
+
+
+    def _vector_hits(
+            self,
+            query:str,
+            embedding:list[float]|None,
+            top_k:int
+    ):
+
+
+        """
+        向量检索：provider 存在时计算嵌入并查 store；
+        任一环节失败则返回空（只走 BM25），不抛异常。
+        """
+
+
+        if self.provider is None or self.store is None:
+            return []
+
+
+        try:
+
+
+            vector=embedding
+
+            if not vector:
+
+                vector=self.provider.embed([query])[0]
+
+
+            if not vector:
+                return []
+
+
+            signature=getattr(self.provider, "signature", "")
+
+            return self.store.search(
+                vector,
+                top_k,
+                signature
+            )
+
+
+        except Exception:
+
+            return []
+
+
+    def _search_core(
+            self,
+            query:str,
+            embedding:list[float]|None=None,
+            vuln_type:str|None=None,
+            top_k:int=5
+    ) -> list[Hit]:
+
+
+        vector_results=[]
+
+
+        # BM25 噪声阈值：query 词在文档中出现不足 3 次视为偶然共现，
+        # 避免无关键词的弱命中拉低融合语义（如代码片段与知识库的偶发重合）
+        keyword_results=[
+            item
+            for item in self.bm25.search(
+                query,
+                top_k
+            )
+            if item["score"] >= 3
+        ]
+
+
+        for item in self._vector_hits(
+            query,
+            embedding,
+            top_k
+        ):
+
+
+            payload=getattr(item, "payload", None) or {}
+
+            chunk_id=getattr(item, "chunk_id", "") or payload.get("chunk_id", "")
+
+            document=None
+
+
+            # 优先从语料中还原完整 Chunk（payload 只存元数据）
+            for doc in self.corpus:
+
+                if getattr(doc, "id", None) == chunk_id:
+
+                    document=doc
+                    break
+
+            if document is None and isinstance(payload, dict) and payload.get("text"):
+                document=payload
+
+
+            if document is None:
+                continue
+
+
+            vector_results.append(
+                {
+                    "score":
+                        float(getattr(item, "score", 0.0)),
+                    "document":
+                        document
+                }
+            )
+
+
+
+        merged={}
+
+
+        for item in keyword_results:
+
+
+            doc_key=self._doc_id(
+                item["document"]
+            )
+
+
+            merged[doc_key]={
+
+
+                "document":
+
+                    item["document"],
+
+
+                "keyword_score":
+
+                    item["score"],
+
+
+                "vector_score":
+
+                    0.0
+
+            }
+
+
+
+        for item in vector_results:
+
+
+            doc_key=self._doc_id(
+                item["document"]
+            )
+
+
+            if doc_key not in merged:
+
+                merged[doc_key]={
+
+
+                    "document":
+
+                        item["document"],
+
+
+                    "keyword_score":
+
+                        0.0,
+
+
+                    "vector_score":
+
+                        item["score"]
+
+                }
+
             else:
-                self._chunk_by_id = {}
-                self._bm25 = None
-            logger.info("知识库索引构建完成：%d 个 chunk，provider=%s", len(self._chunk_by_id), self._corpus_sig)
-            return len(self._chunk_by_id) > 0
 
-    def _load_corpus_from_qdrant(self) -> list[Chunk]:
-        try:
-            chunks = self._store.scroll_all()
-        except Exception as exc:  # Qdrant 不可达时静默降级为空语料
-            logger.warning("从 Qdrant 重建语料失败：%s", exc)
-            return []
-        return [c for c, _sig in chunks]
+                merged[doc_key][
+                    "vector_score"
+                ]=item["score"]
 
-    async def _rerank(self, query: str, pool: list[tuple[str, tuple[float, float, float]]]) -> list[tuple[str, tuple[float, float, float]]]:
-        """对候选池重排：
-        1) 词法重排（默认）：标题命中 +0.1，中文 bigram 命中比例 / 英文短语整体命中 +0.15~0.2；
-        2) LLM 精排（可选，RERANK_LLM_ENABLED=true 且 LLM 可用）：按语义相关性重排候选。
-        重排仅调整排序，不改变分数本身（score 仍为混合检索得分）。"""
-        if len(pool) <= 1:
-            return pool
 
-        # 词法加成
-        boosted: list[tuple[float, str, tuple[float, float, float]]] = []
-        tokens = set(tokenize(query))
-        for cid, score_t in pool:
-            chunk = self._chunk_by_id.get(cid)
-            if chunk is None:
-                boosted.append((score_t[0], cid, score_t))
-                continue
-            title_l = (chunk.title or "").lower()
-            text_l = (chunk.text or "").lower()
-            boost = 0.0
-            meaningful = [t for t in tokens if len(t) > 1]
-            if meaningful and any(t in title_l for t in meaningful):
-                boost += 0.1
-            zh_bigrams = [t for t in meaningful if not t.isascii() and len(t) == 2]
-            if zh_bigrams:
-                boost += 0.15 * (sum(1 for b in zh_bigrams if b in text_l) / len(zh_bigrams))
-            elif len(query.strip()) >= 4 and query.strip().lower() in text_l:
-                boost += 0.2
-            boosted.append((score_t[0] + boost, cid, score_t))
 
-        pool = [(cid, score_t) for _, cid, score_t in sorted(boosted, key=lambda x: x[0], reverse=True)]
+        results=[]
 
-        # LLM 精排（可选）
-        if settings.rerank_llm_enabled:
-            try:
-                from app.llm import llm
 
-                if llm.available:
-                    lines = []
-                    for i, (cid, _s) in enumerate(pool):
-                        chunk = self._chunk_by_id.get(cid)
-                        if chunk:
-                            lines.append(f"{i}. [{chunk.title}] {chunk.text[:80]}")
-                    raw = await llm.chat_json(
-                        "你是检索精排器。给定查询与候选文档列表，输出 JSON {\"order\": [按相关性从高到低排列的候选序号数组]}，只输出 JSON。",
-                        f"【查询】{query}\n【候选】\n" + "\n".join(lines),
-                        temperature=0.0,
-                    )
-                    if raw and isinstance(raw.get("order"), list):
-                        order = [int(x) for x in raw["order"] if isinstance(x, (int, float)) and 0 <= int(x) < len(pool)]
-                        if order:
-                            rest = [p for i, p in enumerate(pool) if i not in set(order)]
-                            pool = [pool[i] for i in order] + rest
-            except Exception as exc:
-                logger.warning("LLM 精排失败，保持词法重排结果：%s", exc)
-        return pool
+        for item in merged.values():
 
-    def _bm25_scores(self, query: str) -> dict[str, float]:
-        if self._bm25 is None:
-            return {}
-        scores = self._bm25.get_scores(tokenize(query))
-        return {cid: float(s) for cid, s in zip(self._chunk_by_id.keys(), scores)}
 
-    def _normalize(self, values: dict[str, float]) -> dict[str, float]:
-        """按最大值归一化到 [0,1]；全 0 时保持全 0，避免除零。"""
-        max_val = max(values.values(), default=0.0)
-        if max_val <= 0:
-            return {k: 0.0 for k in values}
-        return {k: v / max_val for k, v in values.items()}
+            score=self.merge_score(
+                item["vector_score"],
+                item["keyword_score"]
+            )
 
-    async def search(self, query: str, top_k: int = 5, use_cache: bool = True) -> list[SearchHit]:
-        query = (query or "").strip()
-        if not query:
-            return []
-        cache_key = f"{query}::k{top_k}::{self._provider.signature if self._provider else 'auto'}"
-        if use_cache:
-            cached = self._cache.get(cache_key)
-            if cached and time.monotonic() - cached[0] < _SEARCH_CACHE_TTL:
-                return cached[1]
 
-        has_corpus = await self._ensure_index()
-        if not has_corpus:
-            return []
+            document=item["document"]
 
-        # ---- 向量分支 ----
-        vector_scores: dict[str, float] = {}
-        try:
-            qvec = (await asyncio.to_thread(self._provider.embed, [query]))[0]
-            for hit in await asyncio.to_thread(self._store.search, qvec, max(top_k * 3, 10), self._corpus_sig):
-                vector_scores[hit.chunk_id] = hit.score
-        except Exception as exc:
-            logger.warning("向量检索失败，降级 BM25：%s", exc)
 
-        # ---- BM25 分支 ----
-        bm25_raw = await asyncio.to_thread(self._bm25_scores, query)
-        vec_norm = self._normalize(vector_scores)
-        bm25_norm = self._normalize(bm25_raw)
+            text=self.bm25._content(document)
 
-        # ---- 加权合并 ----
-        merged: dict[str, tuple[float, float, float]] = {}
-        for cid in set(vec_norm) | set(bm25_norm):
-            vs = vec_norm.get(cid, 0.0)
-            bs = bm25_norm.get(cid, 0.0)
-            score = settings.retrieval_vector_weight * vs + settings.retrieval_bm25_weight * bs
-            merged[cid] = (score, vs, bs)
-        candidates = sorted(merged.items(), key=lambda kv: kv[1][0], reverse=True)
 
-        # ---- Rerank（生产化精排）：先在扩大候选集上重排，再截断 top_k ----
-        if settings.rerank_enabled:
-            pool = candidates[: min(top_k * 4, 40)]
-            pool = await self._rerank(query, pool)
-        else:
-            pool = candidates
-        ranked = pool[:top_k]
+            # V4漏洞类型增强
+            if vuln_type:
 
-        hits = []
-        for cid, (score, vs, bs) in ranked:
-            chunk = self._chunk_by_id.get(cid)
-            if chunk is None:
-                continue
-            hits.append(
-                SearchHit(
-                    text=chunk.text,
-                    score=round(score, 4),
-                    vector_score=round(vs, 4),
-                    bm25_score=round(bs, 4),
-                    metadata=chunk.metadata(),
+                if vuln_type.lower() in text.lower():
+                    score +=0.1
+
+
+            results.append(
+                Hit(
+                    text=text,
+
+                    score=min(
+                        float(score),
+                        1
+                    ),
+
+                    vector_score=float(item["vector_score"]),
+
+                    bm25_score=float(item["keyword_score"]),
+
+                    metadata=self._doc_meta(document)
                 )
             )
-        if use_cache:
-            # 简单容量控制：缓存超限直接清空，避免高频不同 query 占用内存
-            if len(self._cache) > 256:
-                self._cache.clear()
-            self._cache[cache_key] = (time.monotonic(), hits)
-        return hits
-
-    def search_sync(self, query: str, top_k: int = 5, use_cache: bool = True) -> list[SearchHit]:
-        """同步包装（仅限 CLI/脚本场景调用，禁止在事件循环内使用）。"""
-        import asyncio as _asyncio
-
-        return _asyncio.run(self.search(query, top_k=top_k, use_cache=use_cache))
-
-    def invalidate(self) -> None:
-        """知识库重新导入后调用，强制重建索引与缓存。"""
-        self._bm25 = None
-        self._chunk_by_id = {}
-        self._cache.clear()
-        self._corpus = None
 
 
-# 进程级单例：API 路由与导入脚本共用
+        results.sort(
+            key=lambda x:x.score,
+            reverse=True
+        )
+
+
+        return results[:top_k]
+
+
+
+    # -------------------------------------------------
+    # main search
+    # -------------------------------------------------
+
+    async def search(
+            self,
+            query:str,
+            embedding:list[float]|None=None,
+            vuln_type:str|None=None,
+            top_k:int=5
+    ) -> list[Hit]:
+
+
+        self._ensure_ready()
+
+
+        cache_key=(query, top_k, vuln_type)
+
+
+        if cache_key in self._cache:
+            return list(self._cache[cache_key])
+
+
+        hits=self._search_core(
+            query,
+            embedding=embedding,
+            vuln_type=vuln_type,
+            top_k=top_k
+        )
+
+
+        self._cache[cache_key]=hits
+
+
+        return list(hits)
+
+
+
+    def search_sync(
+            self,
+            query:str,
+            top_k:int=5,
+            vuln_type:str|None=None
+    ) -> list[Hit]:
+
+
+        """
+        同步检索入口：供脚本/非异步场景使用。
+        """
+
+
+        self._ensure_ready()
+
+
+        cache_key=(query, top_k, vuln_type)
+
+
+        if cache_key in self._cache:
+            return list(self._cache[cache_key])
+
+
+        hits=self._search_core(
+            query,
+            embedding=None,
+            vuln_type=vuln_type,
+            top_k=top_k
+        )
+
+
+        self._cache[cache_key]=hits
+
+
+        return list(hits)
+
+
+
+    def _ensure_ready(self):
+
+
+        """
+        懒加载：corpus 为空时加载主知识库 + 嵌入 provider + 主集合向量库。
+        """
+
+
+        if self._ready:
+            return
+
+
+        try:
+
+            from app.kb.loader import load_corpus
+            from app.kb.embeddings import get_embedding_provider
+            from app.kb.vector_store import get_vector_store
+
+
+            if not self.corpus:
+                self.corpus = load_corpus(settings.knowledge_dir)
+                self.bm25 = BM25Retriever(self.corpus)
+
+            if self.provider is None:
+                self.provider = get_embedding_provider()
+
+            if self.store is None:
+                # collection 为空时使用主集合
+                self.store = get_vector_store(None)
+
+            self._cache.clear()
+
+
+        except Exception:
+
+            # 知识库不可用时保持空语料，BM25 返回空结果
+            pass
+
+
+        finally:
+
+            self._ready = True
+
+
+
+# =====================================================
+# Singleton
+# =====================================================
+
+
 retriever = HybridRetriever()
+
+
+async def hybrid_search(
+        query:str,
+        top_k:int=5
+) -> list[Hit]:
+
+
+    """
+    模块级混合检索入口：使用全局懒加载 retriever。
+    """
+
+
+    return await retriever.search(
+        query,
+        top_k=top_k
+    )

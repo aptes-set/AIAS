@@ -1,176 +1,594 @@
-"""知识文档加载与分块。
-
-文档格式：Markdown + YAML front matter，元数据字段包括
-title / category / tags / cve_id / updated，示例：
-
-    ---
-    title: SQL 注入漏洞分析
-    category: web-security
-    tags: [sqli, owasp-top10]
-    cve_id:
-    updated: 2026-09-01
-    ---
-    # 正文 ...
-
-分块策略：先按二级标题（##）切分语义段，再对超长段按段落滑动窗口切块，
-保证每个 chunk 携带来源文档元数据，便于检索结果溯源。
 """
+V4 Knowledge Loader
+
+职责：
+
+1. Markdown知识加载
+2. Front Matter解析（tags 解析为真实 list，title/category 优先取 front matter）
+3. 文档切片（按 Markdown # / ## / ### 标题切块，超长再按长度切）
+4. 元数据标准化
+5. V4知识体系支持
+
+
+支持:
+
+knowledge/
+
+    vulnerability
+
+    dev_mindset
+
+    psychology
+
+    security_pattern
+
+    expert_signal
+
+
+输出:
+
+KnowledgeDocument / Chunk
+
+"""
+
+
 from __future__ import annotations
 
-import hashlib
+
 import re
+import hashlib
+
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import yaml
+from typing import Any
 
-# 单个 chunk 目标最大字符数（中文语料下约对应 300~400 token）
-MAX_CHUNK_CHARS = 600
-# 相邻 chunk 重叠字符数，避免语义被切断
-CHUNK_OVERLAP = 80
 
-_FRONT_MATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
-_HEADING_RE = re.compile(r"^#{1,6}\s+", re.MULTILINE)
+# 单块默认最大长度
+DEFAULT_CHUNK_SIZE = 1200
+
+_HEADING_RE = re.compile(r"^(#{1,3})\s+")
+
+
+def _parse_scalar(value: str) -> Any:
+    """将 front matter 标量解析为 list/str（YAML 行内语法子集）。"""
+    value = value.strip()
+    if value.startswith("[") and value.endswith("]"):
+        inner = value[1:-1].strip()
+        if not inner:
+            return []
+        return [item.strip().strip("'\"") for item in inner.split(",") if item.strip()]
+    return value
+
+
+# =====================================================
+# Data Model
+# =====================================================
 
 
 @dataclass
-class Chunk:
-    """知识库最小檢索单元：正文片段 + 来源文档元数据。"""
+class KnowledgeDocument:
 
-    id: str                      # 稳定 ID：sha256(source + index)，用于 Qdrant 点 ID 派生与去重
+
+    id:str
+
+
+    content:str
+
+
+    metadata:dict[str,Any]=field(
+        default_factory=dict
+    )
+
+
+    category:str="general"
+
+
+    chunk_id:str|None=None
+
+
+    @property
+    def source(self):
+
+        return self.metadata.get(
+            "source",
+            ""
+        )
+
+@dataclass
+class Chunk:
+    """
+    V3 Chunk compatibility model
+
+    V4 internally uses KnowledgeDocument.
+    """
+
+    id: str
+
     text: str
-    source: str                  # 相对文件路径
+
+    source: str = ""
+
     title: str = ""
+
     category: str = ""
-    tags: list[str] = field(default_factory=list)
+
+    tags: list[str] = field(
+        default_factory=list
+    )
+
     cve_id: str = ""
+
     chunk_index: int = 0
-    # 扩展元数据（模块一开发者思维库等新知识域使用；旧文档缺省为空，向后兼容）
-    cwe_refs: list[str] = field(default_factory=list)
+
+    cwe_refs: list[str] = field(
+        default_factory=list
+    )
+
     severity: str = ""
 
-    def metadata(self) -> dict:
+
+    def metadata(self):
+
         return {
+            "source": self.source,
             "title": self.title,
             "category": self.category,
-            "tags": self.tags,
+            "tags": list(self.tags),
             "cve_id": self.cve_id,
-            "source": self.source,
             "chunk_index": self.chunk_index,
-            "cwe_refs": self.cwe_refs,
+            "cwe_refs": list(self.cwe_refs),
             "severity": self.severity,
         }
 
 
-@dataclass
-class KnowledgeDoc:
-    meta: dict
-    content: str
-    source: str
+
+# =====================================================
+# Markdown Loader
+# =====================================================
 
 
-def parse_document(path: Path, root: Path) -> KnowledgeDoc | None:
-    """解析单个 Markdown 文档：拆分 YAML front matter 与正文。"""
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    meta: dict = {}
-    body = raw
-    m = _FRONT_MATTER_RE.match(raw)
-    if m:
-        try:
-            loaded = yaml.safe_load(m.group(1))
-            if isinstance(loaded, dict):
-                meta = loaded
-        except yaml.YAMLError:
-            meta = {}
-        body = raw[m.end():]
-    source = str(path.relative_to(root)).replace("\\", "/")
-    return KnowledgeDoc(meta=meta, content=body.strip(), source=source)
+class KnowledgeLoader:
 
 
-def _split_sections(content: str) -> list[str]:
-    """优先按 Markdown 标题切分；无标题时整篇作为一个语义段。"""
-    if not _HEADING_RE.search(content):
-        return [content.strip()] if content.strip() else []
-    sections: list[str] = []
-    current: list[str] = []
-    for line in content.splitlines():
-        if _HEADING_RE.match(line) and current:
-            sections.append("\n".join(current).strip())
-            current = [line]
-        else:
-            current.append(line)
-    tail = "\n".join(current).strip()
-    if tail:
-        sections.append(tail)
-    return [s for s in sections if s]
+
+    def __init__(
+            self,
+            knowledge_dir:str="knowledge"
+    ):
 
 
-def _split_long_section(section: str) -> list[str]:
-    """超长段落按空行分段聚合为滑动窗口，控制单 chunk 长度。"""
-    if len(section) <= MAX_CHUNK_CHARS:
-        return [section]
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", section) if p.strip()]
-    windows: list[str] = []
-    buf = ""
-    for para in paragraphs:
-        # 单段本身超限时硬切（保留 overlap），避免死循环
-        while len(para) > MAX_CHUNK_CHARS:
-            windows.append(para[:MAX_CHUNK_CHARS])
-            para = para[MAX_CHUNK_CHARS - CHUNK_OVERLAP:]
-        if buf and len(buf) + len(para) + 2 > MAX_CHUNK_CHARS:
-            windows.append(buf)
-            # 滑动重叠：携带上一窗口尾部内容
-            buf = buf[-CHUNK_OVERLAP:] + "\n\n" + para
-        else:
-            buf = f"{buf}\n\n{para}" if buf else para
-    if buf.strip():
-        windows.append(buf)
-    return windows
+        self.knowledge_dir = Path(
+            knowledge_dir
+        )
 
 
-def chunk_document(doc: KnowledgeDoc) -> list[Chunk]:
-    """将文档切分为带元数据的 chunk 列表。"""
-    chunks: list[Chunk] = []
-    idx = 0
-    for section in _split_sections(doc.content):
-        for piece in _split_long_section(section):
-            if not piece.strip():
+
+    # -------------------------------------------------
+    # hash
+    # -------------------------------------------------
+
+    def _hash(
+            self,
+            text:str
+    ):
+
+
+        return hashlib.sha256(
+
+            text.encode(
+                errors="ignore"
+            )
+
+        ).hexdigest()[:32]
+
+
+
+
+    # -------------------------------------------------
+    # front matter parser
+    # -------------------------------------------------
+
+    def parse_frontmatter(
+            self,
+            content:str
+    ):
+
+
+        metadata={}
+
+
+
+        if not content.startswith(
+            "---"
+        ):
+
+            return metadata,content
+
+
+
+        parts=content.split(
+
+            "---",
+
+            2
+
+        )
+
+
+
+        if len(parts)<3:
+
+            return metadata,content
+
+
+
+        raw_meta=parts[1]
+        body=parts[2]
+
+
+
+        for line in raw_meta.splitlines():
+
+
+            if ":" not in line:
+
                 continue
-            key = f"{doc.source}#{idx}"
-            # SHA-256 生成稳定 ID（安全扫描要求避免 SHA1），用于 Qdrant 点 ID 派生与去重
-            chunk_id = hashlib.sha256(key.encode("utf-8")).hexdigest()
-            chunks.append(
-                Chunk(
-                    id=chunk_id,
-                    text=piece,
-                    source=doc.source,
-                    title=str(doc.meta.get("title") or doc.source),
-                    category=str(doc.meta.get("category") or ""),
-                    tags=[str(t) for t in (doc.meta.get("tags") or [])],
-                    cve_id=str(doc.meta.get("cve_id") or ""),
-                    chunk_index=idx,
-                    cwe_refs=[str(c) for c in (doc.meta.get("cwe_refs") or [])],
-                    severity=str(doc.meta.get("severity") or ""),
+
+
+            key,value=line.split(
+                ":",
+                1
+            )
+
+            key=key.strip()
+
+            if not key:
+
+                continue
+
+            metadata[key]=_parse_scalar(value)
+
+
+        return metadata,body
+
+
+
+
+    # -------------------------------------------------
+    # category detect
+    # -------------------------------------------------
+
+    def detect_category(
+            self,
+            path:Path
+    ):
+
+
+        parts=[
+
+            x.lower()
+
+            for x in path.parts
+
+        ]
+
+
+
+        categories=[
+
+            "vulnerability",
+
+            "dev_mindset",
+
+            "psychology",
+
+            "security_pattern",
+
+            "expert_signal"
+
+        ]
+
+
+
+        for item in categories:
+
+
+            if item in parts:
+
+                return item
+
+
+        return "general"
+
+
+
+
+    # -------------------------------------------------
+    # chunk split
+    # -------------------------------------------------
+
+    def split_chunks(
+            self,
+            text:str,
+            size:int=DEFAULT_CHUNK_SIZE
+    ):
+
+
+        """
+        先按 Markdown # / ## / ### 标题切块，
+        单块超过 size 再按长度切分。
+        """
+
+
+        chunks=[]
+
+        current=""
+
+
+        for line in text.splitlines():
+
+
+            if _HEADING_RE.match(line.strip()):
+
+
+                if current.strip():
+
+                    chunks.append(current.strip())
+
+                current=line
+
+            else:
+
+                current += "\n"+line
+
+
+            # 单块超长时按长度切分
+            while len(current) > size:
+
+                chunks.append(current[:size].strip())
+
+                current = current[size:]
+
+
+        if current.strip():
+
+            chunks.append(current.strip())
+
+
+        return chunks
+
+
+
+
+    # -------------------------------------------------
+    # single file load
+    # -------------------------------------------------
+
+    def load_file(
+            self,
+            path:Path
+    ):
+
+
+        text=path.read_text(
+            encoding="utf-8"
+        )
+
+
+
+        metadata,body=self.parse_frontmatter(
+            text
+        )
+
+
+
+        # category 优先取 front matter，否则按路径探测
+        category=(
+            metadata.get("category")
+            or self.detect_category(path)
+        )
+
+        title=str(metadata.get("title", "") or "")
+
+        tags=metadata.get("tags") if isinstance(metadata.get("tags"), list) else []
+
+        cwe_refs=metadata.get("cwe_refs") if isinstance(metadata.get("cwe_refs"), list) else []
+
+        documents=[]
+
+
+
+        chunks=self.split_chunks(
+            body
+        )
+
+
+
+        for index,chunk in enumerate(chunks):
+
+
+            doc_id=self._hash(
+                str(path)
+                +
+                str(index)
+            )
+
+
+
+            documents.append(
+                KnowledgeDocument(
+                    id=doc_id,
+
+
+                    chunk_id=
+                        f"{doc_id}_{index}",
+
+
+                    content=chunk,
+
+
+                    category=category,
+
+
+                    metadata={
+                        **metadata,
+
+
+                        "source":
+                            path.name,
+
+
+                        "category":
+                            category,
+
+                        "title":
+                            title,
+
+                        "tags":
+                            tags,
+
+                        "cwe_refs":
+                            cwe_refs,
+
+                        "chunk_index":
+                            index
+                    }
                 )
             )
-            idx += 1
-    return chunks
 
 
-def load_corpus(knowledge_dir: str | Path) -> list[Chunk]:
-    """加载目录下全部 .md 知识文档并分块；目录不存在或为空时返回空列表。"""
-    root = Path(knowledge_dir)
-    if not root.is_dir():
-        return []
-    chunks: list[Chunk] = []
-    for path in sorted(root.rglob("*.md")):
-        # README 为使用说明而非知识内容，不参与检索语料
-        if path.name.upper() == "README.MD":
-            continue
-        doc = parse_document(path, root)
-        if doc:
-            chunks.extend(chunk_document(doc))
-    return chunks
+
+        return documents
+
+
+
+
+
+
+
+
+    # -------------------------------------------------
+    # load all
+    # -------------------------------------------------
+
+    def load_all(self):
+
+
+        documents=[]
+
+
+        if not self.knowledge_dir.exists():
+
+            return []
+
+
+
+        for path in self.knowledge_dir.rglob(
+            "*.md"
+        ):
+
+            try:
+
+
+                docs=self.load_file(
+                    path
+                )
+
+                documents.extend(
+                    docs
+                )
+
+            except Exception:
+
+                continue
+
+
+
+        # 转换 KnowledgeDocument -> Chunk
+        chunks = []
+        for doc in documents:
+            chunks.append(
+                Chunk(
+                    id=doc.id,
+                    text=doc.content,
+                    source=doc.metadata.get("source", ""),
+                    title=doc.metadata.get("title", ""),
+                    category=doc.category,
+                    chunk_index=doc.metadata.get("chunk_index", 0),
+                    tags=doc.metadata.get("tags", []) if isinstance(doc.metadata.get("tags"), list) else [],
+                    cve_id=str(doc.metadata.get("cve_id", "") or ""),
+                    cwe_refs=doc.metadata.get("cwe_refs", []) if isinstance(doc.metadata.get("cwe_refs"), list) else [],
+                    severity=doc.metadata.get("severity", "")
+                )
+            )
+        return chunks
+
+
+
+
+
+
+
+
+
+
+# =====================================================
+# Singleton
+# =====================================================
+
+
+knowledge_loader = KnowledgeLoader()
+
+
+
+# =====================================================
+# Compatibility Layer
+# V3 test compatibility
+# =====================================================
+
+
+def parse_frontmatter(content: str):
+    """模块级兼容入口：解析 front matter（tags 解析为 list）。"""
+    return knowledge_loader.parse_frontmatter(content)
+
+
+def detect_category(path) -> str:
+    """模块级兼容入口：按路径探测知识分类。"""
+    return knowledge_loader.detect_category(Path(path))
+
+
+def split_chunks(text: str, size: int = DEFAULT_CHUNK_SIZE):
+    """模块级兼容入口：按 Markdown 标题切块，超长再按长度切。"""
+    return knowledge_loader.split_chunks(text, size)
+
+
+def load_file(path) -> list[KnowledgeDocument]:
+    """模块级兼容入口：加载单个 Markdown 文件为分块文档列表。"""
+    return knowledge_loader.load_file(Path(path))
+
+
+def load_all() -> list[Chunk]:
+    """模块级兼容入口：加载默认知识目录并输出 Chunk 列表。"""
+    return knowledge_loader.load_all()
+
+
+def load_corpus(
+        knowledge_dir: str = "knowledge"
+):
+    """
+    兼容旧版本接口。
+
+    V4:
+        knowledge_loader.load_all()
+
+    V3:
+        load_corpus()
+    """
+
+    loader = KnowledgeLoader(
+        knowledge_dir
+    )
+
+    return loader.load_all()

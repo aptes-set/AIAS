@@ -1,89 +1,244 @@
-"""全局配置：统一从环境变量读取，源码中不写入任何可用凭据字面量。
-
-所有字段均提供安全默认值：未配置 LLM / Qdrant / Redis 时，各功能模块自动降级
-（规则引擎兜底 / 进程内向量索引 / 进程内 TTL 缓存），保证服务可独立启动与测试。
 """
-from __future__ import annotations
+Sentinel-X AI Platform V4
+
+统一配置中心。
+
+所有配置来自环境变量。
+
+禁止:
+- 密钥硬编码
+- 地址硬编码
+- 生产配置写死
+"""
+
 
 import os
-from dataclasses import dataclass, field
+
+from functools import lru_cache
+
+from typing import List
 
 
-def _env_str(name: str, default: str = "") -> str:
-    value = os.getenv(name)
-    return value.strip() if value else default
+from pydantic_settings import (
+    BaseSettings,
+    SettingsConfigDict
+)
 
 
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int(_env_str(name, str(default)))
-    except ValueError:
-        return default
+
+class Settings(
+    BaseSettings
+):
 
 
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float(_env_str(name, str(default)))
-    except ValueError:
-        return default
+    """
+    Sentinel-X AI Platform Settings
+    """
 
 
-def _env_bool(name: str, default: bool) -> bool:
-    value = _env_str(name, "").lower()
-    if value in ("1", "true", "yes", "on"):
-        return True
-    if value in ("0", "false", "no", "off"):
-        return False
-    return default
+
+    #
+    # Application
+    #
+
+    app_name: str = (
+        "Sentinel-X AI Platform"
+    )
 
 
-@dataclass
-class Settings:
-    # ---- LLM（OpenAI 兼容接口；未配置 API Key 时 LLM 功能自动降级为规则引擎） ----
-    openai_api_key: str = field(default_factory=lambda: _env_str("OPENAI_API_KEY"))
-    openai_base_url: str = field(default_factory=lambda: _env_str("OPENAI_BASE_URL", "https://api.openai.com/v1"))
-    llm_model: str = field(default_factory=lambda: _env_str("LLM_MODEL", "gpt-4o-mini"))
-    # 单次 LLM 调用超时（秒）与失败重试次数；超时/重试耗尽后走规则兜底
-    llm_timeout_seconds: float = field(default_factory=lambda: _env_float("LLM_TIMEOUT_SECONDS", 30.0))
-    llm_max_retries: int = field(default_factory=lambda: _env_int("LLM_MAX_RETRIES", 2))
-
-    # ---- Qdrant 向量库（不可用时降级为进程内向量索引） ----
-    qdrant_url: str = field(default_factory=lambda: _env_str("QDRANT_URL"))
-    qdrant_api_key: str = field(default_factory=lambda: _env_str("QDRANT_API_KEY"))
-    qdrant_collection: str = field(default_factory=lambda: _env_str("QDRANT_COLLECTION", "sentinel_knowledge"))
-
-    # ---- Redis 缓存（不可用时降级为进程内 TTL 缓存） ----
-    redis_url: str = field(default_factory=lambda: _env_str("REDIS_URL"))
-    cache_ttl_seconds: int = field(default_factory=lambda: _env_int("CACHE_TTL_SECONDS", 3600))
-
-    # ---- 知识库 ----
-    knowledge_dir: str = field(default_factory=lambda: _env_str("KNOWLEDGE_DIR", "knowledge"))
-    embedding_model: str = field(default_factory=lambda: _env_str("EMBEDDING_MODEL", "text-embedding-3-small"))
-    # 混合检索权重：score = w_vector * 向量相似度 + w_bm25 * BM25 归一化分
-    retrieval_vector_weight: float = field(default_factory=lambda: _env_float("RETRIEVAL_VECTOR_WEIGHT", 0.6))
-    retrieval_bm25_weight: float = field(default_factory=lambda: _env_float("RETRIEVAL_BM25_WEIGHT", 0.4))
-    # Rerank（生产化检索精排）：词法重排（短语/标题命中加成）默认开启；
-    # LLM 精排需消耗 Token，生产按需开启（RERANK_LLM_ENABLED=true 且 LLM 可用时生效）
-    rerank_enabled: bool = field(default_factory=lambda: _env_bool("RERANK_ENABLED", True))
-    rerank_llm_enabled: bool = field(default_factory=lambda: _env_bool("RERANK_LLM_ENABLED", False))
-
-    # ---- 知识子域（模块一/四/五）：开发者思维库、心理学理论库、用户贡献案例 ----
-    dev_mindset_dir: str = field(default_factory=lambda: _env_str("DEV_MINDSET_DIR", "knowledge/dev_mindset"))
-    dev_mindset_collection: str = field(default_factory=lambda: _env_str("DEV_MINDSET_COLLECTION", "dev_mindset"))
-    psychology_dir: str = field(default_factory=lambda: _env_str("PSYCHOLOGY_DIR", "knowledge/psychology"))
-    contributions_collection: str = field(default_factory=lambda: _env_str("CONTRIBUTIONS_COLLECTION", "contributions"))
-    # 单个贡献案例入库体积上限（字符），防御超大载荷
-    contribution_max_chars: int = field(default_factory=lambda: _env_int("CONTRIBUTION_MAX_CHARS", 20000))
-
-    # ---- 数据流捕获（模块三）：单次捕获页面上限与并发限制 ----
-    dataflow_max_requests: int = field(default_factory=lambda: _env_int("DATAFLOW_MAX_REQUESTS", 300))
-    dataflow_analyze_concurrency: int = field(default_factory=lambda: _env_int("DATAFLOW_CONCURRENCY", 4))
-
-    # ---- 并发限制（模块七）：LLM 类接口的信号量上限 ----
-    analyze_concurrency: int = field(default_factory=lambda: _env_int("ANALYZE_CONCURRENCY", 4))
-    chat_concurrency: int = field(default_factory=lambda: _env_int("CHAT_CONCURRENCY", 8))
-    # 五维研判新接口的并发上限（与 analyze 共用风格，独立可调）
-    insight_concurrency: int = field(default_factory=lambda: _env_int("INSIGHT_CONCURRENCY", 4))
+    app_version: str = (
+        "4.0.0"
+    )
 
 
-settings = Settings()
+    environment: str = (
+        "development"
+    )
+
+
+
+    #
+    # LLM
+    #
+
+    openai_api_key: str | None = None
+
+
+    openai_base_url: str = (
+        "https://api.openai.com/v1"
+    )
+
+
+    openai_model: str = (
+        "gpt-4o-mini"
+    )
+
+
+    llm_model: str = (
+        "gpt-4o-mini"
+    )
+
+
+    llm_timeout: int = 60
+
+
+    llm_retry: int = 3
+
+
+
+    #
+    # Vector Database
+    #
+
+    qdrant_url: str | None = None
+
+
+    qdrant_api_key: str | None = None
+
+
+    qdrant_collection: str = (
+        "sentinel_x_knowledge"
+    )
+
+
+
+    #
+    # Knowledge Base
+    #
+
+    dev_mindset_dir: str = (
+        "knowledge/dev_mindset"
+    )
+
+
+    dev_mindset_collection: str = (
+        "dev_mindset"
+    )
+
+
+    psychology_dir: str = (
+        "knowledge/psychology"
+    )
+
+
+    contributions_collection: str = (
+        "contributions"
+    )
+
+
+    contribution_max_chars: int = 4000
+
+
+    embedding_model: str = (
+        "local-hash"
+    )
+
+
+
+    #
+    # Redis
+    #
+
+    redis_url: str | None = None
+
+
+
+    #
+    # Cache
+    #
+
+    cache_default_ttl: int = 3600
+
+
+
+    #
+    # Concurrency
+    #
+
+    analyze_concurrency: int = 10
+
+
+    chat_concurrency: int = 5
+
+
+    batch_concurrency: int = 3
+
+
+    fusion_concurrency: int = 10
+
+
+
+    #
+    # Server
+    #
+
+    host: str = (
+        "127.0.0.1"
+    )
+
+
+    port: int = 8100
+
+
+
+    #
+    # CORS
+    #
+
+    cors_origins: List[str] = [
+
+        "http://localhost:5173",
+
+        "http://127.0.0.1:5173"
+
+    ]
+
+
+
+    #
+    # Security
+    #
+
+    api_key_enabled: bool = False
+
+
+
+    #
+    # Knowledge
+    #
+
+    knowledge_path: str = (
+        "knowledge"
+    )
+
+    @property
+    def knowledge_dir(self):
+        return self.knowledge_path
+
+
+    #
+    # Pydantic
+    #
+
+    model_config = SettingsConfigDict(
+
+        env_file=".env",
+
+        env_file_encoding="utf-8",
+
+        extra="ignore"
+
+    )
+
+
+
+
+
+@lru_cache()
+def get_settings():
+
+    return Settings()
+
+
+
+settings = get_settings()

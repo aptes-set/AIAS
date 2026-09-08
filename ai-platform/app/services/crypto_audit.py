@@ -5,7 +5,10 @@
    提取算法、密钥、IV、盐值、模式/填充参数与硬编码特征；
 2. 审计层：将提取结果交 LLM 复核生成中文说明与修复建议；
    LLM 不可用或输出不合规时降级为规则模板结论，契约保持一致。
-密钥/IV 为硬编码或弱算法时直接判高风险。结果缓存：code_snippet 哈希，TTL 1 小时。
+密钥/IV 为硬编码或弱算法时直接判高风险。
+结果缓存键：crypto:{sha256(js_code)}，TTL 1 小时。
+LLM 仅允许覆盖 risk_level/explanation/fix_suggestion（算法仅在提取层未识别时可补充）；
+结构化 key_found/key_hardcoded/iv_fixed/algorithm 永远以提取层为准。
 """
 from __future__ import annotations
 
@@ -14,13 +17,12 @@ import re
 import time
 
 from app.cache import cache
-from app.config import settings
 from app.concurrency import analyze_semaphore
 from app.llm import llm
 
 CRYPTO_SYSTEM_PROMPT = """你是密码学应用安全审计专家。基于给定的提取结果（算法/密钥/IV/盐值/模式）审计前端 JS 加密实现的风险，只输出 JSON：
 {
-  "algorithm": "检测到的主要算法名（如 AES-CBC、DES、RC4、AES-GCM、RSA、SM4），未检测到时填 none",
+  "algorithm": "检测到的主要算法名（如 AES-CBC、DES、RC4、AES-GCM、RSA、SM4），未检测到时填 unknown",
   "risk_level": "high|medium|low",
   "explanation": "中文说明：结合算法强度、密钥来源、IV/盐值确定性说明风险与可被利用的场景",
   "fix_suggestion": "中文修复建议：具体可执行"
@@ -48,6 +50,12 @@ _LITERAL_KEY_RE = re.compile(
     r"""(?:encrypt|decrypt|parse)\s*\(\s*[^,()]*,\s*['"]([^'"]{8,})['"]"""   # encrypt(data, "key...")
     r"""|CryptoJS\.enc\.\w+\.parse\(\s*['"]([^'"]{8,})['"]\s*\)"""           # enc.Utf8.parse("key")
 )
+# key/secret/password 类变量的明文字面量赋值
+_KEYNAME_ASSIGN_RE = re.compile(
+    r"""\b(?:api[_-]?key|apikey|secret(?:[_-]?key)?|passwd|password|access[_-]?key|auth[_-]?token)\b"""
+    r"""\s*[:=]\s*['"]([^'"]{8,})['"]""",
+    re.IGNORECASE,
+)
 # 固定 IV：对象属性 iv:/nonce: 携带字面量/固定 parse 值，或 const iv = ...parse('...') 声明形式
 _FIXED_IV_RE = re.compile(
     r"""\b(?:iv|nonce)\b\s*[:=]\s*(?:CryptoJS\.enc\.\w+\.parse\(\s*['"]([^'"]+)['"]|['"]([^'"]+)['"])"""
@@ -60,10 +68,17 @@ _RANDOM_KEY_RE = re.compile(r"""(Math\.random|Date\.now)[^\n]{0,60}(key|iv|nonce
 _PEM_RE = re.compile(r"-----BEGIN (?:RSA )?(?:PUBLIC|PRIVATE) KEY-----")
 
 
+def mask_secret(value: str, keep: int = 3) -> str:
+    """脱敏展示：仅保留少量首部特征与长度信息，完整密钥不得进入审计结果。"""
+    if not value:
+        return "<empty>"
+    return f"<masked:{value[:keep]}.../{len(value)}chars>"
+
+
 def extract_crypto_params(code: str) -> dict:
     """正则提取加密调用与参数特征（确定性，无 LLM 参与）。"""
     findings: list[dict] = []
-    algorithm = "none"
+    algorithm = "unknown"
     key_found = False
     key_hardcoded = False
     iv_fixed = False
@@ -73,16 +88,22 @@ def extract_crypto_params(code: str) -> dict:
     for pattern, kind in _ALGO_PATTERNS:
         for m in re.finditer(pattern, code):
             if kind == "cryptojs-algo":
-                algorithm = m.group(1) if algorithm == "none" else algorithm
+                if algorithm in ("unknown", "none"):
+                    algorithm = m.group(1)
                 if _WEAK_ALGO_RE.fullmatch(m.group(1)):
                     weak_algo = True
             elif kind == "webcrypto-algo":
-                algorithm = m.group(2) if algorithm == "none" else algorithm
+                if algorithm in ("unknown", "none"):
+                    algorithm = m.group(2)
                 if _WEAK_ALGO_RE.search(m.group(2)):
                     weak_algo = True
-            elif kind == "rsa-jsencrypt" and algorithm == "none":
+            elif kind == "rsa-jsencrypt" and algorithm in ("unknown", "none"):
                 algorithm = "RSA"
             findings.append({"kind": kind, "value": m.group(0)[:120]})
+
+    # 安全配置特征：WebCrypto AES-GCM 且 IV 由 crypto.getRandomValues 生成
+    if "getRandomValues" in code and "AES-GCM" in code:
+        findings.append({"kind": "safe-random-iv", "value": "AES-GCM IV 由 crypto.getRandomValues 生成"})
 
     if (mode := _MODE_RE.search(code)) :
         ecb_mode = mode.group(1).upper() == "ECB"
@@ -95,8 +116,8 @@ def extract_crypto_params(code: str) -> dict:
         if value:
             key_found = True
             key_hardcoded = True
-            # 脱敏展示：仅保留特征长度，避免审计结果再次泄露密钥
-            findings.append({"kind": "hardcoded-key", "value": f"<literal:{len(value)}chars>"})
+            # 脱敏展示：完整密钥不得进入审计结果
+            findings.append({"kind": "hardcoded-key", "value": mask_secret(value)})
             break
 
     for m in _FIXED_IV_RE.finditer(code):
@@ -129,10 +150,10 @@ def extract_crypto_params(code: str) -> dict:
 
 
 def _rule_risk_level(ext: dict) -> str:
-    """规则层风险判定：硬编码密钥/固定IV+弱模式/弱算法 → high。"""
-    if ext["key_hardcoded"] or ext["weak_algo"] or (ext["iv_fixed"] and ext["algorithm"].upper().find("CBC") >= 0):
+    """规则层风险判定：硬编码密钥/固定IV/弱算法 → high；安全 AES-GCM 配置 → low。"""
+    if ext["key_hardcoded"] or ext["weak_algo"] or ext["iv_fixed"]:
         return "high"
-    if ext["ecb_mode"] or ext["iv_fixed"] or any(f["kind"] in ("fixed-salt", "weak-random", "embedded-pem") for f in ext["findings"]):
+    if ext["ecb_mode"] or any(f["kind"] in ("fixed-salt", "weak-random", "embedded-pem") for f in ext["findings"]):
         return "medium"
     return "low"
 
@@ -155,54 +176,68 @@ def _rule_explanation(ext: dict, risk_level: str) -> str:
     if ext["ecb_mode"]:
         parts.append("ECB 模式不隐藏明文模式，存在分组重放风险。")
     if risk_level == "low":
-        parts.append("未发现硬编码密钥、固定 IV 或弱算法等典型风险特征。")
+        if any(f["kind"] == "safe-random-iv" for f in ext["findings"]):
+            parts.append("采用 WebCrypto AES-GCM 且 IV 由 crypto.getRandomValues 生成，属于推荐的认证加密配置。")
+        else:
+            parts.append("未发现硬编码密钥、固定 IV 或弱算法等典型风险特征。")
     return " ".join(parts)[:600]
 
 
 def _cache_key(code_snippet: str) -> str:
-    digest = hashlib.sha256(f"analyze-crypto::{settings.llm_model}::{code_snippet}".encode("utf-8")).hexdigest()
-    return f"analyze-crypto:{digest}"
+    return f"crypto:{hashlib.sha256(code_snippet.encode('utf-8')).hexdigest()}"
 
 
 def _normalize_llm_result(ext: dict, raw: dict) -> dict | None:
-    """校验 LLM 审计输出；算法名以提取层为准（LLM 仅生成说明与建议）。"""
+    """校验 LLM 审计输出；结构化 key_found/key_hardcoded/iv_fixed/algorithm 以提取层为准，
+    LLM 仅可覆盖 risk_level/explanation/fix_suggestion（算法仅在提取层未识别时补充）。"""
     risk_level = str(raw.get("risk_level") or "").strip().lower()
     explanation = str(raw.get("explanation") or "").strip()
     fix = str(raw.get("fix_suggestion") or "").strip()
     if risk_level not in ("high", "medium", "low") or not explanation or not fix:
         return None
+    algorithm = ext["algorithm"]
+    if algorithm in ("unknown", "none"):
+        llm_algo = str(raw.get("algorithm") or "").strip()
+        if llm_algo and llm_algo.lower() != "unknown":
+            algorithm = llm_algo
     return {
-        "algorithm": ext["algorithm"],
+        "algorithm": algorithm,
         "risk_level": risk_level,
         "explanation": explanation,
         "fix_suggestion": fix,
     }
 
 
-async def analyze_crypto(code_snippet: str, file_path: str = "") -> dict:
-    """JS 密码学审计主入口：提取 → LLM 审计/规则兜底 → 缓存。"""
+async def analyze_crypto(js_code: str, asset: str | None = None) -> dict:
+    """JS 密码学审计主入口：提取 → LLM 审计/规则兜底 → 缓存。
+
+    asset 为来源文件路径（兼容 V4 调用形态 analyze_crypto(code, asset=...)）。
+    """
     started = time.monotonic()
-    key = _cache_key(code_snippet)
+    file_path = asset or ""
+    key = _cache_key(js_code)
 
     cached = await cache.get(key)
     if cached is not None:
         return {**cached, "cached": True, "elapsed_ms": int((time.monotonic() - started) * 1000)}
 
     # 提取层（确定性）
-    ext = extract_crypto_params(code_snippet)
+    ext = extract_crypto_params(js_code)
     rule_level = _rule_risk_level(ext)
 
     result: dict | None = None
     fallback = False
     if llm.available:
-        user_prompt = (
-            f"文件路径：{file_path or '未知'}\n"
-            f"提取结果：{ {k: v for k, v in ext.items() if k != 'findings'} }\n"
-            f"证据列表：{[f['kind'] for f in ext['findings']]}\n"
-            f"代码片段：\n{code_snippet[:6000]}"
-        )
+        user_payload = {
+            "文件路径": file_path or "未知",
+            "提取结果": {
+                **{k: v for k, v in ext.items() if k != "findings"},
+                "findings": [f["kind"] for f in ext["findings"]],
+            },
+            "代码片段": js_code[:6000],
+        }
         async with analyze_semaphore:
-            raw = await llm.chat_json(CRYPTO_SYSTEM_PROMPT, user_prompt)
+            raw = await llm.chat_json(CRYPTO_SYSTEM_PROMPT, user_payload)
         if raw is not None:
             result = _normalize_llm_result(ext, raw)
         if result is None:
@@ -227,7 +262,7 @@ async def analyze_crypto(code_snippet: str, file_path: str = "") -> dict:
         "iv_fixed": ext["iv_fixed"],
         "findings": ext["findings"],
         "file_path": file_path,
-        "model": result.get("model") or settings.llm_model,
+        "model": result.get("model") or llm.model_name,
         "fallback": fallback,
         "cached": False,
         "elapsed_ms": int((time.monotonic() - started) * 1000),
