@@ -21,7 +21,7 @@ backups/
 *.bundle
 *.sql.gz
 
-# Docker 部署仓库（独立 Git 仓库，物理上位于本仓库目录内）
+# Docker 部署仓库（独立 Git 仓库，已迁移至 ../sentinel-docker；此规则防止复发）
 /sentinel-docker/
 
 # Python 缓存
@@ -31,6 +31,10 @@ backups/
 **/.ruff_cache/
 *.pyc
 *.pyo
+
+# Python 虚拟环境（本地开发环境，不入库）
+**/venv/
+**/.venv/
 
 # Node 缓存与构建产物
 **/node_modules/
