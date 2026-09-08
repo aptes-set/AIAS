@@ -39,6 +39,19 @@ rmdir mysql-init 2>/dev/null || true
 # 嵌套仓库 gitlink（.git 已移除，源码改由本仓库直接追踪）
 git rm -q -r --cached --ignore-unmatch sentinel-x-engine 2>/dev/null || true
 
+# sentinel-x 源码树深层的工具缓存与源码导出产物
+git rm -q -r --cached --ignore-unmatch \
+  "sentinel-x/src/main/java/com/sentinel/sentinel_x/.mimosa" \
+  "sentinel-x/src/test/java/com/sentinel/sentinel_x/controller/.mimosa" 2>/dev/null || true
+git rm -q -f --ignore-unmatch \
+  sentinel-x/echo.bat \
+  "sentinel-x/src/main/java/com/sentinel/echo.bat" \
+  "sentinel-x/src/main/java/com/sentinel/result.txt" 2>/dev/null || true
+
+# 部署文件曾随 git mv 进入 sentinel-docker/ 而被本仓库追踪：
+# 部署仓库独立后，此处从本仓库索引移除（物理文件保留，归 sentinel-docker 仓库管理）
+git rm -q -r --cached --ignore-unmatch sentinel-docker 2>/dev/null || true
+
 # ---------------- 2. 全量暂存（遵循新版 .gitignore） ----------------
 git add -A
 
