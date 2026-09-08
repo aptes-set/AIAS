@@ -2,13 +2,35 @@ import asyncio
 import json
 import re
 import random
-import ssl
 from typing import List, Dict, Any, Optional
-from urllib.request import Request, urlopen
+
+import aiohttp
 
 from utils.logger import get_logger
+from utils.ssl_policy import build_ssl_context
+from utils.url_guard import UrlBlockedError, validate_outbound_url
 
 logger = get_logger(__name__)
+
+# 被动收集固定使用的第三方 OSINT 数据源主机（出站请求主机白名单）
+OSINT_ALLOWED_HOSTS = frozenset({
+    "crt.sh",
+    "api.certspotter.com",
+    "www.bing.com",
+    "www.baidu.com",
+    "api.securitytrails.com",
+})
+
+# 目标域名合法性（防止外部输入破坏 URL 结构，如 @ 诱导主机切换 / 路径穿越）
+_DOMAIN_RE = re.compile(r"^[A-Za-z0-9_.-]{1,253}$")
+
+
+def _validate_domain(domain: str) -> str:
+    domain = (domain or "").strip().lower().rstrip(".")
+    if not _DOMAIN_RE.fullmatch(domain):
+        raise UrlBlockedError(f"非法目标域名: {domain!r}")
+    return domain
+
 
 class PassiveCollector:
     def __init__(self, timeout: float = 10.0, api_keys: Optional[Dict[str, str]] = None):
@@ -21,21 +43,27 @@ class PassiveCollector:
     async def __aexit__(self, exc_type, exc, tb):
         pass
 
-    def _sync_get(self, url: str, headers: Optional[Dict[str, str]] = None) -> Optional[bytes]:
+    async def _get(self, url: str, headers: Optional[Dict[str, str]] = None) -> Optional[bytes]:
         try:
-            req = Request(url, headers=headers or {"User-Agent": self._random_ua()})
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-            with urlopen(req, timeout=self.timeout, context=ctx) as resp:
-                if resp.status != 200:
-                    return None
-                return resp.read()
+            # 出站请求安全校验：协议 / 主机白名单 / 解析 IP 边界（防 SSRF），失败直接拒绝请求
+            validate_outbound_url(url, allowed_hosts=OSINT_ALLOWED_HOSTS)
+            ssl_ctx = build_ssl_context()
+            connector = aiohttp.TCPConnector(ssl=ssl_ctx)
+            timeout_conf = aiohttp.ClientTimeout(total=self.timeout)
+            async with aiohttp.ClientSession(connector=connector, timeout=timeout_conf) as session:
+                async with session.get(url, headers=headers or {"User-Agent": self._random_ua()}) as resp:
+                    if resp.status != 200:
+                        return None
+                    return await resp.read()
+        except UrlBlockedError as e:
+            logger.warning(f"出站请求被安全策略拒绝: {e}")
+            return None
         except Exception as e:
             logger.warning(f"请求失败 {url}: {type(e).__name__}: {e}")
             return None
 
     async def collect(self, domain: str) -> List[Dict[str, Any]]:
+        domain = _validate_domain(domain)
         results = []
         ct_results = await self._collect_ct_multi(domain)
         results.extend(ct_results)
@@ -52,7 +80,7 @@ class PassiveCollector:
         ]
         results = []
         for source_name, url in ct_sources:
-            content = await asyncio.to_thread(self._sync_get, url)
+            content = await self._get(url)
             if content is None:
                 continue
             try:
@@ -96,7 +124,7 @@ class PassiveCollector:
                 pn = page * 50
                 url = url_template.format(domain, first) if engine_name == "bing" else url_template.format(domain, pn)
                 headers = {"User-Agent": self._random_ua()}
-                content = await asyncio.to_thread(self._sync_get, url, headers)
+                content = await self._get(url, headers)
                 if content is None:
                     break
                 text = content.decode('utf-8', errors='ignore')
@@ -112,7 +140,7 @@ class PassiveCollector:
             return []
         url = f"https://api.securitytrails.com/v1/domain/{domain}/subdomains"
         headers = {"APIKEY": api_key, "Accept": "application/json"}
-        content = await asyncio.to_thread(self._sync_get, url, headers)
+        content = await self._get(url, headers)
         if content is None:
             return []
         try:

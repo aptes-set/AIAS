@@ -12,6 +12,7 @@ from typing import List, Dict, Any, Optional, Tuple, Union
 
 from utils.async_utils import cancel_and_wait
 from utils.logger import get_logger
+from utils.ssl_policy import build_ssl_context
 
 logger = get_logger(__name__)
 
@@ -189,11 +190,10 @@ class ServiceIdentifier:
 
     @staticmethod
     def _open_connection(target: str, port: int, timeout: float, use_tls: bool = False):
-        """建立（可选 TLS 包装的）连接；TLS 使用不校验证书的宽松上下文以兼容自签名"""
+        """建立（可选 TLS 包装的）连接；TLS 上下文经统一 SSL 策略构建（默认校验证书，
+        ALLOW_INSECURE_SSL=true 时降级并告警，见 utils/ssl_policy.py）"""
         if use_tls:
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
+            ctx = build_ssl_context()
             return asyncio.open_connection(target, port, ssl=ctx)
         return asyncio.open_connection(target, port)
 

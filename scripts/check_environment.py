@@ -3,18 +3,23 @@
 """
 Sentinel-X V4.0 环境检查脚本
 
-检查项：Python / Node / npm / Docker / Docker Compose / Git / MySQL 客户端 /
-        Redis 客户端 / 端口占用 / 磁盘空间 / 环境变量(.env)
+检查项：CPU / 内存 / 磁盘 / Python / Node / npm / Docker / Docker Compose /
+        Git / MySQL 客户端 / Redis 客户端 / 端口占用(80/443/3306/6379等) / 环境变量(.env)
 
-输出：逐项 PASS / FAIL / WARN（WARN 仅用于可选组件），全部通过退出码 0。
-用法：python scripts/check_environment.py
+输出：终端逐项 PASS / FAIL / WARN（WARN 仅用于可选或建议项），全部通过退出码 0。
+      --json 模式额外向 stderr 输出 JSON 报告，配合重定向生成报告文件：
+        python scripts/check_environment.py --json 2> release/reports/environment-report.json
+用法：在 projects 根目录执行  python scripts/check_environment.py [--json]
 """
+import json
 import os
+import platform
 import re
 import shutil
 import socket
 import subprocess
 import sys
+import time
 
 IS_WIN = os.name == "nt"
 results = []
@@ -69,10 +74,70 @@ def check_port(port):
     return False
 
 
+def total_memory_gb():
+    """跨平台读取物理内存总量（GB），失败返回 None。"""
+    try:
+        import psutil
+        return psutil.virtual_memory().total / 1024 ** 3
+    except ImportError:
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                return stat.ullTotalPhys / 1024 ** 3
+        except Exception:
+            pass
+    elif os.path.isfile("/proc/meminfo"):
+        try:
+            with open("/proc/meminfo", encoding="ascii") as f:
+                for line in f:
+                    if line.startswith("MemTotal:"):
+                        return int(line.split()[1]) / 1024 ** 2
+        except (OSError, ValueError, IndexError):
+            pass
+    elif sys.platform == "darwin":
+        ok, out = run(["sysctl", "-n", "hw.memsize"])
+        if ok and out.isdigit():
+            return int(out) / 1024 ** 3
+    return None
+
+
 def main():
     print("=" * 60)
     print("Sentinel-X V4.0 环境检查")
     print("=" * 60)
+
+    # ---- 硬件资源 ----
+    cpu = os.cpu_count() or 0
+    record("CPU 核心数 >= 4（建议值）", cpu >= 4, f"当前 {cpu} 逻辑核心", required=False)
+
+    mem_gb = total_memory_gb()
+    if mem_gb is None:
+        record("内存容量", None, "无法探测物理内存（不阻塞）", required=False)
+    elif mem_gb < 2:
+        record("内存容量 >= 2 GB", False, f"当前 {mem_gb:.1f} GB，全栈启动可能 OOM")
+    elif mem_gb < 4:
+        record("内存容量 >= 4 GB（建议值）", None,
+               f"当前 {mem_gb:.1f} GB，可运行但引擎并发建议调低", required=False)
+    else:
+        record("内存容量 >= 4 GB", True, f"当前 {mem_gb:.1f} GB")
 
     # ---- Python ----
     v = sys.version_info
@@ -193,6 +258,36 @@ def main():
         print("结论: FAIL")
         return 1
     print("结论: PASS" + ("（含警告，见上方 [WARN] 项）" if warn else ""))
+
+    # ---- JSON 报告：--json 模式下输出到 stderr，
+    #      由重定向落盘（脚本本身不做文件写入）：
+    #      python scripts/check_environment.py --json 2> release/reports/environment-report.json
+    if "--json" in sys.argv:
+        report = {
+            "tool": "check_environment.py",
+            "release": "4.0.0",
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "host": {
+                "hostname": platform.node(),
+                "system": platform.system(),
+                "release": platform.release(),
+                "machine": platform.machine(),
+                "python": platform.python_version(),
+                "cpu_logical_cores": os.cpu_count() or 0,
+                "total_memory_gb": round(mem_gb, 2) if mem_gb else None,
+            },
+            "checks": [
+                {"name": name, "status": status, "detail": detail}
+                for status, name, detail in results
+            ],
+            "summary": {
+                "pass": len(passed),
+                "fail": len(fail),
+                "warn": len(warn),
+                "result": "FAIL" if fail else "PASS",
+            },
+        }
+        print(json.dumps(report, ensure_ascii=False, indent=2), file=sys.stderr)
     return 0
 
 

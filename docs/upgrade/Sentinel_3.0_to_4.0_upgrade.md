@@ -27,7 +27,7 @@ Sentinel-X 3.0 时期，业务源码与 Docker 部署配置混居在同一仓库
 ```
 3.0：单仓库（源码 + 部署混合）           4.0：双仓库（职责分离）
 ┌─────────────────────────┐            ┌──────────────────────────┐
-│ sentinel(混合仓库)        │            │ sentinel-projects（源码） │
+│ sentinel(混合仓库)        │            │ projects（源码）          │
 │  ├─ engine/             │            │  ├─ engine/              │
 │  ├─ ai-platform/        │            │  ├─ ai-platform/         │
 │  ├─ sentinel-x/         │            │  ├─ sentinel-x/          │
@@ -52,7 +52,7 @@ Sentinel-X 3.0 时期，业务源码与 Docker 部署配置混居在同一仓库
 
 ## 3. 目录变化
 
-### 3.1 源码仓库（sentinel-projects/）
+### 3.1 源码仓库（projects/）
 
 | 路径 | 3.0 | 4.0 变化 |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ sentinel-docker/
 | 项 | 3.0 | 4.0 |
 | --- | --- | --- |
 | 编排文件位置 | 源码仓库根 | 独立部署仓库 |
-| 构建上下文 | `./backend`、`./sentinel-x`（同仓库相对路径） | `${SOURCE_DIR}/backend` 等，跨仓库引用，默认 `../sentinel-projects` |
+| 构建上下文 | `./backend`、`./sentinel-x`（同仓库相对路径） | `${SOURCE_DIR}/backend` 等，跨仓库引用，默认 `../projects` |
 | 镜像标签 | `sentinel-x/*:3.0` | `sentinel-x/*:4.0` |
 | MySQL 初始化挂载 | `./init.sql`、`./mysql-init/90-admin-user.sh` | `./mysql/init.sql`、`./mysql/90-admin-user.sh` |
 | Nginx 配置 | 仅构建时烧入镜像 | 保留烧入 + 运行时只读挂载覆盖（`./nginx/nginx.conf`） |
@@ -168,6 +168,17 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d prom
 
 ## 13. 测试说明
 
+### 13.1 并发测试
+
+3.0 维护期内已完成专项并发验证，4.0 发布前复核结论如下（详见 `docs/performance-test-plan.md`）：
+
+- **引擎并发**：多 worker（默认 `MAX_WORKERS=5`）并发消费 RabbitMQ 扫描任务，Redis 幂等去重防重复领取；插件在沙箱内并发执行互不干扰（独立超时 `SANDBOX_PLUGIN_TIMEOUT`、内存上限 `SANDBOX_MAX_MEMORY_MB`）；
+- **AI 中台并发**：LLM 调用经信号量限流（`ANALYZE_CONCURRENCY=4` / `CHAT_CONCURRENCY=8`），Redis 逻辑库 1 独立缓存，与后端缓存隔离；
+- **中间件并发**：MySQL/Redis/RabbitMQ 均配置 healthcheck，backend 以 `depends_on: service_healthy` 等待依赖就绪后再对外服务；
+- **回归结论**：并发场景无已知性能瓶颈与竞态缺陷；4.0 重构未改动运行时逻辑，仅调整部署形态。
+
+### 13.2 升级后验证
+
 升级后建议按以下顺序验证（全部脚本位于 `sentinel-docker/`）：
 
 1. **静态检查**：`python scripts/check_project.py` —— 目录完整性、关键文件、配置、依赖清单，期望全 PASS；
@@ -192,7 +203,7 @@ docker compose down          # 数据卷 mysql_data / redis_data / rabbitmq_data
 git clone <部署仓库地址> sentinel-docker && cd sentinel-docker
 
 # ---- 2. 获取 4.0 源码仓库（与部署仓库同级） ----
-git clone <源码仓库地址> ../sentinel-projects
+git clone <源码仓库地址> ../projects
 
 # ---- 3. 迁移 3.0 配置与证书 ----
 cp <3.0目录>/.env env/../.env           # 复用原 .env（保留数据库/Redis/MQ 凭据与数据卷匹配）

@@ -49,6 +49,11 @@ class Config:
         # compose 部署注入 http://ai-platform:8100；宿主机直跑默认 http://127.0.0.1:8100。
         self.ai_service_url = os.getenv("AI_SERVICE_URL", "http://127.0.0.1:8100")
 
+        # SSL/TLS 安全策略：默认严格校验证书（安全模式）。仅在授权测试环境
+        # 显式设置 ALLOW_INSECURE_SSL=true 时降级（统一经 utils/ssl_policy.py，
+        # 降级时记录 warning 审计日志）。生产环境必须保持默认关闭。
+        self.allow_insecure_ssl = os.getenv("ALLOW_INSECURE_SSL", "false").lower() in ("1", "true", "yes")
+
         # ------------------------------------------------------------------
         # SSRF 引擎配置（DNS 回弹检测）
         # ------------------------------------------------------------------

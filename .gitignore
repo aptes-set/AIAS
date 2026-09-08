@@ -46,6 +46,7 @@ backups/
 
 # Java 构建产物
 **/target/
+**/build/
 **/*.class
 *.jar
 

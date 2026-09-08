@@ -16,6 +16,7 @@ import aiohttp
 
 from core.vuln_engine.base_engine import BaseVulnEngine
 from utils.logger import get_logger
+from utils.ssl_policy import build_ssl_context
 
 logger = get_logger(__name__)
 
@@ -1176,10 +1177,7 @@ class UnauthorizedEngine(BaseVulnEngine):
                          timeout: float) -> Optional[Dict[str, Any]]:
         """TLS 协议检测"""
         try:
-            import ssl
-            context = ssl.create_default_context()
-            context.check_hostname = False
-            context.verify_mode = ssl.CERT_NONE
+            context = build_ssl_context()
 
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(host, port, ssl=context), timeout=timeout

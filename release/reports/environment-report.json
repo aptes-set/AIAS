@@ -1,0 +1,142 @@
+{
+  "tool": "check_environment.py",
+  "release": "4.0.0",
+  "generated_at": "2026-09-09T04:02:20+0800",
+  "host": {
+    "hostname": "DESKTOP-VEKR39M",
+    "system": "Windows",
+    "release": "10",
+    "machine": "AMD64",
+    "python": "3.10.10",
+    "cpu_logical_cores": 32,
+    "total_memory_gb": 15.63
+  },
+  "checks": [
+    {
+      "name": "CPU 核心数 >= 4（建议值）",
+      "status": "PASS",
+      "detail": "当前 32 逻辑核心"
+    },
+    {
+      "name": "内存容量 >= 4 GB",
+      "status": "PASS",
+      "detail": "当前 15.6 GB"
+    },
+    {
+      "name": "Python >= 3.9",
+      "status": "PASS",
+      "detail": "当前 3.10.10"
+    },
+    {
+      "name": "Node.js 已安装",
+      "status": "PASS",
+      "detail": "v25.2.1"
+    },
+    {
+      "name": "Node.js >= 18（前端构建要求 >= 20.19）",
+      "status": "PASS",
+      "detail": "建议 Node 22（Vite 8 官方要求 >= 20.19）"
+    },
+    {
+      "name": "npm 已安装",
+      "status": "PASS",
+      "detail": "11.6.2"
+    },
+    {
+      "name": "Docker 已安装",
+      "status": "PASS",
+      "detail": "Docker version 29.7.2, build a7dcaa6"
+    },
+    {
+      "name": "Docker 守护进程运行中",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "Docker Compose v2",
+      "status": "PASS",
+      "detail": "Docker Compose version v5.4.0"
+    },
+    {
+      "name": "Git 已安装",
+      "status": "PASS",
+      "detail": "git version 2.53.0.windows.2"
+    },
+    {
+      "name": "MySQL 客户端",
+      "status": "WARN",
+      "detail": "本机直连调试用；容器化部署由 mysql:8.0 镜像提供"
+    },
+    {
+      "name": "Redis 客户端",
+      "status": "WARN",
+      "detail": "本机直连调试用；容器化部署由 redis:7 镜像提供"
+    },
+    {
+      "name": "端口 80（前端 HTTP）",
+      "status": "PASS",
+      "detail": "空闲"
+    },
+    {
+      "name": "端口 443（前端 HTTPS）",
+      "status": "PASS",
+      "detail": "空闲"
+    },
+    {
+      "name": "端口 8080（后端(本机回环)）",
+      "status": "PASS",
+      "detail": "空闲"
+    },
+    {
+      "name": "端口 8100（AI 中台(内部)）",
+      "status": "PASS",
+      "detail": "空闲"
+    },
+    {
+      "name": "端口 3306（MySQL(内部)）",
+      "status": "WARN",
+      "detail": "已占用"
+    },
+    {
+      "name": "端口 6379（Redis(内部)）",
+      "status": "PASS",
+      "detail": "空闲"
+    },
+    {
+      "name": "端口 5672（RabbitMQ(内部)）",
+      "status": "PASS",
+      "detail": "空闲"
+    },
+    {
+      "name": "端口 9090（Prometheus(可选)）",
+      "status": "PASS",
+      "detail": "空闲"
+    },
+    {
+      "name": "端口 3000（Grafana(可选)）",
+      "status": "PASS",
+      "detail": "空闲"
+    },
+    {
+      "name": "磁盘空间（D:\\sentinel\\projects）",
+      "status": "PASS",
+      "detail": "剩余 551.7 GB（要求 >= 20 GB）"
+    },
+    {
+      "name": "磁盘空间（C:\\Users\\gmj0x）",
+      "status": "PASS",
+      "detail": "剩余 27.1 GB（要求 >= 20 GB）"
+    },
+    {
+      "name": ".env 已创建",
+      "status": "WARN",
+      "detail": "未找到 .env（部署脚本会自动生成）"
+    }
+  ],
+  "summary": {
+    "pass": 20,
+    "fail": 0,
+    "warn": 4,
+    "result": "PASS"
+  }
+}
