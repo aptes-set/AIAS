@@ -2,6 +2,7 @@ package com.sentinel.sentinel_x.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sentinel.sentinel_x.common.BusinessException;
 import com.sentinel.sentinel_x.common.ErrorCode;
 import org.slf4j.Logger;
@@ -20,7 +21,9 @@ import java.util.Map;
  * - 超时控制：连接/读取超时独立配置（见 application.yml ai.service.*），
  *   避免 AI 服务响应慢拖垮后端工作线程（模块七）；
  * - 失败统一转换为 BusinessException，由全局异常处理器返回友好错误，
- *   不向外泄露 AI 服务内部细节。
+ *   不向外泄露 AI 服务内部细节；
+ * - 商业化计费：每次调用前置余额校验、事后按真实 token 计量扣费
+ *   （AiBillingService；匿名/系统上下文自动跳过计费）。
  */
 @Component
 public class AiServiceClient {
@@ -29,12 +32,14 @@ public class AiServiceClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final AiBillingService aiBillingService;
 
     public AiServiceClient(
             @Value("${ai.service.url}") String baseUrl,
             @Value("${ai.service.connect-timeout-ms:3000}") int connectTimeoutMs,
             @Value("${ai.service.read-timeout-ms:60000}") int readTimeoutMs,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            AiBillingService aiBillingService) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeoutMs);
         factory.setReadTimeout(readTimeoutMs);
@@ -43,16 +48,35 @@ public class AiServiceClient {
                 .requestFactory(factory)
                 .build();
         this.objectMapper = objectMapper;
+        this.aiBillingService = aiBillingService;
         log.info("AI 服务客户端就绪：url={}, connectTimeout={}ms, readTimeout={}ms", baseUrl, connectTimeoutMs, readTimeoutMs);
     }
 
     /**
-     * 通用 POST 转发：返回 AI 服务 JSON 响应（非本系统 Result 包装）。
+     * 通用 POST 转发（含计费）：调用前校验调用者钱包余额，调用后按真实
+     * token 用量扣费并把计费摘要附加到响应的 billing 字段。
      *
      * @param path AI 服务路径，如 /api/v1/analyze-js
      * @param body 转发载荷
      */
     public JsonNode postForJson(String path, Map<String, Object> body) {
+        Long userId = aiBillingService.preCheck();
+        long start = System.currentTimeMillis();
+        JsonNode node = doPostForJson(path, body);
+        long durationMs = System.currentTimeMillis() - start;
+        try {
+            Map<String, Object> billing = aiBillingService.recordUsage(userId, path, durationMs, node);
+            if (billing != null && node instanceof ObjectNode objectNode) {
+                objectNode.set("billing", objectMapper.valueToTree(billing));
+            }
+        } catch (Exception e) {
+            // 计费环节异常不影响 AI 结果返回（AiBillingService 内部已兜底记录）
+            log.warn("计费摘要附加失败：path={}", path);
+        }
+        return node;
+    }
+
+    private JsonNode doPostForJson(String path, Map<String, Object> body) {
         try {
             String raw = restClient.post()
                     .uri(path)

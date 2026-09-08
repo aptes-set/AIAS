@@ -42,6 +42,23 @@ CACHE_OPS = Counter(
     ["outcome"],
 )
 
+# ---------------- 多模型 Provider 指标（商业化，按提供方细分） ----------------
+PROVIDER_CALLS = Counter(
+    "ai_platform_provider_calls_total",
+    "多模型 Provider 调用次数（按 provider/endpoint 细分）",
+    ["provider", "endpoint"],
+)
+LLM_TOKENS = Counter(
+    "ai_platform_llm_tokens_total",
+    "LLM token 消耗（按 provider 与 input/output 细分，真实计量）",
+    ["provider", "kind"],
+)
+LLM_LATENCY = Histogram(
+    "ai_platform_llm_latency_seconds",
+    "LLM 调用耗时分布（按 provider 细分）",
+    ["provider"],
+)
+
 # ---------------- 五维一体研判体系指标（模块七监控） ----------------
 DEV_MINDSET_MATCH_COUNT = Counter(
     "dev_mindset_match_count",

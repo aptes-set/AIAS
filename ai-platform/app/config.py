@@ -101,6 +101,13 @@ class Settings(
     )
 
 
+    # 业务向量集合维度（sentinel_vulnerability 等四集合；与 kb 本地 hash
+    # embedding 默认维度一致，切换外部 embedding 模型时同步调整）
+    vector_dim: int = (
+        384
+    )
+
+
 
     #
     # Knowledge Base

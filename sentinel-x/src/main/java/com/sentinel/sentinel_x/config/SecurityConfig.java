@@ -44,6 +44,9 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**", "/api/captcha/**").permitAll()
+                        // 支付回调：渠道服务器无登录态；验签在 PaymentService（HMAC-SHA256，
+                        // 未配置 ai.payment.callback-key 时一律拒绝）
+                        .requestMatchers("/api/payment/callback/**").permitAll()
                         // 健康检查供容器 healthcheck 使用；指标端点仅供内网 Prometheus 抓取
                         //（backend 在 compose 中仅绑定 127.0.0.1:8080，不暴露公网）
                         .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll()

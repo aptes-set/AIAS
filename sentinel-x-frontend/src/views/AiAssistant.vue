@@ -6,6 +6,17 @@
           <span>AI 安全助手</span>
           <div class="header-actions">
             <el-tag type="success" effect="dark" size="small">RAG 知识库问答</el-tag>
+            <!-- 商业化：AI 模型选择 + 积分余额 -->
+            <el-select v-model="selectedModel" size="small" style="width: 200px"
+                       placeholder="选择 AI 模型" @change="onModelChange">
+              <el-option v-for="m in aiModels" :key="m.model"
+                         :value="m.model"
+                         :label="`${m.displayName}（${m.price}/千token）`"
+                         :disabled="!m.enabled" />
+            </el-select>
+            <el-tag size="small" :type="balance > 0 ? 'primary' : 'danger'" effect="plain">
+              积分：{{ balance }}
+            </el-tag>
             <el-button link type="danger" @click="clearChat">清空对话</el-button>
           </div>
         </div>
@@ -15,6 +26,12 @@
         <div v-for="(msg, index) in messages" :key="index" class="msg-row" :class="msg.role">
           <div class="msg-bubble">
             <div class="msg-content">{{ msg.content }}</div>
+            <div v-if="msg.billing" class="msg-billing">
+              <el-tag size="small" type="warning" effect="plain">
+                本次消耗 {{ msg.billing.creditsCharged }} 积分
+                （{{ msg.billing.model }}：{{ msg.billing.inputTokens }}+{{ msg.billing.outputTokens }} tokens）
+              </el-tag>
+            </div>
             <div v-if="msg.sources && msg.sources.length" class="msg-sources">
               <span class="sources-label">知识库来源：</span>
               <el-tag v-for="src in msg.sources" :key="src" size="small" type="info">{{ src }}</el-tag>
@@ -119,11 +136,49 @@
 import { ref, nextTick, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/utils/request'
+import { fetchAiModels, estimateCredits } from '@/api/aiSaas'
 import DevMindsetPanel from '@/components/DevMindsetPanel.vue'
 import PsychologyPanel from '@/components/PsychologyPanel.vue'
 import DataflowPanel from '@/components/DataflowPanel.vue'
 
 const router = useRouter()
+
+// ===== 商业化：模型选择与余额 =====
+const aiModels = ref([])
+const selectedModel = ref('')
+const balance = ref(0)
+
+async function fetchModels() {
+  try {
+    const res = await fetchAiModels()
+    if (res.code === 200 && res.data) {
+      aiModels.value = (res.data.models || []).map(m => ({
+        provider: m.provider,
+        model: m.model,
+        displayName: m.displayName || m.model,
+        price: m.price,
+        enabled: m.status === 'enabled'
+      }))
+      balance.value = res.data.balance ?? 0
+      if (!selectedModel.value && aiModels.value.length) {
+        selectedModel.value = aiModels.value[0].model
+      }
+    }
+  } catch (e) { /* 模型目录拉取失败不阻塞聊天（走后端默认模型） */ }
+}
+
+function onModelChange(model) {
+  const m = aiModels.value.find(x => x.model === model)
+  if (m) {
+    // 预计消耗：按经验 2 千 token/次估算（实际以后端真实计量扣费为准）
+    const est = estimateCredits(m.price)
+    ElMessageInfo(`已选择 ${m.displayName}，预计每次分析消耗约 ${est} 积分（实际按真实 token 计量）`)
+  }
+}
+
+function ElMessageInfo(msg) {
+  import('element-plus').then(({ ElMessage }) => ElMessage.info(msg))
+}
 
 const messages = ref([
   { role: 'assistant', content: '您好，我是 Sentinel-X AI 安全助手。基于平台安全知识库为您解答 Web 安全、业务逻辑漏洞与修复方案相关问题。' }
@@ -160,16 +215,28 @@ async function sendMessage() {
   loading.value = true
   try {
     // 后端代理：/api/ai/chat → AI 中台 /api/v1/chat（RAG 检索 + LLM 生成）
-    const res = await request.post('/ai/chat', { question: content, history })
+    // 商业化：携带所选模型；响应 billing 字段含本次真实扣费与余额
+    const payload = { question: content, history }
+    const selected = aiModels.value.find(m => m.model === selectedModel.value)
+    if (selected) {
+      payload.provider = selected.provider
+      payload.model = selected.model
+    }
+    const res = await request.post('/ai/chat', payload)
     if (res.code === 200 && res.data) {
       const sources = (res.data.sources || [])
         .map(s => (typeof s === 'string' ? s : s.title || s.source))
         .filter(Boolean)
+      const billing = res.data.billing
+      if (billing) {
+        balance.value = billing.balance ?? balance.value
+      }
       messages.value.push({
         role: 'assistant',
         content: res.data.answer || '（无内容）',
         sources,
-        fallback: res.data.fallback
+        fallback: res.data.fallback,
+        billing
       })
     } else {
       messages.value.push({ role: 'assistant', content: 'AI 服务返回异常，请稍后重试。' })
@@ -219,6 +286,7 @@ function goVulnDetail(vulnId) {
 }
 
 onMounted(fetchHistory)
+onMounted(fetchModels)
 </script>
 
 <style scoped>
@@ -249,6 +317,7 @@ onMounted(fetchHistory)
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .msg-sources { margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.msg-billing { margin-top: 6px; }
 .sources-label { font-size: 12px; color: #94a3b8; }
 .chat-input { display: flex; gap: 10px; margin-top: 10px; }
 .chat-input .el-textarea { flex: 1; }

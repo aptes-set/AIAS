@@ -177,6 +177,13 @@ public class AiProxyController {
             List<AiChatRequest.HistoryItem> history = request.getHistory();
             payload.put("history", history.subList(Math.max(0, history.size() - 10), history.size()));
         }
+        // 商业化模型选择透传（缺省为平台默认模型）；响应含 usage/billing 计费摘要
+        if (request.getProvider() != null && !request.getProvider().isBlank()) {
+            payload.put("provider", request.getProvider());
+        }
+        if (request.getModel() != null && !request.getModel().isBlank()) {
+            payload.put("model", request.getModel());
+        }
         JsonNode aiResult = aiServiceClient.postForJson("/api/v1/chat", payload);
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }

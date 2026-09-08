@@ -275,34 +275,38 @@ def _register_routers(app: FastAPI):
 
         psychology,
 
-        contribution
+        contribution,
+
+        models
 
     )
 
 
     routers = [
 
-        health.router,
+        health,
 
-        search.router,
+        search,
 
-        analyze.router,
+        analyze,
 
-        chat.router,
+        chat,
 
-        batch.router,
+        batch,
 
-        intel.router,
+        intel,
 
-        dev_mindset.router,
+        dev_mindset,
 
-        expert_signal.router,
+        expert_signal,
 
-        dataflow.router,
+        dataflow,
 
-        psychology.router,
+        psychology,
 
-        contribution.router
+        contribution,
+
+        models
 
     ]
 

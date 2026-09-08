@@ -433,7 +433,9 @@ def _build_user_text(
 async def chat(
         question:str,
         history:list[dict]|None=None,
-        context:dict|None=None
+        context:dict|None=None,
+        provider:str|None=None,
+        model:str|None=None
 ):
 
 
@@ -499,8 +501,10 @@ async def chat(
     result = None
 
 
-    # LLM 仅在可用时调用；纯文本网关 chat_text
-    if llm.available:
+    # LLM 仅在可用时调用；纯文本网关 chat_text。
+    # 商业化模型选择：provider/model 可选参数（缺省走平台默认 LLMClient）
+    selected_provider = (provider or "").strip().lower()
+    if llm.available or (selected_provider and selected_provider != "openai"):
 
 
         user_text = _build_user_text(
@@ -512,10 +516,54 @@ async def chat(
 
         try:
 
-            answer_text = await llm.chat_text(
-                CHAT_SYSTEM_PROMPT,
-                user_text
-            )
+            if selected_provider:
+
+                from app.providers.base import ProviderError
+
+                from app.providers.registry import get_provider
+
+                prov = get_provider(selected_provider)
+
+                if not prov.available:
+
+                    raise ProviderError(f"provider {selected_provider} 凭据未配置")
+
+                answer_text = await prov.chat(
+                    CHAT_SYSTEM_PROMPT,
+                    user_text,
+                    model=model
+                )
+
+                usage = dict(
+                    getattr(
+                        prov,
+                        "last_usage",
+                        {"prompt_tokens": 0, "completion_tokens": 0}
+                    )
+                )
+
+                used_model = model or prov.model
+
+            else:
+
+                answer_text = await llm.chat_text(
+                    CHAT_SYSTEM_PROMPT,
+                    user_text
+                )
+
+                usage = dict(
+                    getattr(
+                        llm,
+                        "last_usage",
+                        {"prompt_tokens": 0, "completion_tokens": 0}
+                    )
+                )
+
+                used_model = model or getattr(
+                    llm,
+                    "last_model",
+                    settings.llm_model
+                )
 
 
             if not answer_text or not str(answer_text).strip():
@@ -536,7 +584,11 @@ async def chat(
                 "citations":
                     sources,
                 "model":
-                    settings.llm_model,
+                    used_model,
+                "provider":
+                    selected_provider or "openai",
+                "usage":
+                    usage,
                 "fallback":
                     False
             }

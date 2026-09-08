@@ -83,6 +83,16 @@ class LLMClient:
         )
 
 
+        # 最近一次调用的真实 token 用量与模型（计费/监控口径，
+        # 由响应中间件注入 API 响应的 usage 字段）
+        self.last_usage = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+        }
+
+        self.last_model = self.model
+
+
 
     async def health_check(self):
 
@@ -242,6 +252,19 @@ class LLMClient:
                     data = response.json()
 
 
+                    usage = (data.get("usage") or {})
+
+                    self.last_usage = {
+
+                        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+
+                        "completion_tokens": int(usage.get("completion_tokens") or 0),
+
+                    }
+
+                    self.last_model = data.get("model") or payload["model"]
+
+
 
                     return (
 
@@ -391,6 +414,20 @@ class LLMClient:
 
 
                     data = response.json()
+
+
+
+                    usage = (data.get("usage") or {})
+
+                    self.last_usage = {
+
+                        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+
+                        "completion_tokens": int(usage.get("completion_tokens") or 0),
+
+                    }
+
+                    self.last_model = data.get("model") or payload["model"]
 
 
 

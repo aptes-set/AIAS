@@ -80,6 +80,17 @@ ai:
   rate-limit:
     # AI 接口限流：每用户每分钟最大请求数（防滥用，保护 LLM 配额；Redis 故障时 fail-open）
     per-minute: ${AI_RATE_LIMIT_PER_MINUTE:30}
+  billing:
+    # 新用户钱包首次创建时赠送的体验积分（运营可调；0 表示不赠送）
+    welcome-credits: ${AI_WELCOME_CREDITS:100}
+  payment:
+    # 模拟支付开关：仅供开发/演示环境充值链路联调；生产必须设为 false
+    mock-enabled: ${PAYMENT_MOCK_ENABLED:true}
+    # 充值汇率（积分/元），运营可调
+    credits-per-yuan: ${PAYMENT_CREDITS_PER_YUAN:10}
+    # 支付回调签名密钥（HMAC-SHA256）。微信/支付宝商户审核通过后由运维注入；
+    # 为空时回调接口直接拒绝（未配置 = 未接入真实渠道）
+    callback-key: ${PAYMENT_CALLBACK_KEY:}
 
 mybatis-plus:
   configuration:

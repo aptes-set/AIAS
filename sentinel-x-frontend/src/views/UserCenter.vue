@@ -71,6 +71,69 @@
       </el-form>
     </el-card>
 
+    <!-- 积分钱包（AI 商业化）：余额 / 充值 / 流水 -->
+    <el-card shadow="never" class="wallet-card">
+      <template #header>
+        <div class="profile-header">
+          <span>积分钱包（AI 分析消耗）</span>
+          <el-button size="small" type="primary" @click="rechargeDialogVisible = true">充值</el-button>
+        </div>
+      </template>
+      <div class="wallet-summary">
+        <div class="wallet-balance">
+          <span class="wallet-label">当前余额</span>
+          <span class="wallet-value">{{ wallet.balance }}</span>
+          <span class="wallet-unit">积分</span>
+        </div>
+        <div class="wallet-meta">
+          <span>累计充值：{{ wallet.totalCharged }}</span>
+          <span>累计消费：{{ wallet.totalConsumed }}</span>
+          <span>汇率：{{ wallet.creditsPerYuan }} 积分/元</span>
+        </div>
+      </div>
+      <el-alert
+          type="info" :closable="false" show-icon
+          title="微信/支付宝商户审核通过前，可使用「模拟支付」完成充值链路联调"
+          class="wallet-tip"
+      />
+      <el-table :data="transactions" size="small" max-height="280" class="txn-table">
+        <el-table-column prop="createTime" label="时间" width="165" />
+        <el-table-column label="类型" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="txnTagType(row.type)">{{ txnLabel(row.type) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="变动" width="110">
+          <template #default="{ row }">
+            <span :class="Number(row.amount) >= 0 ? 'txn-in' : 'txn-out'">{{ row.amount }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="balanceAfter" label="余额" width="110" />
+        <el-table-column prop="remark" label="说明" min-width="200" show-overflow-tooltip />
+      </el-table>
+    </el-card>
+
+    <!-- 充值对话框 -->
+    <el-dialog v-model="rechargeDialogVisible" title="积分充值" width="420px">
+      <el-form label-width="90px">
+        <el-form-item label="充值金额">
+          <el-input-number v-model="rechargeForm.amount" :min="1" :max="50000" :precision="2" style="width: 220px" />
+          <span class="wallet-unit">元 ≈ {{ (rechargeForm.amount || 0) * wallet.creditsPerYuan }} 积分</span>
+        </el-form-item>
+        <el-form-item label="支付方式">
+          <el-radio-group v-model="rechargeForm.channel">
+            <el-radio-button value="wechat" disabled>微信支付（商户审核中）</el-radio-button>
+            <el-radio-button value="alipay" disabled>支付宝（商户审核中）</el-radio-button>
+            <el-radio-button value="mock">模拟支付（联调）</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="rechargeDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="rechargeLoading" @click="handleRecharge">确认充值</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 退出登录 -->
     <el-card shadow="never" class="logout-card">
       <template #header>
@@ -94,9 +157,70 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import request from '@/utils/request'
 import { useUserStore } from '@/store/user'
+import { fetchWalletBalance, fetchWalletTransactions, createRechargeOrder, mockPay } from '@/api/aiSaas'
 
 const router = useRouter()
 const userStore = useUserStore()
+
+// ===== 积分钱包（AI 商业化） =====
+const wallet = reactive({ balance: 0, totalCharged: 0, totalConsumed: 0, creditsPerYuan: 10 })
+const transactions = ref([])
+const rechargeDialogVisible = ref(false)
+const rechargeLoading = ref(false)
+const rechargeForm = reactive({ channel: 'mock', amount: 50 })
+
+async function fetchWallet() {
+  try {
+    const res = await fetchWalletBalance()
+    if (res.code === 200 && res.data) {
+      Object.assign(wallet, res.data)
+    }
+  } catch (e) { /* 钱包接口异常不阻塞个人信息展示 */ }
+}
+
+async function fetchTransactions() {
+  try {
+    const res = await fetchWalletTransactions(1, 20)
+    if (res.code === 200) {
+      transactions.value = (res.data?.records || []).map(t => ({
+        ...t,
+        createTime: String(t.createTime || '').replace('T', ' ').slice(0, 19)
+      }))
+    }
+  } catch (e) { /* 忽略 */ }
+}
+
+async function handleRecharge() {
+  rechargeLoading.value = true
+  try {
+    const res = await createRechargeOrder(rechargeForm.channel, rechargeForm.amount)
+    if (res.code === 200 && res.data) {
+      const order = res.data
+      if (order.channel === 'mock') {
+        const payRes = await mockPay(order.outTradeNo)
+        if (payRes.code === 200) {
+          ElMessage.success(`充值成功，到账 ${order.credits} 积分`)
+          rechargeDialogVisible.value = false
+          fetchWallet()
+          fetchTransactions()
+        }
+      } else {
+        // 真实渠道接入后：此处跳转 order.payUrl 唤起收银台
+        ElMessage.info('支付渠道商户审核中，订单已创建（' + order.outTradeNo + '）')
+      }
+    }
+  } finally {
+    rechargeLoading.value = false
+  }
+}
+
+function txnLabel(type) {
+  return { recharge: '充值', consume: '消费', refund: '退款', grant: '赠送' }[type] || type
+}
+
+function txnTagType(type) {
+  return type === 'consume' ? 'warning' : 'success'
+}
 
 // 个人信息
 const profile = reactive({
@@ -162,6 +286,8 @@ const passwordRules = {
 // 页面加载时获取个人信息
 onMounted(() => {
   fetchProfile()
+  fetchWallet()
+  fetchTransactions()
 })
 
 // 获取个人信息
@@ -298,4 +424,21 @@ async function handleLogout() {
 .force-change-alert {
   margin-bottom: 12px;
 }
+.wallet-card {
+  margin-bottom: 16px;
+}
+.wallet-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.wallet-label { font-size: 13px; color: #94a3b8; margin-right: 8px; }
+.wallet-value { font-size: 32px; font-weight: 700; color: #4f8cf7; }
+.wallet-unit { font-size: 13px; color: #94a3b8; margin-left: 4px; }
+.wallet-meta { display: flex; gap: 16px; font-size: 13px; color: #94a3b8; }
+.wallet-tip { margin-bottom: 12px; }
+.txn-in { color: #27ae60; }
+.txn-out { color: #e67e22; }
 </style>
