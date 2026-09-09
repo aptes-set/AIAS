@@ -1,4 +1,5 @@
-# Sentinel-X engine dependencies (generated from source imports; original file was empty)
+# Sentinel-X engine dependencies
+
 aiohttp>=3.9
 aio-pika>=9.3
 pika>=1.3
@@ -10,8 +11,14 @@ pymysql>=1.1
 psutil>=5.9
 scapy>=2.5
 
+# DNS 异步解析（子域接管检测）
+dnspython>=2.6
+
 # ---- AI 黑盒数据流追踪（模块三，可选）----
-# Playwright 用于浏览器数据流捕获（Fetch/XHR Hook）；未安装时自动降级离线模式
-# （可注入 captured_requests），不影响其他扫描功能。安装浏览器内核：
-#   pip install playwright && playwright install chromium
+# Playwright 用于浏览器数据流捕获（Fetch/XHR Hook）
+# 未安装时自动降级离线模式
+# 安装：
+# pip install playwright
+# playwright install chromium
+
 # playwright>=1.40

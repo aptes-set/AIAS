@@ -4,7 +4,7 @@ server:
 # 跨域配置（允许 cpolar 隧道域名及本地开发地址）
 # 支持条目级通配（如 https://*.cpolar.top）；生产公网开放时务必收敛为具体域名
 cors:
-  allowed-origins: "https://*.cpolar.top,http://localhost:5173"
+  allowed-origins: "https://*.cpolar.top,http://localhost:3000"
 
 # Actuator：健康检查 + Prometheus 指标端点（/actuator/prometheus），
 # 安全链路中仅 health 与 prometheus 放行（见 SecurityConfig）；
