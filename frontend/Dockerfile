@@ -13,12 +13,12 @@ FROM node:22-alpine AS build
 WORKDIR /build
 
 # 显式复制构建所需文件，避免把本地 node_modules 带进镜像
-COPY --from=project package.json package-lock.json ./
+COPY package.json package-lock.json ./
 RUN npm ci
 
-COPY --from=project index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.json ./
-COPY --from=project public ./public
-COPY --from=project src ./src
+COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.json ./
+COPY public ./public
+COPY src ./src
 
 RUN npm run build
 

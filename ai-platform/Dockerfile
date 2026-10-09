@@ -9,7 +9,7 @@ WORKDIR /app
 
 # 先装依赖再拷贝源码，充分利用 Docker 层缓存
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 COPY app ./app
 # 预置示例知识文档，容器内可直接运行导入脚本填充 Qdrant

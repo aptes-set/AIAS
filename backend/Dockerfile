@@ -10,10 +10,10 @@ FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /build
 
 # 先复制 pom.xml 单独解析依赖，利用 Docker 层缓存加速重复构建
-COPY --from=project pom.xml ./
+COPY pom.xml ./
 RUN mvn -B -q dependency:go-offline || true
 
-COPY --from=project src ./src
+COPY src ./src
 RUN mvn -B -DskipTests package
 
 # ---------- 阶段 2：精简运行时 ----------
