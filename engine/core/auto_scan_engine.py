@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+from core.injection_point import InjectionPoint
 import json
 import socket
 import time
@@ -331,8 +332,8 @@ class AutoScanEngine:
                 asset_info["fingerprint"] = await self._get_stage_result(task_id, host, "fingerprint")
 
             # 自动发现带参数的 URL
-            param_urls = await self.param_discovery.discover(base_url)
-            logger.info(f"目标 {host} 发现 {len(param_urls)} 个待测 URL")
+            injection_points = await self.param_discovery.discover_points(base_url)
+            logger.info(f"目标 {host} 发现 {len(injection_points)} 个注入点")
 
             # 漏洞检测（每个URL检测超时单独捕获，不中断；每个URL结果独立检查点）。
             # 同一目标的所有漏洞引擎共享一个 aiohttp 会话，复用连接池降低建连开销
@@ -340,7 +341,7 @@ class AutoScanEngine:
             async with aiohttp.ClientSession(connector=shared_connector) as shared_session:
                 if not await self._is_stage_completed(task_id, host, "vulns"):
                     vulns = await self._run_vuln_detection_smart(
-                        host, asset_info, param_urls, base_url, task_id, shared_session
+                        host, asset_info, injection_points, base_url, task_id, shared_session
                     )
                     asset_info["vulns"] = vulns
                     await self._mark_stage_completed(task_id, host, "vulns", vulns, checkpoint_cb)
@@ -357,7 +358,7 @@ class AutoScanEngine:
         return asset_info
 
     async def _run_vuln_detection_smart(
-        self, host: str, asset_info: Dict[str, Any], param_urls: List[str], base_url: str,
+        self, host: str, asset_info: Dict[str, Any], injection_points: List["InjectionPoint"], base_url: str,
         task_id: Optional[str] = None, shared_session: Optional["aiohttp.ClientSession"] = None,
     ) -> List[Dict[str, Any]]:
         vulns = []
@@ -386,6 +387,19 @@ class AutoScanEngine:
                     logger.warning(f"{label}检测失败，跳过: {url} - {e}")
             return None
 
+        async def run_engine_with_point(engine_name: str, point, label: str):
+            """仅 SQLi 引擎接收 InjectionPoint；支持 GET/POST-form/POST-JSON"""
+            async with sem:
+                try:
+                    return await asyncio.wait_for(
+                        self.vuln_engines[engine_name].scan(point, dict(engine_options)), timeout=45
+                    )
+                except asyncio.TimeoutError:
+                    logger.warning(f"{label}检测超时，跳过: {point.method} {point.url}")
+                except Exception as e:
+                    logger.warning(f"{label}检测失败，跳过: {point.method} {point.url} - {e}")
+            return None
+
         async def run_cms_check(url: str) -> List[Dict[str, Any]]:
             async with sem:
                 try:
@@ -398,13 +412,12 @@ class AutoScanEngine:
                     logger.warning(f"CMS漏洞模板检测失败，跳过: {url} - {e}")
             return []
 
-        for url_idx, url in enumerate(param_urls):
-            if '?' not in url:
-                continue
-            logger.info(f"检测 URL: {url}")
-            # 分片内细粒度检查点：单个 URL 的全部漏洞检测结果独立持久化，
-            # 中断恢复时跳过已检测 URL，只补测剩余 URL
-            url_stage = f"vulns:url_{url_idx}_{hashlib.md5(url.encode('utf-8')).hexdigest()[:12]}"
+        for pt_idx, point in enumerate(injection_points):
+            logger.info(f"检测注入点: {point.method} {point.url}")
+            # 分片内细粒度检查点：单个注入点的全部漏洞检测结果独立持久化，
+            # 中断恢复时跳过已检测点，只补测剩余点
+            pt_key = hashlib.md5(str(point.dedup_key()).encode('utf-8')).hexdigest()[:12]
+            url_stage = f"vulns:pt_{pt_idx}_{pt_key}"
             if task_id and await self._is_stage_completed(task_id, host, url_stage):
                 cached = await self._get_stage_result(task_id, host, url_stage)
                 if isinstance(cached, list):
@@ -413,15 +426,15 @@ class AutoScanEngine:
 
             # 同一 URL 上互相独立的漏洞引擎并发执行
             jobs = [
-                run_engine("sql_injection", url, "SQL注入"),
-                run_engine("xss", url, "XSS"),
-                run_engine("ssrf", url, "SSRF"),
+                run_engine_with_point("sql_injection", point, "SQL注入"),
+                run_engine("xss", point.url, "XSS"),
+                run_engine("ssrf", point.url, "SSRF"),
             ]
             if language in ["php", "PHP"] or cms in ["WordPress", "Drupal", "Joomla", "ThinkPHP"]:
-                jobs.append(run_engine("file_inclusion", url, "文件包含"))
-                jobs.append(run_engine("path_traversal", url, "路径穿越"))
+                jobs.append(run_engine("file_inclusion", point.url, "文件包含"))
+                jobs.append(run_engine("path_traversal", point.url, "路径穿越"))
             if framework in ["Spring Boot", "Spring", "Java"] or language == "java":
-                jobs.append(run_engine("command_execution", url, "命令执行"))
+                jobs.append(run_engine("command_execution", point.url, "命令执行"))
 
             url_vulns = []
             for result in await gather_clean(*jobs):

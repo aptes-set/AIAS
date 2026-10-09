@@ -1,0 +1,14 @@
+﻿# Sentinel-X AI 涓彴杩愯鏃朵緷璧?fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30
+openai>=1.40
+qdrant-client>=1.11
+redis>=5.0
+httpx>=0.27
+pyyaml>=6.0
+# BM25 鍏抽敭璇嶆绱紙绾?Python锛屾棤澶栭儴渚濊禆锛?rank-bm25>=0.2.2
+# JS AST 瑙ｆ瀽锛堜笟鍔￠€昏緫鍒嗘瀽闈欐€佺壒寰佹彁鍙栵級
+esprima>=4.0
+# Prometheus 鐩戞帶鎸囨爣
+prometheus-client>=0.20
+pydantic>=2.0
+pydantic-settings>=2.0

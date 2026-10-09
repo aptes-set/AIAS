@@ -1,0 +1,17 @@
+﻿venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.idea/
+.vscode/
+*.log
+*.tmp
+# Temporary and internal files
+.mimosa/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

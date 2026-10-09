@@ -1,0 +1,117 @@
+server:
+  port: 8080
+
+# 跨域配置（允许 cpolar 隧道域名及本地开发地址）
+# 支持条目级通配（如 https://*.cpolar.top）；生产公网开放时务必收敛为具体域名
+cors:
+  allowed-origins: "https://*.cpolar.top,http://localhost:3000"
+
+# Actuator：健康检查 + Prometheus 指标端点（/actuator/prometheus），
+# 安全链路中仅 health 与 prometheus 放行（见 SecurityConfig）；
+# Prometheus 抓取配置见 prometheus/prometheus.yml
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+
+spring:
+  application:
+    name: sentinel-x
+  datasource:
+    # 支持环境变量覆盖（IDE 直跑可注入 MYSQL_HOST/PORT/USERNAME/PASSWORD，免改本文件）
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/sentinel_x?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # 连接池配置
+      minimum-idle: 5
+      maximum-pool-size: 20
+      idle-timeout: 30000
+      pool-name: SentinelHikariCP
+      max-lifetime: 1800000
+      connection-timeout: 30000
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}   # 生产必填强随机密码（compose 部署由 .env 注入）
+      database: 0
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+          max-wait: -1ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    publisher-confirm-type: correlated   # 开启发送确认
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: manual         # 手动确认
+        prefetch: 1
+
+jwt:
+  # 生产环境务必替换为随机生成的至少 32 字节的字符串，可使用 `openssl rand -base64 64` 生成；
+  # 支持环境变量 JWT_SECRET 覆盖（启动自检 InsecureConfigWarner 会对默认值告警/拦截）
+  secret: ${JWT_SECRET:YourRandomlyGeneratedSecureKeyWithAtLeast32Characters_ChangeMe!2026}
+  # access token 有效期（毫秒），30 分钟
+  access-expire-time: ${JWT_ACCESS_EXPIRE:86400000}
+  # refresh token 有效期（毫秒），7 天
+  refresh-expire-time: ${JWT_REFRESH_EXPIRE:604800000}
+
+ai:
+  service:
+    # AI 中台（FastAPI）地址，docker-compose 中注入 AI_SERVICE_URL=http://ai-platform:8100；
+    # AI 服务未部署时代理接口返回友好错误，不影响系统其他功能
+    url: ${AI_SERVICE_URL:http://localhost:8100}
+    # 代理转发超时：连接 3s / 读取 60s（LLM 分析耗时较长，读取超时需大于 AI 服务 LLM 超时）
+    connect-timeout-ms: ${AI_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${AI_READ_TIMEOUT_MS:60000}
+  rate-limit:
+    # AI 接口限流：每用户每分钟最大请求数（防滥用，保护 LLM 配额；Redis 故障时 fail-open）
+    per-minute: ${AI_RATE_LIMIT_PER_MINUTE:30}
+  billing:
+    # 新用户钱包首次创建时赠送的体验积分（运营可调；0 表示不赠送）
+    welcome-credits: ${AI_WELCOME_CREDITS:100}
+  payment:
+    # 模拟支付开关：仅供开发/演示环境充值链路联调；生产必须设为 false
+    mock-enabled: ${PAYMENT_MOCK_ENABLED:true}
+    # 充值汇率（积分/元），运营可调
+    credits-per-yuan: ${PAYMENT_CREDITS_PER_YUAN:10}
+    # 支付回调签名密钥（HMAC-SHA256）。微信/支付宝商户审核通过后由运维注入；
+    # 为空时回调接口直接拒绝（未配置 = 未接入真实渠道）
+    callback-key: ${PAYMENT_CALLBACK_KEY:}
+
+mybatis-plus:
+  configuration:
+    # 开启驼峰映射（若实体字段与数据库字段一致可省略）
+    map-underscore-to-camel-case: true
+    # 日志实现使用 Slf4j，不要用 StdOutImpl
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    db-config:
+      id-type: auto
+      # 逻辑删除配置（如果表有 deleted 字段）
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+logging:
+  charset:
+    console: UTF-8
+    file: UTF-8
+  level:
+    # 开发时可临时开启 DEBUG 查看 SQL，生产改为 INFO 或 WARN
+    com.sentinel.sentinel_x.mapper: DEBUG
+    org.springframework.amqp: DEBUG
+    com.sentinel.sentinel_x.mq: DEBUG
