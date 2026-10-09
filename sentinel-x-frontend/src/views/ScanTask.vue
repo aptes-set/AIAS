@@ -75,10 +75,10 @@
         </el-row>
 
         <!-- 端口扫描专属字段 -->
-        <el-row v-if="createForm.scanType === 'port_scan'" :gutter="16">
+        <el-row v-if="createForm.scanType === 'port_scan' || createForm.scanType === 'auto_scan_asset'" :gutter="16">
           <el-col :span="8">
             <el-form-item label="端口范围" prop="ports">
-              <el-input v-model="createForm.ports" placeholder="如 22,80,443 或 1-1000，或填 common" />
+              <el-input v-model="createForm.ports" placeholder="例如：80,443,3000-3010（留空扫常见端口）" />
             </el-form-item>
           </el-col>
           <el-col :span="4">
@@ -614,7 +614,7 @@ onBeforeUnmount(() => {
 })
 
 function handleScanTypeChange() {
-  if (createForm.scanType === 'port_scan') createForm.ports = 'common'
+  if (createForm.scanType === 'port_scan' || createForm.scanType === 'auto_scan_asset') createForm.ports = ''
   if (createForm.scanType === 'dir_scan') createForm.dict = 'dir_dict.txt'
 }
 
@@ -650,6 +650,9 @@ async function handleCreate() {
         options = { dict: createForm.dict, max_concurrency: createForm.maxConcurrency }
       } else if (createForm.scanType === 'auto_scan_asset') {
         options = { timeout: createForm.timeout }
+        if (createForm.ports && createForm.ports.trim()) {
+          options.ports = createForm.ports.trim()
+        }
       } else if (createForm.scanType === 'authorized_pentest') {
         // 授权渗透：凭证走 options 透传给引擎（双模式）
         options = { timeout: createForm.timeout, mode: createForm.pentestMode,
