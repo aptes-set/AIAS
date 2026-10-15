@@ -14,7 +14,7 @@ WORKDIR /build
 
 # 显式复制构建所需文件，避免把本地 node_modules 带进镜像
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm install
 
 COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.json ./
 COPY public ./public

@@ -15,10 +15,13 @@
         <el-menu-item index="/dashboard">工作台</el-menu-item>
         <el-menu-item index="/assets">资产管理</el-menu-item>
         <el-menu-item index="/tasks">扫描任务</el-menu-item>
+        <el-menu-item index="/crawler">安全爬虫</el-menu-item>
         <el-menu-item index="/vulns">漏洞管理</el-menu-item>
         <el-menu-item index="/reports">扫描报告</el-menu-item>
         <el-menu-item v-if="userStore.hasPermission('report:template')" index="/report-templates">报告模板</el-menu-item>
         <el-menu-item index="/ai">AI助手</el-menu-item>
+        <el-menu-item index="/ai-pentest">AI 一键测试</el-menu-item>
+        <el-menu-item index="/ai-settings">AI 设置</el-menu-item>
         <el-menu-item index="/monitor">系统监控</el-menu-item>
         <el-menu-item index="/user-center">用户中心</el-menu-item>
 
@@ -35,7 +38,11 @@
       <!-- 顶部栏 -->
       <el-header class="header">
         <span class="header-title">安全运营平台</span>
-        <el-dropdown @command="handleCommand">
+        <div class="header-right">
+          <el-button class="header-home-btn" link @click="$router.push('/welcome')" title="返回首页">
+            <el-icon><HomeFilled /></el-icon>
+          </el-button>
+          <el-dropdown @command="handleCommand">
           <span class="user-dropdown">
             {{ userStore.username || '管理员' }} <el-icon><ArrowDown /></el-icon>
           </span>
@@ -45,7 +52,8 @@
               <el-dropdown-item command="logout">退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </template>
-        </el-dropdown>
+          </el-dropdown>
+        </div>
       </el-header>
 
       <!-- 内容区 -->
@@ -61,7 +69,7 @@
 </template>
 
 <script setup>
-import { ArrowDown } from '@element-plus/icons-vue'
+import { ArrowDown, HomeFilled } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
 import { ElMessage } from 'element-plus'
@@ -77,7 +85,7 @@ function handleCommand(command) {
     localStorage.removeItem('access_token')
     localStorage.removeItem('refresh_token')
     ElMessage.success('已退出登录')
-    router.push('/login')
+    router.push('/welcome')
   }
 }
 </script>
@@ -118,6 +126,9 @@ function handleCommand(command) {
   backdrop-filter: blur(10px);
 }
 .header-title { font-size: 18px; font-weight: bold; color: #e2e8f0; }
+.header-right { display: flex; align-items: center; gap: 12px; }
+.header-home-btn { color: #94a3b8 !important; font-size: 18px; }
+.header-home-btn:hover { color: #00d4ff !important; }
 .user-dropdown {
   cursor: pointer;
   display: flex;

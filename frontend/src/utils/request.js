@@ -43,10 +43,7 @@ function redirectToLogin() {
     localStorage.removeItem('username')
     localStorage.removeItem('permissions')
     ElMessage.error('登录已过期，请重新登录')
-    router.push('/login').catch(() => {})
-    setTimeout(() => {
-        window.location.href = '/login'
-    }, 100)
+    router.push('/welcome').catch(() => {})
 }
 
 // 刷新 access token

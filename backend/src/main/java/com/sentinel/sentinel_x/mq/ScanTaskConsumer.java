@@ -9,6 +9,7 @@ import com.sentinel.sentinel_x.dto.AssetImportDTO;
 import com.sentinel.sentinel_x.entity.ScanTask;
 import com.sentinel.sentinel_x.mapper.ScanTaskMapper;
 import com.sentinel.sentinel_x.service.AssetService;
+import com.sentinel.sentinel_x.service.CrawlResultImportService;
 import com.sentinel.sentinel_x.service.ScanReportService;
 import com.sentinel.sentinel_x.service.ScanTaskService;
 import com.sentinel.sentinel_x.service.VulnerabilityService;
@@ -28,6 +29,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Slf4j
 public class ScanTaskConsumer {
+
+    /** 爬虫扫描类型 */
+    private static final String CRAWL_TYPE = "web_crawler";
 
     /** 结果会产出漏洞记录的扫描类型 */
     private static final java.util.Set<String> VULN_SCAN_TYPES =
@@ -50,6 +54,7 @@ public class ScanTaskConsumer {
     private final ScanReportService scanReportService;
     private final VulnerabilityService vulnerabilityService;
     private final AssetService assetService;
+    private final CrawlResultImportService crawlResultImportService;
 
     // 报告生成线程池
     private final ThreadPoolTaskExecutor reportExecutor = createReportExecutor();
@@ -196,6 +201,15 @@ public class ScanTaskConsumer {
                 }
             } catch (Exception e) {
                 log.error("漏洞自动入库失败, taskId={}", taskId, e);
+            }
+        }
+
+        // 2.5 爬虫结果入库
+        if (CRAWL_TYPE.equals(task.getScanType()) && resultJson != null) {
+            try {
+                crawlResultImportService.importFromCrawlResult(task, resultJson);
+            } catch (Exception e) {
+                log.error("爬虫结果入库失败, taskId={}", taskId, e);
             }
         }
 

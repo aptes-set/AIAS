@@ -155,6 +155,8 @@ public class ScanTaskServiceImpl implements ScanTaskService {
                 return "Web指纹识别";
             case "dir_scan":
                 return "目录扫描";
+            case "web_crawler":
+                return "安全爬虫";
             default:
                 return "扫描任务";
         }

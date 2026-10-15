@@ -109,6 +109,10 @@ class LLMClient:
             )
 
 
+        headers = {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
         async with httpx.AsyncClient(
             timeout=5
         ) as client:
@@ -117,13 +121,48 @@ class LLMClient:
             response = await client.get(
 
                 self.base_url.rstrip("/")
-                + "/models"
+                + "/models",
+
+                headers=headers,
 
             )
 
 
             response.raise_for_status()
 
+
+
+    def _resolve_credentials(self) -> tuple:
+        """
+        解析本次调用的 API 凭据，返回 (api_key, base_url, model)。
+
+        严格 BYOK（纵深防御）：
+        - 有 contextvar 用户凭据（= 用户请求上下文）→ 必须用用户的 api_key
+        - 用户的 api_key 为空 → 抛异常（禁止 fallback 到 env，避免越权）
+        - 无 contextvar（= 平台内部调用，如 KB 索引 / health）→ 走 env
+        """
+        try:
+            from app.providers.context import get_current
+            creds = get_current()
+        except Exception:
+            creds = None
+
+        # 用户请求上下文（无论 creds 内容是否为空）
+        if creds is not None:
+            if not creds.api_key:
+                raise RuntimeError(
+                    "未配置 API Key，请到「AI 设置」添加你的 Key（BYOK，费用由你自行承担）"
+                )
+            return (
+                creds.api_key,
+                creds.base_url or self.base_url,
+                creds.model or self.model,
+            )
+
+        # 平台内部调用：走 env
+        if not self.api_key:
+            raise RuntimeError("OPENAI_API_KEY missing")
+        return (self.api_key, self.base_url, self.model)
 
 
     async def chat_json(
@@ -155,18 +194,13 @@ class LLMClient:
     ) -> str:
 
 
-        if not self.api_key:
-
-            raise RuntimeError(
-                "OPENAI_API_KEY missing"
-            )
-
-
+        # 严格 BYOK：解析凭据（用户请求必须有用户的 key，内部调用走 env）
+        api_key, base_url, model = self._resolve_credentials()
 
         payload = {
 
             "model":
-                self.model,
+                model,
 
             "messages":
                 [
@@ -223,7 +257,7 @@ class LLMClient:
 
                     response = await client.post(
 
-                        self.base_url.rstrip("/")
+                        base_url.rstrip("/")
                         +
                         "/chat/completions",
 
@@ -231,7 +265,7 @@ class LLMClient:
 
                             "Authorization":
 
-                                f"Bearer {self.api_key}",
+                                f"Bearer {api_key}",
 
                             "Content-Type":
 
@@ -328,18 +362,13 @@ class LLMClient:
         """
 
 
-        if not self.api_key:
-
-            raise RuntimeError(
-                "OPENAI_API_KEY missing"
-            )
-
-
+        # 严格 BYOK
+        api_key, base_url, model = self._resolve_credentials()
 
         payload = {
 
             "model":
-                self.model,
+                model,
 
             "messages":
                 [
@@ -388,7 +417,7 @@ class LLMClient:
 
                     response = await client.post(
 
-                        self.base_url.rstrip("/")
+                        base_url.rstrip("/")
                         +
                         "/chat/completions",
 
@@ -396,7 +425,7 @@ class LLMClient:
 
                             "Authorization":
 
-                                f"Bearer {self.api_key}",
+                                f"Bearer {api_key}",
 
                             "Content-Type":
 
@@ -588,6 +617,87 @@ class LLMClient:
 
         }
 
+
+
+
+    async def chat_with_tools(
+        self,
+        messages: list[dict],
+        tools: list[dict] | None = None,
+        tool_choice: str = "auto",
+    ) -> dict:
+        """
+        支持 Function Calling 的对话（Agent 主循环用）。
+
+        BYOK：优先用请求级凭据（X-User-*，通过 contextvar 传递），没有才回落到 env。
+
+        messages: 完整消息历史，含 system/user/assistant/tool 四种 role；
+                  assistant 带 tool_calls 时需保留结构：
+                  {"role": "assistant", "content": null, "tool_calls": [...]}
+                  tool 结果回填：
+                  {"role": "tool", "tool_call_id": "...", "content": "..."}
+        tools: OpenAI 兼容的 tool schema 数组；None 时不启用 FC
+        tool_choice: "auto" | "none" | {"type": "function", "function": {"name": "..."}}
+
+        返回统一格式：
+            {
+                "content": str | None,             # LLM 文本回复（仅调工具时为 None）
+                "tool_calls": [...] | None,        # OpenAI 格式的 tool_calls
+                "finish_reason": "stop" | "tool_calls",
+                "usage": {"prompt_tokens": int, "completion_tokens": int},
+            }
+        """
+        # 严格 BYOK：解析凭据（用户请求必须有用户的 key，内部调用走 env）
+        api_key, base_url, model = self._resolve_credentials()
+
+        payload = {
+            "model": model,
+            "messages": messages,
+            "temperature": 0.1,
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = tool_choice
+
+        last_error = None
+        for attempt in range(self.retry):
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    response = await client.post(
+                        base_url.rstrip("/") + "/chat/completions",
+                        headers={
+                            "Authorization": f"Bearer {api_key}",
+                            "Content-Type": "application/json",
+                        },
+                        json=payload,
+                    )
+                    response.raise_for_status()
+                    data = response.json()
+                    usage = data.get("usage") or {}
+                    self.last_usage = {
+                        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                        "completion_tokens": int(usage.get("completion_tokens") or 0),
+                    }
+                    self.last_model = data.get("model") or model
+                    choice = data["choices"][0]
+                    msg = choice["message"]
+                    return {
+                        "content": msg.get("content"),
+                        "tool_calls": msg.get("tool_calls"),
+                        "finish_reason": choice.get("finish_reason", "stop"),
+                        "usage": self.last_usage,
+                    }
+            except Exception as e:
+                last_error = e
+                logger.warning(
+                    "LLM chat_with_tools failed attempt=%s/%s error=%s",
+                    attempt + 1,
+                    self.retry,
+                    e,
+                )
+                await asyncio.sleep(2 ** attempt)
+
+        raise RuntimeError(f"LLM unavailable: {last_error}")
 
 
 llm = LLMClient()

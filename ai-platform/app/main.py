@@ -40,6 +40,16 @@ async def _init_ai_components():
     # 初始化缓存（放在最前面，确保基础组件可用）
     await init_cache()
 
+    # 初始化 Agent 任务注册表（加载历史任务 + 启动清理协程）
+    try:
+        from app.agent.task_registry import init_registry, get_registry
+        from app.config import settings as _settings
+        await init_registry(_settings.agent_data_dir)
+        asyncio.create_task(get_registry().cleanup_loop())
+        logger.info("Agent 任务注册表已初始化")
+    except Exception:
+        logger.exception("Agent 任务注册表初始化失败")
+
     # Qdrant
     if settings.qdrant_url:
 
@@ -88,17 +98,15 @@ async def _init_ai_components():
 
         from app import llm
 
-        await llm.health_check()
-
         logger.info(
-            "LLM client ready"
+            "LLM client initialized (health check deferred)"
         )
 
 
-    except Exception:
+    except Exception as e:
 
         logger.warning(
-            "LLM unavailable, rule fallback enabled"
+            f"LLM module import failed (non-blocking): {e}"
         )
 
 
@@ -108,6 +116,14 @@ async def _shutdown_ai_components():
     """
     V4关闭处理
     """
+
+    # 落盘所有内存任务
+    try:
+        from app.agent.task_registry import get_registry
+        await get_registry().flush_all()
+        logger.info("Agent 任务已全部落盘")
+    except Exception:
+        logger.exception("Agent 任务落盘失败")
 
     try:
 
@@ -277,7 +293,8 @@ def _register_routers(app: FastAPI):
 
         contribution,
 
-        models
+        models,
+        agent
 
     )
 
@@ -306,8 +323,8 @@ def _register_routers(app: FastAPI):
 
         contribution,
 
-        models
-
+        models,
+        agent
     ]
 
 

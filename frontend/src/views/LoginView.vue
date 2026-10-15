@@ -24,6 +24,9 @@
       <div class="register-link">
         <router-link to="/register">注册账号</router-link>
       </div>
+      <div class="back-home-link">
+        <router-link to="/welcome">← 返回首页</router-link>
+      </div>
     </el-card>
   </div>
 </template>
@@ -185,6 +188,21 @@ async function handleLogin() {
 .register-link a:hover {
   color: #00d4ff;
   text-shadow: 0 0 8px rgba(0, 212, 255, 0.5);
+}
+.back-home-link {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  text-align: center;
+}
+.back-home-link a {
+  color: #64748b;
+  font-size: 13px;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+.back-home-link a:hover {
+  color: #00d4ff;
 }
 </style>
 

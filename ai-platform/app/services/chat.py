@@ -1,4 +1,5 @@
 import hashlib
+import json
 
 from typing import Any
 
@@ -8,6 +9,7 @@ import time
 from app.config import settings
 
 from app.llm import llm
+from app.providers.context import get_current as get_user_creds
 
 
 try:
@@ -56,31 +58,26 @@ CHAT_CACHE_TTL = 1800
 
 CHAT_SYSTEM_PROMPT = """
 
-你是一名网络安全专家助手。
+你是一名资深网络安全专家，具备广泛的安全知识（OWASP Top 10、MITRE ATT&CK、CVE 库、常见漏洞原理等）。
 
+回答规则：
 
-回答要求：
-
-1. 基于提供的知识库内容回答
-
-2. 不确定的信息明确说明
-
-3. 涉及漏洞时说明：
-
-- 漏洞原理
-- 利用条件
-- 风险影响
-- 修复建议
-
-
-4. 回答必须引用知识来源。
-
+1. 知识库优先：若提供了知识库上下文，优先参考并引用（标注来源文件/标题）
+2. 专业知识兜底：若知识库无相关内容，用你自己的专业安全知识回答（不拒绝回答）
+3. 明确区分来源：知识库内容 vs 你自己的知识，例如"[知识库]" / "[专业判断]"
+4. 涉及漏洞或安全概念时，尽量说明：
+   - 原理/定义
+   - 利用条件/触发场景
+   - 风险影响
+   - 修复/防护建议
+5. 不确定的内容明确说明"我建议进一步验证"，而不是回避问题
+6. 涉及具体目标渗透测试时，提醒"仅限授权测试"
 
 输出JSON：
 
 {
- "answer":"",
- "citations":[]
+ "answer": "你的完整回答（Markdown格式）",
+ "citations": [{"title":"", "source":""}]
 }
 
 """
@@ -419,11 +416,11 @@ def _build_user_text(
 
     else:
 
-        lines.append("（未检索到相关知识库内容）")
+        lines.append("（知识库中暂无相关内容，请用你自己的专业知识回答，不要因为缺少知识库而拒绝回答）")
 
 
     lines.append("")
-    lines.append("请基于以上知识库上下文回答用户问题，并引用知识来源。")
+    lines.append("请综合知识库和你的专业知识回答问题：知识库有内容时优先引用；无内容时直接用你的专业判断回答，不要回避。")
 
 
     return "\n".join(lines)
@@ -504,7 +501,10 @@ async def chat(
     # LLM 仅在可用时调用；纯文本网关 chat_text。
     # 商业化模型选择：provider/model 可选参数（缺省走平台默认 LLMClient）
     selected_provider = (provider or "").strip().lower()
-    if llm.available or (selected_provider and selected_provider != "openai"):
+    # BYOK：检查请求级用户凭据（X-User-*）
+    _user_creds = get_user_creds()
+    _has_user_key = _user_creds is not None and bool(_user_creds.api_key)
+    if llm.available or _has_user_key or (selected_provider and selected_provider != "openai"):
 
 
         user_text = _build_user_text(
@@ -524,9 +524,13 @@ async def chat(
 
                 prov = get_provider(selected_provider)
 
-                if not prov.available:
+                # BYOK：用户带了匹配 provider 的 key，则绕过 env 层面的 available 判断
+                _user_supplies = (_has_user_key and _user_creds is not None
+                                  and (_user_creds.provider in (None, "", selected_provider)))
 
-                    raise ProviderError(f"provider {selected_provider} 凭据未配置")
+                if not prov.available and not _user_supplies:
+
+                    raise ProviderError(f"provider {selected_provider} 凭据未配置（用户也未提供）")
 
                 answer_text = await prov.chat(
                     CHAT_SYSTEM_PROMPT,
@@ -534,13 +538,10 @@ async def chat(
                     model=model
                 )
 
-                usage = dict(
-                    getattr(
-                        prov,
-                        "last_usage",
-                        {"prompt_tokens": 0, "completion_tokens": 0}
-                    )
-                )
+                _usage_obj = getattr(prov, "last_usage", {"prompt_tokens": 0, "completion_tokens": 0})
+
+
+                usage = _usage_obj.as_dict() if hasattr(_usage_obj, "as_dict") else dict(_usage_obj)
 
                 used_model = model or prov.model
 
@@ -551,13 +552,10 @@ async def chat(
                     user_text
                 )
 
-                usage = dict(
-                    getattr(
-                        llm,
-                        "last_usage",
-                        {"prompt_tokens": 0, "completion_tokens": 0}
-                    )
-                )
+                _usage_obj = getattr(llm, "last_usage", {"prompt_tokens": 0, "completion_tokens": 0})
+
+
+                usage = _usage_obj.as_dict() if hasattr(_usage_obj, "as_dict") else dict(_usage_obj)
 
                 used_model = model or getattr(
                     llm,
@@ -573,12 +571,21 @@ async def chat(
                 )
 
 
+            # 解析 LLM 返回（prompt 要求 JSON: {"answer":..., "citations":[]}）
+            final_answer = str(answer_text)
+            try:
+                parsed = json.loads(final_answer)
+                if isinstance(parsed, dict) and parsed.get("answer"):
+                    final_answer = str(parsed["answer"])
+            except (json.JSONDecodeError, TypeError, ValueError):
+                pass
+
             sources = _format_sources(docs)
 
 
             result = {
                 "answer":
-                    str(answer_text),
+                    final_answer,
                 "sources":
                     sources,
                 "citations":
@@ -594,8 +601,11 @@ async def chat(
             }
 
 
-        except Exception:
-
+        except Exception as e:
+            import logging, traceback
+            logging.getLogger(__name__).error(
+                f"LLM call failed: {type(e).__name__}: {e}\n{traceback.format_exc()}"
+            )
             result = None
 
 

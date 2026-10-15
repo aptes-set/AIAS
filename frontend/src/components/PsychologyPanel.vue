@@ -1,7 +1,7 @@
 <template>
   <!-- 心理学画像面板（模块四）：先理论后代码，从代码风格推测开发者画像并预判漏洞 -->
   <div class="psych-panel">
-    <el-form label-width="90px" size="small">
+    <el-form v-if="!readonly" label-width="90px" size="small">
       <el-form-item label="代码片段">
         <el-input v-model="snippetsText" type="textarea" :rows="8"
                   placeholder="粘贴人工代码片段（JS/Python/Java）。多个片段用单独一行 ----- 分隔。AI 会先剔除 AI 生成代码再提取心理学信号" />
@@ -16,6 +16,7 @@
     </el-form>
 
     <!-- AI 代码检测（模块四 4.2，单片段） -->
+    <template v-if="!readonly">
     <el-divider content-position="left">AI 生成代码检测</el-divider>
     <div class="aicheck-row">
       <el-input v-model="aiCheckText" type="textarea" :rows="3" placeholder="粘贴单个代码片段，检测是否为 AI 生成" />
@@ -30,6 +31,8 @@
         {{ e.signal }} {{ Math.round((e.score || 0) * 100) }}%
       </el-tag>
     </div>
+
+    </template>
 
     <!-- 画像结果（扫描任务自动画像优先，人工重新分析后覆盖） -->
     <template v-if="activeResult">
@@ -109,6 +112,7 @@ import request from '@/utils/request'
 const props = defineProps({
   vulnId: { type: Number, default: null },
   autoResult: { type: Object, default: null },
+  readonly: { type: Boolean, default: false },
 })
 
 const SNIPPET_SEP = '\n-----\n'

@@ -23,6 +23,8 @@ import com.sentinel.sentinel_x.dto.AiSummarizeScanRequest;
 import com.sentinel.sentinel_x.entity.Asset;
 import com.sentinel.sentinel_x.entity.VulnEvidence;
 import com.sentinel.sentinel_x.entity.Vulnerability;
+import com.sentinel.sentinel_x.entity.UserAiConfig;
+import com.sentinel.sentinel_x.service.UserAiConfigService;
 import com.sentinel.sentinel_x.mapper.AssetMapper;
 import com.sentinel.sentinel_x.mapper.ScanTaskMapper;
 import com.sentinel.sentinel_x.mapper.VulnerabilityMapper;
@@ -66,6 +68,7 @@ public class AiProxyController {
     private final ObjectMapper objectMapper;
     private final ScanTaskMapper scanTaskMapper;
     private final AssetMapper assetMapper;
+    private final UserAiConfigService userAiConfigService;
 
     public AiProxyController(AiServiceClient aiServiceClient,
                              VulnEvidenceService vulnEvidenceService,
@@ -73,7 +76,8 @@ public class AiProxyController {
                              UserAccountService userAccountService,
                              ObjectMapper objectMapper,
                              ScanTaskMapper scanTaskMapper,
-                             AssetMapper assetMapper) {
+                             AssetMapper assetMapper,
+                             UserAiConfigService userAiConfigService) {
         this.aiServiceClient = aiServiceClient;
         this.vulnEvidenceService = vulnEvidenceService;
         this.vulnerabilityMapper = vulnerabilityMapper;
@@ -81,6 +85,7 @@ public class AiProxyController {
         this.objectMapper = objectMapper;
         this.scanTaskMapper = scanTaskMapper;
         this.assetMapper = assetMapper;
+        this.userAiConfigService = userAiConfigService;
     }
 
     /**
@@ -125,7 +130,7 @@ public class AiProxyController {
         }
         payload.put("context", context.toString());
 
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-js", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-js", payload, getCurrentUserAiConfig());
 
         // 结果附加溯源元数据后落库为 AI_ANALYSIS 证据；同一来源证据重复分析时替换旧记录
         ObjectNode content = ((ObjectNode) aiResult).deepCopy();
@@ -158,6 +163,26 @@ public class AiProxyController {
         return vuln;
     }
 
+    /**
+     * 读当前用户的默认 AI 配置（BYOK）。
+     *
+     * 严格模式：未登录或未配置 AI Key 时抛异常，禁止 fallback 到平台 env 全局 Key。
+     * 原因：BYOK 产品下，用户必须使用自己的 Key；静默 fallback 会掩盖配置缺失，
+     *       并导致"用户以为自己没在用，实际扣的是平台/其他 Key"的越权与成本失控。
+     */
+    private UserAiConfig getCurrentUserAiConfig() {
+        Long userId = getCurrentUserId();
+        if (userId == null) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "未登录或登录已过期");
+        }
+        UserAiConfig cfg = userAiConfigService.getDefaultForCall(userId);
+        if (cfg == null) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR,
+                "未配置 AI 模型，请到「AI 设置」添加你的 API Key（BYOK，费用由你自行承担）");
+        }
+        return cfg;
+    }
+
     private Long getCurrentUserId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         String username = authentication.getName();
@@ -184,7 +209,7 @@ public class AiProxyController {
         if (request.getModel() != null && !request.getModel().isBlank()) {
             payload.put("model", request.getModel());
         }
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/chat", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/chat", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -234,7 +259,7 @@ public class AiProxyController {
         payload.put("description", description == null ? "" : description);
         payload.put("asset_context", assetContext == null ? "" : assetContext);
         payload.put("evidence_summary", evidenceSummary == null ? "" : evidenceSummary);
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-vuln", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-vuln", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -270,7 +295,7 @@ public class AiProxyController {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("code_snippet", codeSnippet);
         payload.put("file_path", filePath);
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-crypto", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-crypto", payload, getCurrentUserAiConfig());
         Map<String, Object> data = objectMapper.convertValue(aiResult, Map.class);
         if (request.getVulnId() != null && request.getEvidenceId() != null) {
             data.put("evidenceId", request.getEvidenceId());
@@ -300,7 +325,7 @@ public class AiProxyController {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("query", request.getQuery());
         payload.put("top_k", request.getTopK());
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/search", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/search", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -313,7 +338,7 @@ public class AiProxyController {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("vuln_description", request.getVulnDescription());
         payload.put("target_type", request.getTargetType() == null ? "" : request.getTargetType());
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/generate-rule", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/generate-rule", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -360,7 +385,7 @@ public class AiProxyController {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("scan_task_id", String.valueOf(request.getScanTaskId()));
         payload.put("vulnerabilities", items);
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/summarize-scan", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/summarize-scan", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -432,7 +457,7 @@ public class AiProxyController {
         payload.put("method", request.getMethod() == null ? "GET" : request.getMethod());
         payload.put("authz_response", request.getAuthzResponse());
         payload.put("anon_response", request.getAnonResponse());
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/assess-authz", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/assess-authz", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -451,7 +476,7 @@ public class AiProxyController {
         }
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("evidence_list", evidenceList);
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/fuse-evidence", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/fuse-evidence", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -470,7 +495,7 @@ public class AiProxyController {
         payload.put("code_features", orEmptyList(request.getCodeFeatures()));
         payload.put("api_patterns", orEmptyList(request.getApiPatterns()));
         payload.put("framework_hints", orEmptyList(request.getFrameworkHints()));
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-dev-mindset", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-dev-mindset", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -484,7 +509,7 @@ public class AiProxyController {
         payload.put("page_html", request.getPageHtml() == null ? "" : request.getPageHtml());
         payload.put("js_snippets", orEmptyList(request.getJsSnippets()));
         payload.put("requests", request.getRequests() == null ? List.of() : request.getRequests());
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/extract-keywords", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/extract-keywords", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -498,7 +523,7 @@ public class AiProxyController {
         payload.put("nodes", request.getNodes() == null ? List.of() : request.getNodes());
         payload.put("requests", request.getRequests() == null ? List.of() : request.getRequests());
         payload.put("keywords", request.getKeywords() == null ? List.of() : request.getKeywords());
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-dataflow", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-dataflow", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -510,7 +535,7 @@ public class AiProxyController {
         }
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("code_snippet", request.getCodeSnippet());
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/detect-ai-code", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/detect-ai-code", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 
@@ -523,7 +548,7 @@ public class AiProxyController {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("code_snippets", request.getCodeSnippets());
         payload.put("repo_metadata", request.getRepoMetadata() == null ? Map.of() : request.getRepoMetadata());
-        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-developer-psychology", payload);
+        JsonNode aiResult = aiServiceClient.postForJson("/api/v1/analyze-developer-psychology", payload, getCurrentUserAiConfig());
         return Result.success(objectMapper.convertValue(aiResult, Map.class));
     }
 

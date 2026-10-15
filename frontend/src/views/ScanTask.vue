@@ -174,17 +174,6 @@
                     <span>证据融合</span>
                   </div>
                 </div>
-                <!-- 商业化：AI 模型选择 + 预计积分消耗 -->
-                <div class="ai-switch-item" style="margin-top: 8px">
-                  <el-select v-model="createForm.aiModel" size="small" style="width: 230px"
-                             placeholder="AI 模型（默认）" clearable>
-                    <el-option v-for="m in aiModelOptions" :key="m.model" :value="m.model"
-                               :label="`${m.displayName}（${m.price}/千token）`" />
-                  </el-select>
-                  <span class="form-tip" style="margin-left: 8px">
-                    预计消耗约 {{ aiCostEstimate }} 积分/次（实际按真实 token 计量扣费，余额见用户中心）
-                  </span>
-                </div>
                 <div class="form-tip">扫描任务将自动执行勾选的 AI 分析，结果写入漏洞详情对应标签页，人工可补充修正</div>
               </el-form-item>
             </el-col>
@@ -511,22 +500,13 @@ const createForm = reactive({
   aiModel: ''
 })
 
-// ===== 商业化：AI 模型目录与积分预估 =====
-const aiModelOptions = ref([])
-const AI_ESTIMATED_TOKENS = 2000 // 经验估算：单次五维分析约 2 千 token
-const aiCostEstimate = computed(() => {
-  const m = aiModelOptions.value.find(x => x.model === createForm.aiModel)
-  const price = Number(m?.price || 0)
-  return Math.max(0, Math.round(price * (AI_ESTIMATED_TOKENS / 1000) * 100) / 100)
-})
-
 async function fetchAiModels() {
   try {
     const res = await request.get('/ai/models')
     if (res.code === 200 && res.data) {
       aiModelOptions.value = (res.data.models || [])
         .filter(m => m.status === 'enabled')
-        .map(m => ({ model: m.model, displayName: m.displayName || m.model, price: m.price }))
+        .map(m => ({ model: m.model, displayName: m.displayName || m.model }))
     }
   } catch (e) { /* 模型目录拉取失败不阻塞创建任务 */ }
 }

@@ -29,7 +29,7 @@
       <div class="auto-hint">以上为扫描任务自动捕获（{{ autoResult.keywords_count ?? 0 }} 个业务关键词标注）与 AI 数据流推理结果；下方可人工粘贴请求补充分析。</div>
     </template>
 
-    <el-form label-width="90px" size="small">
+    <el-form v-if="!readonly" label-width="90px" size="small">
       <el-form-item label="捕获请求">
         <el-input v-model="requestsText" type="textarea" :rows="8"
                   placeholder="粘贴浏览器捕获的 Fetch/XHR 请求列表（JSON 数组）。每条包含 url/method/params/response_body_sample/trigger_page" />
@@ -110,6 +110,7 @@ const props = defineProps({
   // 扫描任务自动数据流分析结果（vuln_evidence 中 AI_DATAFLOW_FINDING 证据）：
   // { findings: [...risk_findings], keywords_count, capture_enabled }
   autoResult: { type: Object, default: null },
+  readonly: { type: Boolean, default: false },
 })
 
 const autoFindings = computed(() => (props.autoResult && props.autoResult.findings) || [])

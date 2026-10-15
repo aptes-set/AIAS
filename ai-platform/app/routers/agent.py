@@ -1,0 +1,304 @@
+"""
+Agent 路由（Phase 5：后台任务化）。
+
+新增 6 个接口（用户隔离，user_id 在 URL 里）：
+- POST   /api/v1/agent/users/{user_id}/start                创建任务（立即返回 task_id）
+- GET    /api/v1/agent/users/{user_id}/tasks                列任务
+- GET    /api/v1/agent/users/{user_id}/tasks/{task_id}      任务详情
+- GET    /api/v1/agent/users/{user_id}/tasks/{task_id}/events  拉事件（重连补齐）
+- GET    /api/v1/agent/users/{user_id}/tasks/{task_id}/stream  SSE 订阅
+- DELETE /api/v1/agent/users/{user_id}/tasks/{task_id}      删任务
+
+保留旧接口（兼容）：
+- POST   /api/v1/agent/run                        （SSE 直连，切路由会断）
+- POST   /api/v1/agent/{agent_id}/intervene        （旧干预）
+
+BYOK：请求头 X-User-Provider / X-User-Api-Key / X-User-Model / X-User-Base-Url
+由 backend 转发时注入；未提供时回落到服务端 env 全局凭据。
+"""
+import asyncio
+import json
+import logging
+
+from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from app.agent.planner import run_agent, run_agent_in_background, push_intervention
+from app.agent.task_registry import get_registry
+from app.providers.context import UserCredentials, use as use_user_creds
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+# =====================================================
+# 请求模型
+# =====================================================
+
+class AgentRunRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=2048, description="目标 URL")
+    hint: str = Field(default="", max_length=2000, description="用户意图/重点关注")
+    mode: str = Field(default="auto", description="auto | guided")
+
+
+class InterveneRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000, description="用户干预指令")
+
+
+# =====================================================
+# 工具
+# =====================================================
+
+def _extract_user_creds(request: Request) -> UserCredentials:
+    return UserCredentials(
+        provider=request.headers.get("X-User-Provider") or None,
+        api_key=request.headers.get("X-User-Api-Key") or None,
+        base_url=request.headers.get("X-User-Base-Url") or None,
+        model=request.headers.get("X-User-Model") or None,
+    )
+
+
+def _sse_pack(event: dict) -> str:
+    """SSE 帧：data: <json>\\n\\n"""
+    return "data: " + json.dumps(event, ensure_ascii=False, default=str) + "\n\n"
+
+
+def _sse_headers() -> dict:
+    return {
+        "Cache-Control": "no-cache",
+        "X-Accel-Buffering": "no",
+    }
+
+
+# =====================================================
+# Phase 5 新接口
+# =====================================================
+
+@router.post("/api/v1/agent/users/{user_id}/start")
+async def start_task(user_id: int, req: AgentRunRequest, request: Request):
+    """
+    创建任务，立即返回 task_id。
+    任务在后台 asyncio.Task 里跑，不依赖 HTTP 连接。
+    """
+    creds = _extract_user_creds(request)
+    registry = get_registry()
+
+    # 校验用户 key 是否提供（严格 BYOK）
+    if not creds.api_key:
+        return {
+            "code": 400,
+            "message": "未配置 API Key，请到「AI 设置」添加你的 Key（BYOK）",
+            "data": None,
+        }
+
+    # 创建任务
+    task = registry.create_task(
+        user_id=user_id,
+        url=req.url,
+        hint=req.hint,
+        mode=req.mode,
+    )
+
+    # 后台启动
+    bg = asyncio.create_task(run_agent_in_background(registry, task, creds))
+    task.asyncio_task = bg
+
+    logger.info("Agent 任务已创建 task_id=%s user_id=%s", task.task_id, user_id)
+
+    return {
+        "code": 200,
+        "message": "ok",
+        "data": {
+            "task_id": task.task_id,
+            "state": task.state,
+            "created_at": task.created_at,
+        },
+    }
+
+
+@router.get("/api/v1/agent/users/{user_id}/tasks")
+async def list_tasks(user_id: int):
+    """列当前用户所有任务"""
+    registry = get_registry()
+    tasks = registry.list_by_user(user_id)
+    # 按创建时间倒序
+    tasks.sort(key=lambda t: t.created_at, reverse=True)
+    return {
+        "code": 200,
+        "message": "ok",
+        "data": [
+            {
+                "task_id": t.task_id,
+                "url": t.url,
+                "hint": t.hint,
+                "mode": t.mode,
+                "state": t.state,
+                "created_at": t.created_at,
+                "updated_at": t.updated_at,
+                "events_count": len(t.events),
+                "has_report": bool(t.report),
+            }
+            for t in tasks
+        ],
+    }
+
+
+@router.get("/api/v1/agent/users/{user_id}/tasks/{task_id}")
+async def get_task(user_id: int, task_id: str):
+    """任务详情（不含 events，避免响应过大）"""
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None or task.user_id != user_id:
+        return {"code": 404, "message": "task not found", "data": None}
+    return {
+        "code": 200,
+        "message": "ok",
+        "data": {
+            "task_id": task.task_id,
+            "url": task.url,
+            "hint": task.hint,
+            "mode": task.mode,
+            "state": task.state,
+            "created_at": task.created_at,
+            "updated_at": task.updated_at,
+            "events_count": len(task.events),
+            "report": task.report,
+            "error": task.error,
+        },
+    }
+
+
+@router.get("/api/v1/agent/users/{user_id}/tasks/{task_id}/events")
+async def get_events(user_id: int, task_id: str, since: int = 0):
+    """拉历史事件（since=N 表示从第 N 条开始）"""
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None or task.user_id != user_id:
+        return {"code": 404, "message": "task not found", "data": None}
+    events = task.events[since:]
+    return {
+        "code": 200,
+        "message": "ok",
+        "data": {
+            "events": events,
+            "next_since": since + len(events),
+            "state": task.state,
+            "total": len(task.events),
+        },
+    }
+
+
+@router.get("/api/v1/agent/users/{user_id}/tasks/{task_id}/stream")
+async def stream_task(user_id: int, task_id: str, since: int = 0):
+    """
+    SSE 订阅任务事件流。
+    - 断线重连时带 since=N 补齐历史
+    - 任务已结束时补完历史立即结束
+    - 任务运行中则轮询 registry 推送新事件
+    """
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None or task.user_id != user_id:
+        async def err_gen():
+            yield _sse_pack({"type": "error", "content": "task not found"})
+            yield _sse_pack({"type": "done"})
+        return StreamingResponse(err_gen(), media_type="text/event-stream", headers=_sse_headers())
+
+    async def event_stream():
+        try:
+            # 1. 补历史
+            sent = 0
+            snapshot = list(task.events)
+            for ev in snapshot[since:]:
+                yield _sse_pack(ev)
+            sent = len(snapshot)
+
+            # 2. 已完成 → 直接结束
+            if task.state != "running":
+                yield _sse_pack({"type": "done", "state": task.state})
+                return
+
+            # 3. 运行中 → 轮询推送
+            while task.state == "running":
+                await asyncio.sleep(0.5)
+                current = list(task.events)
+                if len(current) > sent:
+                    for ev in current[sent:]:
+                        yield _sse_pack(ev)
+                    sent = len(current)
+
+            # 4. 推最后残留
+            current = list(task.events)
+            if len(current) > sent:
+                for ev in current[sent:]:
+                    yield _sse_pack(ev)
+
+            yield _sse_pack({"type": "done", "state": task.state})
+        except Exception as e:
+            logger.exception("stream_task 异常 task_id=%s", task_id)
+            yield _sse_pack({"type": "error", "content": f"{type(e).__name__}: {e}"})
+            yield _sse_pack({"type": "done"})
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream", headers=_sse_headers())
+
+
+@router.delete("/api/v1/agent/users/{user_id}/tasks/{task_id}")
+async def delete_task(user_id: int, task_id: str):
+    """删除任务（内存 + JSON）"""
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None or task.user_id != user_id:
+        return {"code": 404, "message": "task not found", "data": None}
+    ok = registry.delete(task_id)
+    return {"code": 200 if ok else 500, "message": "ok" if ok else "delete failed", "data": None}
+
+
+@router.post("/api/v1/agent/users/{user_id}/tasks/{task_id}/stop")
+async def stop_task(user_id: int, task_id: str):
+    """主动停止任务（调 asyncio.Task.cancel）"""
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None or task.user_id != user_id:
+        return {"code": 404, "message": "task not found", "data": None}
+    if task.state != "running":
+        return {"code": 200, "message": "task already ended", "data": {"state": task.state}}
+    ok = registry.cancel_task(task_id)
+    if not ok:
+        return {"code": 500, "message": "cancel failed", "data": None}
+    # cancel 是异步的：状态会在 run_agent_in_background 的 except CancelledError 里更新
+    # 这里乐观标记（如果任务已经响应 cancel，状态会变成 stopped）
+    registry.mark_stopped(task_id, "用户主动停止")
+    return {"code": 200, "message": "ok", "data": {"state": "stopped"}}
+
+
+# =====================================================
+# 旧接口（兼容，保留）
+# =====================================================
+
+@router.post("/api/v1/agent/run")
+async def agent_run(req: AgentRunRequest, request: Request):
+    """AI 一键渗透测试（SSE 直连）—— 兼容旧前端，切路由会断。"""
+    creds = _extract_user_creds(request)
+
+    async def event_stream():
+        try:
+            with use_user_creds(creds):
+                async for event in run_agent(req.url, req.hint, req.mode):
+                    yield _sse_pack(event)
+        except Exception as e:
+            logger.exception("Agent stream error")
+            yield _sse_pack({"type": "error", "content": f"{type(e).__name__}: {e}"})
+            yield _sse_pack({"type": "done"})
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream", headers=_sse_headers())
+
+
+@router.post("/api/v1/agent/{agent_id}/intervene")
+async def agent_intervene(agent_id: str, req: InterveneRequest):
+    """旧干预接口（agent_id 未统一时使用）"""
+    ok = push_intervention(agent_id, req.message)
+    if not ok:
+        return {"code": 404, "message": f"agent {agent_id} not found or finished", "data": None}
+    return {"code": 200, "message": "ok", "data": {"agent_id": agent_id}}

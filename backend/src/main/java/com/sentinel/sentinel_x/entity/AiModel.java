@@ -5,12 +5,11 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * AI 模型目录（商业化）：provider + model 唯一，price 为计费单价
- * （积分 / 千 token，输入+输出合计），status=enabled 对前端可选。
+ * AI 模型目录：provider + model 唯一，status=enabled 对前端可选。
+ * 积分/价格体系已移除（BYOK 模式下用户自行承担费用）。
  */
 @Data
 @TableName("ai_models")
@@ -27,8 +26,6 @@ public class AiModel {
     private String model;
     /** 前端展示名 */
     private String displayName;
-    /** 单价：积分/千 token（输入+输出合计） */
-    private BigDecimal price;
     private String status;
     /** 能力说明（供前端展示） */
     private String description;

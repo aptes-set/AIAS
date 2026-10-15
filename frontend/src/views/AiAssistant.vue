@@ -5,33 +5,35 @@
         <div class="chat-header">
           <span>AI 安全助手</span>
           <div class="header-actions">
-            <el-tag type="success" effect="dark" size="small">RAG 知识库问答</el-tag>
-            <!-- 商业化：AI 模型选择 + 积分余额 -->
-            <el-select v-model="selectedModel" size="small" style="width: 200px"
+            <el-tag type="success" effect="dark" size="small">BYOK 模型</el-tag>
+            <el-select v-model="selectedModel" size="small" style="width: 240px"
                        placeholder="选择 AI 模型" @change="onModelChange">
-              <el-option v-for="m in aiModels" :key="m.model"
-                         :value="m.model"
-                         :label="`${m.displayName}（${m.price}/千token）`"
-                         :disabled="!m.enabled" />
+              <el-option v-for="m in aiModels" :key="m.key"
+                         :value="m.key"
+                         :label="m.displayName" />
             </el-select>
-            <el-tag size="small" :type="balance > 0 ? 'primary' : 'danger'" effect="plain">
-              积分：{{ balance }}
-            </el-tag>
+            <el-button link @click="$router.push('/ai-settings')">AI 设置</el-button>
             <el-button link type="danger" @click="clearChat">清空对话</el-button>
           </div>
         </div>
       </template>
 
+      <div v-if="!aiModels.length && !loadingModels" class="empty-tip">
+        <el-alert type="warning" :closable="false" show-icon>
+          <template #title>
+            你还没有配置 AI 模型。请先到
+            <el-link type="primary" @click="$router.push('/ai-settings')">AI 设置</el-link>
+            添加你自己的 API Key（自带 Key，费用由你自行承担）。
+          </template>
+        </el-alert>
+      </div>
+
       <div class="chat-body" ref="chatBodyRef">
         <div v-for="(msg, index) in messages" :key="index" class="msg-row" :class="msg.role">
           <div class="msg-bubble">
-            <div class="msg-content">{{ msg.content }}</div>
-            <div v-if="msg.billing" class="msg-billing">
-              <el-tag size="small" type="warning" effect="plain">
-                本次消耗 {{ msg.billing.creditsCharged }} 积分
-                （{{ msg.billing.model }}：{{ msg.billing.inputTokens }}+{{ msg.billing.outputTokens }} tokens）
-              </el-tag>
-            </div>
+            <div v-if="msg.role === 'assistant'" class="msg-content md-body"
+                 v-html="renderMarkdown(msg.content)"></div>
+            <div v-else class="msg-content">{{ msg.content }}</div>
             <div v-if="msg.sources && msg.sources.length" class="msg-sources">
               <span class="sources-label">知识库来源：</span>
               <el-tag v-for="src in msg.sources" :key="src" size="small" type="info">{{ src }}</el-tag>
@@ -48,14 +50,15 @@
             v-model="inputText"
             type="textarea"
             :rows="3"
-            placeholder="输入安全问题，例如：什么是SQL注入？如何防范越权访问？"
+            placeholder="输入安全问题，例如：什么是 SQL 注入？如何防范越权访问？"
             @keydown.enter.prevent="sendMessage"
         />
-        <el-button type="primary" :loading="loading" @click="sendMessage">发送</el-button>
+        <el-button type="primary" :loading="loading" @click="sendMessage"
+                   :disabled="!aiModels.length">发送</el-button>
       </div>
     </el-card>
 
-    <!-- 五维一体多维分析（模块六 6.2）：开发者思维 / 心理学画像 / 数据流推理 -->
+    <!-- 五维一体多维分析 -->
     <el-card shadow="never" class="analysis-card">
       <template #header>
         <div class="chat-header">
@@ -75,149 +78,89 @@
         </el-collapse-item>
       </el-collapse>
     </el-card>
-    <!-- 扫描任务分析历史（模块六闭环）：最近扫描任务自动产生的五维分析摘要，点击漏洞跳转详情 -->
-    <el-card shadow="never" class="history-card">
-      <template #header>
-        <div class="chat-header">
-          <span>扫描任务分析历史</span>
-          <div class="header-actions">
-            <el-tag type="primary" effect="dark" size="small">AI 自动研判</el-tag>
-            <el-button link :loading="historyLoading" @click="fetchHistory">刷新</el-button>
-          </div>
-        </div>
-      </template>
-      <div v-loading="historyLoading">
-        <el-table :data="scanHistory" size="small" empty-text="暂无扫描任务分析记录（创建授权渗透任务后自动产生）">
-          <el-table-column prop="taskName" label="任务" min-width="140" show-overflow-tooltip />
-          <el-table-column prop="target" label="目标" min-width="140" show-overflow-tooltip />
-          <el-table-column prop="createTime" label="时间" width="165" />
-          <el-table-column label="五维分析摘要" min-width="340">
-            <template #default="{ row }">
-              <div class="history-tags">
-                <el-tag v-if="row.aiSummary.devMindset" size="small" type="warning" effect="plain">
-                  开发者思维：{{ (row.aiSummary.devMindset.predictedVulnTypes || []).join('、') || '无预判' }}
-                </el-tag>
-                <el-tag v-if="row.aiSummary.psychology" size="small" type="warning" effect="plain">
-                  心理学画像：置信度 {{ Math.round((row.aiSummary.psychology.profileConfidence || 0) * 100) }}%
-                </el-tag>
-                <el-tag v-if="row.aiSummary.dataflow" size="small" type="danger" effect="plain">
-                  数据流发现：{{ row.aiSummary.dataflow.findingCount ?? 0 }} 条
-                </el-tag>
-                <el-tag v-if="row.aiSummary.blackbox" size="small" type="danger" effect="plain">
-                  黑盒测试：{{ row.aiSummary.blackbox.confirmedFindings ?? 0 }}/{{ row.aiSummary.blackbox.suggestionsTotal ?? 0 }} 确认
-                </el-tag>
-                <el-tag v-if="row.aiSummary.fusion" size="small" effect="dark" :type="fusionTagType(row.aiSummary.fusion.riskLevel)">
-                  证据融合：{{ Math.round((row.aiSummary.fusion.fusedScore || 0) * 100) }}%（{{ fusionLabel(row.aiSummary.fusion.riskLevel) }}）
-                </el-tag>
-                <el-tag v-if="!Object.keys(row.aiSummary || {}).length" size="small" type="info" effect="plain">未产生 AI 分析</el-tag>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="关联漏洞" width="160" fixed="right">
-            <template #default="{ row }">
-              <template v-if="(row.vulnIds || []).length">
-                <el-button
-                    v-for="vid in row.vulnIds.slice(0, 3)" :key="vid"
-                    link type="primary" size="small" @click="goVulnDetail(vid)">
-                  漏洞 #{{ vid }}
-                </el-button>
-                <span v-if="row.vulnIds.length > 3" class="more-vulns">等 {{ row.vulnIds.length }} 条</span>
-              </template>
-              <span v-else class="more-vulns">无</span>
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-    </el-card>
   </div>
 </template>
 
 <script setup>
 import { ref, nextTick, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
-import { fetchAiModels, estimateCredits } from '@/api/aiSaas'
+import { listUserAiConfigs } from '@/api/userAiConfig'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import DevMindsetPanel from '@/components/DevMindsetPanel.vue'
 import PsychologyPanel from '@/components/PsychologyPanel.vue'
 import DataflowPanel from '@/components/DataflowPanel.vue'
 
 const router = useRouter()
 
-// ===== 商业化：模型选择与余额 =====
+// ===== BYOK 模型列表（从用户自己的配置读） =====
 const aiModels = ref([])
 const selectedModel = ref('')
-const balance = ref(0)
+const loadingModels = ref(false)
 
-async function fetchModels() {
+async function loadMyModels() {
+  loadingModels.value = true
   try {
-    const res = await fetchAiModels()
-    if (res.code === 200 && res.data) {
-      aiModels.value = (res.data.models || []).map(m => ({
-        provider: m.provider,
-        model: m.model,
-        displayName: m.displayName || m.model,
-        price: m.price,
-        enabled: m.status === 'enabled'
-      }))
-      balance.value = res.data.balance ?? 0
-      if (!selectedModel.value && aiModels.value.length) {
-        selectedModel.value = aiModels.value[0].model
-      }
-    }
-  } catch (e) { /* 模型目录拉取失败不阻塞聊天（走后端默认模型） */ }
-}
-
-function onModelChange(model) {
-  const m = aiModels.value.find(x => x.model === model)
-  if (m) {
-    // 预计消耗：按经验 2 千 token/次估算（实际以后端真实计量扣费为准）
-    const est = estimateCredits(m.price)
-    ElMessageInfo(`已选择 ${m.displayName}，预计每次分析消耗约 ${est} 积分（实际按真实 token 计量）`)
+    const res = await listUserAiConfigs()
+    const list = (res.data || []).filter(c => c.enabled === 1)
+    aiModels.value = list.map(c => ({
+      key: `${c.provider}::${c.model}`,
+      provider: c.provider,
+      model: c.model,
+      displayName: `${c.provider} / ${c.model}${c.isDefault === 1 ? '（默认）' : ''}`,
+      isDefault: c.isDefault === 1
+    }))
+    // 默认选中：isDefault 优先，其次第一条
+    const def = aiModels.value.find(m => m.isDefault) || aiModels.value[0]
+    selectedModel.value = def ? def.key : ''
+  } catch (e) {
+    ElMessage.error('加载 AI 模型配置失败，请先到「AI 设置」配置')
+  } finally {
+    loadingModels.value = false
   }
 }
 
-function ElMessageInfo(msg) {
-  import('element-plus').then(({ ElMessage }) => ElMessage.info(msg))
-}
+function onModelChange() { /* 切换即生效，无需额外提示 */ }
 
+// ===== 聊天 =====
 const messages = ref([
-  { role: 'assistant', content: '您好，我是 Sentinel-X AI 安全助手。基于平台安全知识库为您解答 Web 安全、业务逻辑漏洞与修复方案相关问题。' }
+  { role: 'assistant', content: '您好，我是 Sentinel-X AI 安全助手。基于你的 BYOK 模型回答 Web 安全、业务逻辑漏洞与修复方案相关问题。' }
 ])
 const inputText = ref('')
 const loading = ref(false)
 const chatBodyRef = ref(null)
-// 多维分析折叠面板默认收起，展开即用（懒渲染）
 const activePanels = ref([])
 
 onMounted(() => {
+  loadMyModels()
   scrollToBottom()
 })
 
 function scrollToBottom() {
   nextTick(() => {
-    if (chatBodyRef.value) {
-      chatBodyRef.value.scrollTop = chatBodyRef.value.scrollHeight
-    }
+    if (chatBodyRef.value) chatBodyRef.value.scrollTop = chatBodyRef.value.scrollHeight
   })
 }
 
 async function sendMessage() {
   const content = inputText.value.trim()
   if (!content || loading.value) return
+  if (!aiModels.value.length) {
+    ElMessage.warning('请先到「AI 设置」配置 API Key')
+    return
+  }
 
-  // 携带最近 10 条历史（不含本次提问），供后端多轮上下文
   const history = messages.value.slice(-10).map(m => ({ role: m.role, content: m.content }))
-
   messages.value.push({ role: 'user', content })
   inputText.value = ''
   scrollToBottom()
 
   loading.value = true
   try {
-    // 后端代理：/api/ai/chat → AI 中台 /api/v1/chat（RAG 检索 + LLM 生成）
-    // 商业化：携带所选模型；响应 billing 字段含本次真实扣费与余额
+    const selected = aiModels.value.find(m => m.key === selectedModel.value)
     const payload = { question: content, history }
-    const selected = aiModels.value.find(m => m.model === selectedModel.value)
     if (selected) {
       payload.provider = selected.provider
       payload.model = selected.model
@@ -227,23 +170,17 @@ async function sendMessage() {
       const sources = (res.data.sources || [])
         .map(s => (typeof s === 'string' ? s : s.title || s.source))
         .filter(Boolean)
-      const billing = res.data.billing
-      if (billing) {
-        balance.value = billing.balance ?? balance.value
-      }
       messages.value.push({
         role: 'assistant',
         content: res.data.answer || '（无内容）',
         sources,
-        fallback: res.data.fallback,
-        billing
+        fallback: res.data.fallback
       })
     } else {
       messages.value.push({ role: 'assistant', content: 'AI 服务返回异常，请稍后重试。' })
     }
   } catch (e) {
-    // 拦截器已提示错误，这里给出对话内的友好反馈
-    messages.value.push({ role: 'assistant', content: 'AI 服务暂时不可用，请稍后重试或联系管理员。' })
+    messages.value.push({ role: 'assistant', content: 'AI 服务暂时不可用，请检查「AI 设置」里的 Key 是否正确。' })
   } finally {
     loading.value = false
     scrollToBottom()
@@ -252,76 +189,87 @@ async function sendMessage() {
 
 function clearChat() {
   messages.value = [
-    { role: 'assistant', content: '您好，我是 Sentinel-X AI 安全助手。基于平台安全知识库为您解答 Web 安全、业务逻辑漏洞与修复方案相关问题。' }
+    { role: 'assistant', content: '您好，我是 Sentinel-X AI 安全助手。基于你的 BYOK 模型回答问题。' }
   ]
 }
 
-// ===== 扫描任务分析历史（模块六）：最近任务的五维自动分析摘要 =====
-const scanHistory = ref([])
-const historyLoading = ref(false)
-
-async function fetchHistory() {
-  historyLoading.value = true
+// ===== Markdown 渲染（marked + DOMPurify，防 XSS） =====
+function renderMarkdown(text) {
+  if (!text) return ''
   try {
-    const res = await request.get('/scan-tasks/ai-analysis/recent', { params: { limit: 10 } })
-    if (res.code === 200) {
-      scanHistory.value = res.data || []
-    }
-  } finally {
-    historyLoading.value = false
+    const html = marked.parse(String(text), { breaks: true, gfm: true })
+    return DOMPurify.sanitize(html)
+  } catch (e) {
+    return String(text)
   }
 }
-
-function fusionLabel(level) {
-  return { high: '高风险', medium: '中风险', low: '低风险', info: '信息' }[level] || level || '未知'
-}
-
-function fusionTagType(level) {
-  return level === 'high' ? 'danger' : level === 'medium' ? 'warning' : 'info'
-}
-
-// 点击漏洞跳转漏洞详情（Vulnerability.vue 读取 ?vulnId= 自动打开详情弹窗）
-function goVulnDetail(vulnId) {
-  router.push({ path: '/vulns', query: { vulnId: String(vulnId) } })
-}
-
-onMounted(fetchHistory)
-onMounted(fetchModels)
 </script>
 
 <style scoped>
-.ai-assistant { padding: 16px; display: flex; flex-direction: column; gap: 16px; }
-.chat-card { display: flex; flex-direction: column; }
-.analysis-card :deep(.el-collapse-item__content) { max-height: 70vh; overflow-y: auto; }
+.ai-assistant { padding: 16px; }
+.chat-card { margin-bottom: 16px; }
 .chat-header { display: flex; justify-content: space-between; align-items: center; }
-.header-actions { display: flex; align-items: center; gap: 10px; }
-.chat-body { flex: 1; overflow-y: auto; padding: 10px 0; }
+.header-actions { display: flex; align-items: center; gap: 12px; }
+.empty-tip { margin-bottom: 16px; }
+.chat-body {
+  min-height: 300px;
+  max-height: 600px;
+  overflow-y: auto;
+  padding: 8px;
+  background: #0b0f1a;
+  border-radius: 6px;
+}
 .msg-row { display: flex; margin-bottom: 12px; }
 .msg-row.user { justify-content: flex-end; }
 .msg-row.assistant { justify-content: flex-start; }
 .msg-bubble {
-  max-width: 70%;
+  max-width: 80%;
   padding: 10px 14px;
   border-radius: 8px;
-  line-height: 1.6;
-}
-.user .msg-bubble {
-  background: linear-gradient(135deg, #4f8cf7, #6366f1);
-  color: #fff;
-  border: none;
-  box-shadow: 0 4px 15px rgba(79, 140, 247, 0.3);
-}
-.assistant .msg-bubble {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(30, 41, 59, 0.9);
   color: #e2e8f0;
-  border: 1px solid rgba(255, 255, 255, 0.08);
 }
-.msg-sources { margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.msg-billing { margin-top: 6px; }
+.msg-row.user .msg-bubble { background: rgba(79, 140, 247, 0.25); }
+.msg-content { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
+/* Markdown 渲染后的样式（v-html 注入，需穿透 scoped） */
+.md-body :deep(h1), .md-body :deep(h2), .md-body :deep(h3), .md-body :deep(h4) {
+  margin: 12px 0 6px;
+  color: #93c5fd;
+}
+.md-body :deep(p) { margin: 6px 0; }
+.md-body :deep(code) {
+  background: rgba(15, 23, 42, 0.8);
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 13px;
+}
+.md-body :deep(pre) {
+  background: rgba(15, 23, 42, 0.9);
+  padding: 10px;
+  border-radius: 4px;
+  overflow-x: auto;
+}
+.md-body :deep(pre code) { background: transparent; padding: 0; }
+.md-body :deep(ul), .md-body :deep(ol) { margin: 6px 0 6px 20px; }
+.md-body :deep(table) {
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.md-body :deep(th), .md-body :deep(td) {
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  padding: 6px 10px;
+}
+.md-body :deep(blockquote) {
+  border-left: 3px solid #4f8cf7;
+  padding-left: 12px;
+  margin: 8px 0;
+  color: #94a3b8;
+}
+.msg-sources { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .sources-label { font-size: 12px; color: #94a3b8; }
-.chat-input { display: flex; gap: 10px; margin-top: 10px; }
-.chat-input .el-textarea { flex: 1; }
-.history-card :deep(.el-table) { width: 100%; }
-.history-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.more-vulns { font-size: 12px; color: #94a3b8; }
+.chat-input { display: flex; gap: 8px; align-items: flex-end; margin-top: 12px; }
+.chat-input .el-input { flex: 1; }
+.analysis-card { margin-top: 16px; }
 </style>

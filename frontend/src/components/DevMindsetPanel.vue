@@ -1,7 +1,7 @@
 <template>
   <!-- 开发者思维面板（模块一）：从开发者视角匹配漏洞产生的思维模式 -->
   <div class="dev-mindset-panel">
-    <el-form label-width="90px" size="small">
+    <el-form v-if="!readonly" label-width="90px" size="small">
       <el-form-item label="代码特征">
         <el-input v-model="codeFeaturesText" type="textarea" :rows="3"
                   placeholder="每行一条，如：Controller 层直接查询数据，无权限注解" />
@@ -73,6 +73,7 @@ import request from '@/utils/request'
 const props = defineProps({
   vulnId: { type: Number, default: null },
   autoResult: { type: Object, default: null },
+  readonly: { type: Boolean, default: false },
 })
 
 const codeFeaturesText = ref('')

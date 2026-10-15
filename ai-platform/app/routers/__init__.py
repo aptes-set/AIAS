@@ -12,3 +12,4 @@ from .dataflow import router as dataflow
 from .psychology import router as psychology
 from .contribution import router as contribution
 from .models import router as models
+from .agent import router as agent

@@ -9,6 +9,7 @@ import com.sentinel.sentinel_x.mapper.VulnerabilityMapper;
 import com.sentinel.sentinel_x.service.AiServiceClient;
 import com.sentinel.sentinel_x.service.UserAccountService;
 import com.sentinel.sentinel_x.service.VulnEvidenceService;
+import com.sentinel.sentinel_x.service.UserAiConfigService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,7 @@ class AiProxyControllerTest {
     private UserAccountService userAccountService;
     private com.sentinel.sentinel_x.mapper.ScanTaskMapper scanTaskMapper;
     private com.sentinel.sentinel_x.mapper.AssetMapper assetMapper;
+    private UserAiConfigService userAiConfigService;
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -58,11 +60,12 @@ class AiProxyControllerTest {
         userAccountService = mock(UserAccountService.class);
         scanTaskMapper = mock(com.sentinel.sentinel_x.mapper.ScanTaskMapper.class);
         assetMapper = mock(com.sentinel.sentinel_x.mapper.AssetMapper.class);
+        userAiConfigService = mock(UserAiConfigService.class);
         when(userAccountService.getUserIdByUsername("admin")).thenReturn(1L);
 
         AiProxyController controller = new AiProxyController(
                 aiServiceClient, vulnEvidenceService, vulnerabilityMapper, userAccountService,
-                objectMapper, scanTaskMapper, assetMapper);
+                objectMapper, scanTaskMapper, assetMapper, userAiConfigService);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();

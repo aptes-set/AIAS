@@ -9,6 +9,9 @@ import Vulnerability from '@/views/Vulnerability.vue'
 import ReportView from '@/views/ReportView.vue'
 import ReportTemplates from '@/views/ReportTemplates.vue'
 import AiAssistant from '@/views/AiAssistant.vue'
+import AiPentest from '@/views/AiPentest.vue'
+import AiSettings from '@/views/AiSettings.vue'
+import Crawler from '@/views/Crawler.vue'
 import SystemMonitor from '@/views/SystemMonitor.vue'
 import LoginView from '@/views/LoginView.vue'
 import UserCenter from '@/views/UserCenter.vue'
@@ -17,8 +20,10 @@ import AdminRoles from '@/views/admin/AdminRoles.vue'
 import AdminPermissions from '@/views/admin/AdminPermissions.vue'
 import AdminLogs from '@/views/admin/AdminLogs.vue'
 import RegisterView from "@/views/RegisterView.vue";
+import LandingView from "@/views/Landing.vue";
 
 const routes = [
+    { path: '/welcome', component: LandingView, meta: { requiresAuth: false } },
     { path: '/login', component: LoginView, meta: { requiresAuth: false } },
     { path: '/register', component: RegisterView, meta: { requiresAuth: false } },
     {
@@ -33,6 +38,9 @@ const routes = [
             { path: 'reports', component: ReportView, meta: { requiresAuth: true } },
             { path: 'report-templates', component: ReportTemplates, meta: { requiresAuth: true } },
             { path: 'ai', component: AiAssistant, meta: { requiresAuth: true } },
+            { path: 'ai-pentest', component: AiPentest, meta: { requiresAuth: true } },
+            { path: 'ai-settings', component: AiSettings, meta: { requiresAuth: true } },
+            { path: 'crawler', component: Crawler, meta: { requiresAuth: true } },
             { path: 'monitor', component: SystemMonitor, meta: { requiresAuth: true } },
             { path: 'user-center', component: UserCenter, meta: { requiresAuth: true } },
             { path: 'admin/users', component: AdminUsers, meta: { requiresAuth: true, permission: 'user:list' } },
@@ -51,7 +59,7 @@ const router = createRouter({
 router.beforeEach(async (to, from, next) => {
     const token = localStorage.getItem('access_token')
     if (to.meta.requiresAuth === true && !token) {
-        next('/login')
+        next('/welcome')
         return
     }
     if (to.path === '/login' && token) {

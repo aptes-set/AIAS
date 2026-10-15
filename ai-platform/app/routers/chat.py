@@ -1,23 +1,22 @@
-"""POST /api/v1/chat —— RAG 知识库问答（模块六真实实现，替代模块一占位）。
+"""POST /api/v1/chat —— RAG 知识库问答。
 
-商业化模型选择：请求可选 provider/model（多模型平台）；响应含真实
-token 用量（usage 字段），供后端计费链路计量扣费。
+BYOK：请求头 X-User-Provider / X-User-Api-Key / X-User-Model / X-User-Base-Url
+由 backend 转发时注入；未提供时回落到服务端 env 全局凭据。
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from app.services.chat import answer
+from app.providers.context import UserCredentials, use as use_user_creds
 
 router = APIRouter()
 
 
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=4000, description="用户问题")
-    # 可选历史对话 [{"role": "user"|"assistant", "content": "..."}]，最多保留最近 10 轮
     history: list[dict] | None = Field(default=None, description="历史对话")
-    # 商业化模型选择（可选）：provider ∈ openai/deepseek/qwen/claude/local
-    provider: str | None = Field(default=None, description="AI 提供方（缺省为平台默认模型）")
-    model: str | None = Field(default=None, description="模型标识（缺省为该提供方默认模型）")
+    provider: str | None = Field(default=None, description="AI 提供方")
+    model: str | None = Field(default=None, description="模型标识")
 
 
 class ChatSource(BaseModel):
@@ -41,12 +40,24 @@ class ChatResponse(BaseModel):
     fallback: bool = False
 
 
-@router.post("/api/v1/chat", response_model=ChatResponse)
-async def chat(req: ChatRequest) -> ChatResponse:
-    result = await answer(
-        req.question,
-        history=req.history,
-        provider=req.provider,
-        model=req.model,
+def _extract_user_creds(request: Request) -> UserCredentials:
+    """从 HTTP 头提取用户凭据（backend 转发时注入 X-User-*）"""
+    return UserCredentials(
+        provider=request.headers.get("X-User-Provider") or None,
+        api_key=request.headers.get("X-User-Api-Key") or None,
+        base_url=request.headers.get("X-User-Base-Url") or None,
+        model=request.headers.get("X-User-Model") or None,
     )
+
+
+@router.post("/api/v1/chat", response_model=ChatResponse)
+async def chat(req: ChatRequest, request: Request) -> ChatResponse:
+    creds = _extract_user_creds(request)
+    with use_user_creds(creds):
+        result = await answer(
+            req.question,
+            history=req.history,
+            provider=req.provider or creds.provider,
+            model=req.model or creds.model,
+        )
     return ChatResponse(**result)

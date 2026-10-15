@@ -10,3 +10,7 @@ esprima>=4.0
 prometheus-client>=0.20
 pydantic>=2.0
 pydantic-settings>=2.0
+
+# P6: PDF 专业导出
+weasyprint>=62.0
+jinja2>=3.1

@@ -218,6 +218,15 @@ class Settings(
         "knowledge"
     )
 
+
+    #
+    # Agent 任务
+    #
+
+    agent_data_dir: str = (
+        "/app/data/agent_tasks"
+    )
+
     @property
     def knowledge_dir(self):
         return self.knowledge_path

@@ -7,7 +7,11 @@ import com.sentinel.sentinel_x.common.BusinessException;
 import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.dto.*;
 import com.sentinel.sentinel_x.entity.UserAccount;
+import com.sentinel.sentinel_x.entity.UserRole;
+import com.sentinel.sentinel_x.entity.Role;
 import com.sentinel.sentinel_x.mapper.UserAccountMapper;
+import com.sentinel.sentinel_x.mapper.UserRoleMapper;
+import com.sentinel.sentinel_x.mapper.RoleMapper;
 import com.sentinel.sentinel_x.utils.JwtUtils;
 import com.sentinel.sentinel_x.utils.RedisUtils;
 import io.jsonwebtoken.Claims;
@@ -43,6 +47,8 @@ public class UserAccountServiceImpl implements UserAccountService {
     private static final int MAX_DEVICE_ACCOUNTS = 3;
 
     private final UserAccountMapper userAccountMapper;
+    private final RoleMapper roleMapper;
+    private final UserRoleMapper userRoleMapper;
     private final BCryptPasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
     private final RedisUtils redisUtils;
@@ -54,13 +60,17 @@ public class UserAccountServiceImpl implements UserAccountService {
                                   JwtUtils jwtUtils,
                                   RedisUtils redisUtils,
                                   UserPermissionService userPermissionService,
-                                  CaptchaService captchaService) {
+                                  CaptchaService captchaService,
+                                  RoleMapper roleMapper,
+                                  UserRoleMapper userRoleMapper) {
         this.userAccountMapper = userAccountMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtils = jwtUtils;
         this.redisUtils = redisUtils;
         this.userPermissionService = userPermissionService;
         this.captchaService = captchaService;
+        this.roleMapper = roleMapper;
+        this.userRoleMapper = userRoleMapper;
     }
 
     @Override
@@ -83,6 +93,16 @@ public class UserAccountServiceImpl implements UserAccountService {
         } catch (org.springframework.dao.DuplicateKeyException e) {
             // 并发注册同名账号：数据库 username 唯一索引兜底，先查后插的竞态在这里拦截
             throw new BusinessException(ErrorCode.USER_EXIST, "用户名已经存在");
+        }
+        // 自动分配默认 USER 角色（否则新用户无任何权限，所有接口 403）
+        Role userRole = roleMapper.selectOne(
+                new QueryWrapper<Role>().eq("role_code", "USER"));
+        if (userRole != null) {
+            UserRole ur = new UserRole();
+            ur.setUserId(userAccount.getId());
+            ur.setRoleId(userRole.getId());
+            ur.setCreateTime(LocalDateTime.now());
+            userRoleMapper.insert(ur);
         }
         return "register success";
     }
