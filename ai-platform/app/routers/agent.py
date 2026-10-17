@@ -47,6 +47,11 @@ class InterveneRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000, description="用户干预指令")
 
 
+class ResumeRequest(BaseModel):
+    resumeType: str = Field(default="captcha", description="captcha | high_risk | extra_account")
+    payload: dict = Field(default_factory=dict, description="恢复数据（如 captchaCode）")
+
+
 # =====================================================
 # 工具
 # =====================================================
@@ -253,6 +258,39 @@ async def delete_task(user_id: int, task_id: str):
         return {"code": 404, "message": "task not found", "data": None}
     ok = registry.delete(task_id)
     return {"code": 200 if ok else 500, "message": "ok" if ok else "delete failed", "data": None}
+
+
+@router.post("/api/v1/agent/users/{user_id}/tasks/{task_id}/resume")
+async def resume_task(user_id: int, task_id: str, req: ResumeRequest):
+    """恢复暂停的任务：captcha/high_risk/extra_account。"""
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None or task.user_id != user_id:
+        return {"code": 404, "message": "task not found", "data": None}
+    if task.paused_at is None:
+        return {"code": 400, "message": "task is not paused", "data": {"state": task.state}}
+    ok = registry.mark_resumed(task_id, {
+        "resumeType": req.resumeType,
+        "payload": req.payload or {},
+    })
+    return {
+        "code": 200 if ok else 500,
+        "message": "ok" if ok else "resume failed",
+        "data": {"taskId": task_id, "resumed": bool(ok)},
+    }
+
+
+@router.get("/api/v1/agent/users/{user_id}/tasks/{task_id}/pause-info")
+async def get_pause_info(user_id: int, task_id: str):
+    """查询任务暂停详情（前端渲染暂停卡片）。"""
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None or task.user_id != user_id:
+        return {"code": 404, "message": "task not found", "data": None}
+    info = registry.pause_info(task_id)
+    if info is None:
+        return {"code": 200, "message": "not paused", "data": None}
+    return {"code": 200, "message": "ok", "data": info}
 
 
 @router.post("/api/v1/agent/users/{user_id}/tasks/{task_id}/stop")

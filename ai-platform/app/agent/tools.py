@@ -268,6 +268,130 @@ TOOL_SEARCH_KNOWLEDGE = {
 }
 
 
+
+# =====================================================
+# 4. M4 新工具：可编程请求 / 会话 / 证据
+# =====================================================
+
+TOOL_HTTP_REQUEST = {
+    "type": "function",
+    "function": {
+        "name": "http_request",
+        "description": (
+            "Send a fully programmable HTTP request: any method, headers, cookies, "
+            "body, HTTP version, TLS toggle, and optional session binding. "
+            "Use this for gateway bypass, header injection, method override, "
+            "and any probe that crawl_website cannot express. "
+            "Each execution is automatically persisted to http_exchange (evidence)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "method": {"type": "string", "enum": ["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"]},
+                "url": {"type": "string"},
+                "headers": {"type": "object"},
+                "cookies": {"type": "object"},
+                "body": {"type": "string"},
+                "bodyEncoding": {"type": "string", "enum": ["json","form","raw","multipart"]},
+                "httpVersion": {"type": "string", "enum": ["1.0","1.1","2"]},
+                "followRedirects": {"type": "boolean"},
+                "timeout": {"type": "number"},
+                "proxy": {"type": "string", "description": "Optional proxy URL (currently ignored; reserved for M7)"},
+                "verifyTls": {"type": "boolean"},
+                "sessionId": {"type": "string", "description": "Bind to a named session; defaults to current session"},
+                "label": {"type": "string", "description": "Human-readable label stored with evidence"},
+                "tags": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["method", "url"]
+        }
+    }
+}
+
+TOOL_SESSION_CREATE = {
+    "type": "function",
+    "function": {
+        "name": "session_create",
+        "description": (
+            "Create a named session for multi-identity testing. Provide username/password "
+            "for auto-login, or empty for anonymous. Cookies obtained during login are "
+            "stored encrypted in the backend and cached in memory."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "sessionId": {"type": "string"},
+                "label": {"type": "string"},
+                "roleTag": {"type": "string", "enum": ["anonymous","user","admin","custom"]},
+                "username": {"type": "string"},
+                "password": {"type": "string"},
+                "loginUrl": {"type": "string"},
+                "loginPayload": {"type": "object"},
+                "autoLogin": {"type": "boolean"}
+            },
+            "required": ["sessionId", "label"]
+        }
+    }
+}
+
+TOOL_SESSION_SWITCH = {
+    "type": "function",
+    "function": {
+        "name": "session_switch",
+        "description": (
+            "Switch the active session for subsequent http_request calls. "
+            "Pass an empty string to switch back to anonymous."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "sessionId": {"type": "string"}
+            },
+            "required": ["sessionId"]
+        }
+    }
+}
+
+TOOL_EVIDENCE_GET = {
+    "type": "function",
+    "function": {
+        "name": "evidence_get",
+        "description": (
+            "Retrieve raw evidence (request/response) by exchange ID. "
+            "Every http_request result already includes an exchangeId. "
+            "Note: label/taskId queries are not supported yet (backend internal API pending)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "exchangeId": {"type": "integer"},
+                "label": {"type": "string", "description": "Reserved; not supported yet"},
+                "taskId": {"type": "integer", "description": "Reserved; not supported yet"}
+            }
+        }
+    }
+}
+
+
+TOOL_CAPTCHA_SUBMIT = {
+    "type": "function",
+    "function": {
+        "name": "captcha_submit",
+        "description": (
+            "Submit a captcha code to resume a paused task. ONLY call this when the task "
+            "is currently paused for captcha (you will see a pause event). "
+            "The code is typically provided by the human operator via the UI."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "taskId": {"type": "string", "description": "Paused task ID"},
+                "captchaCode": {"type": "string", "description": "Human-provided captcha code"}
+            },
+            "required": ["taskId", "captchaCode"]
+        }
+    }
+}
+
 # =====================================================
 # 注册表
 # =====================================================
@@ -281,6 +405,11 @@ ALL_TOOLS = [
     TOOL_ANALYZE_PSYCHOLOGY,
     TOOL_ANALYZE_DATAFLOW,
     TOOL_SEARCH_KNOWLEDGE,
+    TOOL_HTTP_REQUEST,
+    TOOL_SESSION_CREATE,
+    TOOL_SESSION_SWITCH,
+    TOOL_EVIDENCE_GET,
+    TOOL_CAPTCHA_SUBMIT,
 ]
 
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}

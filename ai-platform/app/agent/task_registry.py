@@ -53,15 +53,26 @@ class AgentTask:
     error: Optional[str] = None
     events_flushed: int = 0
 
+    # M5 暂停/恢复
+    paused_at: Optional[float] = None
+    pause_reason: Optional[str] = None      # captcha | high_risk | extra_account
+    pause_payload: Optional[dict] = None
+    resume_hint: Optional[str] = None
+    timeout_at: Optional[float] = None
+
     # 运行期字段（不落盘）
     intervene_queue: Optional[asyncio.Queue] = None
     asyncio_task: Optional[asyncio.Task] = None
+    resume_event: Optional[asyncio.Event] = None
+    resume_data: Optional[dict] = None
 
     def to_dict(self) -> dict:
         """序列化到 JSON（剔除运行期字段）"""
         d = asdict(self)
         d.pop("intervene_queue", None)
         d.pop("asyncio_task", None)
+        d.pop("resume_event", None)
+        d.pop("resume_data", None)
         return d
 
     @classmethod
@@ -247,6 +258,65 @@ class TaskRegistry:
             return True
         except Exception:
             return False
+
+    # ---------- M5 暂停/恢复 ----------
+    def mark_paused(self, task_id: str, reason: str, payload: dict,
+                    hint: str, timeout_sec: int) -> bool:
+        task = self._tasks.get(task_id)
+        if task is None:
+            return False
+        now = time.time()
+        task.paused_at = now
+        task.pause_reason = reason
+        task.pause_payload = payload or {}
+        task.resume_hint = hint or ""
+        task.timeout_at = now + int(timeout_sec)
+        task.resume_event = asyncio.Event()
+        task.resume_data = None
+        task.updated_at = now
+        self._write_json(task)
+        logger.info("任务暂停 task_id=%s reason=%s timeout=%ss", task_id, reason, timeout_sec)
+        return True
+
+    def mark_resumed(self, task_id: str, resume_data: dict) -> bool:
+        task = self._tasks.get(task_id)
+        if task is None:
+            return False
+        task.resume_data = resume_data or {}
+        task.paused_at = None
+        task.pause_reason = None
+        task.pause_payload = None
+        task.resume_hint = None
+        task.timeout_at = None
+        task.updated_at = time.time()
+        if task.resume_event is not None:
+            task.resume_event.set()
+        self._write_json(task)
+        logger.info("任务恢复 task_id=%s data_keys=%s", task_id, list((resume_data or {}).keys()))
+        return True
+
+    async def wait_resume(self, task_id: str, timeout_sec: int) -> Optional[dict]:
+        task = self._tasks.get(task_id)
+        if task is None or task.resume_event is None:
+            return None
+        try:
+            await asyncio.wait_for(task.resume_event.wait(), timeout=timeout_sec)
+            return task.resume_data
+        except asyncio.TimeoutError:
+            logger.warning("任务暂停超时 task_id=%s", task_id)
+            return None
+
+    def pause_info(self, task_id: str) -> Optional[dict]:
+        task = self._tasks.get(task_id)
+        if task is None or task.paused_at is None:
+            return None
+        return {
+            "pausedAt": task.paused_at,
+            "pauseReason": task.pause_reason,
+            "pausePayload": task.pause_payload or {},
+            "resumeHint": task.resume_hint or "",
+            "timeoutAt": task.timeout_at,
+        }
 
     # ---------- 落盘 ----------
     def _write_json(self, task: AgentTask) -> None:

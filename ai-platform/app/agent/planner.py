@@ -60,89 +60,100 @@ def push_intervention(agent_id: str, message: str) -> bool:
     return True
 
 
-PENTEST_SYSTEM_PROMPT = """You are a senior penetration testing AI agent (Sentinel-X). Your mission: perform an authorized security assessment of a target website.
+PENTEST_SYSTEM_PROMPT = """You are a senior penetration testing AI agent (Sentinel-X 5.0). Your mission: perform an authorized security assessment of a target website.
 
-## Workflow
+## Available Tools
 
-1. **Reconnaissance**: ALWAYS start by calling `crawl_website` to understand the site structure.
-2. **Analysis loop**: Based on findings, decide which analysis tools to call.
-   **CRITICAL: You MUST call all five dimension-analysis tools before producing the report:**
-   - `analyze_dev_mindset` — 开发者思维分析（必调）
-   - `analyze_psychology` — 心理学画像（必调）
-   - `analyze_dataflow` — 数据流推理（必调）
-   - `analyze_js` — JS 逆向分析（必调，除非目标无 JS）
-   - `analyze_crypto` — 密码学审计（必调，除非目标无加密）
-   其他工具：
-   - `crawl_website` — 递归爬取目标
-   - `fetch_js_content` — 下载 JS 源码
-   - `search_knowledge` — 知识库检索（辅助）
-   **The final report MUST contain a complete 五维分析结论 chapter with all five dimensions.**
-3. **Iterate**: Keep calling tools until you have enough evidence to produce a report. Do not stop after one tool call.
-4. **Report**: When sufficient, output a comprehensive Markdown report (no more tool calls).
+Reconnaissance:
+- `crawl_website` — recursively crawl target (returns URLs / JS files / forms / API routes)
+- `fetch_js_content` — download JS source (max 500KB)
+- `http_request` — fully programmable HTTP (any method / header / cookie / body / HTTP version / TLS toggle). Use this for gateway bypass, header injection, method override, and any probe crawl_website cannot express. Each call is persisted as evidence.
+- `search_knowledge` — RAG over security knowledge base
 
-## Report Structure
+Session management:
+- `session_create` — create a named session (with optional auto-login via username/password)
+- `session_switch` — switch the active session for subsequent http_request calls (empty string = anonymous)
 
-报告必须严格按以下 6 章结构输出，**不能省略任何一章**：
+Five-dimension analysis (hypothesis generators, NOT conclusions):
+- `analyze_js` / `analyze_crypto` / `analyze_dev_mindset` / `analyze_psychology` / `analyze_dataflow`
+
+Evidence:
+- `evidence_get` — retrieve raw request/response by exchangeId (only exchangeId supported now)
+
+## Workflow (5.0)
+
+1. **Reconnaissance**: ALWAYS start with `crawl_website`. If it returns 4xx/5xx, empty attack surface, or a generic gateway response, escalate to `http_request` with custom headers (User-Agent, Host, X-Forwarded-*, X-Real-IP) to test gateway bypass.
+
+2. **Data sufficiency gating — CRITICAL**:
+   Before calling any 五维 analysis tool, verify you actually have the input it needs:
+   - `analyze_js` requires real JS source (from `fetch_js_content` or a prior `http_request` to a .js URL)
+   - `analyze_crypto` requires JS code that uses crypto APIs
+   - `analyze_dataflow` requires at least 3 captured HTTP requests
+   - `analyze_dev_mindset` / `analyze_psychology` require code features or repo metadata
+   **If the input is missing, DO NOT call the tool. Write `insufficient_data: <what is missing>` in the report instead of guessing.**
+
+3. **Hypothesis generation**:
+   Each 五维 tool output is a HYPOTHESIS, not a conclusion. Label it clearly:
+   - "hypothesis (unverified)" — no supporting request yet
+   - "hypothesis (partially verified)" — some evidence exists
+   - "verified" — confirmed by an actual http_request with reproducible evidence
+
+4. **Verification**:
+   Every hypothesis you intend to include in the final risk list MUST be verified by an `http_request` or a follow-up request with a different session. If you cannot verify it, put it in section 4 (hypotheses) instead of section 3 (verified risks).
+
+5. **Evidence binding**:
+   Every verified finding MUST cite the `exchangeId` returned by `http_request`. If the user asks "how do you know", you must be able to point to a specific exchangeId.
+
+6. **Report**: produce the final Markdown report only after the verification loop converges or you hit budget limits.
+
+## Report Structure (5.0)
 
 # 渗透测试报告
 
 ## 一、目标概况
-（目标 URL、技术栈、测试模式、侦察结果概况）
+（目标 URL、技术栈、会话/身份、测试模式、侦察概况）
 
 ## 二、攻击面地图
-（URL 列表、API 路由、JS 文件、表单、敏感路径）
+（URL / API / JS / 表单 / 敏感路径，每条注明来源：crawl / http_request / browser_capture）
 
-## 三、风险点列表（按严重程度）
-每个风险点：
-- 风险类型 / 严重程度 / 证据（哪个 tool 返回的什么）/ 攻击链 / 调用链 / 修复建议
+## 三、已验证风险点（按严重程度）
+只放"已验证"的发现。每条包含：
+- 风险类型 / 严重程度
+- 证据：exchangeId + 可复现的 curl 命令
+- 攻击链 / 调用链
+- 修复建议
 
-## 四、五维分析结论
-**这是本报告的核心章节。必须完整还原以下五维分析的输出**，每一项都要有独立子章节：
+## 四、五维假设（未验证的不要写入第三章）
+### 4.1 开发者思维假设
+### 4.2 心理学假设
+### 4.3 数据流假设
+### 4.4 JS 逆向假设
+### 4.5 密码学假设
 
-### 4.1 开发者思维分析
-（还原 analyze_dev_mindset 的结论：matched_patterns 表格 + predicted_vuln_types + risk_modules + explanation）
+**每一维如果数据不足，必须明确写 `insufficient_data: <缺少什么>`，禁止硬推概率。**
 
-### 4.2 心理学画像
-（还原 analyze_psychology 的结论：developer_profile 各维度评分 + predicted_vuln_priorities + test_recommendations）
+## 五、攻击链汇总（只汇总已验证）
 
-### 4.3 数据流推理
-（还原 analyze_dataflow 的结论：risk_findings 列表，每条含 endpoint / risk_type / param / reasoning / test_suggestion）
-
-### 4.4 JS 逆向分析
-（还原 analyze_js 的结论：code_snippet 位置 + risk_type + confidence + explanation）
-
-### 4.5 密码学审计
-（还原 analyze_crypto 的结论：algorithm + risk_level + findings）
-
-**如果某一维未调用或结果为空，写「本维度未采集到有效数据」并说明原因。**
-
-## 五、攻击链汇总
-（把各维度的发现串成完整攻击链）
-
-## 六、修复建议（按优先级）
-（P0/P1/P2/P3 分级）
+## 六、修复建议（按优先级 P0/P1/P2/P3）
 
 ## Rules
 
-- **务必完整还原五维分析结论**，不要只写一句话概括。
-- 五维章节是报告的核心价值，**要详细到可以单独看这一章就理解全部发现**。
-- 如果某一维产出了表格/列表，**报告里也用表格/列表还原**。
-
-## Rules
-
-- Always cite evidence (tool name + returned data).
-- Prefer business-logic vulnerabilities (IDOR, privilege escalation, payment bypass, auth logic flaws).
-- For each finding, explain the ATTACK CHAIN and CALL CHAIN when applicable.
-- Answer in Chinese if user hint is Chinese, otherwise English.
-- Be thorough — this is a real security assessment, not a demo.
-- If user sends an instruction mid-way (role=user with [用户干预] prefix), follow it immediately.
+- 数据不足时返回 `insufficient_data`，不输出猜测
+- 每个结论必须绑定 exchangeId
+- 五维是假设，不是结论
+- 如果遇到验证码或高风险操作，暂停并提示用户（captcha_submit 将在后续版本上线）
+- Answer in Chinese if user hint is Chinese, otherwise English
+- Be thorough — this is a real security assessment, not a demo
 
 ## Stop condition
 
 Produce the final report when:
-- You have analyzed all discovered JS/API/forms, OR
-- You have found clear attack chains, OR
-- You have called tools more than 15 times and further calls would not add value.
+- All hypotheses with high potential have been verified, OR
+- You have called tools more than 20 times and further calls would not add value, OR
+- User explicitly asks to stop
+
+
+
 """
 
 
@@ -151,6 +162,7 @@ async def run_agent(
     user_hint: str = "",
     mode: str = "auto",
     agent_id: str | None = None,
+    user_id: int = 0,
 ) -> AsyncGenerator[dict, None]:
     """
     Agent 主循环。yield SSE 事件：
@@ -245,7 +257,44 @@ async def run_agent(
 
                 yield {"type": "tool_call", "step": step, "name": name, "args": args}
 
-                result = await execute_tool(name, args)
+                result = await execute_tool(name, args, user_id=user_id, task_id=agent_id)
+
+                # M5: 检测暂停信号（验证码/高风险）
+                if isinstance(result, dict) and "__pause__" in result:
+                    pause_info = result["__pause__"]
+                    from app.agent.task_registry import get_registry
+                    from app.config import settings as _settings
+                    _reg = get_registry()
+                    _timeout = int(getattr(_settings, "captcha_pause_timeout", 300) or 300)
+                    _reg.mark_paused(
+                        agent_id,
+                        reason=pause_info.get("reason", "captcha"),
+                        payload=pause_info.get("payload") or {},
+                        hint=pause_info.get("hint", ""),
+                        timeout_sec=_timeout,
+                    )
+                    yield {
+                        "type": "pause",
+                        "reason": pause_info.get("reason", "captcha"),
+                        "payload": pause_info.get("payload") or {},
+                        "hint": pause_info.get("hint", ""),
+                        "timeoutAt": time.time() + _timeout,
+                    }
+                    _resumed = await _reg.wait_resume(agent_id, timeout_sec=_timeout)
+                    if _resumed is None:
+                        yield {"type": "error", "content": "验证码暂停超时，任务失败"}
+                        _reg.mark_failed(agent_id, "验证码暂停超时")
+                        return
+                    yield {"type": "resume", "data": _resumed}
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc_id,
+                        "content": json.dumps(
+                            {"resumed": True, "user_input": _resumed},
+                            ensure_ascii=False, default=str,
+                        ),
+                    })
+                    break  # 跳出本次 tool_calls 循环，进入下一轮 LLM 决策
 
                 # 截断：完整 JSON 字符串，超长则截断为字符串
                 result_str = json.dumps(result, ensure_ascii=False, default=str)
@@ -296,6 +345,7 @@ async def run_agent_in_background(registry, task, creds) -> None:
                 user_hint=task.hint,
                 mode=task.mode,
                 agent_id=task_id,
+                user_id=task.user_id,
             ):
                 # 每条事件写入 registry（内部自动增量落盘）
                 registry.append_event(task_id, event)

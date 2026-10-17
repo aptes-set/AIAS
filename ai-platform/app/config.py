@@ -227,6 +227,21 @@ class Settings(
         "/app/data/agent_tasks"
     )
 
+    #
+    # M2 可编程请求引擎
+    #
+
+    http_engine_max_connections: int = 20
+
+    browser_max_instances: int = 1
+
+    browser_timeout_seconds: int = 60
+
+    captcha_pause_timeout: int = 300
+
+    evidence_body_max_bytes: int = 1048576
+
+
     @property
     def knowledge_dir(self):
         return self.knowledge_path
