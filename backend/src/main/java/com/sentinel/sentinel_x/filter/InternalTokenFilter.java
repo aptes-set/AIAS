@@ -32,6 +32,8 @@ public class InternalTokenFilter extends OncePerRequestFilter {
     private static final String[] PROTECTED_PATHS = {
             "/api/crawler/sync-crawl",
             "/api/crawler/fetch-js",
+            "/api/internal/evidence",
+            "/api/internal/ai-session",
     };
 
     @Value("${ai.service.internal-token:}")
@@ -44,7 +46,7 @@ public class InternalTokenFilter extends OncePerRequestFilter {
         String path = req.getRequestURI();
         boolean isProtected = false;
         for (String p : PROTECTED_PATHS) {
-            if (path.equals(p) || path.startsWith(p + "?")) {
+            if (path.equals(p) || path.startsWith(p + "/") || path.startsWith(p + "?")) {
                 isProtected = true;
                 break;
             }

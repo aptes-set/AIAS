@@ -53,6 +53,7 @@ public class SecurityConfig {
                         // 内部服务间接口：ai-platform 调用，通过 X-Internal-Token 头认证
                         // 由 InternalTokenFilter 校验；此处 permitAll 交由 filter 处理
                         .requestMatchers("/api/crawler/sync-crawl", "/api/crawler/fetch-js").permitAll()
+                        .requestMatchers("/api/internal/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .anyRequest().authenticated()
                 )

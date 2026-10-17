@@ -1,0 +1,42 @@
+CREATE TABLE IF NOT EXISTS `http_exchange` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `task_id` BIGINT NOT NULL,
+  `user_id` BIGINT NOT NULL,
+  `session_id` VARCHAR(64) DEFAULT NULL,
+  `label` VARCHAR(128) DEFAULT NULL,
+  `method` VARCHAR(16) NOT NULL,
+  `url` VARCHAR(2048) NOT NULL,
+  `request_headers` TEXT,
+  `request_cookies` TEXT,
+  `request_body` LONGTEXT,
+  `response_status` INT DEFAULT NULL,
+  `response_headers` TEXT,
+  `response_body` LONGTEXT,
+  `body_hash` VARCHAR(80) DEFAULT NULL,
+  `elapsed_ms` INT DEFAULT NULL,
+  `error` VARCHAR(512) DEFAULT NULL,
+  `tags` VARCHAR(255) DEFAULT NULL,
+  `tls_info` TEXT COMMENT 'TLS 版本/SNI/ALPN/证书摘要',
+  `artifact_path` VARCHAR(512) DEFAULT NULL COMMENT 'HAR/JS/截图等大文件目录',
+  `console_log` LONGTEXT COMMENT '浏览器控制台日志',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_exchange_task` (`task_id`),
+  KEY `idx_exchange_user` (`user_id`),
+  KEY `idx_exchange_session` (`session_id`),
+  KEY `idx_exchange_time` (`create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='HTTP 交换证据';
+
+CREATE TABLE IF NOT EXISTS `ai_session` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `user_id` BIGINT NOT NULL,
+  `session_id` VARCHAR(64) NOT NULL,
+  `label` VARCHAR(64) DEFAULT NULL,
+  `role_tag` VARCHAR(32) DEFAULT NULL,
+  `encrypted_data` TEXT COMMENT 'AES-256-GCM 密文',
+  `status` VARCHAR(16) DEFAULT 'active',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `expires_at` DATETIME DEFAULT NULL,
+  UNIQUE KEY `uk_user_session` (`user_id`, `session_id`),
+  KEY `idx_session_status` (`user_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='AI 多身份会话';
