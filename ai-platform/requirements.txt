@@ -14,3 +14,6 @@ pydantic-settings>=2.0
 # P6: PDF 专业导出
 weasyprint>=62.0
 jinja2>=3.1
+
+# M6: 浏览器采集（HAR/JS/XHR/WebSocket/截图）
+playwright>=1.40

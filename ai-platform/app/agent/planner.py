@@ -101,10 +101,48 @@ Evidence:
 4. **Verification**:
    Every hypothesis you intend to include in the final risk list MUST be verified by an `http_request` or a follow-up request with a different session. If you cannot verify it, put it in section 4 (hypotheses) instead of section 3 (verified risks).
 
+5. **Hypothesis verification (M8.5)**:
+
+   When you use `http_request` to verify a specific hypothesis from `analyze_*`,
+   set the `label` argument to `verify:<hypothesis_id>`. The system will automatically
+   attach the resulting `exchangeId` to that hypothesis's `evidence_ids`, so the
+   final report can trace hypothesis -> evidence.
+
+   Example:
+     - hypothesis_id = "js-a1b2c3d4"
+     - call: http_request(method="GET", url="...", label="verify:js-a1b2c3d4")
+
+   Rules:
+     - Use `verify:` ONLY when the request is meant to prove/refute a hypothesis.
+     - Do NOT mix `verify:` with `playbook:` in the same label.
+     - A hypothesis becomes "verified" once `evidence_ids` is non-empty AND you judge
+       the response confirms it.
+
 5. **Evidence binding**:
    Every verified finding MUST cite the `exchangeId` returned by `http_request`. If the user asks "how do you know", you must be able to point to a specific exchangeId.
 
 6. **Report**: produce the final Markdown report only after the verification loop converges or you hit budget limits.
+
+## Playbook (multi-step business logic testing)
+
+For IDOR, privilege escalation, and multi-step business flow bypass, organize probes
+as a **playbook**: a sequence of `http_request` calls sharing a scenario name.
+Mark each step via the `label` argument, format:
+
+    playbook:<scenario>:step<N>:<action>
+
+Templates:
+
+- IDOR: step1 login userA / step2 login userB / step3 access A resource as B / step4 compare
+- Privilege escalation: step1 login normal / step2 access admin endpoint / step3 check diff
+- Business flow bypass: step1 create order / step2 pay without confirm / step3 check status
+
+Rules:
+- Every step MUST use `playbook:` prefix in label.
+- Use `mutate_compare` for ID enumeration within a step.
+- Adapt next step based on result; do NOT blindly continue.
+- Report each playbook conclusion (vulnerable / not vulnerable / inconclusive).
+
 
 ## Report Structure (5.0)
 
@@ -163,6 +201,7 @@ async def run_agent(
     mode: str = "auto",
     agent_id: str | None = None,
     user_id: int = 0,
+    resume_context: dict | None = None,
 ) -> AsyncGenerator[dict, None]:
     """
     Agent 主循环。yield SSE 事件：
@@ -193,6 +232,23 @@ async def run_agent(
             ),
         },
     ]
+
+    # M9.7: 恢复上下文注入
+    if resume_context and resume_context.get("resume_mode"):
+        completed = resume_context.get("completed") or []
+        cursor = resume_context.get("cursor") or 1
+        lines = [
+            "[RESUME CONTEXT] 任务从断点恢复，请从下一个未完成步骤继续。",
+            f"Cursor = step{cursor}（executor 会拒绝执行 step < {cursor} 的 playbook 调用）",
+            "",
+            "已完成步骤：",
+        ]
+        for c in completed:
+            lines.append(f"- {c.get('scenario')} / {c.get('step')} / {c.get('action')} / exchangeId={c.get('exchangeId')} / status={c.get('status')}")
+        lines.append("")
+        lines.append("请先确认目标与已完成发现，然后从 step" + str(cursor) + " 继续执行剧本。不要重复已完成的步骤。")
+        messages.append({"role": "user", "content": "\n".join(lines)})
+        yield {"type": "resume_context", "cursor": cursor, "completedCount": len(completed)}
 
     yield {"type": "start", "target": seed_url, "mode": mode, "agent_id": agent_id}
 
@@ -339,6 +395,7 @@ async def run_agent_in_background(registry, task, creds) -> None:
     task_id = task.task_id
     started = time.time()
     try:
+        _resume_ctx = registry.get_resume_context(task_id) if getattr(task, "resume_mode", False) else None
         with use_user_creds(creds):
             async for event in run_agent(
                 seed_url=task.url,
@@ -346,6 +403,7 @@ async def run_agent_in_background(registry, task, creds) -> None:
                 mode=task.mode,
                 agent_id=task_id,
                 user_id=task.user_id,
+                resume_context=_resume_ctx,
             ):
                 # 每条事件写入 registry（内部自动增量落盘）
                 registry.append_event(task_id, event)

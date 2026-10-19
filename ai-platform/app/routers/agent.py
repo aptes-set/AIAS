@@ -171,6 +171,10 @@ async def get_task(user_id: int, task_id: str):
             "events_count": len(task.events),
             "report": task.report,
             "error": task.error,
+            "hypotheses": task.hypotheses,
+            "playbook": task.playbook,
+            "resume_mode": task.resume_mode,
+            "playbook_cursor": task.playbook_cursor,
         },
     }
 
@@ -291,6 +295,36 @@ async def get_pause_info(user_id: int, task_id: str):
     if info is None:
         return {"code": 200, "message": "not paused", "data": None}
     return {"code": 200, "message": "ok", "data": info}
+
+
+@router.post("/api/v1/agent/users/{user_id}/tasks/{task_id}/restart")
+async def restart_task(user_id: int, task_id: str, request: Request):
+    """M9.7: 从断点恢复任务（仅 playbook 非空且任务已结束）。"""
+    creds = _extract_user_creds(request)
+    if not creds.api_key:
+        return {"code": 400, "message": "未配置 API Key（BYOK）", "data": None}
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None or task.user_id != user_id:
+        return {"code": 404, "message": "task not found", "data": None}
+    if task.state == "running":
+        return {"code": 400, "message": "task is still running, stop it first", "data": {"state": task.state}}
+    if not task.playbook:
+        return {"code": 400, "message": "no playbook to resume", "data": None}
+    ok = registry.restart_task(task_id)
+    if not ok:
+        return {"code": 500, "message": "restart failed", "data": None}
+    bg = asyncio.create_task(run_agent_in_background(registry, task, creds))
+    task.asyncio_task = bg
+    return {
+        "code": 200, "message": "ok",
+        "data": {
+            "task_id": task_id,
+            "state": task.state,
+            "cursor": task.playbook_cursor,
+            "completedCount": sum(1 for s in task.playbook if s.get("stepStatus") == "completed"),
+        },
+    }
 
 
 @router.post("/api/v1/agent/users/{user_id}/tasks/{task_id}/stop")

@@ -173,6 +173,34 @@ class SessionStore:
             if "Content-Type" not in headers:
                 headers["Content-Type"] = "application/json"
 
+        # M3.10: 登录前先 GET 登录页，提取 CSRF token
+        csrf = None
+        try:
+            pre = RequestSpec(
+                method="GET", url=spec.login_url,
+                headers=headers, cookies=spec.cookies,
+                label=f"login-pre:{spec.session_id}",
+                tags=["login", "pre"],
+            )
+            pre_resp = await get_engine().execute(pre, user_id=user_id, task_id="")
+            if pre_resp.ok and pre_resp.body:
+                csrf = _extract_csrf_token(pre_resp.body)
+                if csrf and isinstance(spec.login_payload, dict):
+                    if csrf["source"] == "form":
+                        spec.login_payload = {**spec.login_payload, csrf["name"]: csrf["value"]}
+                        logger.info("CSRF token 已注入登录 payload: name=%s source=form", csrf["name"])
+                    else:
+                        headers = {**headers, "X-CSRF-Token": csrf["value"]}
+                        logger.info("CSRF token 已注入请求头: name=%s source=%s", csrf["name"], csrf["source"])
+        except Exception:
+            logger.debug("CSRF 预取失败（不影响登录）", exc_info=True)
+
+        # 重新构造 body（CSRF 可能已注入 payload）
+        if body_encoding == "form":
+            body = urlencode(spec.login_payload)
+        else:
+            body = json.dumps(spec.login_payload, ensure_ascii=False)
+
         req = RequestSpec(
             method="POST",
             url=spec.login_url,
@@ -199,11 +227,79 @@ class SessionStore:
         spec.cookies.update(new_cookies)
         logger.info("自动登录成功: session=%s status=%s new_cookies=%d total_cookies=%d",
                     spec.session_id, resp.status, len(new_cookies), len(spec.cookies))
-        return {
+        result = {
             "status": resp.status,
             "newCookiesCount": len(new_cookies),
             "newCookies": list(new_cookies.keys()),
         }
+        # M3.9: 认证流程缺失检测
+        missing = _detect_auth_flow_missing(resp.status, resp.set_cookies, resp.headers)
+        if missing:
+            result["auth_flow_missing"] = missing
+            logger.warning("认证流程可能缺失: session=%s status=%s", spec.session_id, resp.status)
+        if csrf:
+            result["csrfDetected"] = csrf
+        return result
+
+
+
+
+# ---------- M3.9 + M3.10 ----------
+
+import re as _re
+
+_CSRF_PATTERNS = [
+    _re.compile(r'<input[^>]+name=["\']([^"\']*(?:csrf|xsrf|authenticity|token)[^"\']*)["\'][^>]*value=["\']([^"\']+)["\']', _re.I),
+    _re.compile(r'<input[^>]+value=["\']([^"\']+)["\'][^>]*name=["\']([^"\']*(?:csrf|xsrf|authenticity|token)[^"\']*)["\']', _re.I),
+    _re.compile(r'<meta[^>]+name=["\']csrf-token["\'][^>]+content=["\']([^"\']+)["\']', _re.I),
+    _re.compile(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']csrf-token["\']', _re.I),
+]
+
+_CSRF_JS_PATTERNS = [
+    _re.compile(r'(?:csrfToken|csrf_token|_token|XSRF-TOKEN)\s*[:=]\s*["\']([^"\']{8,})["\']', _re.I),
+    _re.compile(r'window\.(?:csrfToken|_csrf)\s*=\s*["\']([^"\']{8,})["\']', _re.I),
+]
+
+
+def _extract_csrf_token(html: str, js_snippets: list | None = None) -> dict | None:
+    """从 HTML/JS 提取 CSRF token。返回 {name, value, source} 或 None。"""
+    if not html and not js_snippets:
+        return None
+    html = html or ""
+    for pat in _CSRF_PATTERNS[:2]:
+        m = pat.search(html)
+        if m:
+            name, value = (m.group(1), m.group(2)) if "name" in pat.pattern else (m.group(2), m.group(1))
+            return {"name": name, "value": value, "source": "form"}
+    for pat in _CSRF_PATTERNS[2:]:
+        m = pat.search(html)
+        if m:
+            return {"name": "csrf-token", "value": m.group(1), "source": "meta"}
+    for js in (js_snippets or []):
+        for pat in _CSRF_JS_PATTERNS:
+            m = pat.search(js)
+            if m:
+                return {"name": "csrfToken", "value": m.group(1), "source": "js"}
+    return None
+
+
+def _detect_auth_flow_missing(status: int | None, set_cookies: list, resp_headers: dict) -> dict | None:
+    """M3.9：登录成功但无 Set-Cookie 且无 WWW-Authenticate，标记认证流程缺失。"""
+    if status is None or status >= 400:
+        return None
+    has_cookie = bool(set_cookies)
+    hdrs_lower = {str(k).lower(): v for k, v in (resp_headers or {}).items()}
+    has_auth_challenge = "www-authenticate" in hdrs_lower
+    has_authorization = "authorization" in hdrs_lower
+    has_token_in_body = False
+    if not has_cookie and not has_auth_challenge:
+        return {
+            "auth_flow_missing": True,
+            "reason": "登录响应无 Set-Cookie、无 WWW-Authenticate、无 Authorization 头",
+            "status": status,
+            "suggestion": "该目标可能为无状态认证（JWT in body）或认证未生效，需人工确认 token 位置",
+        }
+    return None
 
 
 def _extract_set_cookies(set_cookie_lines: list) -> dict:

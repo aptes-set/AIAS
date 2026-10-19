@@ -392,6 +392,79 @@ TOOL_CAPTCHA_SUBMIT = {
     }
 }
 
+
+TOOL_BROWSER_CAPTURE = {
+    "type": "function",
+    "function": {
+        "name": "browser_capture",
+        "description": (
+            "Render a page in a real browser (Chromium), capture HAR, JS files, "
+            "XHR/Fetch, WebSocket frames, console logs, and a screenshot. "
+            "Use this for JS-heavy targets, anti-bot pages, or SPA routes that "
+            "crawl_website / http_request cannot reach. Each capture is persisted "
+            "as evidence with artifactPath pointing to the on-disk artifacts."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "waitUntil": {"type": "string", "enum": ["load", "domcontentloaded", "networkidle"]},
+                "captureHar": {"type": "boolean"},
+                "captureJs": {"type": "boolean"},
+                "captureScreenshot": {"type": "boolean"},
+                "timeout": {"type": "number", "description": "Seconds, default 60"},
+                "sessionId": {"type": "string", "description": "Bind cookies from a named session"},
+                "proxy": {"type": "string", "description": "Optional proxy URL"},
+                "label": {"type": "string"}
+            },
+            "required": ["url"]
+        }
+    }
+}
+
+
+TOOL_MUTATE_COMPARE = {
+    "type": "function",
+    "function": {
+        "name": "mutate_compare",
+        "description": (
+            "Send a baseline request plus a list of mutations, then return a diff table. "
+            "Each mutation is (dimension, value) where dimension is one of "
+            "host/method/path/ua/cookie/protocol/contentType/referer and value is the "
+            "label listed by the mutation matrix (e.g. 'X-Forwarded-Host', 'POST', '//prefix'). "
+            "Every request is persisted as http_exchange and returned with exchangeId. "
+            "Rows with interesting=true include a `curl` field for the agent to reproduce."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "baseline": {
+                    "type": "object",
+                    "description": "RequestSpec dict: method/url/headers/cookies/body/httpVersion/...",
+                },
+                "mutations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "dimension": {
+                                "type": "string",
+                                "enum": ["host", "method", "path", "ua", "cookie",
+                                         "protocol", "contentType", "referer"],
+                            },
+                            "value": {"type": "string"},
+                        },
+                        "required": ["dimension", "value"],
+                    },
+                },
+                "label": {"type": "string", "description": "Optional label prefix for evidence"},
+                "sessionId": {"type": "string", "description": "Bind cookies from a named session"},
+            },
+            "required": ["baseline", "mutations"],
+        },
+    },
+}
+
 # =====================================================
 # 注册表
 # =====================================================
@@ -410,6 +483,8 @@ ALL_TOOLS = [
     TOOL_SESSION_SWITCH,
     TOOL_EVIDENCE_GET,
     TOOL_CAPTCHA_SUBMIT,
+    TOOL_BROWSER_CAPTURE,
+    TOOL_MUTATE_COMPARE,
 ]
 
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}

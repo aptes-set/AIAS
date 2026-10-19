@@ -60,6 +60,15 @@ class AgentTask:
     resume_hint: Optional[str] = None
     timeout_at: Optional[float] = None
 
+    # M8: 假设池（从 tool_result 事件收集）
+    hypotheses: list = field(default_factory=list)
+
+    # M9: 剧本步骤池
+    playbook: list = field(default_factory=list)
+    # M9.7 档位B：精确断点恢复
+    resume_mode: bool = False
+    playbook_cursor: int = 1
+
     # 运行期字段（不落盘）
     intervene_queue: Optional[asyncio.Queue] = None
     asyncio_task: Optional[asyncio.Task] = None
@@ -87,6 +96,10 @@ class AgentTask:
             created_at=d.get("created_at", 0.0),
             updated_at=d.get("updated_at", 0.0),
             events=d.get("events", []),
+            hypotheses=d.get("hypotheses", []),
+            playbook=d.get("playbook", []),
+            resume_mode=d.get("resume_mode", False),
+            playbook_cursor=d.get("playbook_cursor", 1),
             report=d.get("report"),
             error=d.get("error"),
             events_flushed=d.get("events_flushed", 0),
@@ -182,6 +195,70 @@ class TaskRegistry:
         event.setdefault('timestamp', time.time())
         task.events.append(event)
         task.updated_at = time.time()
+
+        # M9: 从 tool_result.label 收集剧本步骤
+        if event.get("type") == "tool_result":
+            _r = event.get("result") or {}
+            if isinstance(_r, dict):
+                _lbl = _r.get("label") or ""
+                if isinstance(_lbl, str) and _lbl.startswith("playbook:"):
+                    _parts = _lbl.split(":")
+                    if len(_parts) >= 4:
+                        _step_status = "completed"
+                        if _r.get("error"):
+                            _step_status = "failed"
+                        elif _r.get("status") and int(_r.get("status")) >= 400:
+                            _step_status = "failed"
+                        task.playbook.append({
+                            "scenario": _parts[1],
+                            "step": _parts[2],
+                            "action": ":".join(_parts[3:]),
+                            "exchangeId": _r.get("exchange_id"),
+                            "status": _r.get("status"),
+                            "stepStatus": _step_status,
+                            "error": _r.get("error"),
+                            "timestamp": event.get("timestamp"),
+                        })
+                        # 更新 cursor
+                        try:
+                            _n = int(_parts[2].replace("step", ""))
+                            if _n >= task.playbook_cursor:
+                                task.playbook_cursor = _n + 1
+                        except ValueError:
+                            pass
+
+        # M8.5: 从 verify:<hypothesis_id> label 回填 evidence_ids
+        if event.get("type") == "tool_result":
+            _r = event.get("result") or {}
+            _lbl = _r.get("label") or ""
+            if isinstance(_lbl, str) and _lbl.startswith("verify:"):
+                _hyp_id = _lbl[len("verify:"):].strip()
+                _eid = _r.get("exchange_id")
+                if _hyp_id and _eid:
+                    for _h in task.hypotheses:
+                        if _h.get("hypothesis_id") == _hyp_id:
+                            if _eid not in _h.setdefault("evidence_ids", []):
+                                _h["evidence_ids"].append(_eid)
+                            if _h.get("status") in (None, "pending"):
+                                _h["status"] = "verifying"
+                            break
+
+        # M8: 从 tool_result 中收集假设
+        if event.get("type") == "tool_result":
+            r = event.get("result") or {}
+            if isinstance(r, dict) and r.get("hypothesis_id"):
+                task.hypotheses.append({
+                    "hypothesis_id": r["hypothesis_id"],
+                    "tool": event.get("name"),
+                    "dimension": r.get("dimension") or event.get("name"),
+                    "content": (r.get("explanation") or r.get("risk_type")
+                                or r.get("algorithm") or r.get("risk_level") or "")[:500],
+                    "confidence": r.get("confidence") or 0.0,
+                    "verification_suggestion": r.get("verification_suggestion"),
+                    "tool_hint": r.get("tool_hint"),
+                    "status": r.get("status", "pending"),
+                    "evidence_ids": r.get("evidence_ids", []),
+                })
         # 每 N 个事件增量落盘
         if len(task.events) - task.events_flushed >= FLUSH_EVERY_N_EVENTS:
             self._write_json(task)
@@ -316,6 +393,46 @@ class TaskRegistry:
             "pausePayload": task.pause_payload or {},
             "resumeHint": task.resume_hint or "",
             "timeoutAt": task.timeout_at,
+        }
+
+    # ---------- M9.7 档位B：断点恢复 ----------
+    def restart_task(self, task_id: str) -> bool:
+        """标记任务进入恢复模式，计算 cursor。"""
+        task = self._tasks.get(task_id)
+        if task is None:
+            return False
+        if not task.playbook:
+            return False
+        # 找出最后一个 completed 的 step 序号
+        last_done = 0
+        for s in task.playbook:
+            if s.get("stepStatus") == "completed":
+                try:
+                    n = int(str(s.get("step", "")).replace("step", ""))
+                    last_done = max(last_done, n)
+                except ValueError:
+                    pass
+        task.playbook_cursor = last_done + 1
+        task.resume_mode = True
+        task.state = "running"
+        task.report = None
+        task.error = None
+        task.updated_at = time.time()
+        self._write_json(task)
+        logger.info("任务进入恢复模式 task_id=%s cursor=%s", task_id, task.playbook_cursor)
+        return True
+
+    def get_resume_context(self, task_id: str) -> dict | None:
+        """返回恢复上下文，供 run_agent 初始化。"""
+        task = self._tasks.get(task_id)
+        if task is None or not task.resume_mode:
+            return None
+        completed = [s for s in task.playbook if s.get("stepStatus") == "completed"]
+        return {
+            "resume_mode": True,
+            "cursor": task.playbook_cursor,
+            "completed": completed,
+            "total": len(task.playbook),
         }
 
     # ---------- 落盘 ----------
