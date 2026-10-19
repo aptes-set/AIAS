@@ -11,6 +11,7 @@ import ReportTemplates from '@/views/ReportTemplates.vue'
 import AiAssistant from '@/views/AiAssistant.vue'
 import AiPentest from '@/views/AiPentest.vue'
 import AiSettings from '@/views/AiSettings.vue'
+import SessionManager from '@/views/SessionManager.vue'
 import Crawler from '@/views/Crawler.vue'
 import SystemMonitor from '@/views/SystemMonitor.vue'
 import LoginView from '@/views/LoginView.vue'
@@ -40,6 +41,7 @@ const routes = [
             { path: 'ai', component: AiAssistant, meta: { requiresAuth: true } },
             { path: 'ai-pentest', component: AiPentest, meta: { requiresAuth: true } },
             { path: 'ai-settings', component: AiSettings, meta: { requiresAuth: true } },
+            { path: 'session-manager', component: SessionManager, meta: { requiresAuth: true } },
             { path: 'crawler', component: Crawler, meta: { requiresAuth: true } },
             { path: 'monitor', component: SystemMonitor, meta: { requiresAuth: true } },
             { path: 'user-center', component: UserCenter, meta: { requiresAuth: true } },

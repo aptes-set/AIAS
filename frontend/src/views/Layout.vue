@@ -22,6 +22,7 @@
         <el-menu-item index="/ai">AI助手</el-menu-item>
         <el-menu-item index="/ai-pentest">AI 一键测试</el-menu-item>
         <el-menu-item index="/ai-settings">AI 设置</el-menu-item>
+        <el-menu-item index="/session-manager">会话管理</el-menu-item>
         <el-menu-item index="/monitor">系统监控</el-menu-item>
         <el-menu-item index="/user-center">用户中心</el-menu-item>
 
