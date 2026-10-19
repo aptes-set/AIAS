@@ -376,5 +376,19 @@ public class AgentProxyService {
         } catch (IOException ignore) {}
     }
 
+    /** 恢复暂停的任务（验证码/高风险） */
+    public Map<String, Object> resumeTask(String taskId, Map<String, Object> body, Long userId) {
+        return proxyJson("POST",
+                "/api/v1/agent/users/" + userId + "/tasks/" + taskId + "/resume",
+                body == null ? Map.of() : body, userId);
+    }
+
+    /** 查询任务暂停详情 */
+    public Map<String, Object> getPauseInfo(String taskId, Long userId) {
+        return proxyJson("GET",
+                "/api/v1/agent/users/" + userId + "/tasks/" + taskId + "/pause-info",
+                null, userId);
+    }
+
     private String nullToEmpty(String s) { return s == null ? "" : s; }
 }
