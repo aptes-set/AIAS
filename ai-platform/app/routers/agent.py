@@ -40,7 +40,10 @@ router = APIRouter()
 class AgentRunRequest(BaseModel):
     url: str = Field(..., min_length=1, max_length=2048, description="目标 URL")
     hint: str = Field(default="", max_length=2000, description="用户意图/重点关注")
-    mode: str = Field(default="auto", description="auto | guided")
+    mode: str = Field(
+        default="auto",
+        description="recon(30) | auto(150) | guided(200) | deep(300) | continuous(无上限,2h)",
+    )
 
 
 class InterveneRequest(BaseModel):

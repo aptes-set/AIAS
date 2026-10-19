@@ -15,6 +15,7 @@ Agent Planner：LLM Function Calling 主循环。
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import time
@@ -28,8 +29,51 @@ from app.llm import llm
 logger = logging.getLogger(__name__)
 
 
-MAX_STEPS = 30          # 硬兜底：防止 LLM 死循环
+# 步数预算分档（0 = 无上限，靠 no-progress + time-limit 兜底）
+MAX_STEPS_BY_MODE = {
+    "recon":      30,    # 仅侦察
+    "auto":       150,   # 标准（默认）
+    "guided":     200,   # 用户指导
+    "deep":       300,   # 深度
+    "continuous": 0,     # 无上限
+}
+NO_PROGRESS_LIMIT = 10          # 连续 N 步无新产出 → 停
+DEFAULT_TIME_BUDGET = 3600      # 1 小时（非 continuous）
+CONTINUOUS_TIME_BUDGET = 7200   # 2 小时（continuous）
+
 MAX_TOOL_RESULT = 6000  # 单次 tool 结果回填给 LLM 的最大字符（防止 context 爆炸）
+
+def _is_progress(result) -> bool:
+    """判断一次 tool_result 是否算"有产出"，用于无进展检测。"""
+    if not isinstance(result, dict):
+        return False
+    if result.get("error"):
+        return False
+    if result.get("insufficient_data"):
+        return False
+    if result.get("exchange_id"):
+        return True
+    if result.get("hypothesis_id"):
+        return True
+    if result.get("interestingCount", 0) > 0:
+        return True
+    if result.get("status") is not None:
+        return True
+    if result.get("stepStatus") == "completed":
+        return True
+    if result.get("risk_type") or result.get("algorithm") or result.get("risk_level"):
+        return True
+    if result.get("resumed") is True:
+        return True
+    return False
+
+
+def _budget_for_mode(mode: str) -> tuple:
+    """返回 (步数预算, 时间预算秒)。步数预算 0 = 无上限。"""
+    budget = MAX_STEPS_BY_MODE.get((mode or "auto").lower(), MAX_STEPS_BY_MODE["auto"])
+    time_limit = CONTINUOUS_TIME_BUDGET if budget == 0 else DEFAULT_TIME_BUDGET
+    return budget, time_limit
+
 
 
 # =====================================================
@@ -215,6 +259,11 @@ async def run_agent(
     {"type": "done", "elapsed": N}
     """
     started = time.time()
+    _budget, _time_limit = _budget_for_mode(mode)
+    _budget_label = "无上限" if _budget == 0 else str(_budget)
+    _step_iter = range(1, _budget + 1) if _budget > 0 else itertools.count(1)
+    _last_progress = 1
+    _progress_events = 0
 
     # 注册用户干预队列
     agent_id = agent_id or uuid.uuid4().hex[:12]
@@ -227,7 +276,8 @@ async def run_agent(
             "content": (
                 f"Target: {seed_url}\n"
                 f"User intent: {user_hint or 'General security assessment'}\n"
-                f"Mode: {mode}\n\n"
+                f"Mode: {mode}\n"
+                f"Step budget: {_budget_label}, time limit: {_time_limit}s\n\n"
                 f"Begin the assessment. Start with crawl_website."
             ),
         },
@@ -253,7 +303,19 @@ async def run_agent(
     yield {"type": "start", "target": seed_url, "mode": mode, "agent_id": agent_id}
 
     try:
-        for step in range(1, MAX_STEPS + 1):
+        for step in _step_iter:
+            # ---------- 0. 时间兜底 ----------
+            if time.time() - started > _time_limit:
+                yield {
+                    "type": "report",
+                    "content": f"⏱ 达到时间预算 {_time_limit}s，任务暂停。已完成 {_progress_events} 个有效操作。\n\n可点击「从断点继续」以相同预算续跑。",
+                    "incomplete": True,
+                    "steps": step - 1,
+                    "progressEvents": _progress_events,
+                }
+                yield {"type": "done", "elapsed": round(time.time() - started, 1)}
+                return
+
             # ---------- 0. 检查用户干预 ----------
             injected = False
             while not intervene_q.empty():
@@ -359,6 +421,10 @@ async def run_agent(
                     result = {"truncated": True, "preview": truncated}
                     result_str = json.dumps(result, ensure_ascii=False, default=str)
 
+                if _is_progress(result):
+                    _last_progress = step
+                    _progress_events += 1
+
                 yield {"type": "tool_result", "step": step, "name": name, "result": result}
 
                 messages.append({
@@ -367,8 +433,26 @@ async def run_agent(
                     "content": result_str,
                 })
 
-        # 超过 MAX_STEPS
-        yield {"type": "report", "content": f"⚠️ 达到最大步数 {MAX_STEPS}，任务结束。", "steps": MAX_STEPS}
+            # 无进展兜底（每轮 tool_calls 执行完后检查一次）
+            if step - _last_progress >= NO_PROGRESS_LIMIT:
+                yield {
+                    "type": "report",
+                    "content": f"🔁 连续 {NO_PROGRESS_LIMIT} 步无新产出，任务结束。已完成 {_progress_events} 个有效操作。\n\n可点击「从断点继续」检查上下文后重试。",
+                    "incomplete": True,
+                    "steps": step,
+                    "progressEvents": _progress_events,
+                }
+                yield {"type": "done", "elapsed": round(time.time() - started, 1)}
+                return
+
+        # 超过步数预算（只有有上限时才到这里，无上限靠 no-progress / time-limit 退出）
+        yield {
+            "type": "report",
+            "content": f"⚠️ 达到步数上限 {_budget}，任务暂停。已完成 {_progress_events} 个有效操作。\n\n可点击「从断点继续」以相同预算续跑。",
+            "incomplete": True,
+            "steps": _budget,
+            "progressEvents": _progress_events,
+        }
         yield {"type": "done", "elapsed": round(time.time() - started, 1)}
     finally:
         unregister_intervene_queue(agent_id)
