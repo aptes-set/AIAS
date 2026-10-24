@@ -17,3 +17,15 @@ jinja2>=3.1
 
 # M6: 浏览器采集（HAR/JS/XHR/WebSocket/截图）
 playwright>=1.40
+
+# P0: execute_code 沙箱预装库
+pycryptodome>=3.20
+requests>=2.31
+beautifulsoup4>=4.12
+lxml>=5.0
+pyjwt>=2.8
+dnspython>=2.6
+pysocks>=1.7
+cryptography>=42.0
+base58>=2.1
+python-dateutil>=2.9

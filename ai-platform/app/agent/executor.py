@@ -31,6 +31,17 @@ async def execute_tool(name: str, args: dict, user_id: int = 0, task_id: str = "
         return {"error": f"unknown tool: {name}"}
 
     try:
+        # ---------- 沙箱代码执行（P0：强制计算走代码） ----------
+        if name == "execute_code":
+            from app.agent.sandbox import get_sandbox
+            sb = get_sandbox()
+            return await sb.run(
+                language=args.get("language", "python"),
+                code=args.get("code", ""),
+                timeout=int(args.get("timeout", 60)),
+                stdin=args.get("stdin", ""),
+            )
+
         # ---------- HTTP tools ----------
         if name == "crawl_website":
             return await _http_post("/api/crawler/sync-crawl", {

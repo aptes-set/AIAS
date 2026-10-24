@@ -25,4 +25,10 @@ public class ScanTask {
     private String options;      // 扫描选项JSON字符串
     private String resultJson;
     private Boolean autoReport;  // 是否自动生成报告
+
+    // ---- 6.0 V8 新增列 ----
+    /** sandbox | real；real 必须带 authorizationRef（DB 层 ck_task_asset_real 兜底） */
+    private String assetType;
+    /** 授权书编号/存档路径；平台只能校验非空，无法校验真伪 */
+    private String authorizationRef;
 }

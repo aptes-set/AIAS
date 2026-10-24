@@ -469,7 +469,39 @@ TOOL_MUTATE_COMPARE = {
 # 注册表
 # =====================================================
 
+TOOL_EXECUTE_CODE = {
+    "type": "function",
+    "function": {
+        "name": "execute_code",
+        "description": (
+            "【强制】在沙箱中执行代码。任何涉及以下内容的任务，必须调用本工具，"
+            "禁止在回复中手工演算：\n"
+            "- 加密/解密/哈希/编码转换（RC4、AES、Base64、URL、Hex、JWT 等）\n"
+            "- 进制转换、位运算、大数运算\n"
+            "- 循环、遍历、批量请求、字典生成\n"
+            "- 正则提取、字符串变换、数据清洗\n"
+            "- 任何步骤数 > 3 的机械过程\n\n"
+            "禁止行为（出现即视为失败）：逐步列出 i=0,i=1... 的中间状态、手动 swap 数组、"
+            "\"让我一步步计算\"、没有调用工具却给出计算结果。\n\n"
+            "可用语言：python（预装 pycryptodome/requests/bs4/lxml/pyjwt/dnspython/pyyaml/pysocks/cryptography）、"
+            "bash（curl/jq/grep/awk 等）。默认超时 60s，最大 300s，单次输出上限 8000 字符。"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "language": {"type": "string", "enum": ["python", "bash"], "description": "python 或 bash"},
+                "code": {"type": "string", "description": "完整可执行代码，必须自包含所有输入数据"},
+                "timeout": {"type": "integer", "default": 60, "description": "秒，默认 60，最大 300"},
+                "stdin": {"type": "string", "default": "", "description": "可选，喂给脚本的标准输入"},
+            },
+            "required": ["language", "code"],
+        },
+    },
+}
+
+
 ALL_TOOLS = [
+    TOOL_EXECUTE_CODE,  # P0: 强制计算走代码
     TOOL_CRAWL_WEBSITE,
     TOOL_FETCH_JS,
     TOOL_ANALYZE_JS,

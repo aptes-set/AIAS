@@ -34,6 +34,9 @@ public class InternalTokenFilter extends OncePerRequestFilter {
             "/api/crawler/fetch-js",
             "/api/internal/evidence",
             "/api/internal/ai-session",
+            // 6.0 新增：AI 任务分配。**新增 /api/internal/* 路径必须加到这里**，
+            // 否则 SecurityConfig 的 permitAll 会让它无鉴权暴露。
+            "/api/internal/scan-task",
     };
 
     @Value("${ai.service.internal-token:}")
