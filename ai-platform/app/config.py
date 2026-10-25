@@ -84,6 +84,10 @@ class Settings(
 
     llm_retry: int = 3
 
+    llm_rpm: int = 60
+
+    llm_burst: int = 10
+
 
 
     #

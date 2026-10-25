@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 
 
+from app.agents.rate_limiter import get_llm_bucket
+
 class LLMClient:
 
 
@@ -192,6 +194,7 @@ class LLMClient:
             system_prompt: str,
             user_payload: Any
     ) -> str:
+        await get_llm_bucket().acquire(timeout=30.0)
 
 
         # 严格 BYOK：解析凭据（用户请求必须有用户的 key，内部调用走 env）

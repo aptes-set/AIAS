@@ -297,6 +297,7 @@ async def test_orchestrator_full_loop():
             await exploit.run(nxt["nodeId"])
         return {"facts": 1, "intents": 1, "exploits": 1, "findings": 0, "reviewed": 0}
 
+    orig_run = Orchestrator.run
     Orchestrator.run = fake_run
     try:
         stats = await orch.run("http://t")
@@ -304,4 +305,4 @@ async def test_orchestrator_full_loop():
         assert stats["intents"] >= 1
         assert stats["exploits"] >= 1
     finally:
-        Orchestrator.run = fake_run
+        Orchestrator.run = orig_run
