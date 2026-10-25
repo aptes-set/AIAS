@@ -6,24 +6,20 @@ import com.sentinel.sentinel_x.dto.AttackStateUpsertDTO;
 import com.sentinel.sentinel_x.entity.AttackState;
 
 import java.util.List;
+import java.util.Map;
 
 public interface AttackStateService {
 
-    /** 创建节点（taskId + nodeId 幂等） */
     AttackState create(Long taskId, AttackStateUpsertDTO dto);
-
-    /** 按 taskId + nodeId 查 */
     AttackState get(Long taskId, String nodeId);
-
-    /** 全部节点（按 id 升序） */
     List<AttackState> list(Long taskId);
-
-    /** CAS 更新（expectedVersion 必填，冲突抛 409） */
     AttackState patch(Long taskId, String nodeId, AttackStatePatchDTO dto);
-
-    /** 原子 claim（pending → verifying，attempts+1，version+1） */
     AttackStateClaimResult claim(Long taskId, String nodeId);
-
-    /** 找一个候选可 claim 节点（不修改状态） */
     AttackState nextClaimable(Long taskId);
+
+    /**
+     * 6.0 0.12：回收僵死 intent。
+     * taskId 为 null 时全库扫，否则只扫该任务。
+     */
+    Map<String, Object> reapStale(Long taskId, int staleMinutes);
 }

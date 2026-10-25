@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/internal/attack-state")
@@ -53,5 +54,13 @@ public class InternalAttackStateController {
     public Result<AttackStateClaimResult> claim(@PathVariable Long taskId,
                                                 @PathVariable String nodeId) {
         return Result.success(attackStateService.claim(taskId, nodeId));
+    }
+
+    /** 6.0 0.12：手动触发僵死 intent 回收 */
+    @PostMapping("/{taskId}/reap")
+    public Result<Map<String, Object>> reap(
+            @PathVariable Long taskId,
+            @RequestParam(name = "staleMinutes", defaultValue = "10") int staleMinutes) {
+        return Result.success(attackStateService.reapStale(taskId, staleMinutes));
     }
 }

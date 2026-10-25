@@ -13,7 +13,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -147,6 +149,45 @@ public class AttackStateServiceImpl implements AttackStateService {
          .orderByAsc("id")
          .last("LIMIT 1");
         return mapper.selectOne(w);
+    }
+
+    @Override
+    public Map<String, Object> reapStale(Long taskId, int staleMinutes) {
+        LocalDateTime threshold = LocalDateTime.now().minusMinutes(Math.max(1, staleMinutes));
+        QueryWrapper<AttackState> w = new QueryWrapper<>();
+        w.eq("node_type", "intent")
+         .eq("status", "verifying")
+         .lt("update_time", threshold);
+        if (taskId != null && taskId > 0) {
+            w.eq("task_id", taskId);
+        }
+        List<AttackState> stale = mapper.selectList(w);
+
+        int returned = 0, rejected = 0;
+        for (AttackState s : stale) {
+            int attempts = s.getAttempts() == null ? 0 : s.getAttempts();
+            int max = s.getMaxAttempts() == null ? 20 : s.getMaxAttempts();
+            String newStatus = attempts < max ? "pending" : "rejected";
+
+            UpdateWrapper<AttackState> u = new UpdateWrapper<>();
+            u.eq("id", s.getId())
+             .eq("version", s.getVersion())
+             .eq("status", "verifying")
+             .set("status", newStatus)
+             .setSql("version = version + 1")
+             .set("update_time", LocalDateTime.now());
+            int rows = mapper.update(null, u);
+            if (rows > 0) {
+                if ("pending".equals(newStatus)) returned++;
+                else rejected++;
+            }
+        }
+
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("scanned", stale.size());
+        resp.put("returned", returned);
+        resp.put("rejected", rejected);
+        return resp;
     }
 
     private static String toJson(Object o) {
