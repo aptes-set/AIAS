@@ -141,6 +141,7 @@ public class AttackStateServiceImpl implements AttackStateService {
     public AttackState nextClaimable(Long taskId) {
         QueryWrapper<AttackState> w = new QueryWrapper<>();
         w.eq("task_id", taskId)
+         .eq("node_type", "intent")
          .eq("status", "pending")
          .apply("attempts < max_attempts")
          .orderByAsc("id")

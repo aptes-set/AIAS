@@ -20,26 +20,15 @@ import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * AI 自主渗透任务的落库服务。
- *
- * 为什么不复用 ScanTaskServiceImpl.createTask：
- *   1. 它要求 engineStatusService.isEngineOnline()，AI 任务不依赖扫描引擎；
- *   2. 它在 afterCommit 里 scanTaskProducer.sendTask() → 投递 scan_task_queue，
- *      引擎会拿着同一个 target 真去扫一遍——同一目标被打两次；
- *   3. 它把状态置为 RUNNING 后依赖引擎回写进度。
- *
- * 这里只做一件事：插入一行 scan_task，返回 id 供 6.0 各表作为 task_id 关联。
- */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class AgentTaskService {
 
-    /** 与 V8 的 ck_task_asset 保持一致 */
     private static final String ASSET_SANDBOX = "sandbox";
     private static final String ASSET_REAL = "real";
     private static final String DEFAULT_SCAN_TYPE = "ai_pentest";
+    private static final String STATUS_STOPPED = "STOPPED";
     private static final DateTimeFormatter TS =
             DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
@@ -58,7 +47,6 @@ public class AgentTaskService {
         if (!ASSET_SANDBOX.equals(assetType) && !ASSET_REAL.equals(assetType)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "assetType 只能是 sandbox 或 real");
         }
-        // 与 DB 的 ck_task_asset_real 同一规则，提前给出可读错误而不是 500
         if (ASSET_REAL.equals(assetType) && !StringUtils.hasText(dto.getAuthorizationRef())) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "真实资产任务必须提供 authorizationRef");
         }
@@ -74,8 +62,6 @@ public class AgentTaskService {
         task.setTaskName(taskName.length() > 128 ? taskName.substring(0, 128) : taskName);
         task.setTarget(target.length() > 255 ? target.substring(0, 255) : target);
         task.setScanType(scanType);
-        // RUNNING：AI 正在跑。看门狗靠 update_time 判断"仍在推进"，
-        // 所以 AI 侧必须按心跳间隔调用 heartbeat()，否则长任务会被标 FAILED。
         task.setStatus(TaskStatus.RUNNING.getCode());
         task.setProgress(0);
         task.setUserId(userId);
@@ -88,7 +74,7 @@ public class AgentTaskService {
 
         Map<String, Object> options = dto.getOptions() != null
                 ? new HashMap<>(dto.getOptions()) : new HashMap<>();
-        options.putIfAbsent("source", "ai_agent");   // 标记来源，便于与引擎任务区分
+        options.putIfAbsent("source", "ai_agent");
         try {
             task.setOptions(objectMapper.writeValueAsString(options));
         } catch (JsonProcessingException e) {
@@ -101,18 +87,54 @@ public class AgentTaskService {
         return task.getId();
     }
 
-    /**
-     * 心跳：只刷新 update_time，不改状态、不碰其它列。
-     * 返回 false 表示任务不存在或被删除。
-     */
     public boolean heartbeat(Long taskId) {
-        if (taskId == null || taskId <= 0) {
-            return false;
-        }
+        if (taskId == null || taskId <= 0) return false;
         int rows = scanTaskMapper.update(null,
                 new UpdateWrapper<ScanTask>()
                         .eq("id", taskId)
                         .set("update_time", LocalDateTime.now()));
         return rows > 0;
+    }
+
+    /** 6.0 0.6：AI 侧拉取任务状态与预算，用于软着陆。 */
+    public Map<String, Object> getStatusForCall(Long taskId) {
+        ScanTask t = scanTaskMapper.selectById(taskId);
+        if (t == null) return null;
+        Map<String, Object> m = new HashMap<>();
+        m.put("taskId", t.getId());
+        m.put("status", t.getStatus());
+        m.put("stopReason", t.getStopReason());
+        m.put("tokenBudget", t.getTokenBudget());
+        m.put("tokenUsed", t.getTokenUsed() == null ? 0 : t.getTokenUsed());
+        m.put("maxDurationSeconds", t.getMaxDurationSeconds());
+        m.put("updateTime", t.getUpdateTime() == null ? null : t.getUpdateTime().toString());
+        return m;
+    }
+
+    /** 6.0 0.6：AI 侧主动上报停止，写 status + stop_reason。幂等。 */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean stopByAi(Long taskId, String reason) {
+        if (taskId == null || taskId <= 0) return false;
+        String why = StringUtils.hasText(reason) ? reason.trim() : "user_stop";
+        int rows = scanTaskMapper.update(null,
+                new UpdateWrapper<ScanTask>()
+                        .eq("id", taskId)
+                        .ne("status", STATUS_STOPPED)
+                        .set("status", STATUS_STOPPED)
+                        .set("stop_reason", why)
+                        .set("update_time", LocalDateTime.now()));
+        return rows > 0;
+    }
+
+    /** 6.0 0.6：增量上报 token 使用。返回最新总量。 */
+    @Transactional(rollbackFor = Exception.class)
+    public long addTokenUsage(Long taskId, int delta) {
+        if (taskId == null || taskId <= 0 || delta <= 0) return 0;
+        scanTaskMapper.update(null,
+                new UpdateWrapper<ScanTask>()
+                        .eq("id", taskId)
+                        .setSql("token_used = token_used + " + delta));
+        ScanTask t = scanTaskMapper.selectById(taskId);
+        return t == null || t.getTokenUsed() == null ? 0 : t.getTokenUsed();
     }
 }

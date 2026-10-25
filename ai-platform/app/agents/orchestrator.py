@@ -1,17 +1,29 @@
-"""Orchestrator：串四 Agent 的最小闭环（6.0 阶段 0 · 0.4）"""
+"""Orchestrator：四 Agent 闭环 + 终止软着陆（6.0 阶段 0 · 0.4 + 0.6）"""
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 
-from app.agents.base import BaseAgent
+from app.agents.base import BaseAgent  # noqa: F401（保留类型引用）
 from app.agents.exploit import ExploitAgent
 from app.agents.finding_persister import FindingPersister
 from app.agents.persister import DagPersister
 from app.agents.planner_agent import PlannerAgent
 from app.agents.recon import ReconAgent
 from app.agents.review import ReviewAgent
+from app.clients import backend as backend_client
 
 logger = logging.getLogger(__name__)
+
+# 单次 LLM 调用估算 token（未来接入真实 usage 后替换）
+ESTIMATED_TOKENS_PER_CALL = 500
+
+# 本地硬兜底（远端不可用时不至于无限跑）
+LOCAL_HARD_DURATION_SECONDS = 3600
+LOCAL_HARD_TOKENS = 200_000
+
+STOPPED_STATUSES = {"STOPPED", "STOPPING", "FAILED", "CANCELLED"}
 
 
 class Orchestrator:
@@ -22,40 +34,80 @@ class Orchestrator:
         user_id: int,
         llm=None,
         execute_tool_fn=None,
+        stop_event: asyncio.Event | None = None,
+        duration_clock=None,
+        dag=None,
+        finding=None,
     ) -> None:
         self.task_id = task_id
         self.user_id = user_id
         self._llm = llm
         self._tool = execute_tool_fn
+        self._stop_event = stop_event or asyncio.Event()
+        self._clock = duration_clock or time.monotonic
+        self._injected_dag = dag
+        self._injected_finding = finding
+
+    def request_stop(self) -> None:
+        self._stop_event.set()
 
     async def run(self, url: str, max_exploits: int = 3) -> dict:
+        if self._injected_dag is not None and self._injected_finding is not None:
+            return await self._run_with(
+                self._injected_dag, self._injected_finding, url, max_exploits
+            )
         async with DagPersister(task_id=self.task_id, user_id=self.user_id) as dag, \
                    FindingPersister(task_id=self.task_id, user_id=self.user_id) as finding:
-            recon = ReconAgent(task_id=self.task_id, user_id=self.user_id,
+            return await self._run_with(dag, finding, url, max_exploits)
+
+    async def _run_with(self, dag, finding, url: str, max_exploits: int) -> dict:
+        recon = ReconAgent(task_id=self.task_id, user_id=self.user_id,
+                           dag=dag, finding=finding,
+                           llm=self._llm, execute_tool_fn=self._tool)
+        planner = PlannerAgent(task_id=self.task_id, user_id=self.user_id,
                                dag=dag, finding=finding,
                                llm=self._llm, execute_tool_fn=self._tool)
-            planner = PlannerAgent(task_id=self.task_id, user_id=self.user_id,
-                                   dag=dag, finding=finding,
-                                   llm=self._llm, execute_tool_fn=self._tool)
-            exploit = ExploitAgent(task_id=self.task_id, user_id=self.user_id,
-                                   dag=dag, finding=finding,
-                                   llm=self._llm, execute_tool_fn=self._tool)
-            review = ReviewAgent(task_id=self.task_id, user_id=self.user_id,
-                                 dag=dag, finding=finding,
-                                 llm=self._llm, execute_tool_fn=self._tool)
+        exploit = ExploitAgent(task_id=self.task_id, user_id=self.user_id,
+                               dag=dag, finding=finding,
+                               llm=self._llm, execute_tool_fn=self._tool)
+        review = ReviewAgent(task_id=self.task_id, user_id=self.user_id,
+                             dag=dag, finding=finding,
+                             llm=self._llm, execute_tool_fn=self._tool)
+        agents = [recon, planner, exploit, review]
 
-            stats = {"facts": 0, "intents": 0, "exploits": 0, "findings": 0, "reviewed": 0}
+        def total_calls() -> int:
+            return sum(int(getattr(a, "_llm_calls", 0) or 0) for a in agents)
 
-            facts = await recon.run(url)
-            stats["facts"] += len(facts)
+        stats = {"facts": 0, "intents": 0, "exploits": 0, "findings": 0,
+                 "reviewed": 0, "stop_reason": None}
+        start_ts = self._clock()
+        last_calls = 0
+        stop_reason: str | None = None
 
-            intents = await planner.run()
-            stats["intents"] += len(intents)
+        try:
+            reason = await self._check_stop(start_ts, total_calls())
+            if not reason:
+                facts = await recon.run(url)
+                stats["facts"] += len(facts)
+                last_calls = await self._flush_tokens(last_calls, total_calls())
+
+            reason = reason or await self._check_stop(start_ts, total_calls())
+            if not reason:
+                intents = await planner.run()
+                stats["intents"] += len(intents)
+                last_calls = await self._flush_tokens(last_calls, total_calls())
 
             for _ in range(max_exploits):
+                reason = await self._check_stop(start_ts, total_calls())
+                if reason:
+                    stop_reason = reason
+                    break
+
                 nxt = await dag.next_claimable()
                 if not nxt:
+                    stop_reason = "intent_exhausted"
                     break
+
                 r = await exploit.run(nxt["nodeId"])
                 if r.get("executed"):
                     stats["exploits"] += 1
@@ -67,6 +119,63 @@ class Orchestrator:
                                 stats["reviewed"] += 1
                         except Exception:
                             logger.exception("ReviewAgent 失败")
+                last_calls = await self._flush_tokens(last_calls, total_calls())
 
-            logger.info("Orchestrator 结束: %s", stats)
-            return stats
+            if stop_reason is None:
+                stop_reason = await self._check_stop(start_ts, total_calls())
+
+        except Exception:
+            logger.exception("Orchestrator 异常")
+            stop_reason = "error"
+            raise
+        finally:
+            await self._flush_tokens(last_calls, total_calls())
+            if stop_reason:
+                stats["stop_reason"] = stop_reason
+                try:
+                    await backend_client.report_stop(self.task_id, stop_reason)
+                except Exception:
+                    logger.exception("report_stop 失败")
+
+        logger.info("Orchestrator 结束: %s", stats)
+        return stats
+
+    async def _check_stop(self, start_ts: float, llm_calls: int) -> str | None:
+        if self._stop_event.is_set():
+            return "user_stop"
+
+        try:
+            st = await backend_client.get_task_status(self.task_id, user_id=self.user_id)
+        except Exception:
+            st = {"error": "get_task_status exception"}
+
+        if isinstance(st, dict) and not st.get("error"):
+            status = str(st.get("status") or "").upper()
+            if status in STOPPED_STATUSES:
+                return "user_stop"
+            budget = st.get("tokenBudget")
+            used = st.get("tokenUsed") or 0
+            max_dur = st.get("maxDurationSeconds")
+            if budget and int(used) >= int(budget):
+                return "token_budget"
+            if max_dur and (self._clock() - start_ts) >= int(max_dur):
+                return "duration_budget"
+
+        if (self._clock() - start_ts) >= LOCAL_HARD_DURATION_SECONDS:
+            return "duration_budget"
+        if llm_calls * ESTIMATED_TOKENS_PER_CALL >= LOCAL_HARD_TOKENS:
+            return "token_budget"
+
+        return None
+
+    async def _flush_tokens(self, last_calls: int, now_calls: int) -> int:
+        delta = now_calls - last_calls
+        if delta <= 0:
+            return last_calls
+        try:
+            await backend_client.report_token_usage(
+                self.task_id, delta * ESTIMATED_TOKENS_PER_CALL
+            )
+        except Exception:
+            logger.exception("report_token_usage 失败")
+        return now_calls

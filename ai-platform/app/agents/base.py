@@ -41,10 +41,12 @@ class BaseAgent(ABC):
             execute_tool_fn = execute_tool
         self.execute_tool_fn = execute_tool_fn
         self.max_llm_retries = max_llm_retries
+        self._llm_calls: int = 0
 
     async def ask_json(self, prompt: str) -> dict:
         last = None
         for attempt in range(self.max_llm_retries + 1):
+            self._llm_calls += 1
             try:
                 raw = await self.llm.chat_json(prompt)
                 if isinstance(raw, dict):

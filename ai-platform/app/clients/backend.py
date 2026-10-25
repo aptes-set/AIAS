@@ -151,3 +151,35 @@ async def get_session(session_id: str, user_id: int) -> dict:
             return _unwrap(r.json())
     except Exception as e:
         return {"error": f"get_session failed: {type(e).__name__}: {e}"}
+
+async def get_task_status(task_id: int, user_id: int = 0) -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.get(f"{BACKEND_URL}/api/internal/scan-task/{task_id}/status",
+                            headers=_headers(user_id))
+            r.raise_for_status()
+            return _unwrap(r.json())
+    except Exception as e:
+        return {"error": f"get_task_status failed: {type(e).__name__}: {e}"}
+
+
+async def report_stop(task_id: int, reason: str) -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.post(f"{BACKEND_URL}/api/internal/scan-task/{task_id}/stop",
+                             json={"reason": reason}, headers=_headers())
+            r.raise_for_status()
+            return _unwrap(r.json())
+    except Exception as e:
+        return {"error": f"report_stop failed: {type(e).__name__}: {e}"}
+
+
+async def report_token_usage(task_id: int, delta: int) -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.post(f"{BACKEND_URL}/api/internal/scan-task/{task_id}/token-usage",
+                             params={"delta": int(delta)}, headers=_headers())
+            r.raise_for_status()
+            return _unwrap(r.json())
+    except Exception as e:
+        return {"error": f"report_token_usage failed: {type(e).__name__}: {e}"}
