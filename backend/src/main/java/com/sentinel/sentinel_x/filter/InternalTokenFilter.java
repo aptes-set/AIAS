@@ -40,6 +40,7 @@ public class InternalTokenFilter extends OncePerRequestFilter {
                 "/api/internal/target-profile",
                 "/api/internal/attack-state",
                 "/api/internal/finding",
+                "/api/internal/archive",
     };
 
     @Value("${ai.service.internal-token:}")
