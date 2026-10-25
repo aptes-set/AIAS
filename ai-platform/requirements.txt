@@ -29,3 +29,8 @@ pysocks>=1.7
 cryptography>=42.0
 base58>=2.1
 python-dateutil>=2.9
+
+# 6.0 test deps
+pytest>=8.0
+pytest-asyncio>=1.0
+pymysql>=1.1
