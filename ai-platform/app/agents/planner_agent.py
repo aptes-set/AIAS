@@ -1,0 +1,51 @@
+"""PlannerAgent：从 fact 推导 intent（6.0 阶段 0 · 0.4）"""
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+
+from app.agents.base import BaseAgent
+
+logger = logging.getLogger(__name__)
+
+PLANNER_PROMPT = """你是渗透测试的规划 Agent。当前已知 fact：
+
+{facts}
+
+请输出严格 JSON，产出最多 3 个 intent：
+{{
+  "intents": [
+    {{"description": "尝试 SSTI 注入 /api/x", "parent_facts": ["recon-abc123"]}}
+  ]
+}}
+只输出 JSON。"""
+
+
+class PlannerAgent(BaseAgent):
+
+    async def run(self) -> list[dict]:
+        facts = await self.dag.list()
+        fact_rows = [f for f in facts if f.get("nodeType") == "fact"]
+        if not fact_rows:
+            logger.info("PlannerAgent: 无 fact，跳过")
+            return []
+
+        facts_text = "\n".join(
+            f"- [{f['nodeId']}] {f.get('content') or ''}" for f in fact_rows
+        )
+        raw = await self.ask_json(PLANNER_PROMPT.format(facts=facts_text))
+        intents = raw.get("intents") or []
+        created: list[dict] = []
+        for it in intents[:3]:
+            node_id = f"intent-{uuid.uuid4().hex[:8]}"
+            node = await self._create_node(
+                node_id,
+                "intent",
+                content=it.get("description") or "",
+                parent_ids=it.get("parent_facts") or [],
+                max_attempts=3,
+            )
+            created.append(node)
+        logger.info("PlannerAgent 产出 %d intent", len(created))
+        return created
