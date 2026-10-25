@@ -29,4 +29,7 @@ public class HttpExchangeDTO {
     private String artifactPath;
     private String consoleLog;
     private List<String> tags;
+    private String source;
+    private Integer bodyTruncated;
+    private Integer bodyOmitted;
 }

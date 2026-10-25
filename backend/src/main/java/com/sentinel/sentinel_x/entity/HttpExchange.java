@@ -30,5 +30,8 @@ public class HttpExchange {
     private String tlsInfo;
     private String artifactPath;
     private String consoleLog;
+    private String source;
+    private Integer bodyTruncated;
+    private Integer bodyOmitted;
     private LocalDateTime createTime;
 }

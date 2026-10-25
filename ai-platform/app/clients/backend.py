@@ -1,8 +1,12 @@
 """AI 中台 → 后端 REST 客户端（内部接口，X-Internal-Token + X-User-Id）。"""
 from __future__ import annotations
 
+import json
 import os
+
 import httpx
+
+from app.collector.redact import MASK, redact_exchange
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://backend:8080").rstrip("/")
 INTERNAL_API_TOKEN = os.getenv("INTERNAL_API_TOKEN", "")
@@ -24,11 +28,81 @@ def _unwrap(resp_json) -> dict:
     return resp_json if isinstance(resp_json, dict) else {"raw": str(resp_json)}
 
 
+def _parse_json_str(v):
+    if isinstance(v, str) and v.strip():
+        try:
+            return json.loads(v)
+        except Exception:
+            return v
+    return v
+
+
+def _get_content_type(headers) -> str | None:
+    if not isinstance(headers, dict):
+        return None
+    for k, v in headers.items():
+        if str(k).lower() == "content-type":
+            return v if isinstance(v, str) else str(v)
+    return None
+
+
+def _redact_payload(payload: dict) -> dict:
+    """
+    在写入 http_exchange 前统一脱敏（SP-04）。
+    返回新 payload，不修改入参。
+    """
+    p = dict(payload)
+
+    req_headers_raw = p.get("requestHeaders")
+    req_headers = _parse_json_str(req_headers_raw)
+    if not isinstance(req_headers, dict):
+        req_headers = {}
+    resp_headers_raw = p.get("responseHeaders")
+    resp_headers = _parse_json_str(resp_headers_raw)
+    if not isinstance(resp_headers, dict):
+        resp_headers = {}
+
+    req_ct = _get_content_type(req_headers)
+    resp_ct = _get_content_type(resp_headers)
+
+    r = redact_exchange(
+        request_headers=req_headers,
+        request_body=p.get("requestBody"),
+        request_content_type=req_ct,
+        response_body=p.get("responseBody"),
+        response_content_type=resp_ct,
+    )
+
+    p["requestHeaders"] = json.dumps(r["request_headers"], ensure_ascii=False)
+    p["requestBody"] = r["request_body"]
+    p["responseBody"] = r["response_body"]
+    p["bodyTruncated"] = int(bool(r["request_body_truncated"] or r["response_body_truncated"]))
+    p["bodyOmitted"] = int(bool(r["request_body_omitted"] or r["response_body_omitted"]))
+    if "source" not in p or p["source"] is None:
+        p["source"] = "engine"
+
+    # requestCookies 是 JSON string（{"sid":"abc"}），也要脱敏
+    cookies_raw = p.get("requestCookies")
+    cookies = _parse_json_str(cookies_raw)
+    if isinstance(cookies, dict) and cookies:
+        p["requestCookies"] = json.dumps(
+            {k: MASK for k in cookies.keys()}, ensure_ascii=False
+        )
+    elif isinstance(cookies, str) and cookies and cookies != MASK:
+        p["requestCookies"] = MASK
+
+    return p
+
+
 async def write_http_exchange(payload: dict, user_id: int) -> dict:
+    try:
+        safe = _redact_payload(payload)
+    except Exception as e:
+        return {"error": f"write_http_exchange redact failed: {type(e).__name__}: {e}"}
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as c:
             r = await c.post(f"{BACKEND_URL}/api/internal/evidence/http-exchange",
-                             json=payload, headers=_headers(user_id))
+                             json=safe, headers=_headers(user_id))
             r.raise_for_status()
             return _unwrap(r.json())
     except Exception as e:

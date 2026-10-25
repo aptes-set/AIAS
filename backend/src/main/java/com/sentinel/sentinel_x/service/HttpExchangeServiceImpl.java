@@ -41,6 +41,9 @@ public class HttpExchangeServiceImpl implements HttpExchangeService {
         e.setArtifactPath(dto.getArtifactPath());
         e.setConsoleLog(dto.getConsoleLog());
         e.setTags(dto.getTags() == null ? null : String.join(",", dto.getTags()));
+        e.setSource(dto.getSource() != null ? dto.getSource() : "engine");
+        e.setBodyTruncated(dto.getBodyTruncated() != null ? dto.getBodyTruncated() : 0);
+        e.setBodyOmitted(dto.getBodyOmitted() != null ? dto.getBodyOmitted() : 0);
         e.setCreateTime(LocalDateTime.now());
         mapper.insert(e);
         return e.getId();
