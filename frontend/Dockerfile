@@ -29,6 +29,7 @@ RUN apk add --no-cache openssl bash
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY entrypoint.sh /entrypoint.sh
+RUN sed -i 's/\r$//' /entrypoint.sh /etc/nginx/conf.d/default.conf
 RUN chmod +x /entrypoint.sh
 
 COPY --from=build /build/dist /usr/share/nginx/html

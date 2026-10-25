@@ -17,6 +17,7 @@
         <el-menu-item index="/tasks">扫描任务</el-menu-item>
         <el-menu-item index="/crawler">安全爬虫</el-menu-item>
         <el-menu-item index="/vulns">漏洞管理</el-menu-item>
+        <el-menu-item index="/findings">Finding 管理</el-menu-item>
         <el-menu-item index="/reports">扫描报告</el-menu-item>
         <el-menu-item v-if="userStore.hasPermission('report:template')" index="/report-templates">报告模板</el-menu-item>
         <el-menu-item index="/ai">AI助手</el-menu-item>

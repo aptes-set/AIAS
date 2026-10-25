@@ -6,6 +6,7 @@ import DashboardView from '@/views/DashboardView.vue'
 import AssetManagement from '@/views/AssetManagement.vue'
 import ScanTask from '@/views/ScanTask.vue'
 import Vulnerability from '@/views/Vulnerability.vue'
+import Finding from '@/views/Finding.vue'
 import ReportView from '@/views/ReportView.vue'
 import ReportTemplates from '@/views/ReportTemplates.vue'
 import AiAssistant from '@/views/AiAssistant.vue'
@@ -36,6 +37,7 @@ const routes = [
             { path: 'assets', component: AssetManagement, meta: { requiresAuth: true } },
             { path: 'tasks', component: ScanTask, meta: { requiresAuth: true } },
             { path: 'vulns', component: Vulnerability, meta: { requiresAuth: true } },
+            { path: 'findings', component: Finding, meta: { requiresAuth: true } },
             { path: 'reports', component: ReportView, meta: { requiresAuth: true } },
             { path: 'report-templates', component: ReportTemplates, meta: { requiresAuth: true } },
             { path: 'ai', component: AiAssistant, meta: { requiresAuth: true } },
