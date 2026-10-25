@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 import httpx
 
+from app.agents.event_bus import EventBus, NoOpEventBus
 from app.agents.persister import ConflictError, NotFoundError, PersisterError
 
 
@@ -26,6 +27,7 @@ class FindingPersister:
         backend_url: Optional[str] = None,
         internal_token: Optional[str] = None,
         timeout: float = 10.0,
+        event_bus: Optional[EventBus] = None,
     ) -> None:
         if task_id <= 0:
             raise ValueError("task_id 必须为正整数")
@@ -39,6 +41,7 @@ class FindingPersister:
             raise ValueError("INTERNAL_API_TOKEN 未配置")
         self._timeout = timeout
         self._client: Optional[httpx.AsyncClient] = None
+        self._event_bus: EventBus = event_bus or NoOpEventBus()
 
     async def __aenter__(self) -> "FindingPersister":
         self._client = httpx.AsyncClient(
@@ -129,9 +132,18 @@ class FindingPersister:
         }
 
     async def create(self, finding: Any) -> dict[str, Any]:
-        """幂等创建：同 fingerprint 返回已有行"""
+        """幂等创建：同 fingerprint 返回已有行。成功后 emit finding_created。"""
         payload = self._finding_to_payload(finding)
-        return await self._call("POST", f"/api/internal/finding/{self.task_id}", json=payload)
+        result = await self._call("POST", f"/api/internal/finding/{self.task_id}", json=payload)
+        try:
+            self._event_bus.emit({
+                "type": "finding_created",
+                "task_id": self.task_id,
+                "finding": result,
+            })
+        except Exception:
+            pass
+        return result
 
     async def get(self, finding_id: int) -> Optional[dict[str, Any]]:
         try:
@@ -197,11 +209,22 @@ class FindingPersister:
             payload["fromStatus"] = from_status
         if verified_by:
             payload["verifiedBy"] = verified_by
-        return await self._call(
+        result = await self._call(
             "POST",
             f"/api/internal/finding/{self.task_id}/{finding_id}/transition",
             json=payload,
         )
+        try:
+            self._event_bus.emit({
+                "type": "finding_transitioned",
+                "task_id": self.task_id,
+                "finding_id": finding_id,
+                "to_status": to_status,
+                "finding": result,
+            })
+        except Exception:
+            pass
+        return result
 
     async def upsert(self, finding: Any) -> dict[str, Any]:
         """create 语义已是幂等（fingerprint 唯一），等价于 upsert"""

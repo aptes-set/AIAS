@@ -7,6 +7,7 @@ import time
 
 from app.agents.base import BaseAgent  # noqa: F401（保留类型引用）
 from app.agents.exploit import ExploitAgent
+from app.agents.event_bus import EventBus
 from app.agents.finding_persister import FindingPersister
 from app.agents.persister import DagPersister
 from app.agents.planner_agent import PlannerAgent
@@ -38,6 +39,7 @@ class Orchestrator:
         duration_clock=None,
         dag=None,
         finding=None,
+        event_bus: EventBus | None = None,
     ) -> None:
         self.task_id = task_id
         self.user_id = user_id
@@ -47,6 +49,7 @@ class Orchestrator:
         self._clock = duration_clock or time.monotonic
         self._injected_dag = dag
         self._injected_finding = finding
+        self._event_bus = event_bus
 
     def request_stop(self) -> None:
         self._stop_event.set()
@@ -57,7 +60,8 @@ class Orchestrator:
                 self._injected_dag, self._injected_finding, url, max_exploits
             )
         async with DagPersister(task_id=self.task_id, user_id=self.user_id) as dag, \
-                   FindingPersister(task_id=self.task_id, user_id=self.user_id) as finding:
+                   FindingPersister(task_id=self.task_id, user_id=self.user_id,
+                                    event_bus=self._event_bus) as finding:
             return await self._run_with(dag, finding, url, max_exploits)
 
     async def _run_with(self, dag, finding, url: str, max_exploits: int) -> dict:
