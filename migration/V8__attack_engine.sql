@@ -169,9 +169,15 @@ CREATE PROCEDURE __v8_add_exch_cols()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
                  WHERE TABLE_SCHEMA='sentinel_x' AND TABLE_NAME='http_exchange' AND COLUMN_NAME='body_truncated') THEN
-    ALTER TABLE http_exchange
-      ADD COLUMN body_truncated tinyint(1) NOT NULL DEFAULT 0 COMMENT '1=body 已按上限截断',
-      ADD COLUMN body_omitted tinyint(1) NOT NULL DEFAULT 0 COMMENT '1=body 未入库';
+    ALTER TABLE http_exchange ADD COLUMN body_truncated tinyint(1) NOT NULL DEFAULT 0;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA='sentinel_x' AND TABLE_NAME='http_exchange' AND COLUMN_NAME='body_omitted') THEN
+    ALTER TABLE http_exchange ADD COLUMN body_omitted tinyint(1) NOT NULL DEFAULT 0;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA='sentinel_x' AND TABLE_NAME='http_exchange' AND COLUMN_NAME='source') THEN
+    ALTER TABLE http_exchange ADD COLUMN source varchar(16) DEFAULT 'engine';
   END IF;
 END//
 DELIMITER ;
