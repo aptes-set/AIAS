@@ -38,6 +38,7 @@ public class InternalTokenFilter extends OncePerRequestFilter {
             // 否则 SecurityConfig 的 permitAll 会让它无鉴权暴露。
             "/api/internal/scan-task",
                 "/api/internal/target-profile",
+                "/api/internal/attack-state",
     };
 
     @Value("${ai.service.internal-token:}")
