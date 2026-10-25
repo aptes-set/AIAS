@@ -14,7 +14,7 @@ class FakeLLM:
     def __init__(self, responses):
         self.responses = list(responses)
 
-    async def chat_json(self, prompt):
+    async def chat_json(self, system_prompt=None, user_payload=None, *args, **kwargs):
         if not self.responses:
             return {"intents": [], "vuln": None, "decision": "needs_human"}
         return self.responses.pop(0)

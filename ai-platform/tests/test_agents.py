@@ -20,7 +20,8 @@ class FakeLLM:
         self.responses = list(responses)
         self.calls: list[str] = []
 
-    async def chat_json(self, prompt):
+    async def chat_json(self, system_prompt=None, user_payload=None, *args, **kwargs):
+        prompt = user_payload if user_payload is not None else (args[0] if args else system_prompt)
         self.calls.append(prompt)
         if not self.responses:
             return {"intents": [], "vuln": None}

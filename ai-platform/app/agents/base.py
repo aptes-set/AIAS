@@ -48,7 +48,10 @@ class BaseAgent(ABC):
         for attempt in range(self.max_llm_retries + 1):
             self._llm_calls += 1
             try:
-                raw = await self.llm.chat_json(prompt)
+                raw = await self.llm.chat_json(
+                    "You are a security testing AI assistant. Always respond with valid JSON only, no markdown fences, no explanation.",
+                    prompt,
+                )
                 if isinstance(raw, dict):
                     return raw
                 if isinstance(raw, str):
