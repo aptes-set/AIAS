@@ -3,3 +3,5 @@ dist/
 .vite/
 *.local
 .env
+# 临时备份目录
+src/.backup-*/
