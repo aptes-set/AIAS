@@ -92,16 +92,16 @@ async function handleLogin() {
         try {
           const permRes = await request.get('/user/permissions')
           if (permRes.code === 200) {
-            userStore.setLoginInfo({
+            userStore.setUser({
               username: data.username,
               permissions: permRes.data
             })
           } else {
-            userStore.setLoginInfo({ username: data.username, permissions: [] })
+            userStore.setUser({ username: data.username, permissions: [] })
           }
         } catch (e) {
           // 权限获取失败，仍登录成功但权限为空
-          userStore.setLoginInfo({ username: data.username, permissions: [] })
+          userStore.setUser({ username: data.username, permissions: [] })
         }
 
         // 首次登录/被管理员重置密码：强制跳转用户中心修改密码
