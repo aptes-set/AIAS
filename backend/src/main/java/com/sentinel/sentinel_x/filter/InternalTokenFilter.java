@@ -64,10 +64,12 @@ public class InternalTokenFilter extends OncePerRequestFilter {
             return;
         }
 
-        // 配置为空时（未注入 token）直接放行并 warn，避免误伤原有行为
+        // fail-closed：token 未配置时拒绝内部接口，避免默认部署零鉴权
         if (expectedToken == null || expectedToken.isBlank()) {
-            log.warn("INTERNAL_API_TOKEN 未配置，内部接口 {} 未鉴权放行（仅开发环境可接受）", path);
-            chain.doFilter(req, resp);
+            log.error("INTERNAL_API_TOKEN 未配置，内部接口 {} 拒绝访问（fail-closed）", path);
+            resp.setStatus(503);
+            resp.setContentType("application/json;charset=UTF-8");
+            resp.getWriter().write("{\"code\":503,\"message\":\"INTERNAL_TOKEN_NOT_CONFIGURED\"}");
             return;
         }
 

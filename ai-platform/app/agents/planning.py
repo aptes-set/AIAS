@@ -50,30 +50,41 @@ def plan(
     inject: Optional[str] = None,
     entity: Optional[str] = None,
     business_model: Optional[dict[str, Any]] = None,
+    fingerprints: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     fam = family or family_for(signal)
     if fam == "business":
-        return business_planner.plan(
+        planned = business_planner.plan(
             signal, entity=entity, model=business_model, max_branches=max_branches,
         )
-    if fam in AUTHZ_FAMILIES:
-        return authz_planner.plan(
+    elif fam in AUTHZ_FAMILIES:
+        planned = authz_planner.plan(
             signal, family=fam, max_branches=max_branches, url=url,
             sessions=sessions, victim_marker=victim_marker, evil_host=evil_host,
             weak_keys=weak_keys, endpoint=endpoint, public_key=public_key,
             jku_url=jku_url,
             oauth_login=oauth_login, oauth_consent=oauth_consent,
         )
-    if fam in WEB_FAMILIES:
-        return web_planner.plan(
+    elif fam in WEB_FAMILIES:
+        planned = web_planner.plan(
             signal, family=fam, max_branches=max_branches, url=url, param=param,
             os_name=os_name, php=php, upload_url=upload_url, field_name=field_name,
             marker=marker, landing_template=landing_template, mode=mode,
             deser_format=deser_format, method=method, inject=inject,
         )
-    return {"ok": False, "family": None,
-            "reason": "信号未命中 认证授权/文件上传/LFI/反序列化 任一机制",
-            "branches": []}
+    else:
+        planned = {"ok": False, "family": None,
+                   "reason": "信号未命中 认证授权/文件上传/LFI/反序列化 任一机制",
+                   "branches": []}
+
+    # CP-7：有指纹时附加 CVE 上下文（失败自动降级，不影响原规划）
+    if fingerprints:
+        try:
+            from app.agents.cve_enrich import enrich_plan
+            planned = enrich_plan(planned, fingerprints)
+        except Exception:  # noqa: BLE001
+            pass
+    return planned
 
 
 def plan_summary(planned: dict[str, Any]) -> dict[str, Any]:

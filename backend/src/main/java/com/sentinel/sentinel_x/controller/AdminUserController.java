@@ -24,7 +24,9 @@ public class AdminUserController {
     @GetMapping
     @RequirePermission("user:list")
     public Result<IPage<UserAccount>> list(UserPageDTO dto) {
-        return Result.success(userAccountService.getUserPage(dto));
+        IPage<UserAccount> page = userAccountService.getUserPage(dto);
+        page.getRecords().forEach(u -> u.setPassword(null)); // 不下发 BCrypt 摘要
+        return Result.success(page);
     }
 
     @PutMapping("/status")

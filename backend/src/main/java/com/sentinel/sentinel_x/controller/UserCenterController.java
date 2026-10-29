@@ -75,7 +75,8 @@ public class UserCenterController {
         // 密码修改成功后清除"强制修改密码"标志
         user.setMustChangePassword(0);
         userAccountMapper.updateById(user);
-        return Result.success("密码修改成功");
+        userAccountService.forceLogoutById(user.getId());
+        return Result.success("密码修改成功，请重新登录");
     }
 
     private String getCurrentUsername() {

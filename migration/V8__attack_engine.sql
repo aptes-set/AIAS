@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS `target_profile` (
   UNIQUE KEY `uk_target_task` (`task_id`),
   KEY `idx_target_hash` (`target_hash`),
   KEY `idx_target_user` (`user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='6.0 ç›®æ ‡ç”»åƒï¼›JSON å¤§å­—æ®µæ•´è¡Œè¦†ç›–å¿…é¡»èµ° version ä¹è§‚é”';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 ç›®æ ‡ç”»åƒï¼›JSON å¤§å­—æ®µæ•´è¡Œè¦†ç›–å¿…é¡»èµ° version ä¹è§‚é”';
 
 -- attack_state
 CREATE TABLE IF NOT EXISTS `attack_state` (
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS `attack_state` (
   CONSTRAINT `ck_state_fact` CHECK (((`node_type` <> _latin1'fact') or (`fact_type` is not null))),
   CONSTRAINT `ck_state_node_type` CHECK ((`node_type` in (_latin1'fact',_latin1'intent'))),
   CONSTRAINT `ck_state_status` CHECK ((`status` in (_latin1'pending',_latin1'verifying',_latin1'confirmed',_latin1'rejected',_latin1'needs_human')))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='6.0 Fact-Intent DAG èŠ‚ç‚¹ï¼›äº‹å®žä¸Žæ„å›¾åŒè¡¨';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 Fact-Intent DAG èŠ‚ç‚¹ï¼›äº‹å®žä¸Žæ„å›¾åŒè¡¨';
 
 -- finding
 CREATE TABLE IF NOT EXISTS `finding` (
@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS `finding` (
   CONSTRAINT `ck_finding_severity` CHECK ((`severity` in (_latin1'critical',_latin1'high',_latin1'medium',_latin1'low',_latin1'info'))),
   CONSTRAINT `ck_finding_status` CHECK ((`status` in (_latin1'candidate',_latin1'confirmed',_latin1'needs_human',_latin1'false_positive'))),
   CONSTRAINT `ck_finding_verified` CHECK ((`verified_by` in (_latin1'auto',_latin1'human')))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='6.0 å‘çŽ°ï¼›candidate ç”± Review æŽ¨è¿›ï¼Œé»˜è®¤ä¸å‡ºçŽ°åœ¨å‰ç«¯åˆ—è¡¨';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 å‘çŽ°ï¼›candidate ç”± Review æŽ¨è¿›ï¼Œé»˜è®¤ä¸å‡ºçŽ°åœ¨å‰ç«¯åˆ—è¡¨';
 
 -- attack_experience
 CREATE TABLE IF NOT EXISTS `attack_experience` (
@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS `attack_experience` (
   KEY `idx_exp_pattern` (`attack_pattern_id`),
   KEY `idx_exp_result` (`result`),
   CONSTRAINT `ck_exp_result` CHECK ((`result` in (_latin1'success',_latin1'failed',_latin1'partial')))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='6.0 æ”»å‡»ç»éªŒï¼›æ£€ç´¢ä¼˜å…ˆ tech_fingerprintï¼Œtarget_hash ä»…åŠ æƒ';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 æ”»å‡»ç»éªŒï¼›æ£€ç´¢ä¼˜å…ˆ tech_fingerprintï¼Œtarget_hash ä»…åŠ æƒ';
 
 -- http_exchange_archive
 CREATE TABLE IF NOT EXISTS `http_exchange_archive` (
@@ -141,7 +141,7 @@ CREATE TABLE IF NOT EXISTS `http_exchange_archive` (
   KEY `idx_arch_orig` (`orig_id`),
   KEY `idx_arch_task` (`task_id`),
   KEY `idx_arch_time` (`archived_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='6.0 è¯æ®å½’æ¡£ï¼šæ•´è¡Œå¿«ç…§ + zlibï¼Œä¸Žæºè¡¨ç»“æž„è§£è€¦';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 è¯æ®å½’æ¡£ï¼šæ•´è¡Œå¿«ç…§ + zlibï¼Œä¸Žæºè¡¨ç»“æž„è§£è€¦';
 
 -- ---------- 2. scan_task 新列 ----------
 DROP PROCEDURE IF EXISTS __v8_add_task_cols;

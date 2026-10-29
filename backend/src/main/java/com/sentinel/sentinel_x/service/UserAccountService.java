@@ -16,4 +16,7 @@ public interface UserAccountService {
     void updateUserStatus(UserStatusDTO dto);
     void resetUserPassword(UserResetPasswordDTO dto);
     void deleteUser(Long userId);
+
+    /** 强制下线（改密/禁用后撤销 token） */
+    void forceLogoutById(Long userId);
 }

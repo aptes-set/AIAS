@@ -74,6 +74,7 @@ public class UserAccountServiceImpl implements UserAccountService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public String register(UserAccount userAccount, String captchaId, String captchaCode) {
         captchaService.verifyCaptcha(captchaId, captchaCode);
 
@@ -389,6 +390,12 @@ public class UserAccountServiceImpl implements UserAccountService {
     /**
      * 强制用户下线（所有设备、所有token）
      */
+    @Override
+    public void forceLogoutById(Long userId) {
+        UserAccount u = userAccountMapper.selectById(userId);
+        if (u != null) forceLogout(u);
+    }
+
     private void forceLogout(UserAccount user) {
         String username = user.getUsername();
 
@@ -409,6 +416,6 @@ public class UserAccountServiceImpl implements UserAccountService {
         // 4. 存储撤销版本号，使所有旧的access token失效
         String revokeKey = REVOKE_KEY_PREFIX + user.getId();
         String revokeVersion = String.valueOf(System.currentTimeMillis());
-        redisUtils.set(revokeKey, revokeVersion, 1800L); // 30分钟
+        redisUtils.set(revokeKey, revokeVersion, 86400L); // 与 access token 24h 对齐，避免旧 token 复活
     }
 }

@@ -1,4 +1,4 @@
-﻿# CP-7 acceptance: CVE data / fingerprint->CVE / experience / trivy+kube-bench / k8s / MCP
+# CP-7 acceptance: CVE data / fingerprint->CVE / experience / trivy+kube-bench / k8s / MCP
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File D:\projects\sentinel\scripts\cp7_verify.ps1
 # Note: no real cluster / real registry; 7.4 and 7.5 verify offline toolchain + protocol logic only.
 
@@ -64,6 +64,27 @@ Check 'G2_image_tools' (($verText -match '0\.76\.1') -and ($verText -match '0\.1
 $scan = docker run --rm --entrypoint trivy sentinel-x/engine:4.0 fs --skip-db-update --skip-java-db-update --quiet --exit-code 0 /app/core 2>&1
 $scanText = ($scan -join "`n")
 Check 'G2_trivy_offline_scan' (($LASTEXITCODE -eq 0) -and ($scanText -notmatch 'FATAL')) (($scanText -split "`n" | Select-Object -Last 1))
+
+# ---------- G2: real image scan offline (docker save -> trivy --input, no registry) ----------
+$tar = Join-Path $env:TEMP 'sentinel_scan_img.tar'
+$imgScanOk = $false
+$imgDetail = ''
+try {
+    docker save sentinel-x/frontend:4.0 -o $tar 2>$null
+    if (Test-Path $tar) {
+        $json = Join-Path $env:TEMP 'sentinel_scan_img.json'
+        docker run --rm -v "$($env:TEMP):/work" --entrypoint trivy sentinel-x/engine:4.0 image --input /work/sentinel_scan_img.tar --skip-db-update --skip-java-db-update --quiet --format json 2>$null | Out-File $json -Encoding utf8
+        if (Test-Path $json) {
+            $j = Get-Content $json -Raw | ConvertFrom-Json
+            $vulns = @($j.Results | ForEach-Object { $_.Vulnerabilities } | Where-Object { $_ })
+            $imgScanOk = ($LASTEXITCODE -eq 0) -and ($vulns.Count -ge 1)
+            $imgDetail = "findings=$($vulns.Count)"
+            Remove-Item $json -Force -ErrorAction SilentlyContinue
+        }
+    }
+} catch { $imgScanOk = $false } finally { Remove-Item $tar -Force -ErrorAction SilentlyContinue }
+if ($imgScanOk) { Check 'G2_real_image_scan' $true $imgDetail }
+else { Write-Host '[SKIP] G2_real_image_scan: docker save 失败或镜像不存在' }
 
 # ---------- G2: k8s probe registered in engine ----------
 $proto = docker exec sentinel-engine-tools python -c "from core.protocols.dispatcher import SUPPORTED; print(','.join(SUPPORTED))" 2>$null

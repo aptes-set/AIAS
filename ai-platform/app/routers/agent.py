@@ -532,6 +532,9 @@ class BranchPlanRequest(BaseModel):
                                description="外部 JWKS URL，用于 jku 注入验证")
     oauthLogin: dict | None = Field(default=None, description="OAuth 前置登录 {url, fields}")
     oauthConsent: dict | None = Field(default=None, description="OAuth 同意页 {url, fields}")
+    fingerprints: list[dict] | None = Field(
+        default=None, max_length=20,
+        description="CP-7 指纹 [{vendor,product,version}]，命中则附加 CVE 上下文")
 
 
 class AttackChainRequest(BaseModel):
@@ -580,11 +583,14 @@ async def plan_pentest_branches(user_id: int, req: BranchPlanRequest):
             jku_url=req.jkuUrl,
             oauth_login=req.oauthLogin,
             oauth_consent=req.oauthConsent,
+            fingerprints=req.fingerprints,
         )
     except Exception as e:  # noqa: BLE001
         logger.exception("分支规划失败")
         return {"code": 500, "message": f"{type(e).__name__}: {e}", "data": None}
     summary = branch_planner.plan_summary(planned)
+    if planned.get("cve"):
+        summary["cve"] = planned["cve"]
     return {"code": 200, "message": "ok", "data": summary}
 
 

@@ -9,6 +9,7 @@ import com.sentinel.sentinel_x.mapper.UserAiConfigMapper;
 import com.sentinel.sentinel_x.util.ApiKeyEncryptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -117,6 +118,7 @@ public class UserAiConfigServiceImpl implements UserAiConfigService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void setDefault(Long id, Long userId) {
         UserAiConfig cfg = mapper.selectById(id);
         if (cfg == null || !cfg.getUserId().equals(userId)) {

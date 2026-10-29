@@ -8,13 +8,13 @@
 | 子项 | 能力 | 实现位置 | 测试 | 状态 |
 |---|---|---|---|---|
 | 7.1 CVE 数据源 | NVD 2.0 feed 解析 + SQLite 离线缓存 + KEV/EPSS 回填 | `ai-platform/app/cve/{feed,store}.py`、`scripts/build_cve_cache.py` | `test_cve_store.py`(13) | ✅ 离线可用 |
-| 7.2 指纹→CVE | CPE 2.3 解析、版本区间匹配、置信度、误报抑制、排序 | `app/cve/{cpe,matcher}.py` | `test_cve_cpe.py`(20)、`test_cve_matcher.py`(15) | ✅ 离线可用 |
+| 7.2 指纹→CVE | CPE 2.3 解析、版本区间匹配、置信度、误报抑制、排序；**已接 Planner**（fingerprints → `cve` 块 + 分支 `cve_hints`） | `app/cve/{cpe,matcher}.py`、`app/agents/cve_enrich.py` | `test_cve_cpe.py`(20)、`test_cve_matcher.py`(15)、`test_cve_planner.py`(9) | ✅ 离线可用 |
 | 7.3 经验库增强 | CWE→pattern、召回关键词、KEV/EPSS 排序权重 | `app/cve/experience.py` | `test_cve_experience.py`(10) | ✅ 离线可用 |
 | 7.4 kube-bench/trivy | 二进制 + 离线 DB 进镜像；结果归一化；tool_server 路由 | `engine/core/vuln_engine/{trivy_scanner,kube_bench}.py`、`Dockerfile.cp7` | `test_trivy_scanner.py`(9)、`test_kube_bench.py`(7)、`test_cp7_tooling.py`(8) | ✅ 容器内实跑 |
 | 7.5 K8s 攻击面 | API Server / kubelet / etcd 只读探测 | `engine/core/protocols/k8s.py` | `test_k8s_probe.py`(10) | ⚠️ 逻辑已验证，真实集群「待验证」 |
 | 7.6 MCP 接入 | stdio JSON-RPC 客户端 + 工具策略 | `app/mcp/{client,policy}.py` | `test_mcp_client.py`(14) | ✅ 离线可用（假 server） |
 
-测试合计：ai-platform **81**（67 CVE + 14 MCP）；engine **34**。
+测试合计：ai-platform **90**（67 CVE + 14 MCP + 9 Planner 衔接）；engine **34**。
 
 ## 7.1 数据源与缓存
 
@@ -47,6 +47,7 @@
 - 镜像 `sentinel-x/engine:4.0` 现内置：`trivy 0.76.1`、`kube-bench 0.16.0`、`kubectl v1.37.2`、
   `/app/.trivy-cache`（trivy.db 1.5GB + java-db 1.5GB），`ENV TRIVY_CACHE_DIR=/app/.trivy-cache`。
 - 实测：`trivy fs --skip-db-update --skip-java-db-update /app/core` exit 0；`kube-bench version` 0.16.0。
+- 真实镜像扫描（无 registry）：`docker save sentinel-x/frontend:4.0` → `trivy image --input ...`，实测 77 个漏洞（3 CRITICAL / 15 HIGH），已纳入 `cp7_verify` 的 `G2_real_image_scan`。
 - tool_server 新增 `POST /internal/tool/trivy`（image/fs/config）与 `POST /internal/tool/kube-bench`；
   两者都 fail-closed（无 `X-Internal-Token` → 401），工具缺失返回结构化错误而非异常。
 - 归一化：vuln → `{id,severity,title,target,package,installed,fixed,url}`；misconfig 单独 type；
