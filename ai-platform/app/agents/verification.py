@@ -18,6 +18,7 @@ import time
 from typing import Any, Callable, Optional
 
 from app.agents import planning as branch_planner
+from app.agents.steps import resolve_args
 from app.agents.verdicts import judge_steps
 from app.agents.branch_integrator import BranchIntegrator, IntegratorConfig
 from app.agents.branches import Branch, attach_branches, summarize
@@ -156,6 +157,8 @@ class VerificationOrchestrator:
                 mode=intent.get("uploadMode") or "stored",
                 deser_format=intent.get("deserFormat"),
                 method=intent.get("method") or "GET",
+                entity=intent.get("entity") or intent.get("businessEntity"),
+                business_model=intent.get("businessModel"),
             )
         except Exception:  # noqa: BLE001
             logger.exception("确定性分支规划失败，回落到 LLM")
@@ -174,9 +177,13 @@ class VerificationOrchestrator:
                     results.append({"error": "step 不是 dict"})
                     continue
                 try:
+                    args = step.get("args") or {}
+                    # CP-6：多步业务遍历需要引用上一步返回的 id（{{s1.json.id}}）
+                    if results:
+                        args = resolve_args(args, results)
                     results.append(await self.execute_tool_fn(
                         step.get("tool") or "http_request",
-                        step.get("args") or {},
+                        args,
                         user_id=self.user_id,
                         task_id=str(self.task_id),
                     ))

@@ -7,14 +7,19 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from app.agents.authz import planner as authz_planner
+from app.agents.business import planner as business_planner
 from app.agents.web import planner as web_planner
 
 WEB_FAMILIES = web_planner.FAMILIES
 AUTHZ_FAMILIES = authz_planner.FAMILIES
+BUSINESS_FAMILIES = ("business",)
 
 
 def family_for(signal: str) -> Optional[str]:
-    return authz_planner.family_for(signal) or web_planner.family_for(signal)
+    # 认证/授权与 Web 漏洞优先；业务关键词（订单/支付…）最宽，放最后避免抢占 IDOR/JWT
+    return (authz_planner.family_for(signal)
+            or web_planner.family_for(signal)
+            or business_planner.family_for(signal))
 
 
 def plan(
@@ -38,8 +43,14 @@ def plan(
     mode: str = "stored",
     deser_format: Optional[str] = None,
     method: str = "GET",
+    entity: Optional[str] = None,
+    business_model: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     fam = family or family_for(signal)
+    if fam == "business":
+        return business_planner.plan(
+            signal, entity=entity, model=business_model, max_branches=max_branches,
+        )
     if fam in AUTHZ_FAMILIES:
         return authz_planner.plan(
             signal, family=fam, max_branches=max_branches, url=url,
@@ -60,7 +71,9 @@ def plan(
 
 def plan_summary(planned: dict[str, Any]) -> dict[str, Any]:
     family = planned.get("family")
-    if family in WEB_FAMILIES:
+    if family == "business":
+        summary = business_planner.plan_summary(planned)
+    elif family in WEB_FAMILIES:
         summary = web_planner.plan_summary(planned)
     else:
         summary = authz_planner.plan_summary(planned)
@@ -73,4 +86,4 @@ def is_web_family(family: Optional[str]) -> bool:
 
 
 __all__ = ["family_for", "plan", "plan_summary", "is_web_family",
-           "WEB_FAMILIES", "AUTHZ_FAMILIES"]
+           "WEB_FAMILIES", "AUTHZ_FAMILIES", "BUSINESS_FAMILIES"]

@@ -30,6 +30,7 @@ from app.agents import runner as pentest_runner
 from app.agents import planning as branch_planner
 from app.agents.attack_chain import build_chain
 from app.agents.authz import jwt_toolkit
+from app.agents.business import planner as business_planner
 from app.agents.dag_view import build_graph, empty_graph
 from app.agents.persister import DagPersister
 from app.agents.reflection import deterministic_reflection
@@ -521,6 +522,9 @@ class BranchPlanRequest(BaseModel):
     uploadMode: str = Field(default="stored", pattern="^(stored|exec)$")
     deserFormat: str | None = Field(default=None, max_length=20)
     method: str = Field(default="GET", pattern="^(GET|POST)$")
+    # CP-6 业务状态空间
+    entity: str | None = Field(default=None, max_length=40)
+    model: dict | None = Field(default=None, description="自定义业务模型（states/transitions/rules）")
 
 
 class AttackChainRequest(BaseModel):
@@ -563,6 +567,8 @@ async def plan_pentest_branches(user_id: int, req: BranchPlanRequest):
             mode=req.uploadMode,
             deser_format=req.deserFormat,
             method=req.method,
+            entity=req.entity,
+            business_model=req.model,
         )
     except Exception as e:  # noqa: BLE001
         logger.exception("分支规划失败")
@@ -580,6 +586,23 @@ async def build_pentest_attack_chain(user_id: int, req: AttackChainRequest):
         logger.exception("攻击链构建失败")
         return {"code": 500, "message": f"{type(e).__name__}: {e}", "data": None}
     return {"code": 200, "message": "ok", "data": chain.to_dict()}
+
+
+class BusinessAnalyzeRequest(BaseModel):
+    signal: str = Field(..., min_length=1, max_length=12000)
+    entity: str | None = Field(default=None, max_length=40)
+    model: dict | None = Field(default=None, description="自定义业务模型")
+
+
+@router.post("/api/v1/agent/users/{user_id}/pentest/business/analyze")
+async def analyze_business_model(user_id: int, req: BusinessAnalyzeRequest):
+    """CP-6：业务模型分析（状态空间 / TDG / 规则违反假设，纯本地）。"""
+    try:
+        data = business_planner.analyze(req.signal, entity=req.entity, model=req.model)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("业务模型分析失败")
+        return {"code": 500, "message": f"{type(e).__name__}: {e}", "data": None}
+    return {"code": 200, "message": "ok", "data": data}
 
 
 @router.post("/api/v1/agent/users/{user_id}/pentest/jwt/analyze")
