@@ -398,7 +398,7 @@ class PentestStartRequest(BaseModel):
     assetType: str = Field(default="sandbox", pattern="^(sandbox|real)$")
     authorizationRef: str | None = Field(default=None, max_length=255)
     maxBranches: int = Field(default=3, ge=1, le=6, description="每个 intent 最多验证分支数")
-    reflection: bool = Field(default=True, description="失败后是否跑 ReflectionAgent 复盘")
+    reflection: bool = Field(default=False, description="失败后是否跑 ReflectionAgent 复盘（默认关，省 LLM 调用）")
 
 
 @router.post("/api/v1/agent/users/{user_id}/pentest/start")
@@ -522,9 +522,16 @@ class BranchPlanRequest(BaseModel):
     uploadMode: str = Field(default="stored", pattern="^(stored|exec)$")
     deserFormat: str | None = Field(default=None, max_length=20)
     method: str = Field(default="GET", pattern="^(GET|POST)$")
+    inject: str | None = Field(default=None, pattern="^(query|form|header|cookie|path)$")
     # CP-6 业务状态空间
     entity: str | None = Field(default=None, max_length=40)
     model: dict | None = Field(default=None, description="自定义业务模型（states/transitions/rules）")
+    publicKey: str | None = Field(default=None, max_length=8000,
+                                  description="JWT 公钥（PEM），用于 RS→HS 混淆验证")
+    jkuUrl: str | None = Field(default=None, max_length=2048,
+                               description="外部 JWKS URL，用于 jku 注入验证")
+    oauthLogin: dict | None = Field(default=None, description="OAuth 前置登录 {url, fields}")
+    oauthConsent: dict | None = Field(default=None, description="OAuth 同意页 {url, fields}")
 
 
 class AttackChainRequest(BaseModel):
@@ -569,6 +576,10 @@ async def plan_pentest_branches(user_id: int, req: BranchPlanRequest):
             method=req.method,
             entity=req.entity,
             business_model=req.model,
+            public_key=req.publicKey,
+            jku_url=req.jkuUrl,
+            oauth_login=req.oauthLogin,
+            oauth_consent=req.oauthConsent,
         )
     except Exception as e:  # noqa: BLE001
         logger.exception("分支规划失败")

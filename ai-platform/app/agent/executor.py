@@ -208,12 +208,23 @@ async def _dispatch_http_request(args: dict, user_id: int, task_id: str) -> dict
         cookies = {**sess.cookies, **cookies}
         headers = {**sess.headers, **headers}
 
+    body = args.get("body")
+    if args.get("bodyBase64"):
+        import base64 as _b64
+
+        try:
+            body = _b64.b64decode(str(args["bodyBase64"]))
+        except Exception as e:  # noqa: BLE001
+            return {"error": f"bodyBase64 解码失败: {type(e).__name__}: {e}"}
+        # 由 httpx 重新计算长度，避免手写 Content-Length 与二进制体不一致
+        headers.pop("Content-Length", headers.pop("content-length", None))
+
     spec = RequestSpec(
         method=(args.get("method") or "GET").upper(),
         url=args.get("url") or "",
         headers=headers,
         cookies=cookies,
-        body=args.get("body"),
+        body=body,
         body_encoding=args.get("bodyEncoding") or "raw",
         http_version=args.get("httpVersion") or "1.1",
         follow_redirects=args.get("followRedirects", True),

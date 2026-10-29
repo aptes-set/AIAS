@@ -18,7 +18,7 @@ BLOCKED_MARKERS = ("blocked", "forbidden", "denied", "waf", "拦截")
 
 BUSINESS_KINDS = (
     "state_skip", "duplicate", "invariant", "amount_mismatch", "quantity",
-    "role_bound", "negative_amount",
+    "role_bound", "negative_amount", "concurrent",
 )
 
 
@@ -223,6 +223,40 @@ def judge_role_bound(results: list[dict], spec: dict | None = None) -> tuple[str
     return "fail", 0.65, f"角色未被篡改（role={role}）"
 
 
+def judge_concurrent(results: list[dict], spec: dict | None = None) -> tuple[str, float, str]:
+    """统计 N 路并发中"被接受"的次数；>=2 视为幂等/竞态保护缺失。"""
+    spec = spec or {}
+    attempts = int(spec.get("attempts") or len(results) or 0)
+    if not results:
+        return "uncertain", 0.2, "并发请求无响应"
+    accepted = 0
+    errors = 0
+    blocked = 0
+    for resp in results:
+        if not isinstance(resp, dict) or resp.get("error"):
+            errors += 1
+            continue
+        if _blocked(resp):
+            blocked += 1
+            continue
+        if _status(resp) in (200, 201, 202, 204):
+            low = _body(resp).lower()
+            if any(m in low for m in DUPLICATE_MARKERS):
+                continue
+            accepted += 1
+    if accepted >= 2:
+        return "success", 0.7, (
+            f"{accepted}/{attempts or len(results)} 路并发请求均被接受（幂等/竞态保护缺失）"
+        )
+    if accepted == 1:
+        return "fail", 0.65, "只有 1 路并发成功，服务端有幂等/锁保护"
+    if blocked and blocked == len(results):
+        return "fail", 0.75, "所有并发请求被拒（鉴权/限流生效）"
+    if errors >= len(results):
+        return "uncertain", 0.3, "并发请求全部执行失败"
+    return "uncertain", 0.4, f"{accepted} 路成功，证据不足"
+
+
 def judge_business(kind: str, results: list[dict], spec: dict | None = None
                    ) -> tuple[str, float, str]:
     spec = spec or {}
@@ -242,4 +276,6 @@ def judge_business(kind: str, results: list[dict], spec: dict | None = None
         return judge_role_bound(results, spec)
     if kind == "negative_amount":
         return judge_invariant(results, {"field": "amount"})
+    if kind == "concurrent":
+        return judge_concurrent(results, spec)
     return "uncertain", 0.2, f"未知业务判定类型 {kind!r}"

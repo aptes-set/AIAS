@@ -13,8 +13,10 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
+import uuid
 from typing import Any, Callable, Optional
 
 from app.agents import planning as branch_planner
@@ -41,6 +43,16 @@ VERDICT_TO_STATUS = {
     "rejected": "rejected",
     "needs_human": "needs_human",
 }
+
+
+def _first_evidence(results: list[Any]) -> Optional[str]:
+    for result in results:
+        if isinstance(result, dict) and not result.get("error"):
+            ref = (result.get("exchange_id") or result.get("exchangeId")
+                   or result.get("evidence_id"))
+            if ref:
+                return str(ref)
+    return None
 
 
 def judge_expectation(result: Any, expect: dict[str, Any]) -> tuple[str, float, str]:
@@ -157,8 +169,13 @@ class VerificationOrchestrator:
                 mode=intent.get("uploadMode") or "stored",
                 deser_format=intent.get("deserFormat"),
                 method=intent.get("method") or "GET",
+                inject=intent.get("inject"),
                 entity=intent.get("entity") or intent.get("businessEntity"),
                 business_model=intent.get("businessModel"),
+                public_key=intent.get("publicKey") or intent.get("jwtPublicKey"),
+                jku_url=intent.get("jkuUrl") or intent.get("jwtJkuUrl"),
+                oauth_login=intent.get("oauthLogin"),
+                oauth_consent=intent.get("oauthConsent"),
             )
         except Exception:  # noqa: BLE001
             logger.exception("确定性分支规划失败，回落到 LLM")
@@ -170,11 +187,60 @@ class VerificationOrchestrator:
 
     async def run_branch(self, branch: Branch) -> Branch:
         started = time.monotonic()
+
+        # GraphQL schema-driven 枚举：内省 + 真实字段查询是一个原子验证，需要运行时解析
+        if str((branch.judge or {}).get("kind")) == "graphql_enum":
+            from app.agents.authz.graphql_enum import judge_enum, run_enum
+
+            results, schema = await run_enum(
+                self.execute_tool_fn, branch.args or {},
+                user_id=self.user_id, task_id=str(self.task_id),
+            )
+            verdict, confidence, note = judge_enum(results, schema)
+            branch.mark(
+                verdict,
+                evidence_ref=_first_evidence(results),
+                confidence=confidence,
+                notes=note,
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
+            return branch
+
         results: list[Any] = []
         if branch.steps:
-            for step in branch.steps:
+            i = 0
+            while i < len(branch.steps):
+                step = branch.steps[i]
                 if not isinstance(step, dict):
                     results.append({"error": "step 不是 dict"})
+                    i += 1
+                    continue
+                group = step.get("group")
+                if group:
+                    # CP-6：同一 group 的步骤并发执行（竞态/幂等验证）
+                    batch = []
+                    j = i
+                    while j < len(branch.steps) and branch.steps[j].get("group") == group:
+                        batch.append(branch.steps[j])
+                        j += 1
+                    coros = []
+                    for bstep in batch:
+                        args = bstep.get("args") or {}
+                        if results:
+                            args = resolve_args(args, results)
+                        coros.append(self.execute_tool_fn(
+                            bstep.get("tool") or "http_request", args,
+                            user_id=self.user_id, task_id=str(self.task_id),
+                        ))
+                    raw = await asyncio.gather(*coros, return_exceptions=True)
+                    for item in raw:
+                        if isinstance(item, dict):
+                            results.append(item)
+                        elif isinstance(item, BaseException):
+                            results.append({"error": f"{type(item).__name__}: {item}"})
+                        else:
+                            results.append({"result": item})
+                    i = j
                     continue
                 try:
                     args = step.get("args") or {}
@@ -189,6 +255,7 @@ class VerificationOrchestrator:
                     ))
                 except Exception as e:  # noqa: BLE001
                     results.append({"error": f"{type(e).__name__}: {e}"})
+                i += 1
         else:
             try:
                 results.append(await self.execute_tool_fn(
@@ -207,16 +274,7 @@ class VerificationOrchestrator:
                 results[0], (branch.args or {}).get("expect") or {}
             )
 
-        evidence_ref = None
-        for result in results:
-            if isinstance(result, dict) and not result.get("error"):
-                evidence_ref = (
-                    result.get("exchange_id")
-                    or result.get("exchangeId")
-                    or result.get("evidence_id")
-                )
-                if evidence_ref:
-                    break
+        evidence_ref = _first_evidence(results)
         branch.mark(
             verdict,
             evidence_ref=evidence_ref,
@@ -225,6 +283,48 @@ class VerificationOrchestrator:
             duration_ms=int((time.monotonic() - started) * 1000),
         )
         return branch
+
+    # ---- 会话 ----
+
+    async def _ensure_sessions(self, intent: dict[str, Any]) -> dict[str, Any]:
+        """按 intent.accounts 创建会话（role → sessionId），供 IDOR 双账号对照使用。"""
+        sessions = dict(intent.get("sessions") or {})
+        accounts = intent.get("accounts") or []
+        if not isinstance(accounts, list):
+            return intent
+        for idx, acc in enumerate(accounts):
+            if not isinstance(acc, dict):
+                continue
+            role = str(acc.get("role") or acc.get("roleTag") or f"account{idx + 1}")
+            if sessions.get(role):
+                continue
+            sid = str(acc.get("sessionId") or f"sess-{role}-{uuid.uuid4().hex[:6]}")
+            args = {
+                "sessionId": sid,
+                "label": str(acc.get("label") or role),
+                "roleTag": role,
+                "username": acc.get("username"),
+                "password": acc.get("password"),
+                "loginUrl": acc.get("loginUrl") or acc.get("login_url"),
+                "loginPayload": acc.get("loginPayload") or acc.get("login_payload"),
+                "autoLogin": bool(acc.get("autoLogin")
+                                  or acc.get("loginUrl") or acc.get("login_url")),
+            }
+            try:
+                result = await self.execute_tool_fn(
+                    "session_create", args,
+                    user_id=self.user_id, task_id=str(self.task_id),
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("自动创建会话失败 role=%s", role)
+                continue
+            if isinstance(result, dict) and result.get("sessionId"):
+                sessions[role] = str(result["sessionId"])
+            if acc.get("victimMarker") and not intent.get("victimMarker"):
+                intent["victimMarker"] = str(acc["victimMarker"])
+        if sessions:
+            intent["sessions"] = sessions
+        return intent
 
     # ---- 主流程 ----
 
@@ -237,6 +337,9 @@ class VerificationOrchestrator:
     ) -> dict[str, Any]:
         node_id = intent.get("nodeId") or intent.get("node_id") or ""
         version = int(intent.get("version") or 0)
+
+        # CP-4 补强：有 accounts 时自动创建攻击者/受害者会话，IDOR 不再依赖调用方手工传 sessions
+        intent = await self._ensure_sessions(dict(intent))
 
         # 1.6 机制库：未显式传入规则上下文时，用 intent 内容自动匹配
         if rule_context is None:

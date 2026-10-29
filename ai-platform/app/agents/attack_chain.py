@@ -15,12 +15,17 @@ import logging
 from dataclasses import dataclass, field, asdict
 from typing import Any, Iterable, Optional
 
-from app.agents.attack_tree import TACTICS, TACTIC_NAMES, map_vuln_to_tactic
+from app.agents.attack_tree import TACTICS, TACTIC_NAMES, VULN_TO_TACTIC, map_vuln_to_tactic
 
 logger = logging.getLogger(__name__)
 
 TACTIC_RANK = {t[0]: i for i, t in enumerate(TACTICS)}
 TACTIC_ID = {t[0]: t[1] for t in TACTICS}
+
+# 战术 → 建议尝试的漏洞类型（用于把链路缺口喂回 Planner）
+TACTIC_SUGGESTIONS: dict[str, list[str]] = {}
+for _vuln, _tactic in VULN_TO_TACTIC.items():
+    TACTIC_SUGGESTIONS.setdefault(_tactic, []).append(_vuln)
 
 MAX_STEPS = 12
 
@@ -156,6 +161,34 @@ def build_chain(findings: Iterable[dict[str, Any]], *, target: str = "") -> Atta
         terminal_tactic=steps[-1].tactic if steps else None,
         summary=summary,
     )
+
+
+def next_targets(chain: Any, *, limit: int = 3) -> list[dict[str, Any]]:
+    """从攻击链缺口生成下一轮建议（战术 + 漏洞类型），供 PlannerAgent 使用。"""
+    if isinstance(chain, AttackChain):
+        missing = chain.missing
+        target = chain.target
+    elif isinstance(chain, dict):
+        missing = chain.get("missing") or []
+        target = chain.get("target") or ""
+    else:
+        missing = []
+        target = ""
+    out: list[dict[str, Any]] = []
+    for tactic in missing:
+        suggestions = TACTIC_SUGGESTIONS.get(tactic) or []
+        if not suggestions:
+            continue
+        out.append({
+            "tactic": tactic,
+            "tactic_name": TACTIC_NAMES.get(tactic, tactic),
+            "vuln_types": suggestions[:5],
+            "target": target,
+            "rationale": f"攻击链缺少 {TACTIC_NAMES.get(tactic, tactic)} 战术节点",
+        })
+        if len(out) >= limit:
+            break
+    return out
 
 
 class AttackChainAgent:

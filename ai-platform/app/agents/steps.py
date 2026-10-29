@@ -17,6 +17,7 @@ from typing import Any
 _PLACEHOLDER_RE = re.compile(
     r"\{\{\s*s(\d+)(?:\.(json|body|status|headers))?((?:\.[A-Za-z0-9_\-]+)*)\s*\}\}"
 )
+_HTML_PLACEHOLDER_RE = re.compile(r"\{\{\s*s(\d+)\.html:([A-Za-z0-9_\-\[\]]+)\s*\}\}")
 
 
 def _as_dict(value: Any) -> dict:
@@ -59,7 +60,29 @@ def resolve_value(result: Any, accessor: str, path: list[str]) -> Any:
     return _walk(payload, path)
 
 
+def _html_input_value(html: str, name: str) -> str:
+    """从 HTML input 里取 name 对应的 value（兼容 name/value 顺序）。"""
+    if not html or not name:
+        return ""
+    tag_re = re.compile(r"<input\b[^>]*>", re.I)
+    name_re = re.compile(rf"name\s*=\s*[\"']{re.escape(name)}[\"']", re.I)
+    value_re = re.compile(r"value\s*=\s*[\"']([^\"']*)[\"']", re.I)
+    for tag in tag_re.findall(html):
+        if name_re.search(tag):
+            m = value_re.search(tag)
+            return m.group(1) if m else ""
+    return ""
+
+
 def resolve_string(text: str, results: list[Any]) -> str:
+    def repl_html(match: re.Match) -> str:
+        index = int(match.group(1)) - 1
+        if index < 0 or index >= len(results):
+            return ""
+        result = results[index]
+        body = str(result.get("body") or result.get("body_preview") or "") if isinstance(result, dict) else ""
+        return _html_input_value(body, match.group(2))
+
     def repl(match: re.Match) -> str:
         index = int(match.group(1)) - 1
         accessor = match.group(2) or "json"
@@ -73,6 +96,7 @@ def resolve_string(text: str, results: list[Any]) -> str:
             return json.dumps(value, ensure_ascii=False)
         return str(value)
 
+    text = _HTML_PLACEHOLDER_RE.sub(repl_html, text)
     return _PLACEHOLDER_RE.sub(repl, text)
 
 
@@ -89,7 +113,7 @@ def resolve_args(obj: Any, results: list[Any]) -> Any:
 
 def has_placeholder(obj: Any) -> bool:
     if isinstance(obj, str):
-        return bool(_PLACEHOLDER_RE.search(obj))
+        return bool(_PLACEHOLDER_RE.search(obj) or _HTML_PLACEHOLDER_RE.search(obj))
     if isinstance(obj, dict):
         return any(has_placeholder(v) for v in obj.values())
     if isinstance(obj, list):

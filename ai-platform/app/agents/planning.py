@@ -33,6 +33,10 @@ def plan(
     evil_host: str = "evil.example",
     weak_keys: Optional[list[str]] = None,
     endpoint: Optional[str] = None,
+    public_key: Optional[str] = None,
+    jku_url: Optional[str] = None,
+    oauth_login: Optional[dict[str, Any]] = None,
+    oauth_consent: Optional[dict[str, Any]] = None,
     param: Optional[str] = None,
     os_name: str = "auto",
     php: Optional[bool] = None,
@@ -43,6 +47,7 @@ def plan(
     mode: str = "stored",
     deser_format: Optional[str] = None,
     method: str = "GET",
+    inject: Optional[str] = None,
     entity: Optional[str] = None,
     business_model: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
@@ -55,14 +60,16 @@ def plan(
         return authz_planner.plan(
             signal, family=fam, max_branches=max_branches, url=url,
             sessions=sessions, victim_marker=victim_marker, evil_host=evil_host,
-            weak_keys=weak_keys, endpoint=endpoint,
+            weak_keys=weak_keys, endpoint=endpoint, public_key=public_key,
+            jku_url=jku_url,
+            oauth_login=oauth_login, oauth_consent=oauth_consent,
         )
     if fam in WEB_FAMILIES:
         return web_planner.plan(
             signal, family=fam, max_branches=max_branches, url=url, param=param,
             os_name=os_name, php=php, upload_url=upload_url, field_name=field_name,
             marker=marker, landing_template=landing_template, mode=mode,
-            deser_format=deser_format, method=method,
+            deser_format=deser_format, method=method, inject=inject,
         )
     return {"ok": False, "family": None,
             "reason": "信号未命中 认证授权/文件上传/LFI/反序列化 任一机制",

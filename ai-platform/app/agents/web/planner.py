@@ -79,6 +79,7 @@ def plan(
     mode: str = "stored",
     deser_format: Optional[str] = None,
     method: str = "GET",
+    inject: Optional[str] = None,
 ) -> dict[str, Any]:
     fam = family or family_for(signal)
     if fam not in FAMILIES:
@@ -93,7 +94,8 @@ def plan(
         )
     if fam == "lfi":
         return lfi_mod.plan(signal, url=url, param=param, os_name=os_name,
-                            php=php, max_branches=max_branches)
+                            php=php, max_branches=max_branches,
+                            inject=inject, method=method)
     return deser.plan(signal, url=url, param=param, fmt=deser_format,
                       method=method, max_branches=max_branches)
 

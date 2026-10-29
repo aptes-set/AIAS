@@ -8,7 +8,7 @@ import time
 import uuid
 
 from app.agents.base import BaseAgent  # noqa: F401（保留类型引用）
-from app.agents.attack_chain import AttackChainAgent
+from app.agents.attack_chain import AttackChainAgent, build_chain, next_targets
 from app.agents.attack_tree import build_attack_tree, map_vuln_to_tactic, mark_achieved
 from app.agents.exploit import ExploitAgent
 from app.agents.event_bus import EventBus
@@ -116,6 +116,7 @@ class Orchestrator:
         stats = {"facts": 0, "intents": 0, "exploits": 0, "findings": 0,
                  "reviewed": 0, "stop_reason": None, "attack_chain": None}
         confirmed: list[dict] = []
+        gaps_fed = False
         start_ts = self._clock()
         last_calls = 0
         stop_reason: str | None = None
@@ -137,7 +138,7 @@ class Orchestrator:
                 stats["intents"] += len(intents)
                 last_calls = await self._flush_tokens(last_calls, total_calls())
 
-            for _ in range(max_exploits):
+            for iteration in range(max_exploits):
                 reason = await self._check_stop(start_ts, total_calls())
                 if reason:
                     stop_reason = reason
@@ -183,9 +184,28 @@ class Orchestrator:
                                 stats["reviewed"] += 1
                         except Exception:
                             logger.exception("ReviewAgent 失败")
+
+                        # CP-6 补强：把攻击链缺口喂回 Planner，驱动下一轮 intent
+                        if not gaps_fed and iteration < max_exploits - 1:
+                            try:
+                                gap_chain = build_chain(confirmed, target=url)
+                                gaps = next_targets(gap_chain, limit=3)
+                                if gaps:
+                                    gaps_fed = True
+                                    await planner.run(gaps=gaps)
+                                    if self._event_bus is not None:
+                                        self._event_bus.emit({
+                                            "type": "attack_gaps",
+                                            "gaps": gaps,
+                                        })
+                            except Exception:
+                                logger.exception("攻击链缺口回喂 Planner 失败")
                 last_calls = await self._flush_tokens(last_calls, total_calls())
 
             stats["attack_chain"] = await self._run_attack_chain(dag, confirmed, url)
+            stats["next_targets"] = next_targets(
+                stats["attack_chain"] or {"missing": [], "target": url}, limit=3
+            )
 
             if stop_reason is None:
                 stop_reason = await self._check_stop(start_ts, total_calls())

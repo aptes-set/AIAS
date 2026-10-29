@@ -84,6 +84,7 @@ def _branch(hypothesis: str, *, args: dict, judge: dict,
 # ---------------------------------------------------------------------------
 
 def plan_jwt(signal: str, *, url: Optional[str] = None, weak_keys: Optional[list[str]] = None,
+             public_key: Optional[str] = None, jku_url: Optional[str] = None,
              max_branches: int = 3) -> dict[str, Any]:
     target = url or first_url(signal)
     tokens = jwt_toolkit.find_jwts(signal)
@@ -91,7 +92,8 @@ def plan_jwt(signal: str, *, url: Optional[str] = None, weak_keys: Optional[list
         return {"ok": False, "family": "jwt",
                 "reason": "信号中未找到 JWT 样本（需要 Authorization: Bearer eyJ... 或响应体里的 token）"}
     token = tokens[0]
-    info = jwt_toolkit.analyze(token, weak_keys=weak_keys)
+    info = jwt_toolkit.analyze(token, weak_keys=weak_keys, public_key=public_key,
+                               jku_url=jku_url)
     if not info.get("valid"):
         return {"ok": False, "family": "jwt", "reason": f"JWT 解析失败: {info.get('error')}"}
     if not target:
@@ -118,6 +120,30 @@ def plan_jwt(signal: str, *, url: Optional[str] = None, weak_keys: Optional[list
             "hs256_privileged",
             "弱密钥重签 + 声明提权（role=admin）被服务端接受",
             "验证越权声明是否被信任",
+        ))
+    if "rs_hs" in forged:
+        specs.append((
+            "rs_hs",
+            "RS256→HS256 公钥混淆被服务端接受（算法未固定）",
+            "用目标公钥内容作为 HMAC 密钥重签",
+        ))
+    if "kid_traversal" in forged:
+        specs.append((
+            "kid_traversal",
+            "kid 路径穿越参与密钥解析（可指向可控/空文件）",
+            "kid=../../dev/null，验证服务端是否按 kid 读取密钥文件",
+        ))
+    if "jku_inject" in forged and len(specs) < max_branches:
+        specs.append((
+            "jku_inject",
+            "服务端信任 token 自带 jku（可指向外部 JWKS）",
+            f"jku={jku_url}，验证是否会拉取外部密钥",
+        ))
+    if "kid_empty" in forged and len(specs) < max_branches:
+        specs.append((
+            "kid_empty",
+            "空 kid 被接受（密钥选择逻辑可绕过）",
+            "kid=\"\"，验证服务端空 kid 回退行为",
         ))
     if not specs:
         specs.append((
@@ -168,8 +194,13 @@ def plan_idor(signal: str, *, url: Optional[str] = None,
     variants = idor_mod.candidate_variants(ref.value) or [ref.value]
     victim_url = idor_mod.replace_object_ref(target, ref.value, variants[0])
     own_url = idor_mod.replace_object_ref(target, ref.value, ref.value)
-    attacker = (sessions or {}).get("attacker") or None
-    own = (sessions or {}).get("own") or attacker
+    attacker = ((sessions or {}).get("attacker")
+                or (sessions or {}).get("low")
+                or (sessions or {}).get("user_a"))
+    own = ((sessions or {}).get("own")
+           or (sessions or {}).get("attacker")
+           or (sessions or {}).get("low")
+           or (sessions or {}).get("user_a"))
 
     steps = idor_mod.build_steps(
         victim_url=victim_url,
@@ -224,16 +255,21 @@ def _admin_url(signal: str, fallback: str) -> Optional[str]:
 
 def plan_oauth(signal: str, *, authorize_url: Optional[str] = None,
                evil_host: str = oauth_mod.EVIL_HOST_DEFAULT,
-               session: Optional[str] = None, max_branches: int = 3) -> dict[str, Any]:
+               session: Optional[str] = None, max_branches: int = 3,
+               login: Optional[dict[str, Any]] = None,
+               consent: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     planned = oauth_mod.plan(signal, authorize_url=authorize_url,
                              evil_host=evil_host,
-                             attacker_session=session or "attacker")
+                             attacker_session=session or "attacker",
+                             login=login, consent=consent)
     if not planned.get("ok"):
         return {"ok": False, "family": "oauth", "reason": planned.get("reason")}
+    setup = planned.get("setup_steps") or []
     branches = [
         _branch(
             b["hypothesis"],
             args=b["args"],
+            steps=[*setup, {"tool": "http_request", "args": b["args"]}],
             judge=b["judge"],
             pattern_id="oauth-redirect",
             notes=b["id"],
@@ -258,6 +294,21 @@ def plan_graphql(signal: str, *, endpoint: Optional[str] = None,
         )
         for b in planned["branches"]
     ]
+    # 内省成功后枚举真实字段：运行时由 VerificationOrchestrator 特判执行
+    branches.insert(1, _branch(
+        "内省开放后，真实 Query 字段可被批量枚举",
+        args={
+            "method": "POST",
+            "url": planned["endpoint"],
+            "headers": {"Content-Type": "application/json", "Accept": "application/json"},
+            "sessionId": session or "attacker",
+            "label": "graphql:enum",
+        },
+        steps=[],
+        judge={"kind": "graphql_enum"},
+        pattern_id="graphql-introspection",
+        notes="schema-driven：内省 → 无参字段枚举",
+    ))
     return {**planned, "family": "graphql", "branches": branches[:max_branches]}
 
 
@@ -269,7 +320,11 @@ def plan(signal: str, *, family: Optional[str] = None, max_branches: int = 3,
          url: Optional[str] = None, sessions: Optional[dict[str, str]] = None,
          victim_marker: Optional[str] = None, evil_host: str = oauth_mod.EVIL_HOST_DEFAULT,
          weak_keys: Optional[list[str]] = None,
-         endpoint: Optional[str] = None) -> dict[str, Any]:
+         endpoint: Optional[str] = None,
+         public_key: Optional[str] = None,
+         jku_url: Optional[str] = None,
+         oauth_login: Optional[dict[str, Any]] = None,
+         oauth_consent: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """按 family 规划；family 为空时自动识别。返回 {"ok","family","branches",...}。"""
     fam = family or family_for(signal)
     if fam not in FAMILIES:
@@ -277,7 +332,9 @@ def plan(signal: str, *, family: Optional[str] = None, max_branches: int = 3,
                 "reason": "信号未命中 IDOR/JWT/OAuth/GraphQL 任一机制", "branches": []}
 
     if fam == "jwt":
-        return plan_jwt(signal, url=url, weak_keys=weak_keys, max_branches=max_branches)
+        return plan_jwt(signal, url=url, weak_keys=weak_keys,
+                        public_key=public_key, jku_url=jku_url,
+                        max_branches=max_branches)
     if fam == "idor":
         return plan_idor(signal, url=url, sessions=sessions,
                          victim_marker=victim_marker, max_branches=max_branches)
@@ -285,7 +342,8 @@ def plan(signal: str, *, family: Optional[str] = None, max_branches: int = 3,
         return plan_oauth(signal, authorize_url=url,
                           evil_host=evil_host,
                           session=(sessions or {}).get("attacker"),
-                          max_branches=max_branches)
+                          max_branches=max_branches,
+                          login=oauth_login, consent=oauth_consent)
     return plan_graphql(signal, endpoint=endpoint or url,
                         session=(sessions or {}).get("attacker"),
                         max_branches=max_branches)

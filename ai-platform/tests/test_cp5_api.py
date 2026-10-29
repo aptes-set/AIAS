@@ -54,13 +54,13 @@ def test_plan_deser_endpoint(client):
     assert data["details"]["format"] == "java"
 
 
-def test_plan_deser_refuses_dotnet(client):
+def test_plan_deser_dotnet_uses_safe_probe(client):
     r = client.post("/api/v1/agent/users/1/pentest/plan", json={
-        "signal": "AAEAAAD///// BinaryFormatter",
+        "signal": "http://t.example/api?viewstate=AAEAAAD/////AQAAAAAAAAAM BinaryFormatter",
     })
     data = r.json()["data"]
-    assert data["ok"] is False
-    assert "BinaryFormatter" in data["reason"]
+    assert data["ok"] is True
+    assert data["details"]["format"] == "dotnet"
 
 
 def test_attack_chain_endpoint(client):

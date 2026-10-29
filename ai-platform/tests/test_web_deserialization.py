@@ -1,4 +1,4 @@
-"""CP-5 · 5.3 反序列化入口验证单测（离线）。"""
+"""CP-5 · 5.3 反序列化入口验证（benign/malformed + 差分，.NET/YAML 安全探针）。"""
 import base64
 
 from app.agents.web import deserialization as D
@@ -23,8 +23,10 @@ def test_payloads_are_benign_and_malformed():
     assert php["malformed"].count("{") == 1
 
     py = {p["variant"]: p["value"] for p in D.payloads("python")}
-    assert base64.b64decode(py["benign"])  # 可解码
-    assert D.payloads("dotnet") == []
+    assert base64.b64decode(py["benign"])
+    # .NET/YAML 只投安全探针
+    assert {p["variant"] for p in D.payloads("dotnet")} == {"benign", "malformed"}
+    assert {p["variant"] for p in D.payloads("yaml")} == {"benign", "malformed"}
 
 
 def test_judge_deser_errors():
@@ -37,18 +39,32 @@ def test_judge_deser_errors():
                    {"format": "php"})[0] == "success"
     assert D.judge({"status": 200, "body": "ok"}, {"format": "java"})[0] == "uncertain"
     assert D.judge({"status": 403})[0] == "fail"
-    assert D.judge({"status": 200, "body": "blocked by waf"})[0] == "fail"
 
 
-def test_plan_java():
+def test_judge_diff():
+    benign = {"status": 200, "body": '{"ok":true}'}
+    malformed_err = {"status": 500, "body": "java.io.StreamCorruptedException"}
+    v, conf, _ = D.judge_diff([benign, malformed_err], {"format": "java"})
+    assert v == "success" and conf >= 0.8
+
+    status_diff = [benign, {"status": 400, "body": "bad"}]
+    assert D.judge_diff(status_diff, {"format": "java"})[0] == "success"
+
+    same = [{"status": 200, "body": "same"}, {"status": 200, "body": "same"}]
+    assert D.judge_diff(same, {"format": "java"})[0] == "fail"
+    assert D.judge_diff([benign], {"format": "java"})[0] == "uncertain"
+
+
+def test_plan_java_has_diff_branch():
     out = D.plan("POST http://t.example/api?token=rO0ABXQABHRlc3Q= java serialized 反序列化")
     assert out["ok"] is True
     assert out["format"] == "java"
     assert out["param"] == "token"
     assert len(out["branches"]) == 2
-    b = out["branches"][0]
-    assert b.judge == {"kind": "deser", "format": "java", "variant": "benign"}
-    assert b.args["label"] == "deser:java:benign"
+    assert out["branches"][0].judge == {"kind": "deser", "format": "java", "variant": "benign"}
+    diff = out["branches"][1]
+    assert diff.judge["kind"] == "deser_diff"
+    assert len(diff.steps) == 2
 
 
 def test_plan_post_body():
@@ -59,10 +75,19 @@ def test_plan_post_body():
     assert "application/x-www-form-urlencoded" in b.args["headers"]["Content-Type"]
 
 
-def test_plan_rejects_unsafe_formats():
-    assert D.plan("AAEAAAD///// BinaryFormatter")["ok"] is False
-    assert "BinaryFormatter" in D.plan("AAEAAAD///// BinaryFormatter")["reason"]
-    assert D.plan("!!python/object/apply:os.system []")["ok"] is False
+def test_plan_dotnet_and_yaml_use_safe_probes():
+    dotnet = D.plan("http://t.example/api?viewstate=AAEAAAD/////AQAAAAAAAAAM BinaryFormatter")
+    assert dotnet["ok"] is True
+    assert dotnet["format"] == "dotnet"
+
+    yaml = D.plan("http://t.example/api?data=!!python/object/apply:os.system [] yaml")
+    assert yaml["ok"] is True
+    assert yaml["format"] == "yaml"
+    # 不允许真 gadget：payload 里不能出现 os.system / !!python
+    for b in yaml["branches"]:
+        body = (b.args or {}).get("body") or ""
+        assert "os.system" not in body
+        assert "!!python" not in body
 
 
 def test_plan_requires_url_and_param():

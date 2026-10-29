@@ -130,6 +130,11 @@ def judge_state(resp: Any, *, state_was_present: bool = True) -> tuple[str, floa
         return "uncertain", 0.2, f"请求失败: {str(resp.get('error'))[:120]}"
     if not state_was_present:
         return "uncertain", 0.3, "原始请求不含 state，无法验证 CSRF 防护"
+    low = loc.lower()
+    if st in (301, 302, 303, 307, 308) and any(
+        k in low for k in ("error=", "invalid_request", "invalid_state", "csrf")
+    ):
+        return "fail", 0.8, f"服务端拒绝缺失/非法 state: {loc[:160]}"
     if st in (301, 302, 303, 307, 308) and _carries_credential(loc):
         return "success", 0.8, f"删除 state 后仍直接下发凭据: {loc[:160]}"
     if st == 400 or any(k in _body(resp).lower() for k in ("state", "csrf", "invalid_request")):
@@ -156,6 +161,11 @@ def judge_pkce(resp: Any, *, challenge_was_present: bool = True) -> tuple[str, f
         return "uncertain", 0.2, f"请求失败: {str(resp.get('error'))[:120]}"
     if not challenge_was_present:
         return "uncertain", 0.3, "原始请求不含 code_challenge，无法验证 PKCE 是否强制"
+    low = loc.lower()
+    if st in (301, 302, 303, 307, 308) and any(
+        k in low for k in ("error=", "invalid_request", "code_challenge", "pkce")
+    ):
+        return "fail", 0.8, f"服务端拒绝缺失 PKCE: {loc[:160]}"
     if st in (301, 302, 303, 307, 308) and _carries_credential(loc):
         return "success", 0.75, "去掉 code_challenge 后仍下发授权码（PKCE 未强制）"
     if st == 400 or "code_challenge" in _body(resp).lower() or "pkce" in _body(resp).lower():
@@ -163,8 +173,43 @@ def judge_pkce(resp: Any, *, challenge_was_present: bool = True) -> tuple[str, f
     return "uncertain", 0.4, f"状态 {st}，未观察到明确 PKCE 强制行为"
 
 
+def _setup_steps(login: Optional[dict[str, Any]], consent: Optional[dict[str, Any]],
+                 session: str) -> list[dict[str, Any]]:
+    """构造登录/同意前置步骤（表单 POST，携带同一 session 的 cookie）。"""
+    steps: list[dict[str, Any]] = []
+    if login and login.get("url"):
+        steps.append({
+            "tool": "http_request",
+            "args": {
+                "method": str(login.get("method") or "POST").upper(),
+                "url": login["url"],
+                "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+                "body": urlencode(login.get("fields") or {}, doseq=True),
+                "bodyEncoding": "raw",
+                "sessionId": session,
+                "label": "oauth:login",
+            },
+        })
+    if consent and consent.get("url"):
+        steps.append({
+            "tool": "http_request",
+            "args": {
+                "method": str(consent.get("method") or "POST").upper(),
+                "url": consent["url"],
+                "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+                "body": urlencode(consent.get("fields") or {}, doseq=True),
+                "bodyEncoding": "raw",
+                "sessionId": session,
+                "label": "oauth:consent",
+            },
+        })
+    return steps
+
+
 def plan(signal: str, *, authorize_url: Optional[str] = None,
-         evil_host: str = EVIL_HOST_DEFAULT, attacker_session: str = "attacker") -> dict[str, Any]:
+         evil_host: str = EVIL_HOST_DEFAULT, attacker_session: str = "attacker",
+         login: Optional[dict[str, Any]] = None,
+         consent: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """给出四条 OAuth 验证分支骨架（按原始 URL 是否存在对应参数裁剪）。"""
     url = authorize_url or extract_authorize_url(signal)
     if not url:
@@ -232,4 +277,8 @@ def plan(signal: str, *, authorize_url: Optional[str] = None,
         })
 
     return {"ok": True, "authorize_url": url, "evil_host": evil_host,
-            "has_state": has_state, "has_pkce": has_pkce, "branches": branches}
+            "has_state": has_state, "has_pkce": has_pkce,
+            "login": bool(login and login.get("url")),
+            "consent": bool(consent and consent.get("url")),
+            "setup_steps": _setup_steps(login, consent, attacker_session),
+            "branches": branches}

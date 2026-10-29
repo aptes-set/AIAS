@@ -91,7 +91,9 @@ def judge_access(resp: Any) -> tuple[str, float, str]:
 def judge_single(kind: str, results: list[dict], spec: dict | None = None
                  ) -> tuple[str, float, str]:
     spec = spec or {}
-    first = results[0] if results else {}
+    # OAuth 有登录/同意前置步骤：判定看最后一步（authorize/callback）的响应
+    first = results[-1] if kind.startswith("oauth_") and results else (
+        results[0] if results else {})
     if kind == "jwt":
         return judge_jwt(first, spec)
     if kind == "access_granted":

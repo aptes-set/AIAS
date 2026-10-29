@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -97,9 +98,13 @@ async def start_pentest(
     authorization_ref: Optional[str] = None,
     branch_verification: bool = True,
     max_branches: int = 3,
-    reflection: bool = True,
+    reflection: bool = False,
 ) -> PentestRun:
     """创建 backend 任务并启动四 Agent 闭环（立即返回，不阻塞 HTTP）。"""
+    if not reflection:
+        reflection = os.getenv("REFLECTION_ENABLED", "").strip().lower() in (
+            "1", "true", "yes", "on")
+
     payload: dict[str, Any] = {
         "target": url,
         "scanType": "ai_pentest",

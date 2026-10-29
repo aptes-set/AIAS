@@ -27,7 +27,7 @@ class PlannerAgent(BaseAgent):
     # CP-2 1.10：攻击树引导（由 Orchestrator 注入）
     attack_tree = None
 
-    async def run(self) -> list[dict]:
+    async def run(self, *, gaps: list[dict] | None = None) -> list[dict]:
         facts = await self.dag.list()
         fact_rows = [f for f in facts if f.get("nodeType") == "fact"]
         if not fact_rows:
@@ -47,6 +47,15 @@ class PlannerAgent(BaseAgent):
                     f"\n\n当前攻击链建议战术：{nxt.name}（{nxt.tactic} / {nxt.tactic_id}）。"
                     f"请优先围绕该战术产出 intent。"
                 )
+
+        if gaps:
+            lines = []
+            for gap in gaps[:3]:
+                lines.append(
+                    f"- 战术 {gap.get('tactic_name') or gap.get('tactic')}："
+                    f"建议漏洞类型 {', '.join(gap.get('vuln_types') or [])}"
+                )
+            facts_text += "\n\n攻击链缺口（请优先围绕这些缺口产出 intent）：\n" + "\n".join(lines)
 
         raw = await self.ask_json(PLANNER_PROMPT.format(facts=facts_text))
         intents = raw.get("intents") or []

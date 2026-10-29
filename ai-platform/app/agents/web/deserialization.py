@@ -70,6 +70,21 @@ def payloads(fmt: str) -> list[dict[str, str]]:
             {"variant": "malformed", "value": base64.b64encode(b"\x80\x04\x95").decode(),
              "note": "截断的 pickle 流"},
         ]
+    if fmt == "dotnet":
+        # 只投递 BinaryFormatter 头 + 空/截断流，触发解析错误，不携带任何 gadget
+        return [
+            {"variant": "benign", "value": "AAEAAAD/////AQAAAAAAAAA=",
+             "note": ".NET BinaryFormatter 空图（无类型）"},
+            {"variant": "malformed", "value": "AAEAAAD/////",
+             "note": "截断的 BinaryFormatter 流"},
+        ]
+    if fmt == "yaml":
+        return [
+            {"variant": "benign", "value": "a: 1\nb: [1, 2]",
+             "note": "普通 YAML，无 python tag"},
+            {"variant": "malformed", "value": "a: [1, 2",
+             "note": "截断 YAML（仅触发解析错误，不投 !!python 负载）"},
+        ]
     return []
 
 
@@ -165,6 +180,34 @@ def judge(resp: Any, spec: dict[str, Any] | None = None) -> tuple[str, float, st
     return "uncertain", 0.3, f"状态 {status} 无法判定"
 
 
+def judge_diff(results: list[dict], spec: dict[str, Any] | None = None) -> tuple[str, float, str]:
+    """差分判定：同一参数下 benign vs malformed 的响应差异。"""
+    spec = spec or {}
+    if len(results) < 2:
+        return "uncertain", 0.25, "差分判定需要 benign + malformed 两条响应"
+    benign, malformed = results[0], results[-1]
+    if not isinstance(benign, dict) or not isinstance(malformed, dict):
+        return "uncertain", 0.2, "差分响应缺失"
+    if benign.get("error") or malformed.get("error"):
+        return "uncertain", 0.3, "差分请求执行失败"
+    fmt = str(spec.get("format") or "")
+    mal_low = str(malformed.get("body") or malformed.get("body_preview") or "").lower()
+    if any(s in mal_low for s in ERROR_SIGNATURES.get(fmt, ())):
+        return "success", 0.85, f"malformed 负载触发 {fmt} 解析错误（入口可达）"
+
+    st_b = int(benign.get("status") or 0)
+    st_m = int(malformed.get("status") or 0)
+    body_b = str(benign.get("body") or benign.get("body_preview") or "")
+    body_m = str(malformed.get("body") or malformed.get("body_preview") or "")
+    if st_b != st_m:
+        return "success", 0.65, f"benign({st_b}) 与 malformed({st_m}) 状态不同，说明负载进入解析"
+    if st_b == 200 and body_b.strip() and body_b == body_m:
+        return "fail", 0.7, "两种负载响应完全一致，未见反序列化行为"
+    if st_b >= 500 and st_m >= 500:
+        return "uncertain", 0.5, "两侧均 5xx，无法区分是否反序列化"
+    return "uncertain", 0.4, "响应差异不足以判定"
+
+
 def _first_url(text: Any) -> Optional[str]:
     if not isinstance(text, str):
         return None
@@ -189,11 +232,11 @@ def plan(
         return {"ok": False, "family": "deser", "detected": detected,
                 "reason": "信号中未识别到序列化格式"}
     if fmt == "dotnet":
+        # 只投递 BinaryFormatter 头/截断流，不携带 gadget
+        pass
+    if fmt not in FORMATS:
         return {"ok": False, "family": "deser", "detected": detected,
-                "reason": "仅识别到 .NET 序列化特征；不投递 BinaryFormatter 探测包（安全边界）"}
-    if fmt == "yaml":
-        return {"ok": False, "family": "deser", "detected": detected,
-                "reason": "YAML 反序列化仅静态识别，不投递 !!python 负载"}
+                "reason": "信号中未识别到序列化格式"}
 
     target = url or _first_url(signal)
     if not target:
@@ -204,31 +247,47 @@ def plan(
         return {"ok": False, "family": "deser", "detected": detected,
                 "reason": "URL 中没有可注入的序列化参数"}
 
-    branches = []
-    for item in payloads(fmt)[: max(1, max_branches)]:
+    def _args(value: str, variant: str) -> dict[str, Any]:
         if method.upper() == "POST":
-            args = {
-                "method": "POST",
-                "url": target,
+            return {
+                "method": "POST", "url": target,
                 "headers": {"Content-Type": "application/x-www-form-urlencoded"},
-                "body": urlencode({name: item["value"]}),
-                "bodyEncoding": "raw",
-                "label": f"deser:{fmt}:{item['variant']}",
+                "body": urlencode({name: value}), "bodyEncoding": "raw",
+                "label": f"deser:{fmt}:{variant}",
             }
-        else:
-            args = {
-                "method": "GET",
-                "url": set_param(target, name, item["value"]),
-                "label": f"deser:{fmt}:{item['variant']}",
-            }
+        return {
+            "method": "GET", "url": set_param(target, name, value),
+            "label": f"deser:{fmt}:{variant}",
+        }
+
+    items = payloads(fmt)
+    variants = items[: max(1, max_branches - 1)] if max_branches >= 2 else []
+    branches = []
+    for item in variants:
         branches.append(new_branch(
             "other",
             f"参数 {name} 存在 {fmt} 反序列化入口（{item['variant']} 负载可达）",
             tool="http_request",
-            args=args,
+            args=_args(item["value"], item["variant"]),
             judge={"kind": "deser", "format": fmt, "variant": item["variant"]},
             mechanism_pattern_id="deserialization",
             notes=item["note"],
         ))
+    if len(items) >= 2:
+        benign, malformed = items[0], items[-1]
+        steps = [
+            {"tool": "http_request", "args": _args(benign["value"], "benign")},
+            {"tool": "http_request", "args": _args(malformed["value"], "malformed")},
+        ]
+        branches.append(new_branch(
+            "other",
+            f"参数 {name} 的 {fmt} 反序列化入口可由 benign/malformed 差分证实",
+            tool="http_request",
+            args=steps[0]["args"],
+            steps=steps,
+            judge={"kind": "deser_diff", "format": fmt},
+            mechanism_pattern_id="deserialization",
+            notes="差分判定：服务端吞掉异常时仍可凭状态/错误差异识别入口",
+        ))
     return {"ok": True, "family": "deser", "detected": detected, "format": fmt,
-            "url": target, "param": name, "branches": branches}
+            "url": target, "param": name, "branches": branches[:max_branches]}

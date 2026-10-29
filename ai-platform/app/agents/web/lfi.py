@@ -163,6 +163,29 @@ def _first_url(text: Any) -> Optional[str]:
     return m.group(0) if m else None
 
 
+def _request_args(url: str, param: str, value: str, inject: str,
+                  method: str = "GET") -> dict[str, Any]:
+    mode = (inject or "query").lower()
+    if mode == "form":
+        return {
+            "method": "POST", "url": url,
+            "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+            "body": urlencode({param: value}), "bodyEncoding": "raw",
+        }
+    if mode == "header":
+        return {"method": method.upper(), "url": url,
+                "headers": {param: value}}
+    if mode == "cookie":
+        return {"method": method.upper(), "url": url,
+                "cookies": {param: value}}
+    if mode == "path":
+        parts = urlsplit(url)
+        path = parts.path.rstrip("/") + "/" + quote(value, safe="")
+        return {"method": method.upper(),
+                "url": urlunsplit((parts.scheme, parts.netloc, path, "", ""))}
+    return {"method": method.upper(), "url": set_param(url, param, value)}
+
+
 def plan(
     signal: str,
     *,
@@ -171,6 +194,8 @@ def plan(
     os_name: str = "auto",
     php: Optional[bool] = None,
     max_branches: int = 4,
+    inject: Optional[str] = None,
+    method: str = "GET",
 ) -> dict[str, Any]:
     from app.agents.branches import new_branch
 
@@ -182,21 +207,22 @@ def plan(
         return {"ok": False, "family": "lfi",
                 "reason": "URL 中没有可注入的文件参数（file/page/path/...）"}
     php = bool(php) if php is not None else ("php" in str(signal).lower() or ".php" in target.lower())
+    mode = (inject or "query").lower()
+    if mode not in ("query", "form", "header", "cookie", "path"):
+        mode = "query"
 
     branches = []
     for item in payloads(os_name=os_name, php=php, limit=max_branches):
+        args = _request_args(target, name, item["value"], mode, method)
+        args["label"] = f"lfi:{mode}:{item['id']}"
         branches.append(new_branch(
             "other",
-            f"参数 {name} 存在 {item['id']} 路径穿越/文件包含",
+            f"参数 {name} 存在 {item['id']} 路径穿越/文件包含（{mode}）",
             tool="http_request",
-            args={
-                "method": "GET",
-                "url": set_param(target, name, item["value"]),
-                "label": f"lfi:{item['id']}",
-            },
+            args=args,
             judge={"kind": "lfi", "signature": item["signature"]},
             mechanism_pattern_id="lfi",
             notes=item["note"],
         ))
     return {"ok": True, "family": "lfi", "url": target, "param": name,
-            "php": php, "branches": branches}
+            "php": php, "inject": mode, "branches": branches}

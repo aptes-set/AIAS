@@ -67,9 +67,10 @@ def test_plan_oauth_and_graphql_endpoints(client):
     assert r.json()["data"]["count"] >= 2
 
     r2 = client.post("/api/v1/agent/users/1/pentest/plan",
-                     json={"signal": "POST https://api.example.com/graphql", "family": "graphql"})
+                     json={"signal": "POST https://api.example.com/graphql",
+                           "family": "graphql", "maxBranches": 4})
     assert r2.json()["data"]["family"] == "graphql"
-    assert r2.json()["data"]["count"] == 3
+    assert r2.json()["data"]["count"] == 4
 
 
 def test_plan_unknown_signal(client):

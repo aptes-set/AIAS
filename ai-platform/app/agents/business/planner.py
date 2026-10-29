@@ -73,7 +73,8 @@ def _to_branch(h: rules_mod.Hypothesis) -> Branch:
         args=first_args,
         steps=steps,
         judge=h.judge,
-        mechanism_pattern_id=("race-condition" if h.kind == "duplicate" else "business-logic"),
+        mechanism_pattern_id=("race-condition" if h.kind in ("duplicate", "race")
+                              else "business-logic"),
         notes=h.notes or h.rule_id,
     )
 

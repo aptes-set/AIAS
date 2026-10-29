@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict
-from typing import Optional
+from typing import Optional, Union
 
 
 @dataclass
@@ -11,7 +11,7 @@ class RequestSpec:
     url: str = ""
     headers: dict = field(default_factory=dict)
     cookies: dict = field(default_factory=dict)
-    body: Optional[str] = None
+    body: Optional[Union[str, bytes]] = None
     body_encoding: str = "raw"
     http_version: str = "1.1"
     follow_redirects: bool = True

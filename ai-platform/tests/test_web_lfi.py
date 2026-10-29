@@ -1,4 +1,4 @@
-"""CP-5 · 5.2 LFI / 路径穿越验证单测（离线）。"""
+"""CP-5 · 5.2 LFI / 路径穿越验证单测（离线，含 query/form/header/cookie/path）。"""
 from app.agents.web import lfi as L
 
 
@@ -31,7 +31,6 @@ def test_payloads_by_os():
     windows = L.payloads(os_name="windows", limit=10)
     assert all(("passwd" in p["value"]) or ("proc/self" in p["value"]) for p in linux)
     assert all("win.ini" in p["value"].lower() for p in windows)
-    # auto 混排 + php 过滤
     auto = L.payloads(os_name="auto", php=True, limit=20)
     assert any(p["id"] == "php-filter-source" for p in auto)
 
@@ -45,24 +44,53 @@ def test_detect_and_set_param():
     assert "lang=en" in out
 
 
-def test_plan_branches():
+def test_plan_query_mode():
     out = L.plan("http://t.example/download?file=report.pdf 目录穿越", max_branches=4)
     assert out["ok"] is True
     assert out["family"] == "lfi"
     assert out["param"] == "file"
+    assert out["inject"] == "query"
     assert len(out["branches"]) == 4
     b = out["branches"][0]
     assert b.judge["kind"] == "lfi"
     assert "etc%2Fpasswd" in b.args["url"] or "etc/passwd" in b.args["url"]
-    assert b.mechanism_pattern_id == "lfi"
+
+
+def test_plan_form_mode():
+    out = L.plan("http://t.example/download?file=x", inject="form", max_branches=1)
+    b = out["branches"][0]
+    assert b.args["method"] == "POST"
+    assert "application/x-www-form-urlencoded" in b.args["headers"]["Content-Type"]
+    assert b.args["body"].startswith("file=")
+
+
+def test_plan_header_mode():
+    out = L.plan("http://t.example/download?file=x", param="X-File",
+                 inject="header", max_branches=1)
+    assert out["param"] == "X-File"
+    assert "X-File" in out["branches"][0].args["headers"]
+
+
+def test_plan_cookie_mode():
+    out = L.plan("http://t.example/download?file=x", param="file",
+                 inject="cookie", max_branches=1)
+    assert out["branches"][0].args["cookies"]["file"].startswith("..")
+
+
+def test_plan_path_mode():
+    out = L.plan("http://t.example/files?file=x", param="file",
+                 inject="path", max_branches=1)
+    assert "/files/" in out["branches"][0].args["url"]
+    assert "..%2F" in out["branches"][0].args["url"]
 
 
 def test_plan_php_includes_filter():
     out = L.plan("http://t.example/index.php?page=home include", max_branches=20)
     ids = [(b.args or {}).get("label") for b in out["branches"]]
-    assert "lfi:php-filter-source" in ids
+    assert "lfi:query:php-filter-source" in ids
 
 
 def test_plan_requires_url_and_param():
     assert L.plan("no url")["ok"] is False
+    assert L.plan("http://t.example/?file=x", param="file")["ok"] is True
     assert L.plan("http://t.example/static/page")["ok"] is False

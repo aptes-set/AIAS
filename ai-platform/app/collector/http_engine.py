@@ -49,6 +49,15 @@ def _sha256(s: str | None) -> str | None:
     return "sha256:" + hashlib.sha256(s.encode("utf-8", errors="replace")).hexdigest()
 
 
+def _body_for_evidence(body) -> str | None:
+    """证据落库用：二进制请求体只记录元信息，避免把 base64 大块写进 http_exchange。"""
+    if body is None:
+        return None
+    if isinstance(body, (bytes, bytearray)):
+        return f"[binary {len(body)} bytes]"
+    return body
+
+
 def _decode_body(raw: bytes | None) -> str:
     if not raw:
         return ""
@@ -116,11 +125,16 @@ class HttpEngine:
 
     async def _send_once(self, spec: RequestSpec, headers: dict, cookies: dict) -> httpx.Response:
         client = self._ensure_client()
+        body = spec.body
+        if isinstance(body, (bytes, bytearray)):
+            content: bytes | None = bytes(body)
+        else:
+            content = body.encode("utf-8") if body else None
         req = client.build_request(
             method=spec.method.upper(),
             url=spec.url,
             headers=headers,
-            content=spec.body.encode("utf-8") if spec.body else None,
+            content=content,
             cookies=cookies,
             timeout=httpx.Timeout(spec.timeout) if spec.timeout else httpx.USE_CLIENT_DEFAULT,
         )
@@ -215,7 +229,7 @@ class HttpEngine:
                     "url": spec.url,
                     "requestHeaders": _to_json(headers),
                     "requestCookies": _to_json(cookies),
-                    "requestBody": spec.body,
+                    "requestBody": _body_for_evidence(spec.body),
                     "responseStatus": resp_spec.status,
                     "responseHeaders": _to_json(resp_spec.headers),
                     "responseBody": resp_spec.body,

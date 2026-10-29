@@ -138,6 +138,21 @@ def reason(model: BusinessModel, targets: Optional[list[str]] = None) -> list[Hy
                 steps=steps, judge={"kind": "duplicate", "action": t.action},
                 notes="固定幂等键 + 原样重放，验证是否重复生效",
             ))
+            # CP-6 补强：真并发（同一请求 N 路并发）验证竞态
+            race_body = {"id": "{{s1.json.id}}", "idempotencyKey": "sntl-race-key"}
+            race_steps = []
+            for n in range(1, 6):
+                step = _json_step(f"biz:race:{n}", t.method, t.api, race_body,
+                                  note="并发请求")
+                step["group"] = "race"
+                race_steps.append(step)
+            out.append(Hypothesis(
+                rule_id=rid, entity=model.entity, kind="race",
+                description=f"{rule.description}（并发竞态）",
+                severity=rule.severity, prior=0.5, steps=race_steps,
+                judge={"kind": "concurrent", "action": t.action, "attempts": 5},
+                notes="5 路并发同一动作，统计被接受次数",
+            ))
             continue
 
         if rule.check_field == "amount" and rule.expect in ("equal", "bound"):
@@ -194,6 +209,20 @@ def reason(model: BusinessModel, targets: Optional[list[str]] = None) -> list[Hy
                 judge={"kind": "quantity", "field": check_field, "expect": "non_negative"},
                 notes="数量/库存边界",
             ))
+            if check_field == "stock":
+                race_steps = []
+                for n in range(1, 6):
+                    step = _json_step(f"biz:race:{n}", t.method, t.api,
+                                      {"quantity": 1}, note="并发占库存")
+                    step["group"] = "race"
+                    race_steps.append(step)
+                out.append(Hypothesis(
+                    rule_id=rid, entity=model.entity, kind="race",
+                    description=f"{rule.description}（并发超卖）",
+                    severity=rule.severity, prior=0.55, steps=race_steps,
+                    judge={"kind": "concurrent", "attempts": 5},
+                    notes="5 路并发各占 1 件，检查是否超卖",
+                ))
             continue
 
         if rule.check_field == "balance":
