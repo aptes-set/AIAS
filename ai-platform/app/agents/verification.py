@@ -17,8 +17,8 @@ import logging
 import time
 from typing import Any, Callable, Optional
 
-from app.agents.authz import planner as authz_planner
-from app.agents.authz.judges import judge_steps
+from app.agents import planning as branch_planner
+from app.agents.verdicts import judge_steps
 from app.agents.branch_integrator import BranchIntegrator, IntegratorConfig
 from app.agents.branches import Branch, attach_branches, summarize
 from app.agents.mechanism_library import (
@@ -113,9 +113,9 @@ class VerificationOrchestrator:
     async def plan_branches(self, intent: dict[str, Any]) -> list[Branch]:
         content = intent.get("content") or ""
 
-        # CP-4：认证授权类机制优先走确定性规划（JWT/IDOR/OAuth/GraphQL），
+        # CP-4/CP-5：认证授权与 Web 漏洞优先走确定性规划，
         # 避免 LLM 编造不存在的参数；未命中再落回 LLM / 关键词兜底。
-        planned = self._plan_authz(intent, content)
+        planned = self._plan_deterministic(intent, content)
         if planned:
             return planned[: self.max_branches]
 
@@ -133,23 +133,32 @@ class VerificationOrchestrator:
             branches = fallback_branches(content, limit=self.max_branches)
         return branches[: self.max_branches]
 
-    def _plan_authz(self, intent: dict[str, Any], content: str) -> list[Branch]:
-        if not content or authz_planner.family_for(content) is None:
+    def _plan_deterministic(self, intent: dict[str, Any], content: str) -> list[Branch]:
+        if not content or branch_planner.family_for(content) is None:
             return []
         plan_meta = intent.get("verificationPlan") or {}
         sessions = intent.get("sessions") or (
             plan_meta.get("sessions") if isinstance(plan_meta, dict) else None
         )
         try:
-            planned = authz_planner.plan(
+            planned = branch_planner.plan(
                 content,
                 max_branches=self.max_branches,
+                url=intent.get("targetUrl"),
                 sessions=sessions if isinstance(sessions, dict) else None,
                 victim_marker=intent.get("victimMarker"),
-                url=intent.get("targetUrl"),
+                param=intent.get("param"),
+                os_name=intent.get("os") or "auto",
+                upload_url=intent.get("uploadUrl"),
+                field_name=intent.get("fieldName"),
+                marker=intent.get("marker"),
+                landing_template=intent.get("landingTemplate"),
+                mode=intent.get("uploadMode") or "stored",
+                deser_format=intent.get("deserFormat"),
+                method=intent.get("method") or "GET",
             )
         except Exception:  # noqa: BLE001
-            logger.exception("CP-4 认证授权规划失败，回落到 LLM")
+            logger.exception("确定性分支规划失败，回落到 LLM")
             return []
         branches = planned.get("branches") if isinstance(planned, dict) else None
         return [b for b in (branches or []) if isinstance(b, Branch)]
@@ -324,6 +333,8 @@ class VerificationOrchestrator:
             "confidence": integrated["confidence"],
             "finding_id": finding_id,
             "vuln_type": vuln_type,
+            "location": next((str((b.args or {}).get("url") or "") for b in branches
+                              if (b.args or {}).get("url")), ""),
             "experience_hits": len(experience),
             "branches": [b.to_dict() for b in branches],
             "branch_summary": summarize(branches),

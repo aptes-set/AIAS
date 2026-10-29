@@ -1,0 +1,76 @@
+"""统一分支规划入口：CP-4 authz + CP-5 web。
+
+`VerificationOrchestrator.plan_branches` 先问这里；命中即确定性规划，否则回落 LLM。
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from app.agents.authz import planner as authz_planner
+from app.agents.web import planner as web_planner
+
+WEB_FAMILIES = web_planner.FAMILIES
+AUTHZ_FAMILIES = authz_planner.FAMILIES
+
+
+def family_for(signal: str) -> Optional[str]:
+    return authz_planner.family_for(signal) or web_planner.family_for(signal)
+
+
+def plan(
+    signal: str,
+    *,
+    family: Optional[str] = None,
+    max_branches: int = 3,
+    url: Optional[str] = None,
+    sessions: Optional[dict[str, str]] = None,
+    victim_marker: Optional[str] = None,
+    evil_host: str = "evil.example",
+    weak_keys: Optional[list[str]] = None,
+    endpoint: Optional[str] = None,
+    param: Optional[str] = None,
+    os_name: str = "auto",
+    php: Optional[bool] = None,
+    upload_url: Optional[str] = None,
+    field_name: Optional[str] = None,
+    marker: Optional[str] = None,
+    landing_template: Optional[str] = None,
+    mode: str = "stored",
+    deser_format: Optional[str] = None,
+    method: str = "GET",
+) -> dict[str, Any]:
+    fam = family or family_for(signal)
+    if fam in AUTHZ_FAMILIES:
+        return authz_planner.plan(
+            signal, family=fam, max_branches=max_branches, url=url,
+            sessions=sessions, victim_marker=victim_marker, evil_host=evil_host,
+            weak_keys=weak_keys, endpoint=endpoint,
+        )
+    if fam in WEB_FAMILIES:
+        return web_planner.plan(
+            signal, family=fam, max_branches=max_branches, url=url, param=param,
+            os_name=os_name, php=php, upload_url=upload_url, field_name=field_name,
+            marker=marker, landing_template=landing_template, mode=mode,
+            deser_format=deser_format, method=method,
+        )
+    return {"ok": False, "family": None,
+            "reason": "信号未命中 认证授权/文件上传/LFI/反序列化 任一机制",
+            "branches": []}
+
+
+def plan_summary(planned: dict[str, Any]) -> dict[str, Any]:
+    family = planned.get("family")
+    if family in WEB_FAMILIES:
+        summary = web_planner.plan_summary(planned)
+    else:
+        summary = authz_planner.plan_summary(planned)
+    summary.setdefault("patterns", [])
+    return summary
+
+
+def is_web_family(family: Optional[str]) -> bool:
+    return family in WEB_FAMILIES
+
+
+__all__ = ["family_for", "plan", "plan_summary", "is_web_family",
+           "WEB_FAMILIES", "AUTHZ_FAMILIES"]

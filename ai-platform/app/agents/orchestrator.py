@@ -8,6 +8,7 @@ import time
 import uuid
 
 from app.agents.base import BaseAgent  # noqa: F401（保留类型引用）
+from app.agents.attack_chain import AttackChainAgent
 from app.agents.attack_tree import build_attack_tree, map_vuln_to_tactic, mark_achieved
 from app.agents.exploit import ExploitAgent
 from app.agents.event_bus import EventBus
@@ -113,7 +114,8 @@ class Orchestrator:
             return sum(int(getattr(a, "_llm_calls", 0) or 0) for a in agents)
 
         stats = {"facts": 0, "intents": 0, "exploits": 0, "findings": 0,
-                 "reviewed": 0, "stop_reason": None}
+                 "reviewed": 0, "stop_reason": None, "attack_chain": None}
+        confirmed: list[dict] = []
         start_ts = self._clock()
         last_calls = 0
         stop_reason: str | None = None
@@ -166,6 +168,15 @@ class Orchestrator:
                     stats["exploits"] += 1
                     if finding_id:
                         stats["findings"] += 1
+                        confirmed.append({
+                            "finding_id": finding_id,
+                            "vuln_type": r.get("vuln_type") or "unknown",
+                            "title": (nxt.get("content") or "")[:120],
+                            "location": (r.get("location") or ""),
+                            "confidence": r.get("confidence"),
+                            "severity": "medium",
+                            "intent_id": nxt.get("nodeId"),
+                        })
                         try:
                             rv = await review.run(finding_id)
                             if rv.get("reviewed"):
@@ -173,6 +184,8 @@ class Orchestrator:
                         except Exception:
                             logger.exception("ReviewAgent 失败")
                 last_calls = await self._flush_tokens(last_calls, total_calls())
+
+            stats["attack_chain"] = await self._run_attack_chain(dag, confirmed, url)
 
             if stop_reason is None:
                 stop_reason = await self._check_stop(start_ts, total_calls())
@@ -214,6 +227,34 @@ class Orchestrator:
         except Exception:
             logger.exception("攻击树初始化失败（不阻塞主流程）")
             return None, None
+
+    async def _run_attack_chain(self, dag, confirmed: list[dict], url: str) -> dict | None:
+        """CP-5 · 5.4：把本轮 confirmed finding 串成攻击链并落成 fact 节点。"""
+        if not confirmed:
+            return None
+        try:
+            chain = await AttackChainAgent(self._event_bus).run(confirmed, target=url)
+            await self._persist_attack_chain(dag, chain)
+            return chain
+        except Exception:
+            logger.exception("AttackChainAgent 失败（不阻塞主流程）")
+            return None
+
+    async def _persist_attack_chain(self, dag, chain: dict) -> None:
+        creator = getattr(dag, "create_node", None)
+        if not callable(creator):
+            return
+        try:
+            from app.agents.dag import Node
+
+            node = Node(
+                node_id=f"attack-chain-{uuid.uuid4().hex[:8]}",
+                node_type="fact",
+                content=json.dumps({"attack_chain": chain}, ensure_ascii=False),
+            )
+            await creator(node)
+        except Exception:
+            logger.exception("攻击链落库失败（不阻塞主流程）")
 
     async def _persist_attack_tree(self, dag, tree, tree_node) -> None:
         patch = getattr(dag, "patch", None)

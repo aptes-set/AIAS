@@ -27,8 +27,9 @@ from pydantic import BaseModel, Field
 from app.agent.planner import run_agent, run_agent_in_background, push_intervention
 from app.agent.task_registry import get_registry
 from app.agents import runner as pentest_runner
+from app.agents import planning as branch_planner
+from app.agents.attack_chain import build_chain
 from app.agents.authz import jwt_toolkit
-from app.agents.authz import planner as authz_planner
 from app.agents.dag_view import build_graph, empty_graph
 from app.agents.persister import DagPersister
 from app.agents.reflection import deterministic_reflection
@@ -501,13 +502,30 @@ async def stop_pentest(user_id: int, task_id: int):
 class BranchPlanRequest(BaseModel):
     signal: str = Field(..., min_length=1, max_length=8000,
                         description="观测信号（URL / 响应片段 / 请求头）")
-    family: str | None = Field(default=None, description="idor | jwt | oauth | graphql（留空自动识别）")
+    family: str | None = Field(default=None,
+                               description="idor|jwt|oauth|graphql|upload|lfi|deser（留空自动识别）")
     maxBranches: int = Field(default=3, ge=1, le=6)
     url: str | None = Field(default=None, max_length=2048)
     victimMarker: str | None = Field(default=None, max_length=200)
     evilHost: str | None = Field(default=None, max_length=253)
     endpoint: str | None = Field(default=None, max_length=2048)
     sessions: dict | None = Field(default=None, description='{"attacker":"sid-a","own":"sid-b"}')
+    # CP-5 web 参数
+    param: str | None = Field(default=None, max_length=200)
+    os: str | None = Field(default=None, max_length=20)
+    php: bool | None = None
+    uploadUrl: str | None = Field(default=None, max_length=2048)
+    fieldName: str | None = Field(default=None, max_length=200)
+    marker: str | None = Field(default=None, max_length=200)
+    landingTemplate: str | None = Field(default=None, max_length=2048)
+    uploadMode: str = Field(default="stored", pattern="^(stored|exec)$")
+    deserFormat: str | None = Field(default=None, max_length=20)
+    method: str = Field(default="GET", pattern="^(GET|POST)$")
+
+
+class AttackChainRequest(BaseModel):
+    target: str = Field(default="", max_length=2048)
+    findings: list[dict] = Field(default_factory=list)
 
 
 class JwtAnalyzeRequest(BaseModel):
@@ -524,9 +542,9 @@ class ReflectionRequest(BaseModel):
 
 @router.post("/api/v1/agent/users/{user_id}/pentest/plan")
 async def plan_pentest_branches(user_id: int, req: BranchPlanRequest):
-    """CP-4：把一条观测信号规划成可执行验证分支（确定性，无 LLM、无网络）。"""
+    """CP-4/CP-5：把一条观测信号规划成可执行验证分支（确定性，无 LLM、无网络）。"""
     try:
-        planned = authz_planner.plan(
+        planned = branch_planner.plan(
             req.signal,
             family=req.family,
             max_branches=req.maxBranches,
@@ -535,12 +553,33 @@ async def plan_pentest_branches(user_id: int, req: BranchPlanRequest):
             victim_marker=req.victimMarker,
             evil_host=req.evilHost or "evil.example",
             endpoint=req.endpoint,
+            param=req.param,
+            os_name=req.os or "auto",
+            php=req.php,
+            upload_url=req.uploadUrl,
+            field_name=req.fieldName,
+            marker=req.marker,
+            landing_template=req.landingTemplate,
+            mode=req.uploadMode,
+            deser_format=req.deserFormat,
+            method=req.method,
         )
     except Exception as e:  # noqa: BLE001
         logger.exception("分支规划失败")
         return {"code": 500, "message": f"{type(e).__name__}: {e}", "data": None}
-    summary = authz_planner.plan_summary(planned)
+    summary = branch_planner.plan_summary(planned)
     return {"code": 200, "message": "ok", "data": summary}
+
+
+@router.post("/api/v1/agent/users/{user_id}/pentest/attack-chain")
+async def build_pentest_attack_chain(user_id: int, req: AttackChainRequest):
+    """CP-5 · 5.4：把 confirmed finding 摘要串成 ATT&CK 攻击链（纯本地）。"""
+    try:
+        chain = build_chain(req.findings, target=req.target)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("攻击链构建失败")
+        return {"code": 500, "message": f"{type(e).__name__}: {e}", "data": None}
+    return {"code": 200, "message": "ok", "data": chain.to_dict()}
 
 
 @router.post("/api/v1/agent/users/{user_id}/pentest/jwt/analyze")

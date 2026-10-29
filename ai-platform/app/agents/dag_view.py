@@ -77,6 +77,14 @@ def _extract_attack_tree(nodes: list[dict[str, Any]]) -> Optional[dict[str, Any]
     return None
 
 
+def _extract_attack_chain(nodes: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    for n in nodes:
+        obj = _loads(n.get("content"))
+        if isinstance(obj, dict) and isinstance(obj.get("attack_chain"), dict):
+            return obj["attack_chain"]
+    return None
+
+
 def _depths(node_ids: list[str], parents: Mapping[str, list[str]]) -> dict[str, int]:
     """按父链算层级（取所有父节点最大深度 + 1）；带环/脏数据保护。"""
     memo: dict[str, int] = {}
@@ -178,6 +186,7 @@ def build_graph(rows: Any, *, task_id: Any = None, source: str = "persisted") ->
         },
         "branch_stats": branch_totals,
         "attack_tree": _extract_attack_tree(items),
+        "attack_chain": _extract_attack_chain(items),
     }
 
 
@@ -191,6 +200,7 @@ def empty_graph(*, task_id: Any = None, source: str = "unavailable",
         "branch_stats": {"total": 0, "success": 0, "fail": 0, "uncertain": 0,
                          "with_evidence": 0},
         "attack_tree": None,
+        "attack_chain": None,
     }
 
 
