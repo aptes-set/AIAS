@@ -10,11 +10,25 @@
 | 7.1 CVE 数据源 | NVD 2.0 feed 解析 + SQLite 离线缓存 + KEV/EPSS 回填 | `ai-platform/app/cve/{feed,store}.py`、`scripts/build_cve_cache.py` | `test_cve_store.py`(13) | ✅ 离线可用 |
 | 7.2 指纹→CVE | CPE 2.3 解析、版本区间匹配、置信度、误报抑制、排序；**已接 Planner**（fingerprints → `cve` 块 + 分支 `cve_hints`） | `app/cve/{cpe,matcher}.py`、`app/agents/cve_enrich.py` | `test_cve_cpe.py`(20)、`test_cve_matcher.py`(15)、`test_cve_planner.py`(9) | ✅ 离线可用 |
 | 7.3 经验库增强 | CWE→pattern、召回关键词、KEV/EPSS 排序权重 | `app/cve/experience.py` | `test_cve_experience.py`(10) | ✅ 离线可用 |
-| 7.4 kube-bench/trivy | 二进制 + 离线 DB 进镜像；结果归一化；tool_server 路由 | `engine/core/vuln_engine/{trivy_scanner,kube_bench}.py`、`Dockerfile.cp7` | `test_trivy_scanner.py`(9)、`test_kube_bench.py`(7)、`test_cp7_tooling.py`(8) | ✅ 容器内实跑 |
-| 7.5 K8s 攻击面 | API Server / kubelet / etcd 只读探测 | `engine/core/protocols/k8s.py` | `test_k8s_probe.py`(10) | ⚠️ 逻辑已验证，真实集群「待验证」 |
+| 7.4 kube-bench/trivy | 二进制 + 离线 DB 进镜像；结果归一化；tool_server 路由；支持私有 registry（`insecure`） | `engine/core/vuln_engine/{trivy_scanner,kube_bench}.py`、`Dockerfile.cp7` | `test_trivy_scanner.py`(10)、`test_kube_bench.py`(7)、`test_cp7_tooling.py`(8) | ✅ 真实 lab 实跑 |
+| 7.5 K8s 攻击面 | API Server / kubelet / etcd 只读探测 | `engine/core/protocols/k8s.py` | `test_k8s_probe.py`(10) | ✅ kind v1.30.0 真集群验证 |
 | 7.6 MCP 接入 | stdio JSON-RPC 客户端 + 工具策略 | `app/mcp/{client,policy}.py` | `test_mcp_client.py`(14) | ✅ 离线可用（假 server） |
 
-测试合计：ai-platform **90**（67 CVE + 14 MCP + 9 Planner 衔接）；engine **34**。
+测试合计：ai-platform **90**（67 CVE + 14 MCP + 9 Planner 衔接）；engine **35**（CP-7 四文件）。
+
+## 真实 Lab 验证（2026-10-30，kind）
+
+| 项 | 结果 |
+|---|---|
+| 集群 | kind `sx-lab`，K8s **v1.30.0**，control-plane Ready |
+| K8s 探针（匿名） | `/version` 200、`/api/v1/namespaces` **403** → `vulnerable=false`（正确） |
+| K8s 探针（绑定 `system:anonymous` view 后） | namespaces **200**，`namespace_count=1` → `vulnerable=true`（真阳性） |
+| 解绑后复测 | 403，回到 `vulnerable=false`（真阴性） |
+| kube-bench（真实节点内） | 5 controls：**PASS 68 / FAIL 12 / WARN 53**，归一化 65 findings |
+| 本地 registry | `registry:2` push `sx/frontend:cp7`，catalog 可读 |
+| trivy 真实 registry 扫描 | 经 tool_server 路由，**77 findings（3 CRITICAL / 15 HIGH）**，exit 0 |
+
+复现：`powershell -File scripts/cp7_live_lab.ps1`（可 `-SkipKind` 只跑 registry 部分）。
 
 ## 7.1 数据源与缓存
 
@@ -58,7 +72,7 @@
 - `k8s.probe`：`/version`、`/api/v1/namespaces`（匿名读=漏洞）、`/healthz`；附加 kubelet `10250/pods`、etcd `2379/health`。
 - 6443 不通时回退 8080（kubectl proxy）一次。
 - 不做任何写操作；不执行 `psexec` 类动作。
-- **待验证**：真实 K8s 集群的匿名/RBAC 行为、kubelet 认证模式、etcd 客户端证书策略。
+- 已用 kind 验证匿名/RBAC 行为；kubelet 认证模式与 etcd 客户端证书仍属「需真实生产集群」的项。
 
 ## 7.6 MCP
 

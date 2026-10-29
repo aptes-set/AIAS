@@ -117,6 +117,24 @@ def test_scan_args_force_offline(monkeypatch):
     assert "/tmp/cache" in args
 
 
+def test_scan_image_uses_image_subcommand_and_positional_ref(monkeypatch):
+    """回归：trivy 0.76 已移除 --image-ref，且需要 image 子命令。"""
+    captured = {}
+
+    def fake_run(args, timeout=300):
+        captured["args"] = args
+        return {"exit_code": 0, "stdout": "{}"}
+
+    monkeypatch.setattr(trivy_scanner, "_binary", lambda: "/usr/local/bin/trivy")
+    monkeypatch.setattr(trivy_scanner, "_run", fake_run)
+    trivy_scanner.scan_image("nginx:1.25", insecure=True)
+    args = captured["args"]
+    assert args[1] == "image"
+    assert "nginx:1.25" in args
+    assert "--image-ref" not in args
+    assert "--insecure" in args
+
+
 def test_scan_config_uses_misconfig_scanner(monkeypatch):
     captured = {}
 
@@ -128,3 +146,4 @@ def test_scan_config_uses_misconfig_scanner(monkeypatch):
     monkeypatch.setattr(trivy_scanner, "_run", fake_run)
     trivy_scanner.scan_config("/app/manifests")
     assert "misconfig" in captured["args"]
+    assert captured["args"][1] == "fs"

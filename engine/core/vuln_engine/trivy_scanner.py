@@ -45,7 +45,8 @@ def _run(args: list[str], timeout: int = 300) -> dict[str, Any]:
     }
 
 
-def _scan_args(target_args: list[str], scanners: list[str], cache_dir: str, timeout: int) -> list[str]:
+def _scan_args(target_args: list[str], scanners: list[str], cache_dir: str, timeout: int,
+               insecure: bool = False) -> list[str]:
     binary = _binary() or "trivy"
     args = [
         binary,
@@ -59,6 +60,8 @@ def _scan_args(target_args: list[str], scanners: list[str], cache_dir: str, time
     ]
     if cache_dir:
         args += ["--cache-dir", cache_dir]
+    if insecure:
+        args += ["--insecure"]
     return args
 
 
@@ -103,10 +106,10 @@ def normalize_report(report: dict[str, Any]) -> dict[str, Any]:
 
 
 def scan_image(image_ref: str, *, cache_dir: str = DEFAULT_CACHE, timeout: int = 300,
-               scanners: list[str] | None = None) -> dict[str, Any]:
+               scanners: list[str] | None = None, insecure: bool = False) -> dict[str, Any]:
     if not _binary():
         return {"error": "trivy not installed", "tool": "trivy"}
-    args = _scan_args(["--image-ref", image_ref], scanners or ["vuln"], cache_dir, timeout)
+    args = _scan_args(["image", image_ref], scanners or ["vuln"], cache_dir, timeout, insecure)
     out = _run(args, timeout)
     if out.get("error"):
         return {"tool": "trivy", "target": image_ref, **out}
@@ -122,7 +125,7 @@ def scan_filesystem(path: str, *, cache_dir: str = DEFAULT_CACHE, timeout: int =
                     scanners: list[str] | None = None) -> dict[str, Any]:
     if not _binary():
         return {"error": "trivy not installed", "tool": "trivy"}
-    args = _scan_args(["--fs", path], scanners or ["vuln"], cache_dir, timeout)
+    args = _scan_args(["fs", path], scanners or ["vuln"], cache_dir, timeout)
     out = _run(args, timeout)
     if out.get("error"):
         return {"tool": "trivy", "target": path, **out}

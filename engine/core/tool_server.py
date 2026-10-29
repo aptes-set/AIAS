@@ -206,7 +206,10 @@ async def handle_trivy(request):
           "config": trivy_scanner.scan_config}.get(target_type)
     if fn is None:
         return web.json_response({"error": f"unsupported target_type: {target_type}"}, status=400)
-    result = await asyncio.to_thread(fn, target, timeout=timeout)
+    kwargs = {"timeout": timeout}
+    if target_type == "image":
+        kwargs["insecure"] = bool(body.get("insecure"))
+    result = await asyncio.to_thread(fn, target, **kwargs)
     return web.json_response(result)
 
 
