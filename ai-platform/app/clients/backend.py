@@ -163,6 +163,53 @@ async def get_task_status(task_id: int, user_id: int = 0) -> dict:
         return {"error": f"get_task_status failed: {type(e).__name__}: {e}"}
 
 
+async def create_scan_task(payload: dict, user_id: int) -> dict:
+    """创建 AI 扫描任务（backend 分配 scan_task.id，不下发 MQ）。
+
+    payload: {taskName?, target, scanType?, assetType?, authorizationRef?, options?}
+    成功返回 {"taskId": <int>}；失败返回 {"error": ...}（调用方必须检查）。
+    """
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.post(f"{BACKEND_URL}/api/internal/scan-task",
+                             json=payload, headers=_headers(user_id))
+            r.raise_for_status()
+            return _unwrap(r.json())
+    except Exception as e:
+        return {"error": f"create_scan_task failed: {type(e).__name__}: {e}"}
+
+
+async def record_attack_experience(payload: dict, user_id: int) -> dict:
+    """写入一条攻击经验（CP-3.7）。"""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.post(f"{BACKEND_URL}/api/internal/attack-experience",
+                             json=payload, headers=_headers(user_id))
+            r.raise_for_status()
+            return _unwrap(r.json())
+    except Exception as e:
+        return {"error": f"record_attack_experience failed: {type(e).__name__}: {e}"}
+
+
+async def recall_attack_experience(
+    pattern_id: str, *, tech_fingerprint: str | None = None,
+    limit: int = 5, user_id: int = 0,
+) -> list:
+    """按 pattern_id（可选技术指纹）召回历史经验，失败返回 []。"""
+    try:
+        params = {"patternId": pattern_id, "limit": int(limit)}
+        if tech_fingerprint:
+            params["techFingerprint"] = tech_fingerprint
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.get(f"{BACKEND_URL}/api/internal/attack-experience/recall",
+                            params=params, headers=_headers(user_id))
+            r.raise_for_status()
+            data = _unwrap(r.json())
+            return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
 async def report_stop(task_id: int, reason: str) -> dict:
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as c:

@@ -6,6 +6,8 @@
 3. AI 推理建议执行后的人工研判记录 → convert-expert-signal 训练信号；
 4. 脱敏后的贡献案例 → ingest-contribution 入库 → knowledge-stats 增长。
 """
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -75,7 +77,8 @@ def test_full_five_dimension_chain(captured_dataflow):
     # ---- 4. 知识库更新（贡献入库 → 统计增长）----
     stats_before = client.get("/api/v1/knowledge-stats").json()
     contribution = anonymize_record({
-        "contribution_id": "contrib-it-0001",
+        # uuid 保证重复跑测试时仍能观察到 chunk 增长（Qdrant 持久化，固定 id 第二次会命中幂等）
+        "contribution_id": f"contrib-it-{uuid.uuid4().hex}",
         "vuln_type": "idor",
         "target_type": "电商系统",
         "attack_chain": expert_record["attack_chain"],

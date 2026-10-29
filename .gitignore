@@ -82,3 +82,18 @@ result/
 .DS_Store
 Thumbs.db
 *.bak.*
+
+# CP-3 现场备份（`*.bak-YYYYMMDD-*` 等所有备份变体）：保留在磁盘，不提交
+*.bak
+*.bak.*
+*.bak*
+fix-p0-*.txt
+
+# engine 构建的大体积输入：nuclei 模板不入库（用 scripts/fetch_nuclei_templates.py 获取）
+engine/nuclei-templates/
+# Windows 平台的 wheel 不需要（容器是 linux/amd64）
+engine/wheels/
+
+# 临时暂存目录
+_stage_ai_app/
+

@@ -52,12 +52,20 @@
             <el-tag :type="statusType(row.status)">{{ row.status }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="confidence" label="置信度" width="90">
-          <template #default="{ row }">{{ row.confidence == null ? '-' : (row.confidence * 100).toFixed(0) + '%' }}</template>
-        </el-table-column>
-        <el-table-column prop="locationMethod" label="方法" width="80" />
-        <el-table-column prop="locationUrl" label="URL" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="createTime" label="创建时间" width="180" />
+        <!-- 专家视图：置信度 / 位置 / 注入点 / 验证方 / 证据 -->
+        <template v-if="isExpert">
+          <el-table-column prop="confidence" label="置信度" width="90">
+            <template #default="{ row }">{{ row.confidence == null ? '-' : (row.confidence * 100).toFixed(0) + '%' }}</template>
+          </el-table-column>
+          <el-table-column prop="locationMethod" label="方法" width="80" />
+          <el-table-column prop="locationUrl" label="URL" min-width="200" show-overflow-tooltip />
+          <el-table-column prop="injectionPoint" label="注入点" width="140" show-overflow-tooltip />
+          <el-table-column prop="verifiedBy" label="验证方" width="85" />
+          <el-table-column label="证据" width="80">
+            <template #default="{ row }">{{ evidenceCount(row.evidenceIds) }}</template>
+          </el-table-column>
+        </template>
+        <el-table-column prop="createTime" label="时间" width="180" />
         <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
@@ -77,7 +85,7 @@
       <el-empty v-if="!loading && rows.length === 0" description="没有 finding" />
     </el-card>
 
-    <el-dialog v-model="detailVisible" title="Finding 详情" width="70%">
+    <el-dialog v-model="detailVisible" :title="isExpert ? 'Finding 详情（专家视图）' : 'Finding 详情'" width="70%">
       <el-descriptions v-if="detail" :column="2" border>
         <el-descriptions-item label="ID">{{ detail.id }}</el-descriptions-item>
         <el-descriptions-item label="任务 ID">{{ detail.taskId }}</el-descriptions-item>
@@ -91,16 +99,8 @@
         <el-descriptions-item label="置信度">{{ detail.confidence == null ? '-' : (detail.confidence * 100).toFixed(0) + '%' }}</el-descriptions-item>
         <el-descriptions-item label="标题" :span="2">{{ detail.title }}</el-descriptions-item>
         <el-descriptions-item label="位置" :span="2">{{ detail.locationMethod }} {{ detail.locationUrl }}</el-descriptions-item>
-        <el-descriptions-item label="参数" v-if="detail.locationParam">{{ detail.locationParam }}</el-descriptions-item>
-        <el-descriptions-item label="注入点" v-if="detail.injectionPoint">{{ detail.injectionPoint }}</el-descriptions-item>
         <el-descriptions-item label="描述" :span="2">
           <pre class="pre">{{ detail.description }}</pre>
-        </el-descriptions-item>
-        <el-descriptions-item label="攻击链" :span="2" v-if="hasValue(detail.attackChain)">
-          <pre class="pre">{{ prettyJson(detail.attackChain) }}</pre>
-        </el-descriptions-item>
-        <el-descriptions-item label="证据 ID" :span="2" v-if="hasValue(detail.evidenceIds)">
-          <pre class="pre">{{ prettyJson(detail.evidenceIds) }}</pre>
         </el-descriptions-item>
         <el-descriptions-item label="PoC" :span="2" v-if="detail.pocCurl">
           <pre class="pre">{{ detail.pocCurl }}</pre>
@@ -108,29 +108,64 @@
         <el-descriptions-item label="修复建议" :span="2" v-if="detail.fixSuggestion">
           <pre class="pre">{{ detail.fixSuggestion }}</pre>
         </el-descriptions-item>
-        <el-descriptions-item label="参考" :span="2" v-if="hasValue(detail.referenceUrls)">
-          <pre class="pre">{{ prettyJson(detail.referenceUrls) }}</pre>
-        </el-descriptions-item>
-        <el-descriptions-item label="指纹" :span="2">
-          <code>{{ detail.fingerprint }}</code>
-        </el-descriptions-item>
-        <el-descriptions-item label="验证方">{{ detail.verifiedBy }}</el-descriptions-item>
-        <el-descriptions-item label="创建时间">{{ detail.createTime }}</el-descriptions-item>
+        <!-- 专家视图字段 -->
+        <template v-if="isExpert">
+          <el-descriptions-item label="参数" v-if="detail.locationParam">{{ detail.locationParam }}</el-descriptions-item>
+          <el-descriptions-item label="注入点" v-if="detail.injectionPoint">{{ detail.injectionPoint }}</el-descriptions-item>
+          <el-descriptions-item label="验证方">{{ detail.verifiedBy }}</el-descriptions-item>
+          <el-descriptions-item label="证据数">{{ evidenceCount(detail.evidenceIds) }}</el-descriptions-item>
+          <el-descriptions-item label="攻击链" :span="2" v-if="hasValue(detail.attackChain)">
+            <pre class="pre">{{ prettyJson(detail.attackChain) }}</pre>
+          </el-descriptions-item>
+          <el-descriptions-item label="证据 ID" :span="2" v-if="hasValue(detail.evidenceIds)">
+            <pre class="pre">{{ prettyJson(detail.evidenceIds) }}</pre>
+          </el-descriptions-item>
+          <el-descriptions-item label="参考" :span="2" v-if="hasValue(detail.referenceUrls)">
+            <pre class="pre">{{ prettyJson(detail.referenceUrls) }}</pre>
+          </el-descriptions-item>
+          <el-descriptions-item label="指纹" :span="2">
+            <code>{{ detail.fingerprint }}</code>
+          </el-descriptions-item>
+          <el-descriptions-item label="创建时间">{{ detail.createTime }}</el-descriptions-item>
+        </template>
       </el-descriptions>
+
+      <!-- 五维分析：专家默认折叠，简版不渲染 -->
+      <el-collapse v-if="isExpert && detail" v-model="expertCollapse" class="five-dim">
+        <el-collapse-item name="five-dim" title="五维分析（数据流 / 开发者心智 / 专家信号 / 心理学 / 假设验证）">
+          <div v-for="dim in fiveDims" :key="dim.key" class="dim-row">
+            <div class="dim-title">{{ dim.label }}</div>
+            <pre class="pre">{{ prettyJson(pickFiveDim(detail, dim.key)) }}</pre>
+          </div>
+        </el-collapse-item>
+      </el-collapse>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listFindings, getFinding, transitionFinding } from '@/api/finding'
+import { useUserStore } from '@/store/user'
+
+const userStore = useUserStore()
+const isExpert = computed(() => userStore.viewMode === 'expert')
 
 const filters = reactive({ taskId: null, severity: '', status: '', vulnType: '' })
 const rows = ref([])
 const loading = ref(false)
 const detailVisible = ref(false)
 const detail = ref(null)
+const expertCollapse = ref([])
+
+const fiveDims = [
+  { key: 'dataflow', label: '数据流' },
+  { key: 'devMindset', label: '开发者心智' },
+  { key: 'expertSignal', label: '专家信号' },
+  { key: 'psychology', label: '心理学' },
+  { key: 'hypothesis', label: '假设验证' },
+]
 
 async function loadList() {
   if (!filters.taskId) {
@@ -158,6 +193,31 @@ function resetFilters() {
   filters.status = ''
   filters.vulnType = ''
   if (filters.taskId) loadList()
+}
+
+function evidenceCount(v) {
+  if (v == null) return 0
+  if (Array.isArray(v)) return v.length
+  if (typeof v === 'object') return Object.keys(v).length
+  return 1
+}
+
+function pickFiveDim(d, key) {
+  // 兼容后端可能的多种承载位置：fiveDim.{key} / {key} / five_dim.{key}
+  const aliases = {
+    dataflow: ['dataflow', 'dataFlow', 'data_flow'],
+    devMindset: ['devMindset', 'dev_mindset', 'developerMindset'],
+    expertSignal: ['expertSignal', 'expert_signal', 'signal'],
+    psychology: ['psychology', 'psych'],
+    hypothesis: ['hypothesis', 'hypothesisVerification', 'verification'],
+  }
+  const pool = [d?.fiveDim, d?.five_dim, d].filter(Boolean)
+  for (const src of pool) {
+    for (const k of aliases[key] || [key]) {
+      if (src[k] != null && src[k] !== '') return src[k]
+    }
+  }
+  return '暂无数据'
 }
 
 async function openDetail(row) {
@@ -234,4 +294,7 @@ code {
   border-radius: 3px;
   font-size: 12px;
 }
+.five-dim { margin-top: 16px; }
+.dim-row { margin-bottom: 12px; }
+.dim-title { color: #93c5fd; font-size: 13px; margin-bottom: 4px; }
 </style>

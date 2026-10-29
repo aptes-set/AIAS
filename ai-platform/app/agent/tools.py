@@ -466,6 +466,128 @@ TOOL_MUTATE_COMPARE = {
 }
 
 # =====================================================
+# 5. 外部武器库（engine-tools REST, 8081）
+# =====================================================
+
+TOOL_NUCLEI_SCAN = {
+    "type": "function",
+    "function": {
+        "name": "nuclei_scan",
+        "description": "Run ProjectDiscovery Nuclei against target URL. Covers CVEs, misconfigs, default creds, info disclosure. Returns findings with template-id, severity, matched-at URL.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "severity": {"type": "array", "items": {"type": "string",
+                    "enum": ["info","low","medium","high","critical","unknown"]}},
+                "templates": {"type": "array", "items": {"type": "string"}},
+                "timeout": {"type": "integer"}
+            },
+            "required": ["url"]
+        }
+    }
+}
+
+TOOL_SQLMAP_SCAN = {
+    "type": "function",
+    "function": {
+        "name": "sqlmap_scan",
+        "description": "Run sqlmap against URL/parameter to detect SQL injection. Returns injectable flag, DBMS, technique. Slow (30s-5min): only after manual evidence suggests SQL sink.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "method": {"type": "string", "enum": ["GET","POST"]},
+                "data": {"type": "string"},
+                "cookie": {"type": "string"},
+                "headers": {"type": "object"},
+                "params": {"type": "array", "items": {"type": "string"},
+                    "description": "parameter names to test (-p), e.g. [\"id\"]"},
+                "timeout": {"type": "integer"}
+            },
+            "required": ["url"]
+        }
+    }
+}
+
+TOOL_NIKTO_SCAN = {
+    "type": "function",
+    "function": {
+        "name": "nikto_scan",
+        "description": "Run Nikto web server scanner (CGI misconfig, dangerous files, outdated server, missing headers). Fast (10-60s). Returns findings[]. Use for protocol/server-layer posture, not business logic.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "timeout": {"type": "integer"}
+            },
+            "required": ["url"]
+        }
+    }
+}
+
+TOOL_PROTOCOL_PROBE = {
+    "type": "function",
+    "function": {
+        "name": "protocol_probe",
+        "description": "Probe network protocols without extra binaries: memcached (unauth stats), SNMP (default community sysDescr), RDP (NLA/negotiation), MSSQL (TDS prelogin version), LDAP (anonymous bind), SMB2 (dialect). Returns results[] with vulnerable flag + evidence; capability is detect_only.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "host": {"type": "string", "description": "IP or hostname"},
+                "protocols": {"type": "array", "items": {"type": "string",
+                    "enum": ["memcached", "snmp", "rdp", "mssql", "ldap", "smb", "portscan", "winrm"]}},
+                "ports": {"type": "object", "description": "optional port overrides per protocol"},
+                "auth": {"type": "object",
+                    "description": "optional single credential for auth probes (winrm/smb/mssql); caller must rate-limit",
+                    "properties": {
+                        "username": {"type": "string"},
+                        "password": {"type": "string"},
+                        "domain": {"type": "string"}
+                    }},
+                "timeout": {"type": "integer"}
+            },
+            "required": ["host"]
+        }
+    }
+}
+
+# =====================================================
+# CP-2.3: JS 逆向 + 业务状态机
+# =====================================================
+
+TOOL_JS_EXTRACT_APIS = {
+    "type": "function",
+    "function": {
+        "name": "js_extract_apis",
+        "description": "Extract API endpoints and business entities (order/user/payment/product/cart/coupon/inventory/balance/address/invoice/admin) from JavaScript source. Returns apis[] and entities[]. Use after fetch_js_content to map hidden endpoints and business objects.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "js_text": {"type": "string", "description": "Raw JS source"},
+                "source": {"type": "string", "description": "Source file label (optional)"}
+            },
+            "required": ["js_text"]
+        }
+    }
+}
+
+TOOL_INFER_STATE_MACHINE = {
+    "type": "function",
+    "function": {
+        "name": "infer_state_machine",
+        "description": "Given business entities from js_extract_apis, infer each entity's state machine (states, transitions with API paths) and generate abuse hypotheses (state_bypass, idor, amount_tamper, race_condition, idempotency_bypass, etc.). Returns structured entities[].",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "entities": {"type": "array", "items": {"type": "object"}}
+            },
+            "required": ["entities"]
+        }
+    }
+}
+
+# =====================================================
 # 注册表
 # =====================================================
 
@@ -500,6 +622,32 @@ TOOL_EXECUTE_CODE = {
 }
 
 
+
+TOOL_RAW_HTTP = {
+    "type": "function",
+    "function": {
+        "name": "raw_http",
+        "description": (
+            "Send raw bytes to an explicitly authorized TCP service for "
+            "protocol testing. Payload supports literal backslash-r "
+            "backslash-n and backslash-x-HH escapes."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "host": {"type": "string"},
+                "port": {"type": "integer"},
+                "payload": {"type": "string"},
+                "tls": {"type": "boolean", "default": False},
+                "timeout": {"type": "number", "default": 5},
+                "max_bytes": {"type": "integer", "default": 65536}
+            },
+            "required": ["host", "port", "payload"]
+        }
+    }
+}
+
+
 ALL_TOOLS = [
     TOOL_EXECUTE_CODE,  # P0: 强制计算走代码
     TOOL_CRAWL_WEBSITE,
@@ -517,6 +665,13 @@ ALL_TOOLS = [
     TOOL_CAPTCHA_SUBMIT,
     TOOL_BROWSER_CAPTURE,
     TOOL_MUTATE_COMPARE,
+    TOOL_NUCLEI_SCAN,
+    TOOL_SQLMAP_SCAN,
+    TOOL_NIKTO_SCAN,
+    TOOL_PROTOCOL_PROBE,
+    TOOL_RAW_HTTP,
+    TOOL_JS_EXTRACT_APIS,
+    TOOL_INFER_STATE_MACHINE,
 ]
 
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}

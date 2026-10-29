@@ -86,6 +86,12 @@ class Settings(
 
     llm_rpm: int = 60
 
+    # P0-1: DeepSeek 凭据（独立字段避免与 OPENAI 混用）
+    deepseek_api_key: str | None = None
+    deepseek_base_url: str = "https://api.deepseek.com/v1"
+    deepseek_model: str = "deepseek-chat"
+
+
     llm_burst: int = 10
 
 

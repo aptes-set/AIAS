@@ -24,6 +24,9 @@ PLANNER_PROMPT = """你是渗透测试的规划 Agent。当前已知 fact：
 
 class PlannerAgent(BaseAgent):
 
+    # CP-2 1.10：攻击树引导（由 Orchestrator 注入）
+    attack_tree = None
+
     async def run(self) -> list[dict]:
         facts = await self.dag.list()
         fact_rows = [f for f in facts if f.get("nodeType") == "fact"]
@@ -34,6 +37,17 @@ class PlannerAgent(BaseAgent):
         facts_text = "\n".join(
             f"- [{f['nodeId']}] {f.get('content') or ''}" for f in fact_rows
         )
+
+        if self.attack_tree is not None:
+            from app.agents.attack_tree import next_unexplored
+
+            nxt = next_unexplored(self.attack_tree)
+            if nxt is not None:
+                facts_text += (
+                    f"\n\n当前攻击链建议战术：{nxt.name}（{nxt.tactic} / {nxt.tactic_id}）。"
+                    f"请优先围绕该战术产出 intent。"
+                )
+
         raw = await self.ask_json(PLANNER_PROMPT.format(facts=facts_text))
         intents = raw.get("intents") or []
         created: list[dict] = []

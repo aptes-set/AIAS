@@ -155,15 +155,38 @@ class LLMClient:
                 raise RuntimeError(
                     "未配置 API Key，请到「AI 设置」添加你的 Key（BYOK，费用由你自行承担）"
                 )
+            
+            # 根据 provider 补齐 base_url
+            resolved_base_url = creds.base_url
+            if not resolved_base_url:
+                if creds.provider == "deepseek":
+                    resolved_base_url = "https://api.deepseek.com/v1"
+                elif creds.provider == "qwen":
+                    resolved_base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+                elif creds.provider == "claude":
+                    resolved_base_url = "https://api.anthropic.com/v1"
+                elif creds.provider == "local":
+                    resolved_base_url = "http://127.0.0.1:11434/v1"
+                else:
+                    resolved_base_url = self.base_url  # 默认 openai
+
             return (
                 creds.api_key,
-                creds.base_url or self.base_url,
+                resolved_base_url,
                 creds.model or self.model,
             )
 
-        # 平台内部调用：走 env
+        # 平台内部调用：走 env（P0-1b DeepSeek 优先）
+        import os as _os
+        _ds = _os.getenv("DEEPSEEK_API_KEY", "")
+        if _ds:
+            return (
+                _ds,
+                _os.getenv("DEEPSEEK_BASE_URL") or "https://api.deepseek.com/v1",
+                _os.getenv("DEEPSEEK_MODEL") or "deepseek-chat",
+            )
         if not self.api_key:
-            raise RuntimeError("OPENAI_API_KEY missing")
+            raise RuntimeError("No LLM key: set DEEPSEEK_API_KEY or OPENAI_API_KEY")
         return (self.api_key, self.base_url, self.model)
 
 

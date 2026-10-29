@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
+import uuid
 
 from app.agents.base import BaseAgent  # noqa: F401（保留类型引用）
+from app.agents.attack_tree import build_attack_tree, map_vuln_to_tactic, mark_achieved
 from app.agents.exploit import ExploitAgent
 from app.agents.event_bus import EventBus
 from app.agents.finding_persister import FindingPersister
@@ -13,6 +16,7 @@ from app.agents.persister import DagPersister
 from app.agents.planner_agent import PlannerAgent
 from app.agents.recon import ReconAgent
 from app.agents.review import ReviewAgent
+from app.agents.verification import VerificationOrchestrator
 from app.clients import backend as backend_client
 
 logger = logging.getLogger(__name__)
@@ -40,6 +44,8 @@ class Orchestrator:
         dag=None,
         finding=None,
         event_bus: EventBus | None = None,
+        branch_verification: bool = False,
+        max_branches: int = 3,
     ) -> None:
         self.task_id = task_id
         self.user_id = user_id
@@ -50,6 +56,8 @@ class Orchestrator:
         self._injected_dag = dag
         self._injected_finding = finding
         self._event_bus = event_bus
+        self._branch_verification = branch_verification
+        self._max_branches = max_branches
 
     def request_stop(self) -> None:
         self._stop_event.set()
@@ -79,6 +87,23 @@ class Orchestrator:
                              llm=self._llm, execute_tool_fn=self._tool)
         agents = [recon, planner, exploit, review]
 
+        verifier = None
+        if self._branch_verification:
+            if self._llm is None:
+                from app.llm import llm as _default_llm
+                verifier_llm = _default_llm
+            else:
+                verifier_llm = self._llm
+            verifier = VerificationOrchestrator(
+                dag=dag,
+                finding=finding,
+                llm=verifier_llm,
+                execute_tool_fn=self._tool,
+                task_id=self.task_id,
+                user_id=self.user_id,
+                max_branches=self._max_branches,
+            )
+
         def total_calls() -> int:
             return sum(int(getattr(a, "_llm_calls", 0) or 0) for a in agents)
 
@@ -87,6 +112,8 @@ class Orchestrator:
         start_ts = self._clock()
         last_calls = 0
         stop_reason: str | None = None
+        tree = None
+        tree_node = None
 
         try:
             reason = await self._check_stop(start_ts, total_calls())
@@ -94,9 +121,11 @@ class Orchestrator:
                 facts = await recon.run(url)
                 stats["facts"] += len(facts)
                 last_calls = await self._flush_tokens(last_calls, total_calls())
+                tree, tree_node = await self._bootstrap_attack_tree(recon, dag, url)
 
             reason = reason or await self._check_stop(start_ts, total_calls())
             if not reason:
+                planner.attack_tree = tree
                 intents = await planner.run()
                 stats["intents"] += len(intents)
                 last_calls = await self._flush_tokens(last_calls, total_calls())
@@ -112,13 +141,28 @@ class Orchestrator:
                     stop_reason = "intent_exhausted"
                     break
 
-                r = await exploit.run(nxt["nodeId"])
-                if r.get("executed"):
+                if verifier is not None:
+                    r = await verifier.verify(nxt)
+                    executed = bool(r.get("branches"))
+                    finding_id = r.get("finding_id")
+                    if finding_id and tree is not None:
+                        mark_achieved(
+                            tree,
+                            map_vuln_to_tactic(r.get("vuln_type") or "unknown"),
+                            finding_id=finding_id,
+                            intent_id=nxt.get("nodeId"),
+                        )
+                else:
+                    r = await exploit.run(nxt["nodeId"])
+                    executed = bool(r.get("executed"))
+                    finding_id = r.get("finding_id")
+
+                if executed:
                     stats["exploits"] += 1
-                    if r.get("finding_id"):
+                    if finding_id:
                         stats["findings"] += 1
                         try:
-                            rv = await review.run(r["finding_id"])
+                            rv = await review.run(finding_id)
                             if rv.get("reviewed"):
                                 stats["reviewed"] += 1
                         except Exception:
@@ -140,9 +184,47 @@ class Orchestrator:
                     await backend_client.report_stop(self.task_id, stop_reason)
                 except Exception:
                     logger.exception("report_stop 失败")
+            # 攻击树回写（achieved 状态 + finding 关联），失败不影响主流程
+            if tree is not None and tree_node:
+                await self._persist_attack_tree(dag, tree, tree_node)
 
         logger.info("Orchestrator 结束: %s", stats)
         return stats
+
+    async def _bootstrap_attack_tree(self, recon, dag, url: str):
+        creator = getattr(recon, "_create_node", None)
+        if not callable(creator):
+            return None, None
+        try:
+            tree = build_attack_tree(url)
+            node = await creator(
+                f"attack-tree-{uuid.uuid4().hex[:8]}",
+                "fact",
+                content=json.dumps({"attack_tree": tree.to_dict()}, ensure_ascii=False),
+                parent_ids=[],
+                fact_type="observation",
+                source="recon",
+            )
+            return tree, node
+        except Exception:
+            logger.exception("攻击树初始化失败（不阻塞主流程）")
+            return None, None
+
+    async def _persist_attack_tree(self, dag, tree, tree_node) -> None:
+        patch = getattr(dag, "patch", None)
+        if not callable(patch):
+            return
+        try:
+            node_id = tree_node.get("nodeId")
+            if not node_id:
+                return
+            await patch(
+                node_id,
+                expected_version=int(tree_node.get("version") or 0),
+                content=json.dumps({"attack_tree": tree.to_dict()}, ensure_ascii=False),
+            )
+        except Exception:
+            logger.exception("攻击树回写失败（不阻塞主流程）")
 
     async def _check_stop(self, start_ts: float, llm_calls: int) -> str | None:
         if self._stop_event.is_set():

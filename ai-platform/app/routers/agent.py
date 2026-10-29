@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 
 from app.agent.planner import run_agent, run_agent_in_background, push_intervention
 from app.agent.task_registry import get_registry
+from app.agents import runner as pentest_runner
 from app.providers.context import UserCredentials, use as use_user_creds
 
 logger = logging.getLogger(__name__)
@@ -377,3 +378,106 @@ async def agent_intervene(agent_id: str, req: InterveneRequest):
     if not ok:
         return {"code": 404, "message": f"agent {agent_id} not found or finished", "data": None}
     return {"code": 200, "message": "ok", "data": {"agent_id": agent_id}}
+
+
+# =====================================================
+# 6.0 四 Agent 闭环（CP-1 折扣补齐：Orchestrator 生产入口）
+# =====================================================
+
+class PentestStartRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=2048, description="目标 URL")
+    maxExploits: int = Field(default=3, ge=1, le=10, description="最多执行 intent 数")
+    taskName: str | None = Field(default=None, max_length=128)
+    assetType: str = Field(default="sandbox", pattern="^(sandbox|real)$")
+    authorizationRef: str | None = Field(default=None, max_length=255)
+
+
+@router.post("/api/v1/agent/users/{user_id}/pentest/start")
+async def start_pentest(user_id: int, req: PentestStartRequest, request: Request):
+    """创建 backend 任务 + 启动四 Agent 闭环（异步，立即返回 task_id）。"""
+    creds = _extract_user_creds(request)
+    if not creds.api_key:
+        return {"code": 400, "message": "未配置 API Key（BYOK）", "data": None}
+    if req.assetType == "real" and not req.authorizationRef:
+        return {"code": 400, "message": "assetType=real 必须提供 authorizationRef", "data": None}
+
+    try:
+        run = await pentest_runner.start_pentest(
+            url=req.url,
+            user_id=user_id,
+            creds=creds,
+            max_exploits=req.maxExploits,
+            task_name=req.taskName,
+            asset_type=req.assetType,
+            authorization_ref=req.authorizationRef,
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.exception("启动四 Agent 任务失败")
+        return {"code": 500, "message": f"{type(e).__name__}: {e}", "data": None}
+
+    logger.info("四 Agent 任务 task_id=%s user_id=%s", run.task_id, user_id)
+    return {"code": 200, "message": "ok", "data": {k: v for k, v in run.snapshot().items() if k != "events"}}
+
+
+@router.get("/api/v1/agent/users/{user_id}/pentest")
+async def list_pentest(user_id: int):
+    """当前用户的四 Agent 任务列表（队列/历史）。"""
+    runs = sorted(pentest_runner.list_runs(user_id), key=lambda r: r.started_at, reverse=True)
+    return {
+        "code": 200,
+        "message": "ok",
+        "data": [{k: v for k, v in r.snapshot().items() if k != "events"} for r in runs],
+    }
+
+
+def _owned_run(user_id: int, task_id: int):
+    run = pentest_runner.get_run(task_id)
+    if run is None or run.user_id != user_id:
+        return None
+    return run
+
+
+@router.get("/api/v1/agent/users/{user_id}/pentest/{task_id}")
+async def get_pentest(user_id: int, task_id: int, since: int = 0):
+    run = _owned_run(user_id, task_id)
+    if run is None:
+        return {"code": 404, "message": "pentest task not found", "data": None}
+    return {"code": 200, "message": "ok", "data": run.snapshot(since)}
+
+
+@router.get("/api/v1/agent/users/{user_id}/pentest/{task_id}/stream")
+async def stream_pentest(user_id: int, task_id: int, since: int = 0):
+    """SSE 订阅四 Agent 事件（finding_created / done 等）。"""
+    run = _owned_run(user_id, task_id)
+    if run is None:
+        async def err_gen():
+            yield _sse_pack({"type": "error", "content": "pentest task not found"})
+            yield _sse_pack({"type": "done"})
+        return StreamingResponse(err_gen(), media_type="text/event-stream", headers=_sse_headers())
+
+    async def event_stream():
+        sent = since
+        while True:
+            snapshot = list(run.events)
+            while sent < len(snapshot):
+                yield _sse_pack(snapshot[sent])
+                sent += 1
+            if run.state != "running" and sent >= len(run.events):
+                yield _sse_pack({"type": "done", "state": run.state})
+                return
+            await asyncio.sleep(0.5)
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream", headers=_sse_headers())
+
+
+@router.post("/api/v1/agent/users/{user_id}/pentest/{task_id}/stop")
+async def stop_pentest(user_id: int, task_id: int):
+    run = _owned_run(user_id, task_id)
+    if run is None:
+        return {"code": 404, "message": "pentest task not found", "data": None}
+    ok = await pentest_runner.stop_pentest(task_id)
+    return {
+        "code": 200 if ok else 400,
+        "message": "ok" if ok else "task already ended",
+        "data": {"task_id": task_id, "state": run.state},
+    }

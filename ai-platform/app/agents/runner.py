@@ -1,0 +1,179 @@
+"""四 Agent 生产运行器（CP-1 折扣补齐 · 1.11 的前置）。
+
+把 `Orchestrator` 从"只有 pytest 调用"变成"真实任务链路"：
+
+    backend 创建 scan_task → Orchestrator 四 Agent 闭环 → attack_state / finding 落库
+
+设计要点：
+- 任务 id 来自 backend `/api/internal/scan-task`，与前端 ScanTask 同源；
+- BYOK：credential 由调用方传入，在后台 task 内用 contextvar 重新绑定，
+  避免请求上下文在 `create_task` 之后丢失；
+- 事件：通过 `CallbackEventBus` 落到 `PentestRun.events`，供 SSE/轮询读取；
+- 停止：`stop_event` 触发 Orchestrator 的软着陆（user_stop），并同步调 backend stop。
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from app.agents.event_bus import CallbackEventBus
+from app.agents.orchestrator import Orchestrator
+from app.clients import backend as backend_client
+from app.providers.context import UserCredentials, use as use_user_creds
+
+logger = logging.getLogger(__name__)
+
+MAX_KEPT_RUNS = 100
+
+
+@dataclass
+class PentestRun:
+    task_id: int
+    user_id: int
+    url: str
+    state: str = "running"  # running | completed | stopped | failed
+    stats: dict = field(default_factory=dict)
+    events: list[dict] = field(default_factory=list)
+    error: Optional[str] = None
+    started_at: float = field(default_factory=time.time)
+    finished_at: Optional[float] = None
+    stop_event: asyncio.Event = field(default_factory=asyncio.Event)
+    asyncio_task: Any = None
+
+    def emit(self, event: dict) -> None:
+        item = dict(event)
+        item.setdefault("task_id", self.task_id)
+        item.setdefault("ts", round(time.time(), 3))
+        self.events.append(item)
+
+    def snapshot(self, since: int = 0) -> dict:
+        return {
+            "task_id": self.task_id,
+            "url": self.url,
+            "state": self.state,
+            "stats": self.stats,
+            "error": self.error,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+            "events": self.events[since:],
+            "next_since": since + len(self.events[since:]),
+            "total_events": len(self.events),
+        }
+
+
+_runs: dict[int, PentestRun] = {}
+
+
+def _prune() -> None:
+    if len(_runs) <= MAX_KEPT_RUNS:
+        return
+    finished = sorted(
+        (r for r in _runs.values() if r.state != "running"),
+        key=lambda r: r.finished_at or r.started_at,
+    )
+    for r in finished[: len(_runs) - MAX_KEPT_RUNS]:
+        _runs.pop(r.task_id, None)
+
+
+def get_run(task_id: int) -> Optional[PentestRun]:
+    return _runs.get(int(task_id))
+
+
+def list_runs(user_id: int) -> list[PentestRun]:
+    return [r for r in _runs.values() if r.user_id == user_id]
+
+
+async def start_pentest(
+    *,
+    url: str,
+    user_id: int,
+    creds: UserCredentials,
+    max_exploits: int = 3,
+    task_name: Optional[str] = None,
+    asset_type: str = "sandbox",
+    authorization_ref: Optional[str] = None,
+    branch_verification: bool = True,
+    max_branches: int = 3,
+) -> PentestRun:
+    """创建 backend 任务并启动四 Agent 闭环（立即返回，不阻塞 HTTP）。"""
+    payload: dict[str, Any] = {
+        "target": url,
+        "scanType": "ai_pentest",
+        "assetType": asset_type,
+        "options": {"source": "ai_agent"},
+    }
+    if task_name:
+        payload["taskName"] = task_name
+    if authorization_ref:
+        payload["authorizationRef"] = authorization_ref
+
+    created = await backend_client.create_scan_task(payload, user_id)
+    task_id = created.get("taskId")
+    if not task_id:
+        raise RuntimeError(created.get("error") or "backend 未返回 taskId")
+
+    run = PentestRun(task_id=int(task_id), user_id=user_id, url=url)
+    _runs[run.task_id] = run
+    _prune()
+    run.asyncio_task = asyncio.create_task(
+        _execute(run, creds, max_exploits, branch_verification, max_branches)
+    )
+    logger.info("pentest 任务已启动 task_id=%s user_id=%s url=%s", run.task_id, user_id, url)
+    return run
+
+
+async def _execute(
+    run: PentestRun,
+    creds: UserCredentials,
+    max_exploits: int,
+    branch_verification: bool = True,
+    max_branches: int = 3,
+) -> None:
+    run.emit({"type": "start", "target": run.url})
+    try:
+        with use_user_creds(creds):
+            orch = Orchestrator(
+                task_id=run.task_id,
+                user_id=run.user_id,
+                stop_event=run.stop_event,
+                event_bus=CallbackEventBus(run.emit),
+                branch_verification=branch_verification,
+                max_branches=max_branches,
+            )
+            stats = await orch.run(run.url, max_exploits=max_exploits)
+        run.stats = stats or {}
+        if run.stop_event.is_set():
+            run.state = "stopped"
+        elif run.stats.get("stop_reason") in ("error",):
+            run.state = "failed"
+            run.error = str(run.stats.get("stop_reason"))
+        else:
+            run.state = "completed"
+    except asyncio.CancelledError:
+        run.state = "stopped"
+        run.emit({"type": "done", "state": run.state})
+        raise
+    except Exception as e:  # noqa: BLE001
+        run.state = "failed"
+        run.error = f"{type(e).__name__}: {e}"
+        logger.exception("pentest 任务失败 task_id=%s", run.task_id)
+        run.emit({"type": "error", "content": run.error})
+    finally:
+        run.finished_at = time.time()
+        if run.state != "running":
+            run.emit({"type": "done", "state": run.state, "stats": run.stats})
+
+
+async def stop_pentest(task_id: int) -> bool:
+    run = get_run(task_id)
+    if run is None or run.state != "running":
+        return False
+    run.stop_event.set()
+    try:
+        await backend_client.report_stop(task_id, "user_stop")
+    except Exception:  # noqa: BLE001
+        logger.exception("停止任务时调用 backend stop 失败 task_id=%s", task_id)
+    return True

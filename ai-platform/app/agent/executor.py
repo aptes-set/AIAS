@@ -110,6 +110,28 @@ async def execute_tool(name: str, args: dict, user_id: int = 0, task_id: str = "
         if name == "mutate_compare":
             return await _dispatch_mutate_compare(args, user_id, task_id)
 
+        if name == "nuclei_scan":
+            return await _dispatch_nuclei_scan(args, user_id, task_id)
+
+        if name == "sqlmap_scan":
+            return await _dispatch_sqlmap_scan(args, user_id, task_id)
+
+        if name == "nikto_scan":
+            return await _dispatch_nikto_scan(args, user_id, task_id)
+
+        if name == "protocol_probe":
+            return await _dispatch_protocol_probe(args, user_id, task_id)
+
+        if name == "js_extract_apis":
+            return await _dispatch_js_extract_apis(args)
+
+        if name == "infer_state_machine":
+            return await _dispatch_infer_state_machine(args)
+
+        if name == "raw_http":
+            return await _dispatch_raw_http(args)
+
+
     except Exception as e:
         traceback.print_exc()
         return {"error": f"{type(e).__name__}: {e}"}
@@ -515,3 +537,421 @@ async def _dispatch_analyze_dataflow(args: dict) -> dict:
     out.setdefault("evidence_ids", [])
     out.setdefault("dimension", "dataflow")
     return out
+
+# =====================================================
+# CP-2.2: 外部武器库（engine-tools sidecar, 8081）
+# =====================================================
+
+ENGINE_TOOLS_URL = os.getenv("ENGINE_TOOLS_URL", "http://engine-tools:8081").rstrip("/")
+TOOL_LOCK_WAIT_S = 900.0
+
+
+async def _acquire_tool_lock_ctx(resource, wait_s=TOOL_LOCK_WAIT_S):
+    try:
+        from app.agents.redis_factory import make_lease_backend
+        from app.agents.tool_lock import ToolLock
+        return ToolLock(make_lease_backend(), resource).hold(wait_s)
+    except Exception:
+        traceback.print_exc()
+        return None
+
+
+MAX_TOOL_FINDINGS = 50
+MAX_TOOL_STRING = 4000
+
+
+def _cap_tool_output(obj, depth=0):
+    """限制工具响应体积，避免大 JSON 撑爆上下文/内存。"""
+    if isinstance(obj, str):
+        return obj if len(obj) <= MAX_TOOL_STRING else obj[:MAX_TOOL_STRING] + "...[truncated]"
+    if isinstance(obj, list):
+        return [_cap_tool_output(x, depth + 1) for x in obj[:MAX_TOOL_FINDINGS]]
+    if isinstance(obj, dict):
+        items = list(obj.items())[:100]
+        return {k: _cap_tool_output(v, depth + 1) for k, v in items}
+    return obj
+
+
+def _is_transient(exc: BaseException) -> bool:
+    return isinstance(exc, (httpx.ConnectError, httpx.ReadTimeout,
+                            httpx.RemoteProtocolError, httpx.ConnectTimeout))
+
+
+async def _call_engine_tool(path, body, timeout_s, *, retries=1, backoff=1.0):
+    """调用 engine-tools；瞬时错误重试，5xx 重试一次，4xx 不重试。"""
+    url = ENGINE_TOOLS_URL + path
+    headers = {"X-Internal-Token": INTERNAL_API_TOKEN} if INTERNAL_API_TOKEN else {}
+    last_error = None
+    for attempt in range(max(0, retries) + 1):
+        try:
+            async with httpx.AsyncClient(timeout=timeout_s + 20, trust_env=False) as c:
+                r = await c.post(url, json=body, headers=headers)
+                r.raise_for_status()
+                return _cap_tool_output(r.json())
+        except httpx.HTTPStatusError as e:
+            status = e.response.status_code
+            try:
+                detail = e.response.json()
+            except Exception:
+                detail = e.response.text[:500]
+            last_error = {"error": "engine-tools %s: %s" % (status, detail)}
+            if status < 500 or attempt >= retries:
+                return last_error
+        except Exception as e:  # noqa: BLE001
+            last_error = {"error": "%s: %s" % (type(e).__name__, e)}
+            if not _is_transient(e) or attempt >= retries:
+                return last_error
+        if attempt < retries:
+            await asyncio.sleep(backoff * (2 ** attempt))
+    return last_error or {"error": "unknown"}
+
+
+_SEVERITY_ALIASES = {
+    "critical": "critical", "high": "high", "medium": "medium",
+    "low": "low", "info": "info", "informational": "info", "unknown": "info",
+}
+
+_VULN_HINTS = (
+    ("sql", "sqli"), ("xss", "xss"), ("ssti", "ssti"), ("template", "ssti"),
+    ("ssrf", "ssrf"), ("idor", "idor"), ("traversal", "path_traversal"),
+    ("lfi", "lfi"), ("upload", "file_upload"), ("deserial", "deserialization"),
+    ("rce", "command_injection"), ("command", "command_injection"),
+    ("jwt", "jwt"), ("oauth", "oauth"), ("graphql", "graphql"),
+    ("redis", "redis_unauth"), ("smb", "smb"), ("ldap", "ldap_anon"),
+    ("snmp", "snmp_public"), ("weak", "weak_password"), ("default", "weak_password"),
+)
+
+
+def _hint_vuln(text: str) -> str:
+    low = (text or "").lower()
+    for key, hint in _VULN_HINTS:
+        if key in low:
+            return hint
+    return "unknown"
+
+
+def normalize_findings(findings, source: str) -> list[dict]:
+    """把 nuclei/sqlmap/nikto 的异构输出归一化为统一 finding 摘要（去重）。"""
+    out: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for f in findings or []:
+        if not isinstance(f, dict):
+            continue
+        info = f.get("info") if isinstance(f.get("info"), dict) else {}
+        url = (f.get("matched-at") or f.get("matched") or f.get("url")
+               or f.get("host") or f.get("source") or "")
+        title = (info.get("name") or f.get("name") or f.get("msg")
+                 or f.get("template-id") or f.get("id") or f.get("raw") or "")
+        sev_raw = str(info.get("severity") or f.get("severity") or "unknown").lower()
+        severity = _SEVERITY_ALIASES.get(sev_raw, "info")
+        key = (str(url), str(title))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "source": source,
+            "url": str(url)[:500],
+            "title": str(title)[:200],
+            "severity": severity,
+            "vuln_type_hint": _hint_vuln(f"{title} {url}"),
+            "evidence": str(f.get("raw") or f.get("excerpt") or f.get("matcher-name") or "")[:500],
+        })
+    return out[:MAX_TOOL_FINDINGS]
+
+
+async def _dispatch_nuclei_scan(args, user_id, task_id):
+    url = (args.get("url") or "").strip()
+    if not url:
+        return {"error": "url required"}
+    body = {"url": url,
+            "severity": args.get("severity") or ["critical", "high", "medium"],
+            "templates": args.get("templates") or [],
+            "timeout": min(int(args.get("timeout") or 300), 600)}
+    lock_ctx = await _acquire_tool_lock_ctx("nuclei")
+    try:
+        if lock_ctx is not None:
+            async with lock_ctx:
+                data = await _call_engine_tool("/internal/tool/nuclei", body, body["timeout"])
+        else:
+            data = await _call_engine_tool("/internal/tool/nuclei", body, body["timeout"])
+    except Exception as e:
+        return {"error": "nuclei_scan failed: %s: %s" % (type(e).__name__, e)}
+    if isinstance(data, dict) and data.get("error"):
+        return data
+    findings = (data or {}).get("findings") or []
+    normalized = normalize_findings(findings, "nuclei")
+    return _attach_hypothesis(
+        {"count": len(findings), "findings": findings[:50],
+         "findings_normalized": normalized,
+         "high_or_critical": sum(1 for n in normalized if n["severity"] in ("high", "critical")),
+         "next_action": "verify_with_branches" if normalized else "none",
+         "elapsed_ms": (data or {}).get("elapsed_ms"),
+         "exit_code": (data or {}).get("exit_code"),
+         "stderr_tail": ((data or {}).get("stderr") or "")[-1000:]},
+        prefix="nuclei",
+        tool_hint=["http_request", "mutate_compare"],
+        verification="http_request 复现 matched-at URL; mutate_compare 测参数变异",
+        dimension="nuclei",
+    )
+
+
+async def _dispatch_sqlmap_scan(args, user_id, task_id):
+    url = (args.get("url") or "").strip()
+    if not url:
+        return {"error": "url required"}
+    body = {"url": url,
+            "method": args.get("method") or "GET",
+            "data": args.get("data") or "",
+            "cookie": args.get("cookie") or "",
+            "headers": args.get("headers") or {},
+            "params": args.get("params") or [],
+            "timeout": min(int(args.get("timeout") or 300), 600)}
+    lock_ctx = await _acquire_tool_lock_ctx("sqlmap")
+    try:
+        if lock_ctx is not None:
+            async with lock_ctx:
+                data = await _call_engine_tool("/internal/tool/sqlmap", body, body["timeout"])
+        else:
+            data = await _call_engine_tool("/internal/tool/sqlmap", body, body["timeout"])
+    except Exception as e:
+        return {"error": "sqlmap_scan failed: %s: %s" % (type(e).__name__, e)}
+    if isinstance(data, dict) and data.get("error"):
+        return data
+    findings = (data or {}).get("findings") or []
+    normalized = normalize_findings(findings, "sqlmap")
+    return _attach_hypothesis(
+        {"count": len(findings), "injectable": len(findings) > 0,
+         "findings": findings[:20],
+         "findings_normalized": normalized,
+         "next_action": "verify_with_branches" if findings else "none",
+         "elapsed_ms": (data or {}).get("elapsed_ms"),
+         "exit_code": (data or {}).get("exit_code"),
+         "stderr_tail": ((data or {}).get("stderr") or "")[-1000:]},
+        prefix="sqlmap",
+        tool_hint=["http_request"],
+        verification="http_request 手动注入验证; 确认 payload 后更新 finding",
+        dimension="sqlmap",
+    )
+
+
+async def _dispatch_nikto_scan(args, user_id, task_id):
+    url = (args.get("url") or "").strip()
+    if not url:
+        return {"error": "url required"}
+    body = {"url": url, "timeout": min(int(args.get("timeout") or 120), 600)}
+    lock_ctx = await _acquire_tool_lock_ctx("nikto")
+    try:
+        if lock_ctx is not None:
+            async with lock_ctx:
+                data = await _call_engine_tool("/internal/tool/nikto", body, body["timeout"])
+        else:
+            data = await _call_engine_tool("/internal/tool/nikto", body, body["timeout"])
+    except Exception as e:
+        return {"error": "nikto_scan failed: %s: %s" % (type(e).__name__, e)}
+    if isinstance(data, dict) and data.get("error"):
+        return data
+    findings = (data or {}).get("findings") or []
+    normalized = normalize_findings(findings, "nikto")
+    return _attach_hypothesis(
+        {"count": len(findings), "findings": findings[:30],
+         "findings_normalized": normalized,
+         "next_action": "verify_with_branches" if normalized else "none",
+         "elapsed_ms": (data or {}).get("elapsed_ms"),
+         "exit_code": (data or {}).get("exit_code"),
+         "stderr_tail": ((data or {}).get("stderr") or "")[-1000:]},
+        prefix="nikto",
+        tool_hint=["http_request"],
+        verification="http_request 复现 nikto 命中的路径/方法，确认可访问性",
+        dimension="nikto",
+    )
+
+
+async def _dispatch_protocol_probe(args, user_id, task_id):
+    """CP-3：纯 Python 协议探测（memcached/snmp/rdp/mssql/ldap/smb）。"""
+    host = (args.get("host") or "").strip()
+    if not host:
+        return {"error": "host required"}
+    timeout = min(int(args.get("timeout") or 8), 30)
+    body = {
+        "host": host,
+        "protocols": args.get("protocols") or None,
+        "ports": args.get("ports") or {},
+        "timeout": timeout,
+    }
+    auth = args.get("auth")
+    if isinstance(auth, dict) and auth.get("username"):
+        body["auth"] = {
+            "username": str(auth.get("username") or ""),
+            "password": str(auth.get("password") or ""),
+            "domain": str(auth.get("domain") or ""),
+        }
+    data = await _call_engine_tool("/internal/tool/probe", body, timeout)
+    if isinstance(data, dict) and data.get("error"):
+        return data
+    results = (data or {}).get("results") or []
+    findings = (data or {}).get("findings") or []
+    return _attach_hypothesis(
+        {
+            "count": len(findings),
+            "findings": findings[:20],
+            "results": results[:20],
+            "capability_note": (data or {}).get("capability_note"),
+        },
+        prefix="proto",
+        tool_hint=["http_request", "nuclei_scan"],
+        verification="对命中的协议端口做人工复核；利用类动作不在自动探测范围",
+        dimension="protocol",
+    )
+
+# =====================================================
+# CP-2.3: JS 逆向 + 业务状态机
+# =====================================================
+
+async def _dispatch_js_extract_apis(args):
+    from app.services.js_extractor import analyze as js_analyze
+    js_text = args.get("js_text") or ""
+    if len(js_text) < 20:
+        return {"error": "js_text 为空或过短（<20 字符）", "insufficient_data": "empty_js"}
+    raw = js_analyze(js_text, args.get("source") or "")
+    if raw.get("api_count", 0) == 0:
+        return {"error": "未从 JS 提取到 API 路径", "insufficient_data": "no_api_found",
+                "js_length": len(js_text)}
+    return _attach_hypothesis(
+        raw, prefix="jsapi",
+        tool_hint=["infer_state_machine", "http_request", "mutate_compare"],
+        verification="用 infer_state_machine 推状态机；用 http_request 复现每个 API；用 mutate_compare 测参数边界",
+        dimension="js_api",
+    )
+
+
+async def _dispatch_infer_state_machine(args):
+    from app.services.state_machine import infer_state_machine
+    entities = args.get("entities") or []
+    if not entities:
+        return {"error": "entities 为空", "insufficient_data": "empty_entities"}
+    raw = await infer_state_machine(entities)
+    out = dict(raw) if isinstance(raw, dict) else {"entities": raw}
+    risks = []
+    for e in out.get("entities", []):
+        for r in (e.get("risk_hypotheses") or []):
+            risks.append({"entity": e.get("name"), **r})
+    out["total_risks"] = len(risks)
+    out["all_risks"] = risks
+    return _attach_hypothesis(
+        out, prefix="sm",
+        tool_hint=["http_request", "mutate_compare", "session_switch"],
+        verification="对每条 risk_hypothesis 用 http_request 复现；状态绕过用 session_switch 多身份对比",
+        dimension="state_machine",
+    )
+def _decode_raw_http_payload(value: str) -> bytes:
+    """Decode the documented backslash escape convention into raw bytes."""
+    if not isinstance(value, str):
+        raise ValueError("payload must be a string")
+
+    value = value.replace("\\r\\n", "\r\n")
+    value = value.replace("\\n", "\n")
+    value = value.replace("\\r", "\r")
+    value = value.replace("\\t", "\t")
+
+    out = bytearray()
+    i = 0
+    while i < len(value):
+        if value[i] == "\\" and i + 3 < len(value) and value[i + 1] == "x":
+            try:
+                out.append(int(value[i + 2:i + 4], 16))
+                i += 4
+                continue
+            except ValueError:
+                pass
+        out.extend(value[i].encode("latin-1", errors="replace"))
+        i += 1
+    return bytes(out)
+
+
+async def _dispatch_raw_http(args):
+    import asyncio
+    import hashlib
+    import ssl
+    import time
+
+    host = str(args.get("host") or "").strip()
+    if not host:
+        return {"error": "host required"}
+
+    try:
+        port = int(args.get("port") or 0)
+        timeout = float(args.get("timeout") or 5)
+        max_bytes = int(args.get("max_bytes") or 65536)
+    except (TypeError, ValueError):
+        return {"error": "port, timeout and max_bytes must be numeric"}
+
+    if not 1 <= port <= 65535:
+        return {"error": "port must be between 1 and 65535"}
+    if not 0.1 <= timeout <= 30:
+        return {"error": "timeout must be between 0.1 and 30 seconds"}
+    if not 1 <= max_bytes <= 1048576:
+        return {"error": "max_bytes must be between 1 and 1048576"}
+
+    payload_str = args.get("payload")
+    if not isinstance(payload_str, str) or not payload_str:
+        return {"error": "payload required"}
+
+    try:
+        payload = _decode_raw_http_payload(payload_str)
+    except (ValueError, UnicodeError) as exc:
+        return {"error": "invalid payload: " + str(exc)}
+
+    if len(payload) > 1048576:
+        return {"error": "payload exceeds 1048576 bytes"}
+
+    use_tls = bool(args.get("tls"))
+    ssl_ctx = ssl.create_default_context() if use_tls else None
+    started = time.monotonic()
+    writer = None
+    chunks = []
+    total = 0
+
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port, ssl=ssl_ctx),
+            timeout=timeout
+        )
+        writer.write(payload)
+        await asyncio.wait_for(writer.drain(), timeout=timeout)
+
+        while total < max_bytes:
+            try:
+                chunk = await asyncio.wait_for(
+                    reader.read(min(65536, max_bytes - total)),
+                    timeout=timeout
+                )
+            except asyncio.TimeoutError:
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+
+    except Exception as exc:
+        return {
+            "error": "raw_http failed: " + type(exc).__name__ + ": " + str(exc)
+        }
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+    raw = b"".join(chunks)[:max_bytes]
+    return {
+        "host": host,
+        "port": port,
+        "tls": use_tls,
+        "sent_bytes": len(payload),
+        "received_bytes": len(raw),
+        "elapsed_ms": int((time.monotonic() - started) * 1000),
+        "response_hash": "sha256:" + hashlib.sha256(raw).hexdigest() if raw else None,
+        "response_text": raw.decode("utf-8", errors="replace")
+    }

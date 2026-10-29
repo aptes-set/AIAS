@@ -299,6 +299,31 @@ public class AgentProxyService {
                 Map.of(), userId);
     }
 
+    // =====================================================
+    // 6.0 四 Agent 闭环（Orchestrator / 分支化验证）
+    // =====================================================
+
+    public Map<String, Object> startOrchestrator(Map<String, Object> body, Long userId) {
+        return proxyJson("POST",
+                "/api/v1/agent/users/" + userId + "/pentest/start", body, userId);
+    }
+
+    public Map<String, Object> listOrchestrator(Long userId) {
+        return proxyJson("GET",
+                "/api/v1/agent/users/" + userId + "/pentest", null, userId);
+    }
+
+    public Map<String, Object> getOrchestrator(Long taskId, Long userId) {
+        return proxyJson("GET",
+                "/api/v1/agent/users/" + userId + "/pentest/" + taskId, null, userId);
+    }
+
+    public Map<String, Object> stopOrchestrator(Long taskId, Long userId) {
+        return proxyJson("POST",
+                "/api/v1/agent/users/" + userId + "/pentest/" + taskId + "/stop",
+                Map.of(), userId);
+    }
+
     /**
      * SSE 订阅任务（与 streamAgent 同款手写 SSE，但路径不同）。
      */

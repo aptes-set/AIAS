@@ -1,4 +1,12 @@
-"""HttpEngine：AI 中台内部统一可编程 HTTP 客户端（单例 + 连接池）。"""
+"""HttpEngine：AI 中台内部统一可编程 HTTP 客户端（单例 + 连接池）。
+
+6.0 CP-2 加固：
+- trust_env=False（禁用容器代理污染）
+- AsyncHTTPTransport(retries=2)（连接层重试）
+- keepalive_expiry=15s（避免 Windows Docker NAT 掐空闲连接后复用报 EIO）
+- 幂等方法应用层重试（ConnectError / ReadError / RemoteProtocolError / WriteError）
+- 应用层重试失败时重建 client，丢弃可能坏掉的连接池
+"""
 from __future__ import annotations
 
 import asyncio
@@ -21,6 +29,20 @@ except Exception:
     _H2_AVAILABLE = False
 
 
+# 网络层默认参数（6.0 CP-2 加固）
+_DEFAULT_CONNECT_TIMEOUT = 10.0
+_DEFAULT_TOTAL_TIMEOUT = 30.0
+_DEFAULT_KEEPALIVE_EXPIRY = 15.0
+_DEFAULT_RETRIES = 2
+_RETRYABLE_EXC = (
+    httpx.ConnectError,
+    httpx.ReadError,
+    httpx.RemoteProtocolError,
+    httpx.WriteError,
+)
+_IDEMPOTENT_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
+
+
 def _sha256(s: str | None) -> str | None:
     if s is None:
         return None
@@ -39,12 +61,24 @@ def _decode_body(raw: bytes | None) -> str:
 class HttpEngine:
     def __init__(self) -> None:
         max_conn = int(getattr(settings, "http_engine_max_connections", 20) or 20)
-        self._limits = httpx.Limits(
-            max_connections=max_conn,
-            max_keepalive_connections=max_conn,
-        )
+        self._max_conn = max_conn
         self._client: httpx.AsyncClient | None = None
-        self._loop = None  # 记录 client 绑定的 event loop，loop 变化时重建
+        self._loop = None
+
+    def _build_client(self) -> httpx.AsyncClient:
+        limits = httpx.Limits(
+            max_connections=self._max_conn,
+            max_keepalive_connections=self._max_conn,
+            keepalive_expiry=_DEFAULT_KEEPALIVE_EXPIRY,
+        )
+        transport = httpx.AsyncHTTPTransport(retries=_DEFAULT_RETRIES, limits=limits)
+        return httpx.AsyncClient(
+            transport=transport,
+            timeout=httpx.Timeout(_DEFAULT_TOTAL_TIMEOUT, connect=_DEFAULT_CONNECT_TIMEOUT),
+            follow_redirects=True,
+            verify=True,
+            trust_env=False,
+        )
 
     def _ensure_client(self) -> httpx.AsyncClient:
         try:
@@ -57,16 +91,17 @@ class HttpEngine:
             or self._loop is not current_loop
         )
         if need_new:
-            # 旧 client 绑定的 loop 已关闭时无法 aclose，直接丢弃（httpx 内部会随 GC 释放）
-            self._client = httpx.AsyncClient(
-                limits=self._limits,
-                timeout=httpx.Timeout(30.0, connect=10.0),
-                follow_redirects=True,
-                verify=True,
-            )
+            if self._client is not None:
+                logger.debug(
+                    "HttpEngine 重建 client (old_loop_closed=%s)",
+                    self._loop.is_closed() if self._loop else True,
+                )
+            self._client = self._build_client()
             self._loop = current_loop
-            logger.info("HttpEngine client created (max_conn=%s, h2=%s, loop=%s)",
-                        self._limits.max_connections, _H2_AVAILABLE, id(current_loop))
+            logger.info(
+                "HttpEngine client created (max_conn=%s, retries=%s, keepalive=%ss, h2=%s, loop=%s)",
+                self._max_conn, _DEFAULT_RETRIES, _DEFAULT_KEEPALIVE_EXPIRY, _H2_AVAILABLE, id(current_loop),
+            )
         return self._client
 
     async def close(self) -> None:
@@ -75,10 +110,44 @@ class HttpEngine:
                 await self._client.aclose()
                 logger.info("HttpEngine client closed")
             except RuntimeError:
-                # 旧 loop 已关闭，无法 aclose，丢弃即可
                 logger.debug("HttpEngine client 所在 loop 已关闭，跳过 aclose")
         self._client = None
         self._loop = None
+
+    async def _send_once(self, spec: RequestSpec, headers: dict, cookies: dict) -> httpx.Response:
+        client = self._ensure_client()
+        req = client.build_request(
+            method=spec.method.upper(),
+            url=spec.url,
+            headers=headers,
+            content=spec.body.encode("utf-8") if spec.body else None,
+            cookies=cookies,
+            timeout=httpx.Timeout(spec.timeout) if spec.timeout else httpx.USE_CLIENT_DEFAULT,
+        )
+        return await client.send(req, follow_redirects=spec.follow_redirects)
+
+    async def _send_with_retry(self, spec: RequestSpec, headers: dict, cookies: dict) -> httpx.Response:
+        method = spec.method.upper()
+        attempts = 1 + (_DEFAULT_RETRIES if method in _IDEMPOTENT_METHODS else 0)
+        for attempt in range(1, attempts + 1):
+            try:
+                return await self._send_once(spec, headers, cookies)
+            except _RETRYABLE_EXC as e:
+                logger.warning(
+                    "HttpEngine transient error attempt=%s/%s method=%s url=%s err=%s: %s",
+                    attempt, attempts, method, spec.url, type(e).__name__, e,
+                )
+                if attempt >= attempts:
+                    raise
+                try:
+                    old = self._client
+                    if old is not None and not old.is_closed:
+                        await old.aclose()
+                except Exception:
+                    pass
+                self._client = None
+                self._loop = None
+                await asyncio.sleep(0.2 * attempt)
 
     async def execute(self, spec: RequestSpec, user_id: int = 0,
                       task_id: str = "") -> ResponseSpec:
@@ -104,16 +173,7 @@ class HttpEngine:
         cookies = dict(spec.cookies or {})
 
         try:
-            client = self._ensure_client()
-            req = client.build_request(
-                method=spec.method.upper(),
-                url=spec.url,
-                headers=headers,
-                content=spec.body.encode("utf-8") if spec.body else None,
-                cookies=cookies,
-                timeout=httpx.Timeout(spec.timeout) if spec.timeout else httpx.USE_CLIENT_DEFAULT,
-            )
-            raw_resp = await client.send(req, follow_redirects=spec.follow_redirects)
+            raw_resp = await self._send_with_retry(spec, headers, cookies)
             elapsed = int((time.time() - started) * 1000)
 
             body_text = _decode_body(raw_resp.content)

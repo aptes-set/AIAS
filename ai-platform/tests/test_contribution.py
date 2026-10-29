@@ -1,4 +1,6 @@
 """模块五：自进化知识库测试（脱敏模块 + ingest-contribution + knowledge-stats）。"""
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -118,8 +120,9 @@ def test_ingest_stats_reflect_growth():
     mid2 = client.get("/api/v1/knowledge-stats").json()["collections"]["contributions"]["chunks"]
     assert mid2 == mid
     # 不同案例（唯一 contribution_id）入库：chunk 数必须增长
+    # 用 uuid 保证重复跑测试时仍能观察到增长（Qdrant 是持久化的，固定 id 会在第二次跑时命中幂等分支）
     new_case = {**anonymize_record(RAW_RECORD),
-                "contribution_id": "c-20260906-0002",
+                "contribution_id": f"c-test-{uuid.uuid4().hex}",
                 "success_evidence": "垂直越权：普通用户会话访问 /api/admin/users 返回 200 且含管理数据",
                 "vuln_type": "privilege_escalation"}
     resp = client.post("/api/v1/ingest-contribution", json=new_case)
