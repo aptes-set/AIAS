@@ -97,6 +97,7 @@ async def start_pentest(
     authorization_ref: Optional[str] = None,
     branch_verification: bool = True,
     max_branches: int = 3,
+    reflection: bool = True,
 ) -> PentestRun:
     """创建 backend 任务并启动四 Agent 闭环（立即返回，不阻塞 HTTP）。"""
     payload: dict[str, Any] = {
@@ -119,7 +120,7 @@ async def start_pentest(
     _runs[run.task_id] = run
     _prune()
     run.asyncio_task = asyncio.create_task(
-        _execute(run, creds, max_exploits, branch_verification, max_branches)
+        _execute(run, creds, max_exploits, branch_verification, max_branches, reflection)
     )
     logger.info("pentest 任务已启动 task_id=%s user_id=%s url=%s", run.task_id, user_id, url)
     return run
@@ -131,6 +132,7 @@ async def _execute(
     max_exploits: int,
     branch_verification: bool = True,
     max_branches: int = 3,
+    reflection: bool = True,
 ) -> None:
     run.emit({"type": "start", "target": run.url})
     try:
@@ -142,6 +144,7 @@ async def _execute(
                 event_bus=CallbackEventBus(run.emit),
                 branch_verification=branch_verification,
                 max_branches=max_branches,
+                reflection=reflection,
             )
             stats = await orch.run(run.url, max_exploits=max_exploits)
         run.stats = stats or {}

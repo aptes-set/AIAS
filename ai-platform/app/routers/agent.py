@@ -27,6 +27,11 @@ from pydantic import BaseModel, Field
 from app.agent.planner import run_agent, run_agent_in_background, push_intervention
 from app.agent.task_registry import get_registry
 from app.agents import runner as pentest_runner
+from app.agents.authz import jwt_toolkit
+from app.agents.authz import planner as authz_planner
+from app.agents.dag_view import build_graph, empty_graph
+from app.agents.persister import DagPersister
+from app.agents.reflection import deterministic_reflection
 from app.providers.context import UserCredentials, use as use_user_creds
 
 logger = logging.getLogger(__name__)
@@ -390,6 +395,8 @@ class PentestStartRequest(BaseModel):
     taskName: str | None = Field(default=None, max_length=128)
     assetType: str = Field(default="sandbox", pattern="^(sandbox|real)$")
     authorizationRef: str | None = Field(default=None, max_length=255)
+    maxBranches: int = Field(default=3, ge=1, le=6, description="每个 intent 最多验证分支数")
+    reflection: bool = Field(default=True, description="失败后是否跑 ReflectionAgent 复盘")
 
 
 @router.post("/api/v1/agent/users/{user_id}/pentest/start")
@@ -410,6 +417,8 @@ async def start_pentest(user_id: int, req: PentestStartRequest, request: Request
             task_name=req.taskName,
             asset_type=req.assetType,
             authorization_ref=req.authorizationRef,
+            max_branches=req.maxBranches,
+            reflection=req.reflection,
         )
     except Exception as e:  # noqa: BLE001
         logger.exception("启动四 Agent 任务失败")
@@ -481,3 +490,95 @@ async def stop_pentest(user_id: int, task_id: int):
         "message": "ok" if ok else "task already ended",
         "data": {"task_id": task_id, "state": run.state},
     }
+
+
+# =====================================================
+# CP-4：认证授权验证（IDOR / JWT / OAuth / GraphQL）
+# 这些是**纯本地规划/解析**接口：不访问目标、不需要 BYOK，
+# 用于前端预览验证分支、离线验收与回归。
+# =====================================================
+
+class BranchPlanRequest(BaseModel):
+    signal: str = Field(..., min_length=1, max_length=8000,
+                        description="观测信号（URL / 响应片段 / 请求头）")
+    family: str | None = Field(default=None, description="idor | jwt | oauth | graphql（留空自动识别）")
+    maxBranches: int = Field(default=3, ge=1, le=6)
+    url: str | None = Field(default=None, max_length=2048)
+    victimMarker: str | None = Field(default=None, max_length=200)
+    evilHost: str | None = Field(default=None, max_length=253)
+    endpoint: str | None = Field(default=None, max_length=2048)
+    sessions: dict | None = Field(default=None, description='{"attacker":"sid-a","own":"sid-b"}')
+
+
+class JwtAnalyzeRequest(BaseModel):
+    token: str = Field(..., min_length=8, max_length=8192)
+    weakKeys: list[str] | None = Field(default=None, max_length=200)
+
+
+class ReflectionRequest(BaseModel):
+    verdict: str = Field(default="rejected")
+    intent: str = Field(default="", max_length=4000)
+    rationale: list[str] = Field(default_factory=list)
+    branches: list[dict] = Field(default_factory=list)
+
+
+@router.post("/api/v1/agent/users/{user_id}/pentest/plan")
+async def plan_pentest_branches(user_id: int, req: BranchPlanRequest):
+    """CP-4：把一条观测信号规划成可执行验证分支（确定性，无 LLM、无网络）。"""
+    try:
+        planned = authz_planner.plan(
+            req.signal,
+            family=req.family,
+            max_branches=req.maxBranches,
+            url=req.url,
+            sessions=req.sessions,
+            victim_marker=req.victimMarker,
+            evil_host=req.evilHost or "evil.example",
+            endpoint=req.endpoint,
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.exception("分支规划失败")
+        return {"code": 500, "message": f"{type(e).__name__}: {e}", "data": None}
+    summary = authz_planner.plan_summary(planned)
+    return {"code": 200, "message": "ok", "data": summary}
+
+
+@router.post("/api/v1/agent/users/{user_id}/pentest/jwt/analyze")
+async def analyze_jwt(user_id: int, req: JwtAnalyzeRequest):
+    """CP-4：JWT 静态分析（弱点识别 + 弱密钥碰撞 + 伪造样本）。"""
+    result = jwt_toolkit.analyze(req.token, weak_keys=req.weakKeys)
+    return {"code": 200 if result.get("valid") else 400,
+            "message": "ok" if result.get("valid") else str(result.get("error")),
+            "data": result}
+
+
+@router.post("/api/v1/agent/users/{user_id}/pentest/reflection")
+async def reflect_pentest_result(user_id: int, req: ReflectionRequest):
+    """CP-4：确定性复盘（不调用 LLM，供前端"下一步建议"与回归测试）。"""
+    reflection = deterministic_reflection(
+        {"content": req.intent},
+        req.branches,
+        verdict=req.verdict,
+        rationale=req.rationale,
+    )
+    return {"code": 200, "message": "ok", "data": reflection}
+
+
+@router.get("/api/v1/agent/users/{user_id}/pentest/{task_id}/dag")
+async def get_pentest_dag(user_id: int, task_id: int):
+    """CP-9 · 9.2：返回任务 DAG（节点/边/分支树/统计），供前端分支可视化。"""
+    run = _owned_run(user_id, task_id)
+    if run is None:
+        return {"code": 404, "message": "pentest task not found", "data": None}
+
+    try:
+        async with DagPersister(task_id=task_id, user_id=user_id) as persister:
+            rows = await persister.list()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("读取 attack_state 失败 task_id=%s: %s", task_id, e)
+        graph = empty_graph(task_id=task_id, source="unavailable",
+                            reason=f"{type(e).__name__}: {e}")
+        return {"code": 200, "message": "ok", "data": graph}
+
+    graph = build_graph(rows, task_id=task_id, source="persisted")
+    return {"code": 200, "message": "ok", "data": graph}

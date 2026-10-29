@@ -17,6 +17,8 @@ import logging
 import time
 from typing import Any, Callable, Optional
 
+from app.agents.authz import planner as authz_planner
+from app.agents.authz.judges import judge_steps
 from app.agents.branch_integrator import BranchIntegrator, IntegratorConfig
 from app.agents.branches import Branch, attach_branches, summarize
 from app.agents.mechanism_library import (
@@ -88,6 +90,8 @@ class VerificationOrchestrator:
         user_id: int,
         max_branches: int = 3,
         integrator: Optional[BranchIntegrator] = None,
+        reflector=None,
+        enable_reflection: bool = False,
     ) -> None:
         self.dag = dag
         self.finding = finding
@@ -101,11 +105,20 @@ class VerificationOrchestrator:
         self.user_id = user_id
         self.max_branches = max(1, int(max_branches))
         self.integrator = integrator or BranchIntegrator()
+        self.reflector = reflector
+        self.enable_reflection = enable_reflection
 
     # ---- 规划 ----
 
     async def plan_branches(self, intent: dict[str, Any]) -> list[Branch]:
         content = intent.get("content") or ""
+
+        # CP-4：认证授权类机制优先走确定性规划（JWT/IDOR/OAuth/GraphQL），
+        # 避免 LLM 编造不存在的参数；未命中再落回 LLM / 关键词兜底。
+        planned = self._plan_authz(intent, content)
+        if planned:
+            return planned[: self.max_branches]
+
         branches: list[Branch] = []
         try:
             raw = await self.llm.chat_json(
@@ -120,30 +133,74 @@ class VerificationOrchestrator:
             branches = fallback_branches(content, limit=self.max_branches)
         return branches[: self.max_branches]
 
+    def _plan_authz(self, intent: dict[str, Any], content: str) -> list[Branch]:
+        if not content or authz_planner.family_for(content) is None:
+            return []
+        plan_meta = intent.get("verificationPlan") or {}
+        sessions = intent.get("sessions") or (
+            plan_meta.get("sessions") if isinstance(plan_meta, dict) else None
+        )
+        try:
+            planned = authz_planner.plan(
+                content,
+                max_branches=self.max_branches,
+                sessions=sessions if isinstance(sessions, dict) else None,
+                victim_marker=intent.get("victimMarker"),
+                url=intent.get("targetUrl"),
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("CP-4 认证授权规划失败，回落到 LLM")
+            return []
+        branches = planned.get("branches") if isinstance(planned, dict) else None
+        return [b for b in (branches or []) if isinstance(b, Branch)]
+
     # ---- 执行 ----
 
     async def run_branch(self, branch: Branch) -> Branch:
         started = time.monotonic()
-        try:
-            result = await self.execute_tool_fn(
-                branch.tool or "http_request",
-                branch.args or {},
-                user_id=self.user_id,
-                task_id=str(self.task_id),
-            )
-        except Exception as e:  # noqa: BLE001
-            result = {"error": f"{type(e).__name__}: {e}"}
+        results: list[Any] = []
+        if branch.steps:
+            for step in branch.steps:
+                if not isinstance(step, dict):
+                    results.append({"error": "step 不是 dict"})
+                    continue
+                try:
+                    results.append(await self.execute_tool_fn(
+                        step.get("tool") or "http_request",
+                        step.get("args") or {},
+                        user_id=self.user_id,
+                        task_id=str(self.task_id),
+                    ))
+                except Exception as e:  # noqa: BLE001
+                    results.append({"error": f"{type(e).__name__}: {e}"})
+        else:
+            try:
+                results.append(await self.execute_tool_fn(
+                    branch.tool or "http_request",
+                    branch.args or {},
+                    user_id=self.user_id,
+                    task_id=str(self.task_id),
+                ))
+            except Exception as e:  # noqa: BLE001
+                results.append({"error": f"{type(e).__name__}: {e}"})
 
-        verdict, confidence, note = judge_expectation(
-            result, (branch.args or {}).get("expect") or {}
-        )
-        evidence_ref = None
-        if isinstance(result, dict):
-            evidence_ref = (
-                result.get("exchange_id")
-                or result.get("exchangeId")
-                or result.get("evidence_id")
+        if branch.judge:
+            verdict, confidence, note = judge_steps(branch.judge, results)
+        else:
+            verdict, confidence, note = judge_expectation(
+                results[0], (branch.args or {}).get("expect") or {}
             )
+
+        evidence_ref = None
+        for result in results:
+            if isinstance(result, dict) and not result.get("error"):
+                evidence_ref = (
+                    result.get("exchange_id")
+                    or result.get("exchangeId")
+                    or result.get("evidence_id")
+                )
+                if evidence_ref:
+                    break
         branch.mark(
             verdict,
             evidence_ref=evidence_ref,
@@ -193,6 +250,22 @@ class VerificationOrchestrator:
             )
         status = VERDICT_TO_STATUS[integrated["verdict"]]
 
+        # CP-4 · 4.5 复盘：非 confirmed 时给出下一轮建议（确定性规则为主，LLM 可选）
+        reflection = None
+        if (self.enable_reflection and self.reflector is not None
+                and integrated["verdict"] != "confirmed"):
+            try:
+                reflection = await self.reflector.reflect(
+                    intent,
+                    [b.to_dict() for b in branches],
+                    verdict=integrated["verdict"],
+                    rationale=integrated["rationale"],
+                    vuln_type=vuln_type,
+                )
+                plan["reflection"] = reflection
+            except Exception:  # noqa: BLE001
+                logger.exception("ReflectionAgent 失败（不阻塞验证）")
+
         finding_id = None
         if integrated["verdict"] == "confirmed":
             finding_id = await self._create_finding(
@@ -233,7 +306,10 @@ class VerificationOrchestrator:
                         "effectivePayloads": [
                             b.args for b in branches if b.local_verdict == "success"
                         ],
-                        "failureReason": "；".join(integrated["rationale"])[:500],
+                        "failureReason": "；".join(
+                            integrated["rationale"]
+                            + ([*((reflection or {}).get("lessons") or [])] if reflection else [])
+                        )[:500],
                         "elapsedMs": sum(int(b.duration_ms or 0) for b in branches),
                     },
                     self.user_id,
@@ -252,6 +328,7 @@ class VerificationOrchestrator:
             "branches": [b.to_dict() for b in branches],
             "branch_summary": summarize(branches),
             "rationale": integrated["rationale"],
+            "reflection": reflection,
         }
 
     async def _create_finding(
@@ -262,10 +339,12 @@ class VerificationOrchestrator:
         vuln_type: str = "unknown",
     ) -> Optional[str]:
         first_url = ""
+        first_method = "GET"
         for b in branches:
             url = (b.args or {}).get("url")
             if url:
                 first_url = url
+                first_method = str((b.args or {}).get("method") or "GET").upper()
                 break
 
         payload = {
@@ -274,7 +353,7 @@ class VerificationOrchestrator:
             "severity": "medium",
             "confidence": integrated["confidence"],
             "location_url": first_url,
-            "location_method": "GET",
+            "location_method": first_method,
             "title": (intent.get("content") or "分支化验证命中")[:120],
             "description": "分支化验证：" + "；".join(integrated["rationale"]),
             "attack_chain": [

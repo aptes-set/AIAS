@@ -46,6 +46,10 @@ class Branch:
     confidence: float = 0.0
     tool: Optional[str] = None
     args: dict = field(default_factory=dict)
+    # CP-4：多请求分支（IDOR 双会话对照、OAuth 跳转链）用 steps 描述完整步骤，
+    # args 保留第一步（便于前端展示与 evidence 定位）；judge 给出机械判定规格。
+    steps: list = field(default_factory=list)
+    judge: dict = field(default_factory=dict)
     notes: str = ""
     executed_at: Optional[str] = None
     duration_ms: Optional[int] = None

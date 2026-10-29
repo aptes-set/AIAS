@@ -33,6 +33,23 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 
+def _looks_like_api_key(value: str | None) -> bool:
+    """env 全局 key 的合法性校验。
+
+    历史上 .env 的 DEEPSEEK_API_KEY 被写成一段 JSON 报文（len=119），
+    平台内部调用会拿它去请求导致 401。这里做 fail-closed：
+    只有 `sk-` 前缀、无空白、长度合理的值才当成 key，其余按"未配置"处理。
+    """
+    v = (value or "").strip()
+    if not (20 <= len(v) <= 200):
+        return False
+    if any(ch.isspace() for ch in v):
+        return False
+    if v.startswith("{") or v.startswith("["):
+        return False
+    return v.startswith("sk-")
+
+
 
 from app.agents.rate_limiter import get_llm_bucket
 
@@ -178,7 +195,13 @@ class LLMClient:
 
         # 平台内部调用：走 env（P0-1b DeepSeek 优先）
         import os as _os
-        _ds = _os.getenv("DEEPSEEK_API_KEY", "")
+        _ds = (_os.getenv("DEEPSEEK_API_KEY") or "").strip()
+        if _ds and not _looks_like_api_key(_ds):
+            logger.warning(
+                "DEEPSEEK_API_KEY 非法（len=%d，非 sk- 前缀），按未配置处理；请改用用户 BYOK 或修正 .env",
+                len(_ds),
+            )
+            _ds = ""
         if _ds:
             return (
                 _ds,

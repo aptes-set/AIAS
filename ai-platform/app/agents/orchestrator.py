@@ -15,6 +15,7 @@ from app.agents.finding_persister import FindingPersister
 from app.agents.persister import DagPersister
 from app.agents.planner_agent import PlannerAgent
 from app.agents.recon import ReconAgent
+from app.agents.reflection import ReflectionAgent
 from app.agents.review import ReviewAgent
 from app.agents.verification import VerificationOrchestrator
 from app.clients import backend as backend_client
@@ -46,6 +47,7 @@ class Orchestrator:
         event_bus: EventBus | None = None,
         branch_verification: bool = False,
         max_branches: int = 3,
+        reflection: bool = False,
     ) -> None:
         self.task_id = task_id
         self.user_id = user_id
@@ -58,6 +60,7 @@ class Orchestrator:
         self._event_bus = event_bus
         self._branch_verification = branch_verification
         self._max_branches = max_branches
+        self._reflection = reflection
 
     def request_stop(self) -> None:
         self._stop_event.set()
@@ -102,6 +105,8 @@ class Orchestrator:
                 task_id=self.task_id,
                 user_id=self.user_id,
                 max_branches=self._max_branches,
+                reflector=ReflectionAgent(verifier_llm, enabled=self._reflection),
+                enable_reflection=self._reflection,
             )
 
         def total_calls() -> int:
