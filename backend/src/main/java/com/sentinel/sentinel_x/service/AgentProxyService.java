@@ -324,6 +324,34 @@ public class AgentProxyService {
                 Map.of(), userId);
     }
 
+    // =====================================================
+    // CP-4：认证授权验证 + CP-9 DAG
+    // =====================================================
+
+    /** 分支规划预览（纯本地，不访问目标）。 */
+    public Map<String, Object> planBranches(Map<String, Object> body, Long userId) {
+        return proxyJson("POST",
+                "/api/v1/agent/users/" + userId + "/pentest/plan", body, userId);
+    }
+
+    /** JWT 静态分析。 */
+    public Map<String, Object> analyzeJwt(Map<String, Object> body, Long userId) {
+        return proxyJson("POST",
+                "/api/v1/agent/users/" + userId + "/pentest/jwt/analyze", body, userId);
+    }
+
+    /** 确定性复盘。 */
+    public Map<String, Object> reflect(Map<String, Object> body, Long userId) {
+        return proxyJson("POST",
+                "/api/v1/agent/users/" + userId + "/pentest/reflection", body, userId);
+    }
+
+    /** 任务 DAG（前端分支图）。 */
+    public Map<String, Object> getOrchestratorDag(Long taskId, Long userId) {
+        return proxyJson("GET",
+                "/api/v1/agent/users/" + userId + "/pentest/" + taskId + "/dag", null, userId);
+    }
+
     /**
      * SSE 订阅任务（与 streamAgent 同款手写 SSE，但路径不同）。
      */
