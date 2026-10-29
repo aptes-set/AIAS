@@ -3,7 +3,7 @@
     docker cp scripts/cp4_smoke.py sentinel-ai:/tmp/cp4_smoke.py
     docker exec -e PYTHONPATH=/app -w /app sentinel-ai python /tmp/cp4_smoke.py
 
-覆盖面：JWT 弱点/伪造、IDOR 双会话规划、OAuth 四分支、GraphQL 三探针、
+覆盖面：JWT 弱点/伪造、IDOR 双会话规划、OAuth 分支、GraphQL 探针+枚举、
 确定性复盘、DAG 视图组装、以及一次完整 VerificationOrchestrator 闭环（假传输）。
 退出码 0 = 全 PASS。
 """
@@ -33,10 +33,7 @@ def make_token() -> str:
 
 
 def main() -> int:
-    from app.agents.authz import graphql as G
-    from app.agents.authz import idor
     from app.agents.authz import jwt_toolkit as J
-    from app.agents.authz import oauth as O
     from app.agents.authz import planner
     from app.agents.authz.judges import judge_steps
     from app.agents.dag_view import build_graph
@@ -48,6 +45,10 @@ def main() -> int:
     info = J.analyze(tok)
     check("jwt_weak_key", info.get("weak_key") == "secret")
     check("jwt_alg_none_forged", "alg_none" in (info.get("forged") or {}))
+    check("jwt_kid_payloads", len(J.KID_PAYLOADS) >= 5)
+    pem = "-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----"
+    rs = J.forge_rs_hs(tok, pem)
+    check("jwt_rs_hs_forge", J.parse(rs).alg == "HS256" and rs != tok)
 
     # 2) 四类规划
     jwt_plan = planner.plan(f"GET https://api.example.com/me Authorization: Bearer {tok}")
@@ -63,12 +64,17 @@ def main() -> int:
 
     oauth_url = ("https://idp.example.com/oauth/authorize?response_type=code&client_id=a"
                  "&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s&code_challenge=x")
-    oauth_plan = planner.plan(oauth_url, family="oauth")
-    check("plan_oauth", oauth_plan.get("ok") and len(oauth_plan.get("branches") or []) >= 3,
+    oauth_plan = planner.plan(oauth_url, family="oauth",
+                              oauth_login={"url": "https://idp.example.com/login",
+                                           "fields": {"username": "u", "password": "p"}})
+    check("plan_oauth", oauth_plan.get("ok")
+          and len(oauth_plan.get("branches") or []) >= 3
+          and oauth_plan.get("branches")[0].steps[0]["args"]["label"] == "oauth:login",
           f"branches={len(oauth_plan.get('branches') or [])}")
 
-    gql_plan = planner.plan("POST https://api.example.com/graphql", family="graphql")
-    check("plan_graphql", gql_plan.get("ok") and len(gql_plan.get("branches") or []) == 3)
+    gql_plan = planner.plan("POST https://api.example.com/graphql", family="graphql",
+                           max_branches=4)
+    check("plan_graphql", gql_plan.get("ok") and len(gql_plan.get("branches") or []) == 4)
 
     # 3) 判定器（用合成响应，确认三态语义）
     v, c, _ = judge_steps({"kind": "idor", "victim_marker": "victim"},

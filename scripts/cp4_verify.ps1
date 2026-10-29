@@ -23,7 +23,9 @@ Check 'G0_ai_container' ($ai -eq 'sentinel-ai') "container=$ai"
 
 # ---------- G1: CP-4 unit/integration tests (offline) ----------
 $testOut = docker exec -w /app -e PYTHONPATH=/app sentinel-ai python -m pytest `
-    tests/test_authz_jwt.py tests/test_authz_idor.py tests/test_authz_oauth_graphql.py `
+    tests/test_authz_jwt.py tests/test_authz_jwt_advanced.py tests/test_authz_idor.py `
+    tests/test_authz_oauth_graphql.py tests/test_authz_oauth_flow.py `
+    tests/test_authz_graphql_enum.py tests/test_idor_sessions.py `
     tests/test_authz_planner_reflection.py tests/test_cp4_verification.py `
     tests/test_cp4_api.py tests/test_llm_env_key.py -q 2>&1
 $testText = ($testOut -join "`n")

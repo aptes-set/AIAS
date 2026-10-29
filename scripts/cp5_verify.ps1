@@ -18,7 +18,8 @@ Check 'G0_ai_container' ($ai -eq 'sentinel-ai') "container=$ai"
 # ---------- G1: CP-5 tests (offline) ----------
 $testOut = docker exec -w /app -e PYTHONPATH=/app sentinel-ai python -m pytest `
     tests/test_web_upload.py tests/test_web_lfi.py tests/test_web_deserialization.py `
-    tests/test_web_planner.py tests/test_attack_chain.py tests/test_cp5_api.py -q 2>&1
+    tests/test_web_planner.py tests/test_upload_binary_http.py tests/test_steps_html.py `
+    tests/test_attack_chain.py tests/test_cp5_api.py -q 2>&1
 $testText = ($testOut -join "`n")
 Check 'G1_cp5_tests' ($testText -match '(\d+) passed' -and $testText -notmatch '(\d+) failed') `
     ($testText -split "`n" | Where-Object { $_ -match 'passed|failed' } | Select-Object -Last 1)

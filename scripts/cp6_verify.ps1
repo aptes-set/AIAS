@@ -20,7 +20,8 @@ $testOut = docker exec -w /app -e PYTHONPATH=/app sentinel-ai python -m pytest `
     tests/test_business_models.py tests/test_business_state_space.py `
     tests/test_business_tdg.py tests/test_business_rules.py `
     tests/test_business_judges.py tests/test_business_steps.py `
-    tests/test_business_planner.py tests/test_cp6_api.py -q 2>&1
+    tests/test_business_planner.py tests/test_business_concurrency.py `
+    tests/test_attack_chain_feedback.py tests/test_cp6_api.py -q 2>&1
 $testText = ($testOut -join "`n")
 Check 'G1_cp6_tests' ($testText -match '(\d+) passed' -and $testText -notmatch '(\d+) failed') `
     ($testText -split "`n" | Where-Object { $_ -match 'passed|failed' } | Select-Object -Last 1)

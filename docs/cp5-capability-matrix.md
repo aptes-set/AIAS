@@ -41,11 +41,11 @@
 
 | 项 | 结果 |
 |---|---|
-| CP-5 单测子集 | **45 passed**（upload / lfi / deser / planner / chain / api） |
-| `scripts/cp5_smoke.py` | **19/19 PASS**（容器内离线） |
-| ai-platform 全量 | **620 passed** |
+| CP-5 单测子集 | **62 passed**（upload / lfi / deser / planner / binary-http / steps-html / chain / api） |
+| `scripts/cp5_smoke.py` | **23/23 PASS**（容器内离线） |
+| ai-platform 全量 | **718 passed** |
 | engine 全量 | **152 passed** |
-| 前端 vitest | **15 passed**（含攻击链展示 1 例） |
+| 前端 vitest | **15 passed** |
 | `scripts/cp5_verify.ps1` | **ALL GREEN** |
 
 复跑：
@@ -58,14 +58,26 @@ powershell -File D:\projects\sentinel\scripts\cp5_verify.ps1
 
 | 项 | 已就绪 | 待验证 |
 |---|---|---|
-| 上传绕过 | 3 种文件名 + MIME/魔术字节 + 落地判定 | 真实上传接口/中间件组合 |
+| 上传绕过 | 3 种文件名 + MIME/魔术字节 + **二进制/多态文件** + 落地候选 | 真实上传接口/中间件组合 |
 | 上传执行 | exec 模式 + 求值判定 | 真实 PHP/JSP 运行时（默认不做，需授权） |
-| LFI | Linux/Windows/PHP filter 三类 payload | 真实参数与 WAF 规则 |
-| 反序列化 | 4 种格式识别 + 入口错误特征 | 真实 Java/PHP/Python 服务端 |
-| 攻击链 | 战术排序/覆盖度/缺口 | 多漏洞真实链路验证 |
+| LFI | Linux/Windows/PHP filter + **query/form/header/cookie/path 五种注入** | 真实参数与 WAF 规则 |
+| 反序列化 | 4 种格式 + **benign/malformed 差分** + .NET/YAML 安全探针 | 真实 Java/PHP/Python 服务端 |
+| 攻击链 | 战术排序/覆盖度/缺口 + **缺口回喂 Planner** | 多漏洞真实链路验证 |
 
 ## 6. 已知限制
 
-- multipart body 是 **ASCII str**（`http_engine` 按 utf-8 发送）；标记与 GIF 前缀均为 ASCII，二进制上传未支持。
-- 上传落地路径需要调用方给 `landing_template`（`{filename}` 占位）；未知路径时只验证"上传被接受"。
-- 反序列化只证明"入口可达"，不等于可利用；真正 RCE 验证需授权靶机与专用 gadget 库，不在自动化范围。
+- multipart 二进制已支持（`bodyBase64`）；证据里二进制请求体记为 `[binary N bytes]`，不落原始字节。
+- 上传落地路径会自动推导 `/uploads`、`/files` 等候选（最多 2 个）；未知路径时仍只验证"被接受"。
+- 反序列化只证明"入口可达"，不等于可利用；.NET/YAML 只投安全探针，不带 gadget。
+- 表单 CSRF 为空时会先 GET 上传页并用 `{{s1.html:NAME}}` 运行时提取；只支持 `input` 表单。
+
+## 7. CP-5 补强（2026-10-30）
+
+| 缺口 | 处理 |
+|---|---|
+| multipart 只能 ASCII | 新增 `build_multipart_bytes` + 请求体 `bodyBase64`；支持 PNG 魔术字节/图片多态 |
+| 落地路径必须显式给 | `landing_candidates` 自动推导 `/uploads`、`/files` 等候选（最多 2 个），并存多个落地 GET |
+| CSRF/隐藏字段不自动填 | 解析表单 `fields`（含 hidden value）；空 token 先 GET 表单并运行时 `{{s1.html:NAME}}` 提取 |
+| LFI 只 GET query | 新增 `inject=query|form|header|cookie|path`，支持 POST/头/路径段 |
+| 反序列化吞错即 uncertain | 新增 benign vs malformed **差分判定**（状态/错误特征差异）；.NET/YAML 安全探针 |
+| 攻击链缺口不回喂 | `next_targets` + Orchestrator 中途 `planner.run(gaps=...)`，缺口进入下一轮 intent |

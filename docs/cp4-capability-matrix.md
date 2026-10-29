@@ -59,10 +59,10 @@ BranchIntegrator（fail-closed：success 无 evidence → needs_human）
 
 | 项 | 结果 |
 |---|---|
-| ai-platform 全量 | **575 passed**（原 497 + CP-4 新增 78） |
-| CP-4 单测子集 | **78 passed**（jwt / idor / oauth-graphql / planner-reflection / verification / api / env-key） |
-| `scripts/cp4_smoke.py`（容器内离线） | **13/13 PASS**，含一次完整 IDOR 双会话闭环（confirmed 0.8563） |
-| 前端 vitest | **14 passed**（含 BranchDag 5 例） |
+| ai-platform 全量 | **718 passed**（CP-4 补强后） |
+| CP-4 单测子集 | **95 passed**（jwt / jwt-advanced / idor / idor-sessions / oauth / oauth-flow / graphql / graphql-enum / planner-reflection / verification / api / env-key） |
+| `scripts/cp4_smoke.py`（容器内离线） | **15/15 PASS**，含一次完整 IDOR 双会话闭环（confirmed 0.8563） |
+| 前端 vitest | **15 passed**（含 BranchDag 6 例） |
 | 前端 build | `vite build` 成功 |
 | 浏览器 e2e | **15/15 步骤 OK**（真实登录 + 三栏 + 分支图 + 规划预览，无控制台异常） |
 | 后端/前端镜像 | `docker compose build backend frontend` 后重建 |
@@ -91,16 +91,28 @@ DELETE FROM user_account WHERE username='e2e_cp9';
 
 | 项 | 已就绪 | 待验证 |
 |---|---|---|
-| IDOR 真实越权 | 双会话分支 + 归属标记判定 | 双账号真实业务对象 |
-| JWT 真实服务端接受度 | 三类伪造 token + 判定器 | 真实登录接口 / 真实密钥强度 |
-| OAuth 真实 IdP | 四条分支 + Location 判定 | 真实 client / 真实回调白名单 |
-| GraphQL 真实端点 | 三条低影响探针 | 真实 Schema 与限流策略 |
+| IDOR 真实越权 | **双账号会话自动创建**（intent.accounts）+ 归属标记判定 | 双账号真实业务对象 |
+| JWT 真实服务端接受度 | alg=none / 弱密钥（100+ 字典）/ **RS→HS 混淆** / **kid 注入** / **jku 注入** | 真实登录接口、真实公钥与 JWKS |
+| OAuth 真实 IdP | 四分支 + **登录/同意前置步骤** + Location 判定 | 真实 client / 回调白名单 / 登录表单 |
+| GraphQL 真实端点 | 内省 + **schema 驱动的无参字段枚举** + 别名/深度 | 真实 Schema 与限流策略 |
 | 资产授权 | 规划/执行/证据链齐备 | CP-10 授权资产 |
 
 ## 6. 边界与安全约束
 
 - **不自动兑换授权码**：OAuth 只验证是否回跳/下发，不拿 code 换 token，避免真实账号接管。
-- **不爆破**：JWT 只碰撞内置小字典（38 条），不做字典攻击；弱口令类沿用 CP-3 限速。
-- **不做破坏性利用**：GraphQL 只用 `__typename` 与 8 层嵌套，不查询真实业务数据。
+- **不爆破**：JWT 只碰撞内置弱密钥字典（100+ 条，仍属离线小字典）；不做在线字典攻击。
+- **不做破坏性利用**：GraphQL 只查 Query 上**无参数**字段；.NET/YAML 不投 gadget。
 - **fail-closed**：无 `evidence_ref` 的 success 一律降级 `needs_human`；400 类歧义响应记 uncertain。
-- **env key fail-closed**：`DEEPSEEK_API_KEY` 非 `sk-` 前缀时按未配置处理，避免历史 JSON 垃圾导致 401。
+- **env key fail-closed**：`DEEPSEEK_API_KEY` 非 `sk-` 前缀时按未配置处理。
+
+## 7. CP-4 补强（2026-10-30）
+
+| 缺口 | 处理 |
+|---|---|
+| IDOR 双会话需手工传 sessions | `VerificationOrchestrator._ensure_sessions`：按 `intent.accounts` 自动创建会话（session_create），并把 `victimMarker` 带入判定 |
+| JWT 弱密钥字典只有 38 条 | 扩到 **100+**（框架/产品/环境/年份/拼接） |
+| RS256→HS256 未覆盖 | `forge_rs_hs`：用公钥内容做 HMAC 重签；需 intent `publicKey` |
+| kid/jku 只静态标记 | `forge_kid` / `forge_jku` **主动构造请求**；kid 支持路径穿越/空 kid，jku 需提供 `jkuUrl` |
+| OAuth 无登录/同意流程 | `oauthLogin` / `oauthConsent` 前置步骤（form POST，同 session），判定看最后一步响应 |
+| GraphQL 无 schema 枚举 | `graphql_enum.py`：内省 → 解析 Query 无参字段 → 别名批量真实查询 → 判定 |
+| Reflection 默认开、耗 LLM | 默认关闭；`reflection: true` 或 `REFLECTION_ENABLED=1` 显式开启 |

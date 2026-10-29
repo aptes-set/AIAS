@@ -41,9 +41,9 @@
 
 | 项 | 结果 |
 |---|---|
-| CP-6 单测子集 | **58 passed**（models/state_space/tdg/rules/judges/steps/planner/api） |
+| CP-6 单测子集 | **64 passed**（models/state_space/tdg/rules/judges/steps/planner/concurrency/chain-feedback/api） |
 | `scripts/cp6_smoke.py` | **17/17 PASS**（容器内离线） |
-| ai-platform 全量 | **678 passed** |
+| ai-platform 全量 | **718 passed** |
 | engine 全量 | **152 passed** |
 | 前端 vitest | **15 passed**（CP-6 未改组件逻辑） |
 | `scripts/cp6_verify.ps1` | **ALL GREEN** |
@@ -68,5 +68,14 @@ powershell -File D:\projects\sentinel\scripts\cp6_verify.ps1
 
 - 内置模板是**启发式**（电商/支付/账户为主）；非标准业务需要传自定义 `model`。
 - API 绑定依赖信号里出现真实 URL；没有创建接口时，状态绕过只能直接调用后置动作（会少一个前置对象）。
-- 竞态检测只做顺序重放，**不是真并发**；真并发需要并行执行器（后续 CP）。
+- 竞态已支持**真并发**（5 路同组请求），但业务侧仍可能因限流/锁让结果落 uncertain。
 - 状态跟踪依赖响应里的对象 id（`{{s1.json.id}}`）；响应不含 id 时后续步骤会退化。
+
+## 7. CP-6 补强（2026-10-30）
+
+| 缺口 | 处理 |
+|---|---|
+| 竞态只做顺序重放 | `Branch.steps` 增加 `group`：同组步骤 `asyncio.gather` **真并发**；新增 `judge_concurrent`；幂等/库存规则自动生成 5 路并发分支 |
+| 攻击链缺口不回喂 | `attack_chain.next_targets`（战术→漏洞类型）+ Orchestrator 中途 `planner.run(gaps=...)`；`stats.next_targets` 落库 |
+| 业务 API 绑定 | 已按信号 URL 关键词绑定；未绑定转移记 `unbound`，不编造路径（保持） |
+| 模板启发式 | 保留内置模板 + `/pentest/plan` 自定义 `model`（states/transitions/rules） |
