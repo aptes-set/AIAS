@@ -339,8 +339,12 @@
   padding: 8px;
   border: 1px solid var(--lp-border);
   border-radius: 16px;
-  background: rgba(9, 15, 25, 0.97);
+  /* 必须完全不透明：移动端下方就是 hero 大标题，0.97 也会透出字影 */
+  background: #0b1220;
   box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.9);
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .lp-mobile > a {
