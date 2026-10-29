@@ -2,7 +2,7 @@
 const BASE = '/api/evidence'
 
 function authHeader() {
-  const token = localStorage.getItem('access_token')
+  const token = sessionStorage.getItem('access_token')
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 

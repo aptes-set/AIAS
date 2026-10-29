@@ -1,22 +1,25 @@
 """
-代码执行沙箱（方案 B：进程内 subprocess）。
+代码执行沙箱（方案 B：进程内 subprocess，CP-7 后加固）。
 
-设计取舍：
-- 零新增容器，Windows Docker Desktop 直接可用
-- 隔离靠：独立临时 cwd + 白名单环境变量 + 超时 + 输出截断
-- 不追求强隔离（渗透测试本身就要执行代码，用户知道风险）
+隔离手段（按可用性递进）：
+1. 独立临时 cwd + 最小环境变量（不泄漏 API key / DB 密码）；
+2. POSIX rlimit：CPU、地址空间、文件大小、进程数；
+3. 独立 session（setsid），避免信号影响父进程；
+4. 网络命名空间：若 ``unshare -n`` 可用则强制隔离；不可用时在结果里明确
+   ``network_isolated=False``；
+5. ``SANDBOX_STRICT=1`` 时，若拿不到网络隔离则**拒绝执行**（fail-closed）。
 
-调用约定：
-    sandbox = CodeSandbox()
-    result = await sandbox.run("python", "print(1+1)")
-    # → {"exit_code": 0, "stdout": "2\n", "stderr": "", "truncated": False}
+注意：本模块不是强隔离（无 gVisor/Firecracker）；需要强隔离时应把 execute_code
+换成独立容器/微虚机执行器。
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
+import resource
 import shutil
+import subprocess
 import tempfile
 from typing import Optional
 
@@ -27,6 +30,45 @@ DEFAULT_TIMEOUT = 60
 MAX_TIMEOUT = 300
 MAX_OUTPUT_CHARS = 8000
 MAX_CODE_BYTES = 100_000
+MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
+FILE_SIZE_LIMIT_BYTES = 16 * 1024 * 1024
+MAX_PROCESSES = 64
+
+_netns_state: Optional[bool] = None
+
+
+def _netns_available() -> bool:
+    """检测能否用 unshare 建立独立网络命名空间（结果缓存）。"""
+    global _netns_state
+    if _netns_state is not None:
+        return _netns_state
+    _netns_state = False
+    if os.name != "posix" or not shutil.which("unshare"):
+        return False
+    try:
+        proc = subprocess.run(
+            ["unshare", "-n", "true"], capture_output=True, timeout=5, check=False
+        )
+        _netns_state = proc.returncode == 0
+    except Exception:  # noqa: BLE001
+        _netns_state = False
+    if not _netns_state:
+        logger.warning("sandbox: unshare -n 不可用，代码执行将没有网络隔离")
+    return _netns_state
+
+
+def _limits(timeout: int):
+    def _apply() -> None:
+        try:
+            resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout + 2))
+            resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT_BYTES, MEMORY_LIMIT_BYTES))
+            resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_SIZE_LIMIT_BYTES, FILE_SIZE_LIMIT_BYTES))
+            resource.setrlimit(resource.RLIMIT_NPROC, (MAX_PROCESSES, MAX_PROCESSES))
+        except Exception:  # noqa: BLE001
+            pass
+        os.setsid()
+
+    return _apply
 
 
 class CodeSandbox:
@@ -45,6 +87,11 @@ class CodeSandbox:
             return {"error": f"code too large: {len(code)} bytes > {MAX_CODE_BYTES}"}
 
         timeout = max(1, min(int(timeout or DEFAULT_TIMEOUT), MAX_TIMEOUT))
+        isolated = _netns_available()
+        if os.getenv("SANDBOX_STRICT", "0") == "1" and not isolated:
+            return {"error": "network isolation unavailable (SANDBOX_STRICT=1)",
+                    "network_isolated": False}
+
         workdir = tempfile.mkdtemp(prefix="sx-sbx-")
 
         try:
@@ -58,6 +105,13 @@ class CodeSandbox:
             with open(script, "w", encoding="utf-8", newline="\n") as f:
                 f.write(code)
 
+            if isolated:
+                cmd = ["unshare", "-n", "--"] + cmd
+
+            popen_kwargs = {}
+            if os.name == "posix":
+                popen_kwargs["preexec_fn"] = _limits(timeout)
+
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=workdir,
@@ -65,6 +119,7 @@ class CodeSandbox:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=self._minimal_env(),
+                **popen_kwargs,
             )
 
             try:
@@ -78,7 +133,8 @@ class CodeSandbox:
                 except ProcessLookupError:
                     pass
                 await proc.wait()
-                return {"error": f"timeout after {timeout}s", "exit_code": -1, "language": language}
+                return {"error": f"timeout after {timeout}s", "exit_code": -1,
+                        "language": language, "network_isolated": isolated}
 
             stdout = stdout_b.decode("utf-8", errors="replace")
             stderr = stderr_b.decode("utf-8", errors="replace")
@@ -96,12 +152,12 @@ class CodeSandbox:
                 "stderr": stderr,
                 "truncated": trunc,
                 "language": language,
+                "network_isolated": isolated,
             }
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
     def _minimal_env(self) -> dict:
-        # 只保留执行必要的环境变量，不泄漏 api key / db password
         return {
             "PATH": "/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/sbin",
             "HOME": "/tmp",
@@ -112,6 +168,10 @@ class CodeSandbox:
             "PYTHONUNBUFFERED": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONPATH": "",
+            # 即便没有 netns，也让常见 HTTP 客户端默认走黑洞代理
+            "HTTP_PROXY": "http://127.0.0.1:9",
+            "HTTPS_PROXY": "http://127.0.0.1:9",
+            "NO_PROXY": "",
         }
 
     @staticmethod

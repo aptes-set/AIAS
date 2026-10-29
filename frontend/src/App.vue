@@ -15,7 +15,7 @@ import CursorGlow from '@/components/CursorGlow.vue'
 const userStore = useUserStore()
 
 function handleFocus() {
-  if (localStorage.getItem('access_token')) {
+  if (sessionStorage.getItem('access_token')) {
     userStore.refreshPermissionsIfNeeded()
   }
 }

@@ -85,8 +85,8 @@ async function handleLogin() {
       if (res.code === 200) {
         const data = res.data
         // 保存 token
-        localStorage.setItem('access_token', data.accessToken)
-        localStorage.setItem('refresh_token', data.refreshToken)
+        sessionStorage.setItem('access_token', data.accessToken)
+        sessionStorage.setItem('refresh_token', data.refreshToken)
 
         // 获取当前用户权限列表
         try {
@@ -106,11 +106,11 @@ async function handleLogin() {
 
         // 首次登录/被管理员重置密码：强制跳转用户中心修改密码
         if (data.mustChangePassword) {
-          localStorage.setItem('must_change_password', '1')
+          sessionStorage.setItem('must_change_password', '1')
           ElMessage.warning('首次登录（或密码被重置），请先修改密码')
           router.push('/user-center')
         } else {
-          localStorage.setItem('must_change_password', '0')
+          sessionStorage.setItem('must_change_password', '0')
           ElMessage.success('登录成功')
           router.push('/')
         }

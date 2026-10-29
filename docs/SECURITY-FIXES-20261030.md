@@ -23,17 +23,28 @@
 | 10 | `migration/V8` 用 `utf8mb4_0900_ai_ci`，与 init 全库 `unicode_ci` 冲突 | 5 处统一为 `utf8mb4_unicode_ci` |
 | 11 | 注册 / AI 默认配置多步写库无事务 | 加 `@Transactional(rollbackFor = Exception.class)` |
 
+## P1 第二轮（已修，2026-10-30 晚）
+
+| # | 问题 | 修复 |
+|---|---|---|
+| 12 | ai-platform 直连无鉴权 | 新增 `app/internal_auth.py` 中间件：`AI_REQUIRE_INTERNAL_TOKEN=1` 时校验 `X-Internal-Token`（常量时间比较），`/health` 等豁免，未配置 fail-closed 503；compose 默认开启；backend 的 AiServiceClient / AgentProxyService 全部转发该头 |
+| 13 | execute_code 沙箱无网络隔离 | rlimit（CPU/内存/文件/进程）+ setsid + 检测 `unshare -n`（可用则隔离，不可用则结果标 `network_isolated=false`）；`SANDBOX_STRICT=1` 时无隔离直接拒绝；HTTP(S)_PROXY 指向黑洞 |
+| 14 | Crawler 请求线程 90s 轮询 | 降到 15s（避免线程耗尽） |
+| 15 | 登录失败只提示不阻断 | 登录前检查 `login:fail:*`，>=5 次直接拒绝（5 分钟窗口） |
+| 16 | 前端 token 存 localStorage / 无 CSP | 全部改为 sessionStorage（`view_mode` 偏好保留 localStorage）；nginx 增加 CSP + Permissions-Policy（镜像内与部署仓 `nginx/nginx.conf` 双份） |
+| 17 | tool_server 非常量时间比较 / 任意 fs 扫描 | `hmac.compare_digest`；trivy fs/config 限制在 `TRIVY_FS_ALLOWLIST`（默认 /app,/tmp） |
+| 18 | backend 14 个存量单测失败 | 测试夹具补默认 AI 配置、补齐 postForJson 3 参 mock；新增 `src/test/resources/application.properties` 提供测试密钥；**83/83 通过** |
+
 ## 仍未修（P1/P2，建议下一轮）
 
-1. **ai-platform 直连无鉴权 + execute_code 沙箱无网络隔离**（唯一可升级为容器 RCE 的链路）。
-   需要：内部 token 校验中间件、`sandbox` 加 `network=none`/只读 rootfs/非 root。
-2. `CrawlerSyncService` 请求线程内 90s 轮询（线程耗尽）。
-3. 登录失败计数只提示不阻断；密码策略 min=6。
-4. 前端 token 在 localStorage、无 CSP；报告 HTML 走 sandbox iframe（已缓解）。
-5. `tool_server` 绑 0.0.0.0、非常量时间比较、trivy 任意 fs target。
+1. **沙箱仍未做容器级强隔离**：当前是进程内 rlimit + 可选 netns；没有 gVisor/Firecracker，
+   若要防"被扫页面 prompt injection → 容器 RCE"，应把 execute_code 换成独立容器执行器。
+2. ~~Crawler 90s 轮询~~（已降到 15s；彻底方案是改异步任务）。
+3. ~~登录失败不阻断~~（已加 5 次锁定）；密码策略仍 min=6，建议提高。
+4. ~~token localStorage / 无 CSP~~（已改 sessionStorage + CSP）；报告 HTML 仍走 sandbox iframe（保留）。
+5. `tool_server` 仍绑 0.0.0.0（容器网络必需，端口未对外发布）；~~常量时间比较 / 任意 fs~~ 已修。
 6. `.env` 同目录明文 SQL 备份；`deploy.sh` `source .env` 可执行 `$()`。
-7. backend 存量单测 14 个失败（`AiProxyControllerTest` 13 + `contextLoads` 1），
-   在未改动代码的 HEAD 上同样失败，属测试夹具问题，不是本次改动引入。
+7. ~~backend 14 个存量单测失败~~ 已修：83/83 通过。
 
 ## 验证
 

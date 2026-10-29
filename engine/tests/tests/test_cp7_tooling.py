@@ -1,6 +1,7 @@
 """CP-7.4：tool_server 新增 trivy / kube-bench 路由与协议矩阵单测。"""
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -57,15 +58,29 @@ async def test_trivy_rejects_bad_target_type(client):
 async def test_trivy_fs_degrades_without_binary(client, monkeypatch):
     from core.vuln_engine import trivy_scanner
 
+    tmp = tempfile.gettempdir()
+    monkeypatch.setattr(tool_server, "TRIVY_FS_ALLOWLIST", (tmp,))
     monkeypatch.setattr(trivy_scanner, "_binary", lambda: None)
     r = await client.post(
         "/internal/tool/trivy",
-        json={"target_type": "fs", "target": "/app"},
+        json={"target_type": "fs", "target": tmp},
         headers=_h(),
     )
     body = await r.json()
     assert r.status == 200
     assert body["error"] == "trivy not installed"
+
+
+@pytest.mark.asyncio
+async def test_trivy_fs_outside_allowlist_rejected(client, monkeypatch):
+    tmp = tempfile.gettempdir()
+    monkeypatch.setattr(tool_server, "TRIVY_FS_ALLOWLIST", (tmp,))
+    r = await client.post(
+        "/internal/tool/trivy",
+        json={"target_type": "fs", "target": os.path.abspath(os.sep)},
+        headers=_h(),
+    )
+    assert r.status == 403
 
 
 @pytest.mark.asyncio

@@ -30,11 +30,13 @@ public class AiServiceClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final String internalToken;
 
     public AiServiceClient(
             @Value("${ai.service.url}") String baseUrl,
             @Value("${ai.service.connect-timeout-ms:3000}") int connectTimeoutMs,
             @Value("${ai.service.read-timeout-ms:60000}") int readTimeoutMs,
+            @Value("${INTERNAL_API_TOKEN:}") String internalToken,
             ObjectMapper objectMapper) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeoutMs);
@@ -44,6 +46,7 @@ public class AiServiceClient {
                 .requestFactory(factory)
                 .build();
         this.objectMapper = objectMapper;
+        this.internalToken = internalToken == null ? "" : internalToken;
         log.info("AI 服务客户端就绪：url={}, connectTimeout={}ms, readTimeout={}ms",
                 baseUrl, connectTimeoutMs, readTimeoutMs);
     }
@@ -72,6 +75,9 @@ public class AiServiceClient {
             var spec = restClient.post()
                     .uri(path)
                     .header("Content-Type", "application/json");
+            if (!internalToken.isBlank()) {
+                spec = spec.header("X-Internal-Token", internalToken);
+            }
             if (userCfg != null) {
                 spec = spec.header("X-User-Provider", safe(userCfg.getProvider()))
                            .header("X-User-Api-Key", safe(userCfg.getApiKeyEnc()))

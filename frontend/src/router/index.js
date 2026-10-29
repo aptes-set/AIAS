@@ -60,7 +60,7 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to, from, next) => {
-    const token = localStorage.getItem('access_token')
+    const token = sessionStorage.getItem('access_token')
     const viewMode = localStorage.getItem('view_mode') || 'simple'
 
     if (to.meta.requiresAuth === true && !token) {
@@ -71,7 +71,7 @@ router.beforeEach(async (to, from, next) => {
         next('/dashboard')
         return
     }
-    if (token && localStorage.getItem('must_change_password') === '1' && to.path !== '/user-center') {
+    if (token && sessionStorage.getItem('must_change_password') === '1' && to.path !== '/user-center') {
         ElMessage.warning('首次登录（或密码被重置），请先修改密码')
         next('/user-center')
         return

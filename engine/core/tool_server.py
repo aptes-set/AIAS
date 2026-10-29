@@ -1,17 +1,27 @@
 """engine 内部工具 REST 服务：nuclei / sqlmap（端口 8081，仅 sentinel-net）。"""
 from __future__ import annotations
-import asyncio, glob, json, os, shutil, tempfile, time
+import asyncio, glob, hmac, json, os, shutil, tempfile, time
 from aiohttp import web
 
 INTERNAL_TOKEN = os.getenv("INTERNAL_API_TOKEN", "")
 MAX_TIMEOUT = 600
 DEFAULT_TIMEOUT = 300
+TRIVY_FS_ALLOWLIST = tuple(
+    x for x in os.getenv("TRIVY_FS_ALLOWLIST", "/app,/tmp").split(",") if x.strip()
+)
+
+
+def _fs_allowed(path: str) -> bool:
+    real = os.path.realpath(path)
+    return any(real == root or real.startswith(root.rstrip("/") + "/")
+               for root in TRIVY_FS_ALLOWLIST)
 
 def _auth(request):
     # P0-4: fail-closed（token 未配置时一律拒绝）
     if not INTERNAL_TOKEN:
         return False
-    return request.headers.get("X-Internal-Token") == INTERNAL_TOKEN
+    got = request.headers.get("X-Internal-Token", "")
+    return hmac.compare_digest(got.encode("utf-8"), INTERNAL_TOKEN.encode("utf-8"))
 
 async def _run(cmd, timeout, stdin_data=None):
     started = time.time()
@@ -188,6 +198,9 @@ async def handle_trivy(request):
         return web.json_response({"error": "target required"}, status=400)
     timeout = min(int(body.get("timeout") or DEFAULT_TIMEOUT), MAX_TIMEOUT)
     from core.vuln_engine import trivy_scanner
+    if target_type in ("fs", "config") and not _fs_allowed(target):
+        return web.json_response(
+            {"error": f"target outside TRIVY_FS_ALLOWLIST: {target}"}, status=403)
     fn = {"image": trivy_scanner.scan_image,
           "fs": trivy_scanner.scan_filesystem,
           "config": trivy_scanner.scan_config}.get(target_type)

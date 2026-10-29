@@ -464,9 +464,9 @@ const StructuredResult = defineAsyncComponent(() => import('./StructuredResult.v
 const route = useRoute()
 
 const GLOBAL_AUTO_REPORT_KEY = 'sentinel_auto_report'
-const globalAutoReport = ref(localStorage.getItem(GLOBAL_AUTO_REPORT_KEY) === 'true')
+const globalAutoReport = ref(sessionStorage.getItem(GLOBAL_AUTO_REPORT_KEY) === 'true')
 watch(globalAutoReport, (newVal) => {
-  localStorage.setItem(GLOBAL_AUTO_REPORT_KEY, String(newVal))
+  sessionStorage.setItem(GLOBAL_AUTO_REPORT_KEY, String(newVal))
 })
 
 const createFormRef = ref(null)

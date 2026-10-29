@@ -195,10 +195,10 @@ async function handleUpdatePassword() {
         passwordForm.newPassword = ''
         passwordForm.confirmPassword = ''
         // 显式清除强制改密标志：logout 会清理，这里兜底防止守卫把用户再次拦回改密页
-        localStorage.removeItem('must_change_password')
+        sessionStorage.removeItem('must_change_password')
         userStore.logout()
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('refresh_token')
+        sessionStorage.removeItem('access_token')
+        sessionStorage.removeItem('refresh_token')
         router.push('/login')
       } else {
         ElMessage.error(res.message || '修改密码失败')
@@ -215,7 +215,7 @@ async function handleUpdatePassword() {
 async function handleSwitchAccount() {
   switchLoading.value = true
   try {
-    const token = localStorage.getItem('access_token')
+    const token = sessionStorage.getItem('access_token')
     if (token) {
       // 调用后端退出接口，清理当前账户会话，释放设备名额
       await request.post('/auth/logout', null, {
@@ -224,15 +224,15 @@ async function handleSwitchAccount() {
     }
     // 无论后端是否成功，都清除前端状态并跳转登录页
     userStore.logout()
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('refresh_token')
+    sessionStorage.removeItem('access_token')
+    sessionStorage.removeItem('refresh_token')
     ElMessage.success('已切换账号，请登录新账户')
     router.push('/login')
   } catch (e) {
     // 后端退出失败也强制清除前端状态，但可能残留会话，需要用户重新登录时处理
     userStore.logout()
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('refresh_token')
+    sessionStorage.removeItem('access_token')
+    sessionStorage.removeItem('refresh_token')
     router.push('/login')
   } finally {
     switchLoading.value = false
@@ -248,7 +248,7 @@ async function handleLogout() {
   }
   logoutLoading.value = true
   try {
-    const token = localStorage.getItem('access_token')
+    const token = sessionStorage.getItem('access_token')
     if (token) {
       await request.post('/auth/logout', null, {
         headers: { Authorization: `Bearer ${token}` }
@@ -256,15 +256,15 @@ async function handleLogout() {
     }
     // 无论后端是否成功，前端都清理本地状态
     userStore.logout()
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('refresh_token')
+    sessionStorage.removeItem('access_token')
+    sessionStorage.removeItem('refresh_token')
     ElMessage.success('已退出登录')
     router.push('/login')
   } catch (e) {
     // 后端退出失败也强制清除本地状态
     userStore.logout()
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('refresh_token')
+    sessionStorage.removeItem('access_token')
+    sessionStorage.removeItem('refresh_token')
     router.push('/login')
   } finally {
     logoutLoading.value = false

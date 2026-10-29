@@ -258,6 +258,13 @@ Sentinel-X V4 AI Security Intelligence Platform
     )
 
 
+    # 内网鉴权（AI_REQUIRE_INTERNAL_TOKEN=1 时生效；默认关闭以兼容离线单测）
+    try:
+        from app.internal_auth import internal_token_middleware
+        app.middleware("http")(internal_token_middleware)
+    except Exception:
+        logger.warning("internal auth middleware disabled")
+
     _register_routers(app)
 
 

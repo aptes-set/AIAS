@@ -63,6 +63,12 @@ class AiProxyControllerTest {
         userAiConfigService = mock(UserAiConfigService.class);
         when(userAccountService.getUserIdByUsername("admin")).thenReturn(1L);
 
+        com.sentinel.sentinel_x.entity.UserAiConfig aiCfg = new com.sentinel.sentinel_x.entity.UserAiConfig();
+        aiCfg.setProvider("deepseek");
+        aiCfg.setApiKeyEnc("sk-test");
+        aiCfg.setModel("deepseek-chat");
+        when(userAiConfigService.getDefaultForCall(org.mockito.ArgumentMatchers.anyLong())).thenReturn(aiCfg);
+
         AiProxyController controller = new AiProxyController(
                 aiServiceClient, vulnEvidenceService, vulnerabilityMapper, userAccountService,
                 objectMapper, scanTaskMapper, assetMapper, userAiConfigService);
@@ -104,7 +110,7 @@ class AiProxyControllerTest {
 
     @Test
     void analyzeJsSuccessForwardsPayloadAndSavesEvidence() throws Exception {
-        when(aiServiceClient.postForJson(eq("/api/v1/analyze-js"), any())).thenReturn(objectMapper.readTree(aiResponseJson()));
+        when(aiServiceClient.postForJson(eq("/api/v1/analyze-js"), any(), any())).thenReturn(objectMapper.readTree(aiResponseJson()));
         when(vulnEvidenceService.replaceAiAnalysisEvidence(eq(10L), eq(100L), anyString())).thenReturn(1);
 
         mockMvc.perform(post("/api/ai/analyze-js")
@@ -118,7 +124,7 @@ class AiProxyControllerTest {
         // 转发载荷必须由后端从证据解析：包含代码片段/文件路径/行号/上下文
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-js"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-js"), captor.capture(), any());
         Map<String, Object> payload = captor.getValue();
         assertThat(payload.get("code_snippet")).isEqualTo("fetch('/api/orders/'+orderId)");
         assertThat(payload.get("file_path")).isEqualTo("src/order.js");
@@ -140,7 +146,7 @@ class AiProxyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(40002));
 
-        verify(aiServiceClient, never()).postForJson(anyString(), any());
+        verify(aiServiceClient, never()).postForJson(anyString(), any(), any());
         verify(vulnEvidenceService, never()).replaceAiAnalysisEvidence(any(), any(), anyString(), anyString());
     }
 
@@ -157,7 +163,7 @@ class AiProxyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(30001));
 
-        verify(aiServiceClient, never()).postForJson(anyString(), any());
+        verify(aiServiceClient, never()).postForJson(anyString(), any(), any());
     }
 
     @Test
@@ -175,7 +181,7 @@ class AiProxyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(40002));
 
-        verify(aiServiceClient, never()).postForJson(anyString(), any());
+        verify(aiServiceClient, never()).postForJson(anyString(), any(), any());
     }
 
     @Test
@@ -186,7 +192,7 @@ class AiProxyControllerTest {
         noLine.setEvidenceType("JS_ANALYSIS");
         noLine.setContent("纯文本证据片段");
         when(vulnEvidenceService.getEvidenceByVulnId(10L)).thenReturn(List.of(noLine));
-        when(aiServiceClient.postForJson(eq("/api/v1/analyze-js"), any())).thenReturn(objectMapper.readTree(aiResponseJson()));
+        when(aiServiceClient.postForJson(eq("/api/v1/analyze-js"), any(), any())).thenReturn(objectMapper.readTree(aiResponseJson()));
 
         mockMvc.perform(post("/api/ai/analyze-js")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -196,7 +202,7 @@ class AiProxyControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-js"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-js"), captor.capture(), any());
         // 纯文本证据：行号为 null，snippet 原样作为片段
         assertThat(captor.getValue().get("line_number")).isNull();
         assertThat(captor.getValue().get("code_snippet")).isEqualTo("纯文本证据片段");
@@ -209,7 +215,7 @@ class AiProxyControllerTest {
         ObjectNode chatResp = objectMapper.createObjectNode();
         chatResp.put("answer", "SQL 注入应使用参数绑定防御。");
         chatResp.putArray("sources").addObject().put("title", "SQL 注入漏洞原理与修复").put("source", "sql-injection.md");
-        when(aiServiceClient.postForJson(eq("/api/v1/chat"), any())).thenReturn(chatResp);
+        when(aiServiceClient.postForJson(eq("/api/v1/chat"), any(), any())).thenReturn(chatResp);
 
         mockMvc.perform(post("/api/ai/chat")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -221,14 +227,14 @@ class AiProxyControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/chat"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/chat"), captor.capture(), any());
         assertThat(captor.getValue().get("question")).isEqualTo("SQL 注入怎么防？");
         assertThat((java.util.List<?>) captor.getValue().get("history")).hasSize(1);
     }
 
     @Test
     void chatTruncatesHistoryToLast10() throws Exception {
-        when(aiServiceClient.postForJson(eq("/api/v1/chat"), any())).thenReturn(objectMapper.createObjectNode());
+        when(aiServiceClient.postForJson(eq("/api/v1/chat"), any(), any())).thenReturn(objectMapper.createObjectNode());
         StringBuilder history = new StringBuilder("[");
         for (int i = 0; i < 15; i++) {
             history.append(i > 0 ? "," : "").append("{\"role\":\"user\",\"content\":\"q").append(i).append("\"}");
@@ -241,7 +247,7 @@ class AiProxyControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/chat"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/chat"), captor.capture(), any());
         assertThat((java.util.List<?>) captor.getValue().get("history")).hasSize(10);
     }
 
@@ -252,7 +258,7 @@ class AiProxyControllerTest {
         vulnResp.put("risk_level", "高危");
         vulnResp.put("attack_scenario", "拖库");
         vulnResp.put("fix_suggestion", "参数绑定");
-        when(aiServiceClient.postForJson(eq("/api/v1/analyze-vuln"), any())).thenReturn(vulnResp);
+        when(aiServiceClient.postForJson(eq("/api/v1/analyze-vuln"), any(), any())).thenReturn(vulnResp);
 
         mockMvc.perform(post("/api/ai/analyze-vuln")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -263,7 +269,7 @@ class AiProxyControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-vuln"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-vuln"), captor.capture(), any());
         Map<String, Object> payload = captor.getValue();
         // 漏洞名称/描述必须来自数据库，而非客户端提交
         assertThat(payload.get("vuln_name")).isEqualTo("订单接口越权");
@@ -283,7 +289,7 @@ class AiProxyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(30001));
 
-        verify(aiServiceClient, never()).postForJson(anyString(), any());
+        verify(aiServiceClient, never()).postForJson(anyString(), any(), any());
     }
 
     @Test
@@ -294,7 +300,7 @@ class AiProxyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(40002));
 
-        verify(aiServiceClient, never()).postForJson(anyString(), any());
+        verify(aiServiceClient, never()).postForJson(anyString(), any(), any());
     }
 
     // ---------------- 模块四/六扩展：analyze-crypto 与 search ----------------
@@ -309,7 +315,7 @@ class AiProxyControllerTest {
         cryptoResp.put("risk_level", "high");
         cryptoResp.put("explanation", "密钥硬编码");
         cryptoResp.put("fix_suggestion", "密钥移至服务端");
-        when(aiServiceClient.postForJson(eq("/api/v1/analyze-crypto"), any())).thenReturn(cryptoResp);
+        when(aiServiceClient.postForJson(eq("/api/v1/analyze-crypto"), any(), any())).thenReturn(cryptoResp);
 
         mockMvc.perform(post("/api/ai/analyze-crypto")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -322,7 +328,7 @@ class AiProxyControllerTest {
         // 片段必须来自证据库，路径取证据 file 字段
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-crypto"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-crypto"), captor.capture(), any());
         assertThat(captor.getValue().get("code_snippet")).isEqualTo("fetch('/api/orders/'+orderId)");
         assertThat(captor.getValue().get("file_path")).isEqualTo("src/order.js");
 
@@ -337,7 +343,7 @@ class AiProxyControllerTest {
         // 直传片段模式（无 vulnId/evidenceId）：仅分析不落库
         ObjectNode cryptoResp = objectMapper.createObjectNode();
         cryptoResp.put("risk_level", "low");
-        when(aiServiceClient.postForJson(eq("/api/v1/analyze-crypto"), any())).thenReturn(cryptoResp);
+        when(aiServiceClient.postForJson(eq("/api/v1/analyze-crypto"), any(), any())).thenReturn(cryptoResp);
 
         mockMvc.perform(post("/api/ai/analyze-crypto")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -361,7 +367,7 @@ class AiProxyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(30001));
 
-        verify(aiServiceClient, never()).postForJson(anyString(), any());
+        verify(aiServiceClient, never()).postForJson(anyString(), any(), any());
     }
 
     @Test
@@ -372,7 +378,7 @@ class AiProxyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(40002));
 
-        verify(aiServiceClient, never()).postForJson(anyString(), any());
+        verify(aiServiceClient, never()).postForJson(anyString(), any(), any());
     }
 
     @Test
@@ -380,7 +386,7 @@ class AiProxyControllerTest {
         ObjectNode searchResp = objectMapper.createObjectNode();
         searchResp.put("total", 1);
         searchResp.putArray("results").addObject().put("text", "片段").put("score", 0.9);
-        when(aiServiceClient.postForJson(eq("/api/v1/search"), any())).thenReturn(searchResp);
+        when(aiServiceClient.postForJson(eq("/api/v1/search"), any(), any())).thenReturn(searchResp);
 
         mockMvc.perform(post("/api/ai/search")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -391,7 +397,7 @@ class AiProxyControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/search"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/search"), captor.capture(), any());
         assertThat(captor.getValue().get("query")).isEqualTo("什么是SQL注入");
         assertThat(captor.getValue().get("top_k")).isEqualTo(3); // 契约为 snake_case
     }
@@ -405,7 +411,7 @@ class AiProxyControllerTest {
         vulnWithEvidence.setDescription("JS 中发现可疑 IDOR 调用");
         vulnWithEvidence.setEvidence("GET /api/orders/1 HTTP/1.1\n200 OK ...");
         when(vulnerabilityMapper.selectById(10L)).thenReturn(vulnWithEvidence);
-        when(aiServiceClient.postForJson(eq("/api/v1/analyze-vuln"), any())).thenReturn(objectMapper.createObjectNode());
+        when(aiServiceClient.postForJson(eq("/api/v1/analyze-vuln"), any(), any())).thenReturn(objectMapper.createObjectNode());
 
         mockMvc.perform(post("/api/ai/analyze-vuln")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -414,7 +420,7 @@ class AiProxyControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-vuln"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/analyze-vuln"), captor.capture(), any());
         Map<String, Object> payload = captor.getValue();
         assertThat(payload.get("vuln_type")).isEqualTo("IDOR");
         // 证据摘要缺省时自动取漏洞 evidence 字段
@@ -430,7 +436,7 @@ class AiProxyControllerTest {
         ruleResp.put("rule_type", "regex");
         ruleResp.put("rule_content", "{\"pattern\":\"redis_version\",\"target\":\"body\"}");
         ruleResp.put("explanation", "匹配 Redis 未授权响应特征");
-        when(aiServiceClient.postForJson(eq("/api/v1/generate-rule"), any())).thenReturn(ruleResp);
+        when(aiServiceClient.postForJson(eq("/api/v1/generate-rule"), any(), any())).thenReturn(ruleResp);
 
         mockMvc.perform(post("/api/ai/generate-rule")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -441,7 +447,7 @@ class AiProxyControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/generate-rule"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/generate-rule"), captor.capture(), any());
         assertThat(captor.getValue().get("vuln_description")).isEqualTo("检测未授权访问 Redis");
         assertThat(captor.getValue().get("target_type")).isEqualTo("response");
     }
@@ -458,7 +464,7 @@ class AiProxyControllerTest {
         ObjectNode scanResp = objectMapper.createObjectNode();
         scanResp.put("summary", "以注入类为主");
         scanResp.putObject("risk_distribution").put("高危", 1).put("中危", 1);
-        when(aiServiceClient.postForJson(eq("/api/v1/summarize-scan"), any())).thenReturn(scanResp);
+        when(aiServiceClient.postForJson(eq("/api/v1/summarize-scan"), any(), any())).thenReturn(scanResp);
 
         mockMvc.perform(post("/api/ai/summarize-scan")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -470,7 +476,7 @@ class AiProxyControllerTest {
         // resultJson 应被提取为 2 条漏洞条目
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/summarize-scan"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/summarize-scan"), captor.capture(), any());
         assertThat((java.util.List<?>) captor.getValue().get("vulnerabilities")).hasSize(2);
     }
 
@@ -487,7 +493,7 @@ class AiProxyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(30001));
 
-        verify(aiServiceClient, never()).postForJson(anyString(), any());
+        verify(aiServiceClient, never()).postForJson(anyString(), any(), any());
     }
 
     @Test
@@ -511,7 +517,7 @@ class AiProxyControllerTest {
         authzResp.put("risk_type", "unauthorized_access");
         authzResp.put("confidence", 0.9);
         authzResp.put("explanation", "匿名可读取同一数据");
-        when(aiServiceClient.postForJson(eq("/api/v1/assess-authz"), any())).thenReturn(authzResp);
+        when(aiServiceClient.postForJson(eq("/api/v1/assess-authz"), any(), any())).thenReturn(authzResp);
 
         mockMvc.perform(post("/api/ai/assess-authz")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -529,7 +535,7 @@ class AiProxyControllerTest {
         fuseResp.put("fused_score", 0.87);
         fuseResp.put("risk_level", "high");
         fuseResp.put("reasoning", "多源证据印证");
-        when(aiServiceClient.postForJson(eq("/api/v1/fuse-evidence"), any())).thenReturn(fuseResp);
+        when(aiServiceClient.postForJson(eq("/api/v1/fuse-evidence"), any(), any())).thenReturn(fuseResp);
 
         mockMvc.perform(post("/api/ai/fuse-evidence")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -540,7 +546,7 @@ class AiProxyControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(aiServiceClient).postForJson(eq("/api/v1/fuse-evidence"), captor.capture());
+        verify(aiServiceClient).postForJson(eq("/api/v1/fuse-evidence"), captor.capture(), any());
         assertThat((java.util.List<?>) captor.getValue().get("evidence_list")).hasSize(1);
     }
 }

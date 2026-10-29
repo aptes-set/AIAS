@@ -39,6 +39,10 @@ public class AgentProxyService {
     @Value("${ai.service.url}")
     private String aiServiceUrl;
 
+    /** CP-7 加固：ai-platform 内网鉴权 token（未配置时为空，AI 侧按未启用处理） */
+    @Value("${INTERNAL_API_TOKEN:}")
+    private String internalToken;
+
     private final UserAiConfigService userAiConfigService;
 
     /**
@@ -72,6 +76,7 @@ public class AgentProxyService {
                 .uri(URI.create(aiServiceUrl.replaceAll("/+$", "") + "/api/v1/agent/run"))
                 .timeout(Duration.ofMinutes(30))
                 .header("Content-Type", "application/json")
+                .header("X-Internal-Token", internalToken == null ? "" : internalToken)
                 .header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
 
@@ -176,6 +181,7 @@ public class AgentProxyService {
                             + "/api/v1/agent/" + agentId + "/intervene"))
                     .timeout(Duration.ofSeconds(30))
                     .header("Content-Type", "application/json")
+                .header("X-Internal-Token", internalToken == null ? "" : internalToken)
                     .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
 
             UserAiConfig cfg = userAiConfigService.getDefaultForCall(userId);
@@ -238,7 +244,8 @@ public class AgentProxyService {
 
             if ("POST".equals(method)) {
                 String json = body == null ? "{}" : MAPPER.writeValueAsString(body);
-                reqBuilder.header("Content-Type", "application/json");
+                reqBuilder.header("Content-Type", "application/json")
+                .header("X-Internal-Token", internalToken == null ? "" : internalToken);
                 reqBuilder.POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
             } else if ("DELETE".equals(method)) {
                 reqBuilder.DELETE();

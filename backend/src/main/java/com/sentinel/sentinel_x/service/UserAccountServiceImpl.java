@@ -113,6 +113,22 @@ public class UserAccountServiceImpl implements UserAccountService {
         // 1. 验证图形验证码
         captchaService.verifyCaptcha(loginDTO.getCaptchaId(), loginDTO.getCaptchaCode());
 
+        // 1.5 失败次数锁定（防止暴力破解；5 次 / 5 分钟）
+        String failKeyPre = LOGIN_FAIL_PREFIX + loginDTO.getUsername();
+        String failRaw = redisUtils.get(failKeyPre);
+        if (failRaw != null && !failRaw.isBlank()) {
+            int fails;
+            try {
+                fails = Integer.parseInt(failRaw.trim());
+            } catch (NumberFormatException ignored) {
+                fails = 0;
+            }
+            if (fails >= MAX_FAIL_COUNT) {
+                throw new BusinessException(ErrorCode.PASSWORD_ERROR,
+                        "登录失败次数过多，请 5 分钟后再试");
+            }
+        }
+
         // 2. 查询用户
         QueryWrapper<UserAccount> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("username", loginDTO.getUsername());

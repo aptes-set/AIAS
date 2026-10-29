@@ -179,7 +179,7 @@ const ROUTE_CRUMBS = {
   '/admin/logs': { group: '管理', title: '日志审计' }
 }
 
-const userCollapsed = ref(localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1')
+const userCollapsed = ref(sessionStorage.getItem(SIDEBAR_STORAGE_KEY) === '1')
 const viewportWidth = ref(window.innerWidth)
 
 const isNarrow = computed(() => viewportWidth.value < NARROW_BREAKPOINT)
@@ -251,7 +251,7 @@ const menuGroups = computed(() => {
 function toggleSidebar() {
   if (isNarrow.value) return
   userCollapsed.value = !userCollapsed.value
-  localStorage.setItem(SIDEBAR_STORAGE_KEY, userCollapsed.value ? '1' : '0')
+  sessionStorage.setItem(SIDEBAR_STORAGE_KEY, userCollapsed.value ? '1' : '0')
 }
 
 function toggleViewMode() {

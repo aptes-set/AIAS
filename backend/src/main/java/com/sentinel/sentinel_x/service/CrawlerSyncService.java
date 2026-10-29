@@ -33,7 +33,7 @@ import java.util.Map;
 public class CrawlerSyncService {
 
     private static final long POLL_INTERVAL_MS = 500;
-    private static final long MAX_WAIT_MS = 90_000;  // 90 秒超时
+    private static final long MAX_WAIT_MS = 15_000;  // 15 秒（原 90s 会长期占用请求线程）超时
     private static final int MAX_JS_BYTES = 500 * 1024;  // fetch-js 单文件上限 500KB
 
     private final ScanTaskService scanTaskService;
