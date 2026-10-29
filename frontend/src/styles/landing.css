@@ -2225,6 +2225,7 @@
 .lp-faq-num {
   width: 32px;
   flex-shrink: 0;
+  margin-right: 10px;
   color: var(--lp-primary-bright);
   font-family: var(--lp-mono);
   font-size: 9.5px;
@@ -2247,7 +2248,7 @@
 }
 
 .lp-faq-list .el-collapse-item__content {
-  padding: 0 40px 22px 32px;
+  padding: 0 40px 22px 42px;
   color: var(--lp-muted);
   font-size: 13.5px;
   line-height: 1.8;
@@ -2949,14 +2950,6 @@
   .lp-footer-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 32px 24px;
-  }
-
-  .lp-footer-brand {
-    grid-column: 1 / -1;
-  }
-
-  .lp-footer-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .lp-footer-brand {
