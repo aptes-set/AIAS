@@ -352,6 +352,12 @@ public class AgentProxyService {
                 "/api/v1/agent/users/" + userId + "/pentest/attack-chain", body, userId);
     }
 
+    /** CP-6：业务状态空间 / TDG / 规则违反假设分析。 */
+    public Map<String, Object> analyzeBusiness(Map<String, Object> body, Long userId) {
+        return proxyJson("POST",
+                "/api/v1/agent/users/" + userId + "/pentest/business/analyze", body, userId);
+    }
+
     /** 任务 DAG（前端分支图）。 */
     public Map<String, Object> getOrchestratorDag(Long taskId, Long userId) {
         return proxyJson("GET",
