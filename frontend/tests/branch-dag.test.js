@@ -43,6 +43,11 @@ const graph = {
     },
   ],
   edges: [{ from: 'n1', to: 'n2' }],
+  attack_chain: {
+    summary: 'initial-access(sqli) → execution(file_upload)',
+    confidence: 0.8,
+    steps: [{ step: 1, vuln_type: 'sqli' }, { step: 2, vuln_type: 'file_upload' }],
+  },
 }
 
 function mountDag(props = { graph }) {
@@ -82,6 +87,13 @@ describe('BranchDag', () => {
     expect(w.text()).toContain('攻击者可读取他人订单')
     await node.trigger('click')
     expect(w.text()).not.toContain('攻击者可读取他人订单')
+  })
+
+  it('renders attack chain summary when present', () => {
+    const w = mountDag()
+    expect(w.text()).toContain('攻击链')
+    expect(w.text()).toContain('initial-access(sqli)')
+    expect(w.text()).toContain('置信度 80%')
   })
 
   it('renders unavailable source label', () => {

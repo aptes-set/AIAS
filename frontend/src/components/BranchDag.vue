@@ -13,6 +13,13 @@
           <em class="warn">?{{ branchStats.uncertain }}</em>
         </span>
       </div>
+      <div v-if="chain && chain.summary" class="chain">
+        <span class="chain-label">攻击链</span>
+        <span class="chain-text">{{ chain.summary }}</span>
+        <span v-if="chain.confidence != null" class="chain-conf">
+          置信度 {{ Math.round(chain.confidence * 100) }}%
+        </span>
+      </div>
       <div class="canvas-wrap">
         <svg :width="width" :height="height" class="canvas">
           <path v-for="e in edgePaths" :key="e.key" :d="e.d" class="edge" />
@@ -87,6 +94,7 @@ const stats = computed(() => (props.graph && props.graph.stats) || { total: 0 })
 const branchStats = computed(
   () => (props.graph && props.graph.branch_stats) || { total: 0, success: 0, fail: 0, uncertain: 0 }
 )
+const chain = computed(() => (props.graph && props.graph.attack_chain) || null)
 const selected = ref(null)
 
 const sourceText = computed(() => {
@@ -179,6 +187,10 @@ function select(n) {
 .stat .ok { color: #4ade80; }
 .stat .bad { color: #f87171; }
 .stat .warn { color: #fbbf24; }
+.chain { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(96, 165, 250, 0.25); font-size: 12px; }
+.chain-label { color: #93c5fd; font-weight: 600; }
+.chain-text { color: #cbd5e1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chain-conf { margin-left: auto; color: #fbbf24; }
 .canvas-wrap { overflow: auto; border: 1px solid rgba(148, 163, 184, 0.12); border-radius: 8px; background: rgba(2, 6, 23, 0.35); }
 .canvas { display: block; }
 .edge { fill: none; stroke: rgba(96, 165, 250, 0.45); stroke-width: 1.4; }

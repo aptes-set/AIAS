@@ -32,3 +32,8 @@ export function planOrchestratorBranches(data) {
 export function analyzeJwtToken(data) {
   return request.post('/ai/orchestrator/jwt/analyze', data)
 }
+
+/** CP-5：confirmed finding → ATT&CK 攻击链 */
+export function buildOrchestratorAttackChain(data) {
+  return request.post('/ai/orchestrator/attack-chain', data)
+}

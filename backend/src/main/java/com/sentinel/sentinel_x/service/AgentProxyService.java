@@ -346,6 +346,12 @@ public class AgentProxyService {
                 "/api/v1/agent/users/" + userId + "/pentest/reflection", body, userId);
     }
 
+    /** CP-5：confirmed finding → ATT&CK 攻击链。 */
+    public Map<String, Object> buildAttackChain(Map<String, Object> body, Long userId) {
+        return proxyJson("POST",
+                "/api/v1/agent/users/" + userId + "/pentest/attack-chain", body, userId);
+    }
+
     /** 任务 DAG（前端分支图）。 */
     public Map<String, Object> getOrchestratorDag(Long taskId, Long userId) {
         return proxyJson("GET",
