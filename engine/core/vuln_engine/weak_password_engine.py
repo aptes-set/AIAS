@@ -24,8 +24,11 @@ except ImportError:
     HAS_IMPACKET = False
 
 import asyncio
+import ftplib
+import hashlib
 import json
 import os
+import struct
 from typing import Dict, Any, Optional, List, Tuple, Set
 from collections import defaultdict
 
@@ -62,6 +65,16 @@ class WeakPasswordEngine(BaseVulnEngine):
             "welcome", "admin123", "password123", "123456789"
         ]
 
+        # 各协议通用兜底凭据（字典文件不可用时的最小集合）
+        self.common_credentials: List[Tuple[str, str]] = [
+            ("root", ""), ("root", "root"), ("root", "123456"), ("root", "toor"),
+            ("admin", "admin"), ("admin", "123456"), ("admin", "password"),
+            ("administrator", ""), ("administrator", "123456"),
+            ("administrator", "P@ssw0rd"), ("administrator", "password"),
+            ("postgres", "postgres"), ("postgres", ""), ("mysql", "mysql"),
+            ("redis", "redis"), ("guest", "guest"), ("test", "test"),
+        ]
+
     async def scan(self, target: str, options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """
         执行弱口令检测
@@ -88,6 +101,7 @@ class WeakPasswordEngine(BaseVulnEngine):
             host, _ = host.rsplit(":", 1)
 
         findings = []
+        skipped: List[str] = []
         for port in ports:
             protocol_name = self._get_protocol_name(port)
             if protocol_name not in protocols_to_check:
@@ -108,6 +122,11 @@ class WeakPasswordEngine(BaseVulnEngine):
             elif port == 23:
                 result = await self._check_telnet(host, port, credentials, timeout)
             elif port == 445:
+                if not HAS_IMPACKET:
+                    # G1：能力缺失必须显式暴露，禁止静默跳过（否则等于假覆盖）
+                    skipped.append("smb:impacket_not_installed")
+                    logger.warning("SMB 弱口令检测跳过：impacket 未安装")
+                    continue
                 result = await self._check_smb(host, port, options, timeout)
             else:
                 continue
@@ -116,7 +135,10 @@ class WeakPasswordEngine(BaseVulnEngine):
                 findings.append(result)
 
         if not findings:
-            return self.build_result(target, None, 0, detail="未发现弱口令")
+            detail = "未发现弱口令"
+            if skipped:
+                detail += f"（已跳过：{', '.join(skipped)}）"
+            return self.build_result(target, {"skipped": skipped} if skipped else None, 0, detail=detail)
         # 返回第一个发现，或者返回所有发现
         return findings[0] if len(findings) == 1 else self.build_result(
             target, {"findings": findings}, 0.85, detail=f"发现 {len(findings)} 个弱口令"
@@ -129,10 +151,470 @@ class WeakPasswordEngine(BaseVulnEngine):
         }
         return mapping.get(port, "unknown")
 
-    # ========== 已有协议保持不变 ==========
-    # ... (此处保留原有的 _check_redis, _check_mongodb, _check_ftp,
-    # _check_ssh, _check_mysql, _check_postgresql, _check_telnet 方法，
-    # 与您导出的代码完全一致，为节省篇幅此处不重复粘贴) ...
+    # ========== 通用凭据裁剪 ==========
+
+    def _candidate_creds(
+        self,
+        credentials: List[Tuple[str, str]],
+        limit: int,
+        presets: Optional[List[Tuple[str, str]]] = None,
+    ) -> List[Tuple[str, str]]:
+        """去重并裁剪候选凭据，presets 优先，避免对单个端口发起无界爆破。"""
+        out: List[Tuple[str, str]] = []
+        seen: Set[Tuple[str, str]] = set()
+        for pair in list(presets or []) + list(credentials or []) + self.common_credentials:
+            if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+                continue
+            user, pwd = str(pair[0]), str(pair[1])
+            if (user, pwd) in seen:
+                continue
+            seen.add((user, pwd))
+            out.append((user, pwd))
+            if len(out) >= limit:
+                break
+        return out
+
+    @staticmethod
+    def _close_writer(writer) -> None:
+        try:
+            writer.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    # ========== Redis ==========
+
+    async def _check_redis(
+        self, host: str, port: int, credentials: List[Tuple[str, str]], timeout: int
+    ) -> Optional[Dict[str, Any]]:
+        """Redis 未授权 + 弱口令（AUTH 校验后 PING）。"""
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port), timeout=timeout
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f"Redis 连接失败 {host}:{port}: {e}")
+            return None
+
+        try:
+            writer.write(b"PING\r\n")
+            await writer.drain()
+            first = await asyncio.wait_for(reader.read(256), timeout=timeout)
+
+            if first.startswith(b"+PONG"):
+                return self.build_result(
+                    f"{host}:{port}",
+                    {
+                        "protocol": "Redis",
+                        "username": "(none)",
+                        "password": "(none)",
+                        "request": "PING",
+                        "response": first.decode("utf-8", "replace").strip()[:120],
+                        "detail": "无需 AUTH 即返回 PONG",
+                    },
+                    0.95,
+                    vuln_name="Redis 未授权访问",
+                    detail="Redis 未授权访问（无密码）",
+                )
+
+            if not (first.startswith(b"-") and (b"NOAUTH" in first or b"WRONGPASS" in first)):
+                return None
+
+            candidates = self._candidate_creds(
+                credentials, 24, [("", "redis"), ("", "root"), ("", "123456"), ("default", "redis")]
+            )
+            for user, pwd in candidates:
+                if not pwd:
+                    continue
+                cmd = f"AUTH {pwd}\r\n" if not user else f"AUTH {user} {pwd}\r\n"
+                writer.write(cmd.encode())
+                await writer.drain()
+                resp = await asyncio.wait_for(reader.read(256), timeout=timeout)
+                if not resp.startswith(b"+OK"):
+                    continue
+                writer.write(b"PING\r\n")
+                await writer.drain()
+                pong = await asyncio.wait_for(reader.read(256), timeout=timeout)
+                if pong.startswith(b"+PONG"):
+                    return self.build_result(
+                        f"{host}:{port}",
+                        {
+                            "protocol": "Redis",
+                            "username": user or "(default)",
+                            "password": pwd,
+                            "request": "AUTH + PING",
+                            "response": pong.decode("utf-8", "replace").strip()[:120],
+                        },
+                        0.9,
+                        detail=f"Redis 弱口令: {user or '(default)'}/{pwd}",
+                    )
+            return None
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f"Redis 检测异常 {host}:{port}: {e}")
+            return None
+        finally:
+            self._close_writer(writer)
+
+    # ========== MongoDB ==========
+
+    @staticmethod
+    def _mongodb_ismaster_query() -> bytes:
+        """构造 OP_QUERY(admin.$cmd, {isMaster:1, helloOk:true})，无需 pymongo。"""
+
+        def cstr(s: str) -> bytes:
+            return s.encode() + b"\x00"
+
+        body = b"\x10" + cstr("isMaster") + struct.pack("<i", 1)
+        body += b"\x08" + cstr("helloOk") + b"\x01"
+        doc = struct.pack("<i", len(body) + 5) + body + b"\x00"
+        payload = (
+            struct.pack("<iiii", 0, 1, 0, 2004)  # header 占位
+            + struct.pack("<i", 0)  # flags
+            + b"admin.$cmd\x00"
+            + struct.pack("<ii", 0, -1)  # skip, return
+            + doc
+        )
+        return struct.pack("<i", len(payload)) + payload[4:]
+
+    async def _check_mongodb(
+        self, host: str, port: int, credentials: List[Tuple[str, str]], timeout: int
+    ) -> Optional[Dict[str, Any]]:
+        """MongoDB 未授权（isMaster 是否要求认证）。"""
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port), timeout=timeout
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f"MongoDB 连接失败 {host}:{port}: {e}")
+            return None
+
+        try:
+            writer.write(self._mongodb_ismaster_query())
+            await writer.drain()
+            data = await asyncio.wait_for(reader.read(4096), timeout=timeout)
+            if not data:
+                return None
+            low = data.lower()
+            if b"requires authentication" in low or b"not authorized" in low:
+                return None
+            if b"ismaster" in low and (b"maxwireversion" in low or b"max_wire_version" in low):
+                return self.build_result(
+                    f"{host}:{port}",
+                    {
+                        "protocol": "MongoDB",
+                        "username": "(none)",
+                        "password": "(none)",
+                        "request": "OP_QUERY admin.$cmd {isMaster:1}",
+                        "response": data[:200].decode("utf-8", "replace"),
+                    },
+                    0.85,
+                    vuln_name="MongoDB 未授权访问",
+                    detail="MongoDB isMaster 无需认证即可访问",
+                )
+            return None
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f"MongoDB 检测异常 {host}:{port}: {e}")
+            return None
+        finally:
+            self._close_writer(writer)
+
+    # ========== FTP ==========
+
+    def _ftp_login_sync(self, host: str, port: int, user: str, pwd: str, timeout: int) -> bool:
+        ftp = ftplib.FTP()
+        try:
+            ftp.connect(host, port, timeout=timeout)
+            ftp.login(user, pwd)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+        finally:
+            try:
+                ftp.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def _check_ftp(
+        self, host: str, port: int, credentials: List[Tuple[str, str]], timeout: int
+    ) -> Optional[Dict[str, Any]]:
+        loop = asyncio.get_running_loop()
+        candidates = self._candidate_creds(
+            credentials, 16, [("anonymous", "anonymous"), ("anonymous", ""), ("ftp", "ftp")]
+        )
+        for user, pwd in candidates:
+            ok = await loop.run_in_executor(
+                None, self._ftp_login_sync, host, port, user, pwd, timeout
+            )
+            if ok:
+                anonymous = user.lower() == "anonymous"
+                return self.build_result(
+                    f"{host}:{port}",
+                    {
+                        "protocol": "FTP",
+                        "username": user,
+                        "password": pwd or "(empty)",
+                        "anonymous": anonymous,
+                        "detail": "FTP 匿名登录成功" if anonymous else "FTP 弱口令",
+                    },
+                    0.85 if anonymous else 0.9,
+                    vuln_name="FTP 匿名访问" if anonymous else "FTP 弱口令",
+                    detail=f"FTP {'匿名' if anonymous else '弱口令'}: {user}/{pwd or '(empty)'}",
+                )
+        return None
+
+    # ========== SSH ==========
+
+    def _ssh_login_sync(self, host: str, port: int, user: str, pwd: str, timeout: int) -> bool:
+        import paramiko
+
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        try:
+            client.connect(
+                hostname=host,
+                port=port,
+                username=user,
+                password=pwd,
+                timeout=timeout,
+                banner_timeout=timeout,
+                auth_timeout=timeout,
+                allow_agent=False,
+                look_for_keys=False,
+            )
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+        finally:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def _check_ssh(
+        self, host: str, port: int, credentials: List[Tuple[str, str]], timeout: int
+    ) -> Optional[Dict[str, Any]]:
+        if not HAS_PARAMIKO:
+            logger.debug("paramiko 未安装，跳过 SSH 检测")
+            return None
+        loop = asyncio.get_running_loop()
+        candidates = self._candidate_creds(credentials, 16, [("root", "root"), ("root", "123456")])
+        for user, pwd in candidates:
+            if not pwd:
+                continue
+            ok = await loop.run_in_executor(
+                None, self._ssh_login_sync, host, port, user, pwd, timeout
+            )
+            if ok:
+                return self.build_result(
+                    f"{host}:{port}",
+                    {
+                        "protocol": "SSH",
+                        "username": user,
+                        "password": pwd,
+                        "detail": "SSH 密码认证成功",
+                    },
+                    0.9,
+                    detail=f"SSH 弱口令: {user}/{pwd}",
+                )
+        return None
+
+    # ========== MySQL ==========
+
+    def _mysql_login_sync(self, host: str, port: int, user: str, pwd: str, timeout: int) -> bool:
+        import pymysql
+
+        conn = None
+        try:
+            conn = pymysql.connect(
+                host=host,
+                port=port,
+                user=user,
+                password=pwd,
+                connect_timeout=timeout,
+                read_timeout=timeout,
+                write_timeout=timeout,
+                charset="utf8mb4",
+            )
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    async def _check_mysql(
+        self, host: str, port: int, credentials: List[Tuple[str, str]], timeout: int
+    ) -> Optional[Dict[str, Any]]:
+        if not HAS_PYMYSQL:
+            logger.debug("pymysql 未安装，跳过 MySQL 检测")
+            return None
+        loop = asyncio.get_running_loop()
+        candidates = self._candidate_creds(
+            credentials, 16, [("root", ""), ("root", "root"), ("root", "123456")]
+        )
+        for user, pwd in candidates:
+            ok = await loop.run_in_executor(
+                None, self._mysql_login_sync, host, port, user, pwd, timeout
+            )
+            if ok:
+                return self.build_result(
+                    f"{host}:{port}",
+                    {
+                        "protocol": "MySQL",
+                        "username": user,
+                        "password": pwd or "(empty)",
+                        "detail": "MySQL 登录成功",
+                    },
+                    0.9,
+                    detail=f"MySQL 弱口令: {user}/{pwd or '(empty)'}",
+                )
+        return None
+
+    # ========== PostgreSQL（原生 v3 协议，无三方驱动） ==========
+
+    @staticmethod
+    def _pg_startup_packet(user: str, database: str) -> bytes:
+        params = (
+            b"user\x00" + user.encode() + b"\x00"
+            + b"database\x00" + database.encode() + b"\x00"
+            + b"\x00"
+        )
+        body = struct.pack("!i", 196608) + params  # protocol 3.0
+        return struct.pack("!i", len(body) + 4) + body
+
+    @staticmethod
+    def _pg_md5_password(password: str, user: str, salt: bytes) -> bytes:
+        inner = hashlib.md5((password + user).encode()).hexdigest().encode()
+        return b"md5" + hashlib.md5(inner + salt).hexdigest().encode()
+
+    async def _pg_read_message(self, reader, timeout: int):
+        typ = await asyncio.wait_for(reader.readexactly(1), timeout=timeout)
+        length = struct.unpack("!i", await asyncio.wait_for(reader.readexactly(4), timeout=timeout))[0]
+        payload = await asyncio.wait_for(reader.readexactly(max(0, length - 4)), timeout=timeout)
+        return typ, payload
+
+    async def _pg_try_login(
+        self, host: str, port: int, user: str, pwd: str, timeout: int
+    ) -> Optional[str]:
+        """返回 'ok' / 'fail' / 'unsupported'(SCRAM) / None(连接失败)。"""
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port), timeout=timeout
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        try:
+            writer.write(self._pg_startup_packet(user, user or "postgres"))
+            await writer.drain()
+            while True:
+                typ, payload = await self._pg_read_message(reader, timeout)
+                if typ == b"R":
+                    subtype = struct.unpack("!i", payload[:4])[0]
+                    if subtype == 0:
+                        continue
+                    if subtype == 3:  # cleartext
+                        msg = pwd.encode() + b"\x00"
+                    elif subtype == 5:  # md5
+                        msg = self._pg_md5_password(pwd, user, payload[4:8]) + b"\x00"
+                    elif subtype == 10:  # SASL / SCRAM：不实现
+                        return "unsupported"
+                    else:
+                        return "fail"
+                    writer.write(b"p" + struct.pack("!i", len(msg) + 4) + msg)
+                    await writer.drain()
+                elif typ == b"E":
+                    return "fail"
+                elif typ == b"Z":  # ReadyForQuery
+                    return "ok"
+        except Exception:  # noqa: BLE001
+            return "fail"
+        finally:
+            self._close_writer(writer)
+
+    async def _check_postgresql(
+        self, host: str, port: int, credentials: List[Tuple[str, str]], timeout: int
+    ) -> Optional[Dict[str, Any]]:
+        candidates = self._candidate_creds(
+            credentials, 12, [("postgres", "postgres"), ("postgres", ""), ("postgres", "123456")]
+        )
+        for user, pwd in candidates:
+            state = await self._pg_try_login(host, port, user, pwd, timeout)
+            if state == "ok":
+                return self.build_result(
+                    f"{host}:{port}",
+                    {
+                        "protocol": "PostgreSQL",
+                        "username": user,
+                        "password": pwd or "(empty)",
+                        "detail": "PostgreSQL 登录成功（原生 v3 协议）",
+                    },
+                    0.9,
+                    detail=f"PostgreSQL 弱口令: {user}/{pwd or '(empty)'}",
+                )
+            if state == "unsupported":
+                logger.debug("PostgreSQL 使用 SCRAM 认证，跳过凭据尝试")
+                return None
+        return None
+
+    # ========== Telnet ==========
+
+    async def _check_telnet(
+        self, host: str, port: int, credentials: List[Tuple[str, str]], timeout: int
+    ) -> Optional[Dict[str, Any]]:
+        candidates = self._candidate_creds(credentials, 10, [("root", ""), ("admin", "admin")])
+        for user, pwd in candidates:
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(host, port), timeout=timeout
+                )
+            except Exception:  # noqa: BLE001
+                return None
+            try:
+                banner = b""
+                try:
+                    banner = await asyncio.wait_for(reader.read(1024), timeout=timeout)
+                except asyncio.TimeoutError:
+                    pass
+                low = banner.lower()
+                if b"login" not in low and b"username" not in low:
+                    return None
+                writer.write(user.encode() + b"\r\n")
+                await writer.drain()
+                try:
+                    prompt = await asyncio.wait_for(reader.read(1024), timeout=timeout)
+                except asyncio.TimeoutError:
+                    prompt = b""
+                if b"password" not in prompt.lower():
+                    continue
+                writer.write(pwd.encode() + b"\r\n")
+                await writer.drain()
+                try:
+                    after = await asyncio.wait_for(reader.read(2048), timeout=timeout)
+                except asyncio.TimeoutError:
+                    after = b""
+                alow = after.lower()
+                failed = any(k in alow for k in (b"incorrect", b"failed", b"denied", b"invalid"))
+                success = any(k in alow for k in (b"last login", b"welcome", b"#", b"$", b">"))
+                if success and not failed:
+                    return self.build_result(
+                        f"{host}:{port}",
+                        {
+                            "protocol": "Telnet",
+                            "username": user,
+                            "password": pwd or "(empty)",
+                            "banner": banner[:120].decode("utf-8", "replace"),
+                            "detail": "Telnet 登录后出现 shell 提示符",
+                        },
+                        0.75,
+                        detail=f"Telnet 弱口令: {user}/{pwd or '(empty)'}",
+                    )
+            except Exception as e:  # noqa: BLE001
+                logger.debug(f"Telnet 检测异常 {host}:{port}: {e}")
+            finally:
+                self._close_writer(writer)
+        return None
 
     # ========== SMB 协议实现 ==========
 
@@ -351,34 +833,6 @@ class WeakPasswordEngine(BaseVulnEngine):
             return None
 
     # ========== 加载凭据（增强） ==========
-
-    def _load_credentials(self, dict_file: Optional[str]) -> List[Tuple[str, str]]:
-        """
-        加载凭据，支持从 default_credentials.json 加载 SMB 相关凭据
-        """
-        credentials = super()._load_credentials(dict_file)
-
-        # 如果提供了自定义文件，直接返回
-        if dict_file:
-            return credentials
-
-        # 否则从 default_credentials.json 加载 SMB 相关凭据
-        smb_creds = self._load_smb_default_credentials()
-        if smb_creds:
-            credentials = list(set(credentials + smb_creds))
-
-        # 确保至少有基本凭据
-        if not credentials:
-            credentials = [
-                ("administrator", ""),
-                ("administrator", "123456"),
-                ("admin", "admin"),
-                ("guest", "guest"),
-                ("administrator", "password"),
-                ("administrator", "P@ssw0rd"),
-            ]
-
-        return credentials
 
     def _load_smb_default_credentials(self) -> List[Tuple[str, str]]:
         """从 default_credentials.json 加载 SMB 相关凭据"""

@@ -1,0 +1,35 @@
+# CP-3 增量镜像：基座镜像 + apt(nmap/perl) + 离线 wheel(impacket/pysnmp/python-tds) + 源码层。
+# 用法：
+#   docker tag sentinel-x/engine:4.0 sentinel-x/engine:4.0-base
+#   docker build -f Dockerfile.patch -t sentinel-x/engine:4.0 .
+FROM sentinel-x/engine:4.0-base
+
+USER root
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        nmap \
+        perl \
+        libnet-ssleay-perl \
+        libwhisker2-perl \
+        libjson-pp-perl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Debian trixie 已移除 nikto 包；使用 snapshot 归档的 2.1.5 安装包（离线 COPY）
+COPY nikto.deb /tmp/nikto.deb
+RUN dpkg -i /tmp/nikto.deb && rm /tmp/nikto.deb
+
+# 离线安装（wheel 由宿主机 pip download 得到，避免构建网络访问 pypi）
+COPY wheels_linux /tmp/wheels
+RUN pip install --no-cache-dir --no-index --find-links /tmp/wheels \
+        impacket pysnmp python-tds \
+ && rm -rf /tmp/wheels
+
+COPY core ./core
+COPY nuclei-templates /app/nuclei-templates
+RUN find /app/core -name __pycache__ -type d -prune -exec rm -rf {} + \
+ && chown -R sentinel:sentinel /app/core /app/nuclei-templates
+
+USER sentinel
+
+EXPOSE 8081
+CMD ["python", "main.py"]
