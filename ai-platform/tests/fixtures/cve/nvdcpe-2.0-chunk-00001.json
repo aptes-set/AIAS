@@ -1,0 +1,12 @@
+{
+  "resultsPerPage": 2,
+  "startIndex": 1,
+  "totalResults": 2,
+  "format": "NVD_CPE",
+  "version": "2.0",
+  "timestamp": "2026-10-30T00:00:00.000",
+  "products": [
+    {"cpe": {"deprecated": false, "cpeName": "cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*", "cpeNameId": "CPE-1"}},
+    {"cpe": {"deprecated": true, "cpeName": "cpe:2.3:a:acme:widget:1.0:*:*:*:*:*:*:*", "cpeNameId": "CPE-2"}}
+  ]
+}

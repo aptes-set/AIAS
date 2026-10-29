@@ -37,7 +37,7 @@ async def handle_health(request):
     from core.protocols.dispatcher import SUPPORTED
     return web.json_response({
         "status": "ok",
-        "tools": {t: shutil.which(t) for t in ["nuclei", "sqlmap", "nikto", "nmap"]},
+        "tools": {t: shutil.which(t) for t in ["nuclei", "sqlmap", "nikto", "nmap", "trivy", "kube-bench", "kubectl"]},
         "protocols": list(SUPPORTED),
     })
 
@@ -177,6 +177,36 @@ async def handle_sqlmap(request):
         result["count"] = len(findings)
     return web.json_response(result)
 
+
+async def handle_trivy(request):
+    """CP-7.4: trivy 镜像/文件系统/配置扫描（离线 DB）。"""
+    if not _auth(request): return web.json_response({"error": "unauthorized"}, status=401)
+    body = await request.json()
+    target_type = (body.get("target_type") or "fs").strip().lower()
+    target = (body.get("target") or "").strip()
+    if not target:
+        return web.json_response({"error": "target required"}, status=400)
+    timeout = min(int(body.get("timeout") or DEFAULT_TIMEOUT), MAX_TIMEOUT)
+    from core.vuln_engine import trivy_scanner
+    fn = {"image": trivy_scanner.scan_image,
+          "fs": trivy_scanner.scan_filesystem,
+          "config": trivy_scanner.scan_config}.get(target_type)
+    if fn is None:
+        return web.json_response({"error": f"unsupported target_type: {target_type}"}, status=400)
+    result = await asyncio.to_thread(fn, target, timeout=timeout)
+    return web.json_response(result)
+
+
+async def handle_kube_bench(request):
+    """CP-7.4: kube-bench CIS benchmark（需节点/集群环境，否则只返回工具状态）。"""
+    if not _auth(request): return web.json_response({"error": "unauthorized"}, status=401)
+    body = await request.json()
+    timeout = min(int(body.get("timeout") or DEFAULT_TIMEOUT), MAX_TIMEOUT)
+    from core.vuln_engine import kube_bench
+    result = await asyncio.to_thread(kube_bench.run, timeout=timeout,
+                                     args_extra=body.get("args") or None)
+    return web.json_response(result)
+
 def create_app():
     app = web.Application()
     app.router.add_get("/internal/tool/health", handle_health)
@@ -184,6 +214,8 @@ def create_app():
     app.router.add_post("/internal/tool/sqlmap", handle_sqlmap)
     app.router.add_post("/internal/tool/nikto", handle_nikto)
     app.router.add_post("/internal/tool/probe", handle_probe)
+    app.router.add_post("/internal/tool/trivy", handle_trivy)
+    app.router.add_post("/internal/tool/kube-bench", handle_kube_bench)
     return app
 
 if __name__ == "__main__":

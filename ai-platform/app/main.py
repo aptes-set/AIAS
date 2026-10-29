@@ -294,7 +294,9 @@ def _register_routers(app: FastAPI):
         contribution,
 
         models,
-        agent
+        agent,
+        cve,
+        ai_security
 
     )
 
@@ -324,7 +326,9 @@ def _register_routers(app: FastAPI):
         contribution,
 
         models,
-        agent
+        agent,
+        cve,
+        ai_security
     ]
 
 

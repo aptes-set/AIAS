@@ -1,0 +1,35 @@
+# CP-7 增量镜像：在现有 4.0 之上加入 trivy / kube-bench / kubectl + 离线 DB。
+# 不执行 apt/pip 联网步骤（4.0 已含 nmap/nikto/impacket 等），构建完全离线。
+#
+# 构建：
+#   docker tag sentinel-x/engine:4.0 sentinel-x/engine:4.0-pre-cp7   # 回滚锚点
+#   docker build -f Dockerfile.cp7 -t sentinel-x/engine:4.0-cp7 .
+#   docker tag sentinel-x/engine:4.0-cp7 sentinel-x/engine:4.0
+#
+# 运行：TRIVY_CACHE_DIR 已内置，trivy 默认 --skip-db-update 即可离线扫描。
+FROM sentinel-x/engine:4.0-pre-cp7
+
+USER root
+
+COPY bin/trivy /usr/local/bin/trivy
+COPY bin/kube-bench /usr/local/bin/kube-bench
+COPY bin/kubectl /usr/local/bin/kubectl
+COPY bin/cfg /etc/kube-bench/cfg
+COPY --chown=sentinel:sentinel trivy-cache /app/.trivy-cache
+
+ENV TRIVY_CACHE_DIR=/app/.trivy-cache
+
+COPY core ./core
+COPY nuclei-templates /app/nuclei-templates
+
+RUN chmod +x /usr/local/bin/trivy /usr/local/bin/kube-bench /usr/local/bin/kubectl \
+ && ln -sf /usr/local/bin/trivy /usr/bin/trivy \
+ && ln -sf /usr/local/bin/kube-bench /usr/bin/kube-bench \
+ && ln -sf /usr/local/bin/kubectl /usr/bin/kubectl \
+ && find /app/core -name __pycache__ -type d -prune -exec rm -rf {} + \
+ && chown -R sentinel:sentinel /app/core /app/nuclei-templates
+
+USER sentinel
+
+EXPOSE 8081
+CMD ["python", "main.py"]

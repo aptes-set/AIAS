@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Iterable, Optional
 
-from . import ldap, memcached, mssql, portscan, rdp, smb, snmp, winrm
+from . import k8s, ldap, memcached, mssql, portscan, rdp, smb, snmp, winrm
 from .base import ProbeResult
 
 DEFAULT_PORTS = {
@@ -16,6 +16,7 @@ DEFAULT_PORTS = {
     "smb": 445,
     "portscan": 0,
     "winrm": 5985,
+    "k8s": 6443,
 }
 
 # protocol -> (probe_fn, default_port)
@@ -28,6 +29,7 @@ _PROBES = {
     "smb": smb.probe,
     "portscan": portscan.probe,
     "winrm": winrm.probe,
+    "k8s": k8s.probe,
 }
 
 SUPPORTED = tuple(_PROBES)

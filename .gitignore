@@ -97,3 +97,7 @@ engine/wheels/
 # 临时暂存目录
 _stage_ai_app/
 
+
+# CP-7 build inputs: trivy/kube-bench/kubectl binaries + offline DB (release assets, not in git)
+engine/bin/
+engine/trivy-cache/
