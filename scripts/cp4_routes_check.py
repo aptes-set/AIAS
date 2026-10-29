@@ -12,6 +12,7 @@ REQUIRED = (
     "/api/v1/agent/users/{user_id}/pentest/plan",
     "/api/v1/agent/users/{user_id}/pentest/jwt/analyze",
     "/api/v1/agent/users/{user_id}/pentest/reflection",
+    "/api/v1/agent/users/{user_id}/pentest/attack-chain",
     "/api/v1/agent/users/{user_id}/pentest/{task_id}/dag",
 )
 
