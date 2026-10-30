@@ -28,8 +28,9 @@ ai-platform (appuser, 无特权) ────┼── sx-sandbox-net ── san
 
 - `sentinel-sandbox`（`sentinel-x/sandbox-runner:4.0`）= ai 镜像 + bubblewrap 0.13.1；
 - 只加入 `sx-sandbox-net`（ai 也在），**不在** `sentinel-net` → 摸不到 MySQL/Redis/Qdrant/backend；
+  另加入 `sx-egress-net`（P4-6，只有靶标与 runner），让沙箱代理能到靶场；
 - 任务卷 `sx_task_workspaces` 挂到 `/var/lib/sentinel/tasks`，每任务一套 `upper/work/merged/workdir`；
-- 任务内默认断网；`network=true` 才放行（P4-3 会收敛到唯一出口代理）。
+- 任务内默认断网；`network=true` 只走每任务代理（P4-3），代理按 allowlist 放行。
 
 代码：
 
@@ -52,7 +53,7 @@ ai-platform/tests/manual_task_sandbox.py 集成验收（对运行中的 runner�
 scripts/build-sandbox-runner.ps1         离线构建 runner 镜像
 ```
 
-## 2. P4-1 验收证据（2026-10-31 实测）
+## 2. 验收证据（P4-1 ~ P4-6，2026-10-31 实测）
 
 环境：Docker Desktop 29.9.2 / WSL2 内核；`sentinel-sandbox` healthy；`bubblewrap 0.13.1`。
 
@@ -184,7 +185,17 @@ root 层回滚前会先卸载 overlay，确认 `/proc/self/mountinfo` 里没了�
 
 ### 2.9 P4 收口
 
-六项全部完成（P4-1..P4-6）。P4 之后没做的仍是 P5 域覆盖与 P6 学习闭环，见交接文档 §3/§4。
+六项全部完成（P4-1..P4-6）。收口时一次性全跑：
+
+```text
+manual_task_sandbox.py --install --snapshot --egress --forge --quota --sandbox-http --re
+  → 43 项检查，0 失败
+全量单测：1283 passed
+preflight：33/33 ALL GREEN
+manual_chain_smoke：四条链全部 signal_without_control（沙箱内出网）
+```
+
+P4 之后没做的仍是 P5 域覆盖与 P6 学习闭环，见交接文档 §3/§4。
 
 ## 3. 怎么用
 
