@@ -1,0 +1,73 @@
+# P1 代码审计日志
+
+> 约定（你要求的"每阶段做完审计"）：每个 Step 结束后，把**审计发现**记在这里，
+> 分三类：**已修**（当轮改掉）、**待修**（记入下一 Step）、**已确认无问题**（说明为什么）。
+> 审计只看自己这一轮动过的东西 + 它影响到的调用链，不做全仓扫描（那会产生噪音）。
+
+---
+
+## Step 0 · 执行内核解耦（2026-10-30）
+
+### 已修
+
+| # | 发现 | 影响 | 修法 |
+|---|---|---|---|
+| A0-1 | `registry.ensure_builtins()` 在 import 失败时仍把 `_BUILTINS_LOADED` 置 True | 之后所有工具都返回 `unknown tool`，且**无法自愈**，排查极难 | except 分支里复位标记 |
+| A0-2 | 策略链对**所有**策略异常都 fail-open | 一个 scope/approval 策略的 bug 会让治理"静默全放行"——比没有治理更危险 | 增加 `Policy.fail_closed`：Scope/Approval 为 True（拒绝），Budget/Egress 为 False（放行）；新增两个测试钉死 |
+| A0-3 | `captcha_submit` 被我在 P0 盘点里误判为"注册未实现" | 文档误导 | 实测澄清：它不在 `ALL_TOOLS`，是死代码；已改文档并加守护测试 |
+
+### 待修（记入 Step 2/3）
+
+| # | 发现 | 影响 | 计划 |
+|---|---|---|---|
+| A0-4 | 工具被策略挂起时返回 `{"pending_approval": ...}`，但 `ExploitAgent` 会把它当普通观测喂回 LLM | 打开审批后，LLM 会看到"pending_approval"并可能换工具绕开，而不是等待 | Step 3 让编排器识别该字段：暂停分支 + emit `approval_required` 事件 |
+| A0-5 | `executor.py` 的 `TOOL_NAMES` import 已不再使用（只在注释里提到） | 死 import | 保留（外部可能 `from app.agent.executor import TOOL_NAMES`），Step 2 加注释说明 |
+
+### 已确认无问题
+
+- `execute_tool` 三条错误路径（unknown / not implemented / exception）逐字与重构前一致，有测试；
+- 22 个 spec 与 handler 一一对应，`_extra` 参数顺序固定为 `(user_id, task_id)`，与旧 dispatcher 签名一致；
+- kernel 不 import executor（单向依赖），懒加载用 flag 防重入。
+
+---
+
+## Step 1 · V9 迁移 + 攻击目录 + 一键部署（2026-10-30）
+
+### 已修
+
+| # | 发现 | 影响 | 修法 |
+|---|---|---|---|
+| A1-1 | **V6 迁移脚本从未被执行成功**：每个 `CREATE TABLE` 分支末尾转义引号是 4 个（应为 3 个），`@ddl` 字符串未闭合 | 任何人做 V1→V6 升级都会在第一条语句失败；因为新装走 `init.sql`，这个 bug 潜伏至今 | 用 `init.sql` 的权威 DDL 重写 V6 为 `CREATE TABLE IF NOT EXISTS`（不再拼动态 SQL），并在文件头写明原因 |
+| A1-2 | `init.sql` **没有 ai_models 种子** | 全新部署的"模型配置"页是空的，用户选不到任何模型 | 追加 5 条种子（与线上一致）+ `ON DUPLICATE KEY UPDATE` |
+| A1-3 | `init.sql` 没有 `schema_migrations` 记录 | 新装后跑 `apply-migrations.ps1` 会把 V2–V8 再执行一遍（虽幂等但慢且噪音） | 追加 V2–V8 基线登记 |
+| A1-4 | `has_secret` 在谓词目录里声称"由 http.read_file/cmd.exec 产出"，但原语 effects 里没有它 | 谓词图与代码不一致，P3 搜索会找不到产出者 | 引入 `origins` 概念：`has_secret` 标为 `grounding`（从内容读出来），`produced_by` 改为**由原语推导**，不再手写 |
+| A1-5 | 原语前置参数与谓词签名不完全一致（`can_control_input` 只绑 `kind`，谓词有 `where`+`kind`） | 测试失败，也说明"前置是模式、后果是事实"没定义清楚 | 明确规则并写进测试：**前置允许部分绑定（子集），后果必须完整（全等）** |
+| A1-6 | `edit` 工具会**去掉 .ps1 的 UTF-8 BOM** | 改完 `deploy.ps1` 后 PowerShell 5.1 会解析中文失败（本项目已知坑） | 改完立即补 BOM，并用 `Parser::ParseFile` 验证语法；已写进本文档 |
+| A1-10 | **新装库比运行库少 3 个列、少 1 个索引、1 个默认值不同**：`vulnerability.task_id`、`expert_analysis.ai_reference`、`expert_analysis.ai_diff`、`idx_vuln_task`、`vuln_evidence.evidence_type` 默认值 | **全新部署上任何查询 vulnerability / expert_analysis 的接口都会 "Unknown column"**；老环境完全正常，所以很难发现 | 新增 `V10__schema_drift_fix.sql`（幂等补齐）+ 同步 `init.sql`；新增 `scripts/check-schema-parity.ps1` 做"运行库 vs 新装"结构与索引全量比对 |
+| A1-11 | 结构比对脚本自身有 bug：只等"能连上"就比对，而 entrypoint 还在跑 init.sql | 首次跑出"整库都缺"的假差异 | 改为等"表数连续两次不变且 ≥30"；已在脚本注释里写明原因 |
+
+### 待修（记入 Step 2）
+
+| # | 发现 | 影响 | 计划 |
+|---|---|---|---|
+| A1-7 | `init.sql` 与 `V8` 的中文注释是**双重编码乱码**（`å…³è”` / `鐢?`），会写进库表 COMMENT | 审计/交接时读不懂；不影响功能 | 单独一次"注释修复"提交（需要逐行解码验证，不与 V9 混在一起） |
+| A1-8 | `init.sql` 里 `DROP TABLE IF EXISTS ai_models` 等语句在**存量库**上误跑会丢数据 | 只影响"拿 init.sql 手工怼存量库"的人 | `apply-migrations.ps1` 只跑 migration/，不跑 init.sql；文档标注"init.sql 仅用于空库" |
+| A1-9 | `attack_state` 的 CHECK 约束在 V9 里被 drop-then-add；若 ADD 失败，表会**短暂无约束** | 极端情况下的数据完整性缺口 | 迁移在事务外层执行（MySQL DDL 隐式提交），Step 2 加迁移后校验脚本：断言约束存在且含 primitive |
+
+### 已确认无问题
+
+- `apply-migrations.ps1`：口令走 `MYSQL_PWD`（不进命令行）；`DryRun` 只列不执行；已登记版本跳过；脚本缺失版本会告警但不阻断；
+- 迁移可重复执行：V2–V9 在存量库上**连跑两遍**通过（V9 连跑三遍）；
+- 新装演练：用 `mysql:8.0` 空库挂载 `init.sql` 启动 → 38 表 / 20 谓词 / 12 原语 / 5 模型 / 8 条迁移登记，零 ERROR；
+- 数据完整性：迁移前后 `user=1 / finding=15 / scan_task` 行数不变（`attack_experience` 的增长来自测试任务，不是迁移）；
+- `deploy.ps1` 用**子进程**调用迁移脚本，避免其 `exit` 提前终止部署；`ParseFile` 语法检查通过。
+
+---
+
+## 审计方法（可复用）
+
+1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；
+2. **问三个问题**：失败时会怎样？重复执行会怎样？关掉开关会怎样？
+3. **能写成测试的就写成测试**——A1-4/A1-5 就是测试抓出来的；
+4. **改动脚本类文件后必查 BOM 与语法**（A1-6）；
+5. 审计结论必须落地成"已修/待修"，待修要有归属 Step，不能"记在心里"。
