@@ -11,12 +11,16 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import signal
+import socket
 import subprocess
+import sys
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -37,6 +41,11 @@ MAX_CODE_BYTES = 100_000
 MAX_OUTPUT_CHARS = 8000
 FILE_SIZE_LIMIT_BYTES = 512 * 1024 * 1024  # 单文件上限（装包/编译留余量；P4-5 再按磁盘配额收紧）
 SNAPSHOT_SCOPES = ("none", "work", "root", "all")
+DEFAULT_EGRESS_UID = 1500
+DEFAULT_EGRESS_PORT_BASE = 8900
+DEFAULT_EGRESS_PORT_SPAN = 100
+# 不通过代理就允许的本地端口：8101=runner 自身 API（healthcheck 用）
+LOCAL_ALLOW_PORTS = (8101,)
 
 try:  # POSIX-only
     import resource  # type: ignore
@@ -86,6 +95,18 @@ class _TaskState:
         return self.overlay.task_dir
 
 
+@dataclass
+class _ProxyHandle:
+    task_id: str
+    safe_id: str
+    port: int
+    token: str
+    allow: tuple[str, ...]
+    proc: asyncio.subprocess.Process
+    log_path: Path
+    pump: asyncio.Task | None = None
+
+
 class TaskSandboxManager:
     """任务沙箱的生命周期与执行。"""
 
@@ -101,6 +122,10 @@ class TaskSandboxManager:
         apt_mirror: str | None = None,
         snapshot_keep: int = 5,
         snapshot_before: str | None = None,
+        egress_enabled: bool | None = None,
+        egress_uid: int = DEFAULT_EGRESS_UID,
+        egress_port_base: int = DEFAULT_EGRESS_PORT_BASE,
+        egress_allow: list[str] | None = None,
     ) -> None:
         self.root = Path(root)
         self.bwrap = bwrap if bwrap is not None else find_bwrap()
@@ -119,6 +144,21 @@ class TaskSandboxManager:
         self.snapshot_before_default = (default_snapshot or "none").strip().lower()
         if self.snapshot_before_default not in SNAPSHOT_SCOPES:
             self.snapshot_before_default = "none"
+        # P4-3：沙箱出站唯一出口（每任务一个代理 + iptables 只放行代理 uid）
+        enabled_env = os.getenv("SANDBOX_EGRESS_ENABLED", "1").strip() not in ("0", "false", "False")
+        self.egress_enabled = enabled_env if egress_enabled is None else bool(egress_enabled)
+        self.egress_uid = int(egress_uid)
+        self.egress_port_base = int(egress_port_base)
+        self.egress_allow_default = [
+            h.strip() for h in (
+                egress_allow if egress_allow is not None
+                else os.getenv("SANDBOX_EGRESS_ALLOW", "").split(",")
+            ) if h and h.strip()
+        ]
+        self._proxies: dict[str, _ProxyHandle] = {}
+        self.egress_ready = False
+        self.egress_error = ""
+        self._iptables_installed = False
         self._states: dict[str, _TaskState] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._semaphore = asyncio.Semaphore(self.max_tasks)
@@ -183,6 +223,227 @@ class TaskSandboxManager:
             lines.append('Dir::Etc::sourcelist "/work/.sx/sources.list";')
             lines.append('Dir::Etc::sourceparts "/work/.sx/apt.d";')
         (script_dir / "apt.conf").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # ---------- 出站（P4-3） ----------
+
+    def _iptables(self, args: list[str]) -> tuple[bool, str]:
+        try:
+            proc = subprocess.run(
+                ["iptables", *args], capture_output=True, text=True, timeout=20, check=False
+            )
+        except FileNotFoundError:
+            return False, "iptables not installed in runner image"
+        except OSError as exc:
+            return False, str(exc)
+        if proc.returncode == 0:
+            return True, ""
+        return False, (proc.stderr or proc.stdout or "").strip()
+
+    def setup_egress(self) -> dict:
+        """建立"唯一出口"防火墙：除代理 uid 外，容器不允许任何出站。幂等。"""
+        if not self.egress_enabled:
+            self.egress_ready = False
+            self.egress_error = "egress disabled by SANDBOX_EGRESS_ENABLED"
+            return {"ok": False, "error": self.egress_error}
+        chain = "SX_EGRESS"
+        # 目标链可能已存在（重启/重复调用）
+        self._iptables(["-N", chain])
+        ok, msg = self._iptables(["-F", chain])
+        if not ok:
+            self.egress_ready = False
+            self.egress_error = f"iptables -F {chain}: {msg}"
+            return {"ok": False, "error": self.egress_error}
+
+        port_hi = self.egress_port_base + DEFAULT_EGRESS_PORT_SPAN - 1
+        rules = [
+            ["-A", chain, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"],
+            ["-A", chain, "-m", "owner", "--uid-owner", str(self.egress_uid), "-j", "ACCEPT"],
+        ]
+        for port in LOCAL_ALLOW_PORTS:
+            rules.append(["-A", chain, "-o", "lo", "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"])
+        rules.append(["-A", chain, "-o", "lo", "-p", "tcp",
+                      "--dport", f"{self.egress_port_base}:{port_hi}", "-j", "ACCEPT"])
+        rules.append(["-A", chain, "-o", "lo", "-j", "REJECT",
+                      "--reject-with", "icmp-port-unreachable"])
+        rules.append(["-A", chain, "-j", "REJECT", "--reject-with", "icmp-port-unreachable"])
+        for rule in rules:
+            ok, msg = self._iptables(rule)
+            if not ok:
+                self.egress_ready = False
+                self.egress_error = f"iptables {' '.join(rule)}: {msg}"
+                return {"ok": False, "error": self.egress_error}
+
+        ok, _ = self._iptables(["-C", "OUTPUT", "-j", chain])
+        if not ok:
+            ok, msg = self._iptables(["-A", "OUTPUT", "-j", chain])
+            if not ok:
+                self.egress_ready = False
+                self.egress_error = f"iptables hook OUTPUT: {msg}"
+                return {"ok": False, "error": self.egress_error}
+
+        self.egress_ready = True
+        self.egress_error = ""
+        return {
+            "ok": True,
+            "chain": chain,
+            "uid": self.egress_uid,
+            "port_range": [self.egress_port_base, port_hi],
+            "default_allow": list(self.egress_allow_default),
+        }
+
+    def _drop_privs(self):
+        uid = self.egress_uid
+
+        def _apply() -> None:
+            os.setgroups([])
+            os.setgid(uid)
+            os.setuid(uid)
+
+        return _apply
+
+    @staticmethod
+    def _port_free(port: int) -> bool:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind(("127.0.0.1", port))
+                return True
+            except OSError:
+                return False
+
+    def _proxy_env(self, handle: _ProxyHandle) -> dict[str, str]:
+        proxy = f"http://sx:{handle.token}@127.0.0.1:{handle.port}"
+        return {
+            "HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "ALL_PROXY": proxy,
+            "http_proxy": proxy, "https_proxy": proxy, "all_proxy": proxy,
+            "NO_PROXY": "", "no_proxy": "",
+        }
+
+    async def _pump_proxy_log(self, handle: _ProxyHandle) -> None:
+        try:
+            handle.log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(handle.log_path, "a", encoding="utf-8") as fh:
+                assert handle.proc.stdout is not None
+                while True:
+                    line = await handle.proc.stdout.readline()
+                    if not line:
+                        break
+                    fh.write(line.decode("utf-8", "replace").rstrip("\n") + "\n")
+                    fh.flush()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            logger.exception("egress proxy log pump failed task=%s", handle.safe_id)
+
+    async def _stop_proxy(self, safe_id: str) -> None:
+        handle = self._proxies.pop(safe_id, None)
+        if handle is None:
+            return
+        if handle.pump is not None:
+            handle.pump.cancel()
+            try:
+                await handle.pump
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        if handle.proc.returncode is None:
+            try:
+                handle.proc.terminate()
+                await asyncio.wait_for(handle.proc.wait(), timeout=3)
+            except (asyncio.TimeoutError, ProcessLookupError, OSError):
+                try:
+                    handle.proc.kill()
+                except ProcessLookupError:
+                    pass
+
+    async def _ensure_proxy(self, state: _TaskState, allow_hosts: list[str]) -> tuple[_ProxyHandle | None, str]:
+        if not self.egress_ready:
+            return None, self.egress_error or "egress firewall not ready"
+        allow = sorted({h.strip().lower() for h in [*self.egress_allow_default, *allow_hosts] if h and h.strip()})
+        if not allow:
+            return None, "network=true 需要显式 allowlist（allow_hosts），拒绝无白名单出网"
+        current = self._proxies.get(state.safe_id)
+        if current is not None and set(current.allow) == set(allow):
+            return current, ""
+
+        await self._stop_proxy(state.safe_id)
+        port = 0
+        for candidate in range(self.egress_port_base, self.egress_port_base + DEFAULT_EGRESS_PORT_SPAN):
+            if self._port_free(candidate):
+                port = candidate
+                break
+        if not port:
+            return None, "no free egress proxy port"
+
+        token = secrets.token_hex(12)
+        log_path = state.task_dir / "egress.jsonl"
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "app.sandbox.egress_proxy",
+                "--port", str(port), "--token", token,
+                "--allow", ",".join(allow), "--task", state.task_id,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                preexec_fn=self._drop_privs(),
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("egress proxy spawn failed task=%s", state.safe_id)
+            return None, f"egress proxy spawn failed: {type(exc).__name__}: {exc}"
+
+        assert proc.stdout is not None
+        try:
+            line = await asyncio.wait_for(proc.stdout.readline(), timeout=15)
+        except asyncio.TimeoutError:
+            line = b""
+        if b"SX_EGRESS_READY" not in (line or b""):
+            err = b""
+            if proc.stderr is not None:
+                try:
+                    err = await asyncio.wait_for(proc.stderr.read(2000), timeout=2)
+                except asyncio.TimeoutError:
+                    pass
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+            return None, f"egress proxy not ready: {(err or line).decode('utf-8', 'replace')[:300]}"
+
+        handle = _ProxyHandle(
+            task_id=state.task_id, safe_id=state.safe_id, port=port, token=token,
+            allow=tuple(allow), proc=proc, log_path=log_path,
+        )
+        handle.pump = asyncio.create_task(self._pump_proxy_log(handle))
+        self._proxies[state.safe_id] = handle
+        return handle, ""
+
+    async def egress_events(self, task_id: str, limit: int = 200) -> dict:
+        state = await self._ensure_state_if_exists(task_id)
+        if state is None:
+            return _error("task not found", task_id=task_id)
+        path = state.task_dir / "egress.jsonl"
+        events: list[dict] = []
+        try:
+            if path.is_file():
+                with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                    for line in fh:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            events.append(json.loads(line))
+                        except ValueError:
+                            continue
+        except OSError as exc:
+            return _error(f"cannot read egress audit: {exc}", task_id=task_id)
+        events = events[-max(1, int(limit)):]
+        return {
+            "task_id": task_id,
+            "events": events,
+            "count": len(events),
+            "proxy": ({
+                "port": self._proxies[state.safe_id].port,
+                "allow": list(self._proxies[state.safe_id].allow),
+            } if state.safe_id in self._proxies else None),
+        }
 
     async def _ensure_state(self, safe_id: str, task_id: str) -> _TaskState:
         state = self._states.get(safe_id)
@@ -335,6 +596,7 @@ class TaskSandboxManager:
         network: bool = False,
         profile: str | None = None,
         snapshot_before: str | None = None,
+        allow_hosts: list[str] | None = None,
     ) -> dict:
         if language not in ALLOWED_LANGUAGES:
             return _error(f"unsupported language: {language}", allowed=sorted(ALLOWED_LANGUAGES))
@@ -395,11 +657,31 @@ class TaskSandboxManager:
                                     f"执行前快照失败（fail-closed，未执行）：{exc}",
                                     task_id=logical_id, snapshot_failed=True,
                                 )
+
+                        # P4-3：network=true 一律走每任务代理（唯一出口）；没有白名单就拒绝
+                        egress_env: dict[str, str] = {}
+                        egress_info: dict | None = None
+                        if network:
+                            if not self.egress_enabled:
+                                return _error("network=true 已被禁用（SANDBOX_EGRESS_ENABLED=0）",
+                                              task_id=logical_id)
+                            handle, err = await self._ensure_proxy(state, list(allow_hosts or []))
+                            if handle is None:
+                                return _error(f"出站被拒（fail-closed）：{err}",
+                                              task_id=logical_id, egress_error=True)
+                            egress_env = self._proxy_env(handle)
+                            egress_info = {
+                                "proxy_port": handle.port,
+                                "allow": list(handle.allow),
+                                "uid": self.egress_uid,
+                            }
+
                         return await self._run_in_state(
                             state=state, language=language, code=code,
                             timeout=timeout, stdin=stdin, network=network,
                             profile=prof.name, started=started,
                             snapshot_id=snapshot_id, snapshot_before=effective_snapshot,
+                            extra_env=egress_env, egress=egress_info,
                         )
                     finally:
                         state.running = False
@@ -430,6 +712,8 @@ class TaskSandboxManager:
         started: float,
         snapshot_id: str | None = None,
         snapshot_before: str = "none",
+        extra_env: dict | None = None,
+        egress: dict | None = None,
     ) -> dict:
         script_dir = state.workdir / ".sx"
         script_dir.mkdir(parents=True, exist_ok=True)
@@ -451,6 +735,7 @@ class TaskSandboxManager:
             cmd=cmd,
             bwrap=self.bwrap,
             network=network,
+            env=extra_env,
         )
 
         proc = await asyncio.create_subprocess_exec(
@@ -499,6 +784,7 @@ class TaskSandboxManager:
             "profile": profile,
             "snapshot_before": snapshot_before,
             "snapshot_id": snapshot_id,
+            "egress": egress,
             "duration_s": round(time.time() - started, 3),
             "runs": state.runs + 1,
         }
@@ -509,6 +795,7 @@ class TaskSandboxManager:
         return self._states.get(_safe_id(task_id))
 
     async def _destroy_state(self, state: _TaskState) -> bool:
+        await self._stop_proxy(state.safe_id)
         await asyncio.to_thread(state.overlay.destroy)
         self._states.pop(state.safe_id, None)
         self._locks.pop(state.safe_id, None)
@@ -535,6 +822,14 @@ class TaskSandboxManager:
             return {"exists": False, "task_id": task_id}
         size = await asyncio.to_thread(self._disk_bytes, state.task_dir)
         snaps = await asyncio.to_thread(self._store(state).list)
+        egress_log = state.task_dir / "egress.jsonl"
+        egress_count = 0
+        if egress_log.is_file():
+            try:
+                with open(egress_log, "r", encoding="utf-8", errors="replace") as fh:
+                    egress_count = sum(1 for _ in fh)
+            except OSError:
+                egress_count = 0
         return {
             "exists": True,
             "task_id": state.task_id,
@@ -543,6 +838,9 @@ class TaskSandboxManager:
             "bytes": size,
             "snapshots": len(snaps),
             "snapshots_bytes": sum(m.bytes for m in snaps),
+            "egress_events": egress_count,
+            "egress_proxy": (self._proxies[state.safe_id].port
+                             if state.safe_id in self._proxies else None),
             "runs": state.runs,
             "running": state.running,
             "created_at": state.created_at,
@@ -632,6 +930,11 @@ class TaskSandboxManager:
         "任务结束销毁"由 ``destroy`` / TTL sweep 负责；runner 重启（改配置、升级）
         不应把用户装好的工具链一起删掉——那是数据丢失，不是清理。
         """
+        for safe_id in list(self._proxies):
+            try:
+                await self._stop_proxy(safe_id)
+            except Exception:  # noqa: BLE001
+                logger.exception("egress proxy stop on shutdown failed task=%s", safe_id)
         for state in list(self._states.values()):
             try:
                 await asyncio.to_thread(state.overlay.unmount)
@@ -661,5 +964,9 @@ class TaskSandboxManager:
             "running": sum(1 for s in self._states.values() if s.running),
             "max_tasks": self.max_tasks,
             "ttl_seconds": self.ttl_seconds,
+            "egress_enabled": self.egress_enabled,
+            "egress_ready": self.egress_ready,
+            "egress_error": self.egress_error or None,
+            "egress_proxies": len(self._proxies),
             "uptime_s": round(time.time() - self._started_at, 1),
         }

@@ -92,6 +92,22 @@ bwrap --die-with-parent --new-session --unshare-pid --unshare-uts --unshare-ipc
 **同一条边界**：root 快照大小 ≈ 任务装包体积（hashcat 任务约 2.9GB），所以默认不自动快照 root；
 总量配额与任务磁盘限额一起在 P4-5 做。
 
+### 7.5 唯一出口（P4-3 落地）
+
+两层各管一段，缺一层都不成立：
+
+| 层 | 机制 | 管什么 |
+|---|---|---|
+| 内核 | `EgressPolicy`（`app/security/egress.py`） | **工具调用**：带 `url`/`host` 的调用先查，拒绝返回 `blocked`；放行/拒绝写 `data/audit/egress-*.jsonl` |
+| 沙箱 | runner 的 iptables 链 `SX_EGRESS` + 每任务代理 | **进程出网**：除代理 uid(1500) 外一律 REJECT；`network=true` 的进程只能连 `127.0.0.1:<代理端口>` |
+
+- iptables 规则顺序：`ESTABLISHED,RELATED` → 代理 uid → lo 的 8101 与 8900-8999 → lo 其余 REJECT → 其余 REJECT。
+  第一行必须存在，否则 runner 自己的入站回包也会被拒。
+- Docker DNS 在 `127.0.0.11`（loopback），如果放行整段 lo，沙箱就能用 DNS 外联；因此 lo 只放行代理端口。
+- 每任务一个代理端口 + `Proxy-Authorization` token：任务 A 即使连到任务 B 的代理端口，也不知道 token。
+- 代理只做 HTTP(S)（`CONNECT` 隧道 + 绝对 URI 转发）；**raw socket 不走代理**，在 `network=true` 下会被 REJECT——
+  需要原始套接字时应在 P5 域包里显式开例外并留审计。
+
 ## 后果
 
 **好处**

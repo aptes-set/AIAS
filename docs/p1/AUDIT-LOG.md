@@ -357,6 +357,50 @@ preflight：32/32 ALL GREEN（新增 sentinel-sandbox 容器 / runner health / b
 
 ---
 
+## P4-3 · egress 强制（唯一出口 / 白名单 / 审计，2026-10-31）
+
+> 两层：内核 `EgressPolicy` 管"工具调用带目标 URL"；runner 的 iptables + 每任务代理管"沙箱进程真的出不去"。
+
+### 已修 / 已设计进去的边界
+
+| # | 发现 | 影响 | 处理 |
+|---|---|---|---|
+| A10-1 | 内核 `EgressPolicy` 原来只 `logger.info`，从不拒绝 | "egress 策略"形同虚设，metadata/私网可直接访问 | 改成真检查：`url` 走 `check_url`，`host` 走 `check_egress`；拒绝返回 `Decision.deny("egress.blocked")` 并审计 |
+| A10-2 | 策略异常默认放行 | 策略 bug 会变成"全部放行" | `EgressPolicy.fail_closed = True`（与 Scope/Approval 一致） |
+| A10-3 | 沙箱与 runner 共享 netns，原先 `network=true` 可直连 ai:8100 和公网 | 越界请求不可控、不可审计 | runner 装 iptables，OUTPUT 链只放行：已建立连接、代理 uid(1500)、lo 上的 8101 与 8900-8999；其余 REJECT |
+| A10-4 | 规则如果先 REJECT 后放行，runner 自己的入站回包也会被拒（健康检查挂） | runner 变不可用 | `conntrack ESTABLISHED,RELATED` 放行必须排第一；实测 33/33 preflight 正常 |
+| A10-5 | Docker DNS 在 127.0.0.11（loopback），沙箱若能发 DNS 就是一条隐蔽外联通道 | 违反"唯一出口" | lo 只放行代理端口（+ runner 自身 8101），其余 lo 也 REJECT；沙箱 DNS 被断，代理（uid 1500）自己解析 |
+| A10-6 | 代理进程和沙箱都以 root 跑，iptables 分不出来 | 无法只给代理放行 | 代理以专用 uid 1500 启动（`preexec_fn` 里 setgid/setuid）；沙箱在 userns 里只有 uid 0 映射，升不到 1500 |
+| A10-7 | 所有任务共用一个代理端口 = 任务 A 能用任务 B 的白名单 | 跨任务越权 | 每任务一个代理进程（端口 8900-8999）+ `Proxy-Authorization` token；不知道 token 用不了别人的代理 |
+| A10-8 | `network=true` 不传白名单就出网 | 等于没治理 | fail-closed：没有 allowlist（任务目标或全局镜像源）直接报错 |
+| A10-9 | 审计写失败会不会放行？ | "可审计"落空 | 拒绝路径**先**返回 deny 再写审计；写失败只告警，不会造成放行（`app/security/audit.py`） |
+| A10-10 | 打开 `KERNEL_EGRESS_ENABLED=1` 可能让历史任务全挂 | 回归风险 | P3 三条链 + 上传链回归通过（`manual_chain_smoke.py` 全绿）；靶场目标由 `set_task_targets` 登记 |
+
+### 待修 / 已知限制
+
+| # | 项 | 说明 |
+|---|---|---|
+| A10-11 | `network=true` 只有 **HTTP(S) 代理**通道，raw socket（nmap 原始包等）出不去 | 这是"唯一出口"的代价；需要时在 P5 域包里做"显式例外 + 审计"，不能悄悄放开整条链路 |
+| A10-12 | 代理只按 host 白名单，不按端口/路径 | 目标主机上任意端口都能 CONNECT；P5 视需要加端口白名单 |
+| A10-13 | 代理日志落任务目录 `egress.jsonl`，未进 `operation_log` | 可查询（`GET /v1/tasks/{id}/egress`），但没进 DB；P6 再统一审计入库 |
+
+### 实测
+
+```text
+单测：14 passed（tests/test_p4_egress.py；含"内核在工具执行前拦下"的咽喉测试）
+集成（manual_task_sandbox.py --egress）：15/15（隔离 8 + egress 7）
+  allowlisted_fetch：经代理取 mirrors.aliyun.com 的 Release → 200
+  direct_blocked：沙箱直连 1.1.1.1 → ConnectionRefused（iptables REJECT）
+  not_allowlisted_denied：经代理访问 example.com → 403 "egress blocked"
+  audit：egress.allow(mirrors.aliyun.com) + egress.deny(example.com) 都在任务审计里
+  exec 返回 egress：{proxy_port: 8900, allow: [...], uid: 1500}
+装包回归：--install 13/13（apt 经代理走阿里云镜像，hashcat 仍能断网真爆破）
+P3 回归：manual_chain_smoke 三条链 + 上传链全部 signal_without_control 通过
+preflight：33/33 ALL GREEN（新增 sandbox_egress_ready）
+```
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；

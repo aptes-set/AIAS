@@ -49,6 +49,9 @@ $sbHealth = docker exec sentinel-ai python -c "import os,urllib.request;t=os.env
 Check 'sandbox_runner_health' (($sbHealth -join '') -eq '200') "status=$sbHealth"
 $bwrap = docker exec sentinel-sandbox bwrap --version 2>$null
 Check 'sandbox_bwrap' (($bwrap -join '') -match 'bubblewrap') "$bwrap"
+# P4-3：唯一出口必须已生效（iptables 链 + 代理 uid），否则 network=true 会 fail-closed
+$sbEgress = docker exec sentinel-ai python -c "import os,json,urllib.request;t=os.environ.get('INTERNAL_API_TOKEN','');r=urllib.request.Request('http://sandbox-runner:8101/v1/health',headers={'X-Internal-Token':t});d=json.load(urllib.request.urlopen(r,timeout=10));print('ready' if d.get('egress_ready') else 'not-ready')" 2>$null
+Check 'sandbox_egress_ready' (($sbEgress -join '') -eq 'ready') "$sbEgress"
 
 # 5. 数据库
 $mp = GetEnv 'MYSQL_ROOT_PASSWORD'

@@ -47,6 +47,8 @@ class ExecRequest(BaseModel):
     profile: str | None = None
     # P4-2：执行前快照范围（none/work/root/all）；None = 用 runner 的环境变量默认值
     snapshot_before: str | None = None
+    # P4-3：network=true 时放行的主机（任务目标）；不传则只有全局默认镜像源可出网
+    allow_hosts: list[str] | None = None
 
 
 class SnapshotRequest(BaseModel):
@@ -67,6 +69,10 @@ def _manager_from_env() -> TaskSandboxManager:
         max_timeout=int(os.getenv("SANDBOX_MAX_TIMEOUT", str(MAX_TIMEOUT))),
         snapshot_keep=int(os.getenv("SANDBOX_SNAPSHOT_KEEP", "5")),
         snapshot_before=os.getenv("SANDBOX_SNAPSHOT_BEFORE", "none"),
+        egress_enabled=os.getenv("SANDBOX_EGRESS_ENABLED", "1") not in ("0", "false", "False"),
+        egress_uid=int(os.getenv("SANDBOX_EGRESS_UID", "1500")),
+        egress_port_base=int(os.getenv("SANDBOX_EGRESS_PORT_BASE", "8900")),
+        egress_allow=[h for h in os.getenv("SANDBOX_EGRESS_ALLOW", "").split(",") if h.strip()],
     )
 
 
@@ -80,6 +86,11 @@ def create_app(manager: TaskSandboxManager | None = None) -> FastAPI:
             removed = await mgr.sweep()
             if removed:
                 logger.info("sandbox runner startup sweep removed %d task(s)", removed)
+            egress = await asyncio.to_thread(mgr.setup_egress)
+            if egress.get("ok"):
+                logger.info("egress firewall ready: %s", egress)
+            else:
+                logger.warning("egress firewall NOT ready: %s", egress.get("error"))
         except Exception:  # noqa: BLE001  启动失败不阻止服务（health 会报 ok=false）
             logger.exception("sandbox runner startup failed")
 
@@ -129,7 +140,12 @@ def create_app(manager: TaskSandboxManager | None = None) -> FastAPI:
             network=body.network,
             profile=body.profile,
             snapshot_before=body.snapshot_before,
+            allow_hosts=body.allow_hosts,
         )
+
+    @app.get("/v1/tasks/{task_id}/egress", dependencies=[Depends(require_token)])
+    async def egress_events(task_id: str, limit: int = 200) -> dict:
+        return await mgr.egress_events(task_id, limit=limit)
 
     @app.post("/v1/tasks/{task_id}/snapshots", dependencies=[Depends(require_token)])
     async def create_snapshot(task_id: str, body: SnapshotRequest) -> dict:

@@ -14,3 +14,6 @@ os.environ.setdefault("ALLOW_INTERNAL_TARGETS", "1")
 # 任务沙箱的集成验证见 tests/manual_task_sandbox.py（对运行中的 runner 跑）。
 # 注意用赋值而非 setdefault：compose 里 SANDBOX_BACKEND=runner，测试必须自洽。
 os.environ["SANDBOX_BACKEND"] = "process"
+# P4-3：内核 egress 策略默认打开（compose），单测里关闭以保持既有工具用例可离线；
+# 策略本身的用例在 tests/test_egress.py 里显式打开。
+os.environ["KERNEL_EGRESS_ENABLED"] = "0"

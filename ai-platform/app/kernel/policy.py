@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+from urllib.parse import urlparse
 
 from app.kernel.types import Decision, Invocation
 
@@ -162,15 +163,83 @@ class BudgetPolicy(Policy):
 
 
 class EgressPolicy(Policy):
-    """出站白名单（P4）。打开前只记录目标。"""
+    """出站白名单（P4-3）：唯一出口的第一道闸门。
+
+    打开后（``KERNEL_EGRESS_ENABLED=1``）对**所有**带出站目标的工具调用做检查：
+
+    - ``url``：按 URL 校验（scheme/主机/私网解析/IP 直连都查）；
+    - ``host``/``target``：按 ``host:port`` 校验（raw_http 等）；
+    - 无出站目标（纯分析类）直接放行。
+
+    拒绝时返回 ``Decision.deny("egress.blocked", ...)``，并写审计（放行也写，
+    这样才能回答"它到底访问过哪里"）。策略自身异常按 fail-closed 拒绝。
+    """
 
     name = "egress"
     env_flag = "KERNEL_EGRESS_ENABLED"
+    fail_closed = True
+
+    @staticmethod
+    def _target(args: dict) -> tuple[str, str, int] | None:
+        url = args.get("url")
+        if isinstance(url, str) and url.strip():
+            return ("url", url.strip(), 0)
+        host = args.get("host") or args.get("target")
+        if isinstance(host, str) and host.strip():
+            raw_port = args.get("port")
+            try:
+                port = int(raw_port) if raw_port is not None else 0
+            except (TypeError, ValueError):
+                port = 0
+            return ("host", host.strip(), port)
+        return None
 
     async def check(self, inv: Invocation) -> Decision:
-        target = str((inv.effective_args or {}).get("url") or "")
-        if target and self.enabled:
-            logger.info("kernel.egress target=%s tool=%s", target, inv.name)
+        if not self.enabled:
+            return Decision.allow()
+
+        target = self._target(inv.effective_args or {})
+        if target is None:
+            return Decision.allow()
+
+        from app.security import audit
+        from app.security.egress import (
+            EgressBlocked,
+            check_egress,
+            check_url,
+            resolve_target_host,
+            resolve_target_url,
+        )
+
+        kind, value, port = target
+        host = value
+        url = ""
+        try:
+            if kind == "url":
+                # 允许 LLM 用 target/相对路径；解析后再校验
+                url = resolve_target_url(value)
+                host = urlparse(url).hostname or value
+                check_url(url)
+                audit.record(
+                    "egress.allow", task_id=inv.ctx.task_id, tool=inv.name,
+                    host=host, url=url, rule="egress.allow",
+                )
+            else:
+                host = resolve_target_host(value)
+                check_egress(host, port)
+                audit.record(
+                    "egress.allow", task_id=inv.ctx.task_id, tool=inv.name,
+                    host=host, port=port or None, rule="egress.allow",
+                )
+        except EgressBlocked as exc:
+            audit.record(
+                "egress.deny", task_id=inv.ctx.task_id, tool=inv.name,
+                host=host, port=port or None, url=url or None,
+                rule="egress.blocked", reason=str(exc),
+            )
+            logger.info("kernel.egress denied tool=%s target=%s reason=%s",
+                        inv.name, value, exc)
+            return Decision.deny("egress.blocked", str(exc))
         return Decision.allow()
 
 

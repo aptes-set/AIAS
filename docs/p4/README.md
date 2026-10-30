@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 1 | 任务级容器/命名空间（可装工具、任务结束销毁） | ✅ **完成**（P4-1） | 见 §2 |
 | 2 | 快照/回滚（工作区 + 可写根，破坏性动作后可恢复） | ✅ **完成**（P4-2） | 见 §2.4 |
-| 3 | egress 强制（唯一出口 + 白名单 + 记录） | 🟥 | 越界被拒且可审计；靶场内网显式放行 |
+| 3 | egress 强制（唯一出口 + 白名单 + 记录） | ✅ **完成**（P4-3） | 见 §2.5 |
 | 4 | ToolForge（生成/回归/注册临时工具） | 🟥 | 过回归才注册，注册进审计 |
 | 5 | 资源配额（standard/deep/aggressive/custom） | 🟨 profile 已定义，未落到 cgroup/磁盘配额 | 超限可解释 |
 | 6 | 实现器改在任务沙箱里跑 | 🟥 | 三条链容器化后仍闭环 |
@@ -39,9 +39,11 @@ ai-platform/app/sandbox/
   bwrap.py         bwrap argv 构造（clearenv / unshare-* / 绑 /work / 遮任务卷 / resolv.conf / sys）
   overlay.py       per-task overlayfs（挂载、卸载、销毁；幂等）
   snapshots.py     快照/回滚（work / root / all 三层，tar + 原子替换）
-  manager.py       生命周期、并发锁、超时、快照、TTL sweep、health
-  runner_api.py    /v1/health /v1/exec /v1/tasks/{id}[/snapshots|/restore]（token 鉴权）
+  egress_proxy.py  每任务出站代理（CONNECT/HTTP，白名单 + Proxy-Authorization + JSON 审计）
+  manager.py       生命周期、并发锁、超时、快照、egress、TTL sweep、health
+  runner_api.py    /v1/health /v1/exec /v1/tasks/{id}[/snapshots|/restore|/egress]（token 鉴权）
   client.py        ai 侧 RunnerClient；execute_code 按 SANDBOX_BACKEND 选后端
+app/security/audit.py  AI 侧出站审计（JSONL，含 allow/deny）
 ai-platform/docker/Dockerfile.runner     runner 镜像（FROM ai 镜像 + fixed deb）
 ai-platform/docker/install_bwrap.py      固定 URL + sha256 安装 bubblewrap
 ai-platform/tests/test_task_sandbox.py   22 个单测（不依赖特权内核）
@@ -104,6 +106,28 @@ apt-get install hashcat ocl-icd-libopencl1 → hashcat v6.2.6
 root 层回滚前会先卸载 overlay，确认 `/proc/self/mountinfo` 里没了才替换 upper。
 快照失败时**拒绝执行**（fail-closed），不会出现"以为是可回滚的，其实没有回滚点"。
 
+### 2.5 egress 强制（P4-3，15/15 含隔离 8）
+
+两层一起生效：
+
+- **内核**：`EgressPolicy` 对带 `url`/`host` 的工具调用先校验（`check_url`/`check_egress`），拒绝返回
+  `{"blocked": true, "rule": "egress.blocked"}`；放行/拒绝都写 `data/audit/egress-*.jsonl`。
+- **沙箱**：runner 用 iptables 把 OUTPUT 收成"只放行代理 uid(1500) + 已建立连接 + lo 上的
+  8101/8900-8999"，其余 REJECT；每个 `network=true` 的任务起一个**自己的**代理（token 鉴权、按
+  allowlist 放行、写 `<task>/egress.jsonl`）。
+
+| 步骤 | 实测 |
+|---|---|
+| 经代理取白名单主机 | `https://mirrors.aliyun.com/...` → `FETCH_OK 200` |
+| 沙箱直连公网 | `1.1.1.1:80` → `ConnectionRefusedError`（iptables REJECT） |
+| 经代理访问非白名单 | `example.com` → `403 egress blocked: host not in allowlist` |
+| 审计 | 任务审计里同时有 `egress.allow(mirrors.aliyun.com)` 与 `egress.deny(example.com)` |
+| 白名单来源 | 任务目标（`set_task_targets`）+ runner 全局 `SANDBOX_EGRESS_ALLOW`（镜像源） |
+| 装包回归 | `--install` 13/13：apt 经代理走阿里云镜像，装完 hashcat 断网仍能真爆破 |
+
+跨任务隔离：每任务代理有独立端口与 `Proxy-Authorization` token；不知道 token 用不了别人的白名单。
+没有白名单时 `network=true` 直接拒绝（fail-closed）。
+
 ## 3. 怎么用
 
 ```powershell
@@ -117,6 +141,7 @@ docker compose up -d sandbox-runner ai-platform
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --install
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --snapshot
+docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --egress
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --re
 ```
 
@@ -140,6 +165,12 @@ Invoke-RestMethod -Method Post -Uri http://sandbox-runner:8101/v1/tasks/<id>/res
 | `SANDBOX_MAX_TIMEOUT` | 1200 | 单次执行上限 |
 | `SANDBOX_SNAPSHOT_BEFORE` | `work` | 每次 exec 前的快照层（none/work/root/all） |
 | `SANDBOX_SNAPSHOT_KEEP` | 5 | 每任务保留的快照数 |
+| `SANDBOX_EGRESS_ENABLED` | 1 | 唯一出口（iptables + 每任务代理） |
+| `SANDBOX_EGRESS_UID` | 1500 | 唯一被 iptables 放行出网的 uid（代理专用） |
+| `SANDBOX_EGRESS_PORT_BASE` | 8900 | 每任务代理端口起点（跨度 100） |
+| `SANDBOX_EGRESS_ALLOW` | `mirrors.aliyun.com,deb.debian.org,security.debian.org` | 全局出站白名单（装包镜像源） |
+| `KERNEL_EGRESS_ENABLED` | 1 | 内核 EgressPolicy（工具调用统一检查 + 审计） |
+| `AUDIT_LOG_DIR` | `data/audit` | 内核查/拒审计 JSONL 目录 |
 
 ## 4. 已知边界（P4-1 / P4-2 收口时明确）
 
@@ -153,3 +184,6 @@ Invoke-RestMethod -Method Post -Uri http://sandbox-runner:8101/v1/tasks/<id>/res
    恶意任务可以写满卷（有 `RLIMIT_FSIZE=512MB` 单文件兜底，但**不是**总量兜底）。
 6. 快照也占卷空间：`work` 很小，但 `root` 会把装过的包一起打包（hashcat 任务约 2.9GB）。
    默认只自动快照 `work`；`root/all` 需显式指定，且目前只有"保留 5 个"没有总量配额（P4-5 一起做）。
+7. `network=true` 只有 **HTTP(S) 代理**通道：raw socket（nmap 原始包等）会被 iptables REJECT。
+   需要原始套接字时应在 P5 给"显式例外 + 审计"，而不是放开整条链路。
+8. 代理审计落任务目录 `egress.jsonl`（`GET /v1/tasks/{id}/egress` 可查），暂未写 `operation_log`。

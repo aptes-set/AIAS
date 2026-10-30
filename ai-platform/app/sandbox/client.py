@@ -90,6 +90,7 @@ class RunnerClient:
         network: bool = False,
         profile: str | None = None,
         snapshot_before: str | None = None,
+        allow_hosts: list[str] | None = None,
     ) -> dict:
         prof = resolve_profile(profile)
         effective = max(1, int(timeout or prof.timeout_s))
@@ -104,10 +105,15 @@ class RunnerClient:
         }
         if snapshot_before is not None:
             payload["snapshot_before"] = snapshot_before
+        if allow_hosts:
+            payload["allow_hosts"] = list(allow_hosts)
         # HTTP 超时必须比任务超时宽，否则客户端先断开、runner 还在跑
         return await self._request(
             "POST", "/v1/exec", payload, timeout=effective + EXEC_TIMEOUT_MARGIN
         )
+
+    async def egress_events(self, task_id: str, limit: int = 200) -> dict:
+        return await self._request("GET", f"/v1/tasks/{task_id}/egress?limit={int(limit)}")
 
     async def snapshot(self, task_id: str, scope: str = "work", label: str = "") -> dict:
         return await self._request(
@@ -168,6 +174,7 @@ async def execute_code(
     network: bool = False,
     profile: str | None = None,
     snapshot_before: str | None = None,
+    allow_hosts: list[str] | None = None,
 ) -> dict:
     """``execute_code`` 工具的入口：按配置选后端。"""
     if backend() == "runner":
@@ -180,6 +187,7 @@ async def execute_code(
             network=network,
             profile=profile,
             snapshot_before=snapshot_before,
+            allow_hosts=allow_hosts,
         )
 
     if snapshot_before and snapshot_before != "none":

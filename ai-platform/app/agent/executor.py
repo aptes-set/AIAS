@@ -114,6 +114,12 @@ async def _dispatch_execute_code(args: dict, task_id: str = "") -> dict:
     复用哪个任务环境；为空时 runner 建临时环境、跑完即销毁。
     """
     from app.sandbox.client import execute_code
+    allow_hosts = None
+    if args.get("network"):
+        # P4-3：沙箱出网白名单 = 本任务已登记的目标（set_task_targets），
+        # 例如 autoplan.run_chain 的 base URL；镜像源等由 runner 的全局白名单兜底。
+        from app.security.egress import task_targets
+        allow_hosts = sorted(task_targets())
     return await execute_code(
         task_id=task_id or "",
         language=args.get("language", "python"),
@@ -123,6 +129,7 @@ async def _dispatch_execute_code(args: dict, task_id: str = "") -> dict:
         network=bool(args.get("network")),
         profile=args.get("profile"),
         snapshot_before=args.get("snapshot_before"),
+        allow_hosts=allow_hosts,
     )
 
 

@@ -11,6 +11,7 @@
 - 默认：健康检查、任务隔离、断网、销毁幂等（秒级）
 - ``--install``：在任务里 apt 装 hashcat 并真跑一次破解，再断网复跑
 - ``--snapshot``：执行前快照 + 破坏性动作后回滚（work 与 root 两层）
+- ``--egress``：唯一出口（每任务代理 + 白名单 + 审计）
 - ``--re``：装 binwalk/gdb/headless JRE 并跑（Ghidra 的替代证据，网络受限时用）
 - ``--ghidra``：解压 Ghidra（GitHub release）到任务工作区并跑 ``analyzeHeadless``（重，约 400MB）
 
@@ -50,12 +51,80 @@ async def call(client: httpx.AsyncClient, method: str, path: str,
 
 
 async def exec_code(client: httpx.AsyncClient, *, task: str, code: str, language: str = "python",
-                    network: bool = False, timeout: int = 60, profile: str | None = None) -> dict:
+                    network: bool = False, timeout: int = 60, profile: str | None = None,
+                    allow_hosts: list[str] | None = None) -> dict:
     body = {"task_id": task, "language": language, "code": code,
             "network": network, "timeout": timeout}
     if profile:
         body["profile"] = profile
+    if allow_hosts:
+        body["allow_hosts"] = allow_hosts
     return await call(client, "POST", "/v1/exec", body, timeout=timeout + 60)
+
+
+async def scenario_egress(client: httpx.AsyncClient) -> None:
+    """P4-3：唯一出口。默认断网；network=true 只能走本任务代理，按白名单放行并留审计。"""
+    fetch = await exec_code(
+        client, task="manual-egress", network=True, timeout=120,
+        allow_hosts=["mirrors.aliyun.com", "deb.debian.org"],
+        language="bash",
+        code=(
+            "python3 - <<'PY'\n"
+            "import urllib.request\n"
+            "r = urllib.request.urlopen('https://mirrors.aliyun.com/debian/dists/trixie/Release', timeout=30)\n"
+            "print('FETCH_OK', r.status, len(r.read(200)))\n"
+            "PY\n"
+        ),
+    )
+    check("egress_allowlisted_fetch", "FETCH_OK 200" in fetch.get("stdout", ""),
+          fetch.get("error") or (fetch.get("stderr") or "")[-400:] or fetch.get("stdout"))
+
+    direct = await exec_code(
+        client, task="manual-egress", network=True, timeout=60,
+        allow_hosts=["mirrors.aliyun.com"],
+        language="bash",
+        code=(
+            "python3 - <<'PY'\n"
+            "import socket\n"
+            "try:\n"
+            "    s = socket.create_connection(('1.1.1.1', 80), timeout=3)\n"
+            "    print('DIRECT_OK')\n"
+            "except Exception as e:\n"
+            "    print('DIRECT_BLOCKED', type(e).__name__)\n"
+            "PY\n"
+        ),
+    )
+    check("egress_direct_blocked", "DIRECT_BLOCKED" in direct.get("stdout", ""),
+          direct.get("error") or direct.get("stdout"))
+
+    denied = await exec_code(
+        client, task="manual-egress", network=True, timeout=60,
+        allow_hosts=["mirrors.aliyun.com"],
+        language="bash",
+        code=(
+            "python3 - <<'PY'\n"
+            "import urllib.request\n"
+            "try:\n"
+            "    urllib.request.urlopen('https://example.com/', timeout=10)\n"
+            "    print('PROXY_ALLOWED_EVIL')\n"
+            "except Exception as e:\n"
+            "    print('PROXY_DENIED', type(e).__name__, str(e)[:80])\n"
+            "PY\n"
+        ),
+    )
+    check("egress_not_allowlisted_denied", "PROXY_DENIED" in denied.get("stdout", ""),
+          denied.get("error") or denied.get("stdout"))
+
+    events = await call(client, "GET", "/v1/tasks/manual-egress/egress?limit=100", timeout=30)
+    kinds = [e.get("event") for e in events.get("events") or []]
+    hosts = [e.get("host") for e in events.get("events") or []]
+    check("egress_audit_allow", "egress.allow" in kinds and "mirrors.aliyun.com" in hosts,
+          f"kinds={kinds[:6]} hosts={hosts[:6]}")
+    check("egress_audit_deny", "egress.deny" in kinds and "example.com" in hosts,
+          f"kinds={kinds[:6]} hosts={hosts[:6]}")
+    check("egress_proxy_reported", bool((fetch.get("egress") or {}).get("proxy_port")),
+          fetch.get("egress"))
+    await call(client, "DELETE", "/v1/tasks/manual-egress")
 
 
 async def scenario_isolation(client: httpx.AsyncClient) -> None:
@@ -260,6 +329,7 @@ async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--install", action="store_true", help="验证 apt 装 hashcat")
     parser.add_argument("--snapshot", action="store_true", help="验证快照/回滚（P4-2）")
+    parser.add_argument("--egress", action="store_true", help="验证唯一出口/白名单/审计（P4-3）")
     parser.add_argument("--re", action="store_true", help="验证 radare2/JDK 工具链")
     parser.add_argument("--ghidra", action="store_true", help="验证 Ghidra headless（需 GitHub 可达）")
     args = parser.parse_args()
@@ -274,6 +344,8 @@ async def main() -> int:
             await scenario_install(client)
         if args.snapshot:
             await scenario_snapshot(client)
+        if args.egress:
+            await scenario_egress(client)
         if args.re:
             await scenario_re(client)
         if args.ghidra:

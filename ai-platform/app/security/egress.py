@@ -78,6 +78,11 @@ def clear_task_targets(token) -> None:
         pass
 
 
+def task_targets() -> frozenset[str]:
+    """当前任务已登记的目标主机（供沙箱 egress 白名单复用）。"""
+    return _task_hosts.get()
+
+
 def resolve_target_url(value: str) -> str:
     """把 LLM 常用的 target / {target} / 相对路径解析成绝对 URL。"""
     raw = (value or "").strip()

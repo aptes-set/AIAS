@@ -16,6 +16,17 @@ COPY docker/install_bwrap.py /tmp/install_bwrap.py
 # bubblewrap：固定 deb + sha256 校验（见 docker/install_bwrap.py）
 RUN python /tmp/install_bwrap.py && rm -f /tmp/install_bwrap.py
 
+# P4-3：iptables 做"唯一出口"（除代理 uid 外禁止出站）。
+# 本机 deb.debian.org 下大包会卡死，构建期临时用阿里云镜像；装完删掉源。
+RUN rm -f /etc/apt/sources.list.d/*.sources \
+    && printf 'deb https://mirrors.aliyun.com/debian trixie main\n' > /etc/apt/sources.list \
+    && apt-get -o Acquire::https::Timeout=30 update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends iptables \
+    && rm -rf /var/lib/apt/lists/*
+
+# 出站代理专用 uid：iptables 只给这个 uid 放行，沙箱（uid 0）除了代理端口出不去
+RUN useradd --uid 1500 --user-group --no-create-home --shell /usr/sbin/nologin sxproxy
+
 # 任务卷挂载点（overlay upperdir 必须落在卷上，见 ADR-007）
 ENV SANDBOX_ROOT=/var/lib/sentinel/tasks \
     PYTHONDONTWRITEBYTECODE=1 \
