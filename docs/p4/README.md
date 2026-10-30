@@ -8,8 +8,8 @@
 
 | # | 工作项 | 状态 | 验收 |
 |---|---|---|---|
-| 1 | 任务级容器/命名空间（可装工具、任务结束销毁） | ✅ **完成** | 见 §2 |
-| 2 | 快照/回滚（工作区快照 + 恢复） | 🟥 | 破坏性动作后能回滚 |
+| 1 | 任务级容器/命名空间（可装工具、任务结束销毁） | ✅ **完成**（P4-1） | 见 §2 |
+| 2 | 快照/回滚（工作区 + 可写根，破坏性动作后可恢复） | ✅ **完成**（P4-2） | 见 §2.4 |
 | 3 | egress 强制（唯一出口 + 白名单 + 记录） | 🟥 | 越界被拒且可审计；靶场内网显式放行 |
 | 4 | ToolForge（生成/回归/注册临时工具） | 🟥 | 过回归才注册，注册进审计 |
 | 5 | 资源配额（standard/deep/aggressive/custom） | 🟨 profile 已定义，未落到 cgroup/磁盘配额 | 超限可解释 |
@@ -38,8 +38,9 @@ ai-platform/app/sandbox/
   profiles.py      standard/deep/aggressive/custom 档位（P4-5 的契约先行）
   bwrap.py         bwrap argv 构造（clearenv / unshare-* / 绑 /work / 遮任务卷 / resolv.conf / sys）
   overlay.py       per-task overlayfs（挂载、卸载、销毁；幂等）
-  manager.py       生命周期、并发锁、超时、TTL sweep、health
-  runner_api.py    /v1/health /v1/exec /v1/tasks/{id} DELETE|GET|reset（token 鉴权）
+  snapshots.py     快照/回滚（work / root / all 三层，tar + 原子替换）
+  manager.py       生命周期、并发锁、超时、快照、TTL sweep、health
+  runner_api.py    /v1/health /v1/exec /v1/tasks/{id}[/snapshots|/restore]（token 鉴权）
   client.py        ai 侧 RunnerClient；execute_code 按 SANDBOX_BACKEND 选后端
 ai-platform/docker/Dockerfile.runner     runner 镜像（FROM ai 镜像 + fixed deb）
 ai-platform/docker/install_bwrap.py      固定 URL + sha256 安装 bubblewrap
@@ -87,6 +88,22 @@ apt-get install hashcat ocl-icd-libopencl1 → hashcat v6.2.6
   Ghidra 的 "JDK + zip 解压 + analyzeHeadless" 场景脚本已留
   （`manual_task_sandbox.py --ghidra`），在 GitHub 可达的环境可直接跑。
 
+### 2.4 快照 / 回滚（P4-2，17/17 含隔离 8）
+
+| 步骤 | 实测 |
+|---|---|
+| 准备 | 任务里写 `/work/data.txt=before`、`/etc/snap-marker=before`、建 `/work/keep/` |
+| 自动快照 | 每次 exec 返回 `snapshot_before=work` + `snapshot_id=snap-...`（compose 默认） |
+| 显式快照 | `POST /snapshots {scope: all}` → `snap-...` |
+| 破坏 | 两个文件改成 `after`、`rm -rf /work/keep` |
+| 回滚 | `POST /restore {snapshot_id, scope: all}` → `restored=true, layers=['work','root']` |
+| 验证 | `DATA=before`、`MARKER=before`、`KEEP_OK`（目录也回来了） |
+| 保留策略 | 每任务只保留最新 5 个（`SANDBOX_SNAPSHOT_KEEP`） |
+
+回滚是**替换式**的：先解到临时目录、再原子 rename；解包失败会换回旧目录，不会留下半坏的任务。
+root 层回滚前会先卸载 overlay，确认 `/proc/self/mountinfo` 里没了才替换 upper。
+快照失败时**拒绝执行**（fail-closed），不会出现"以为是可回滚的，其实没有回滚点"。
+
 ## 3. 怎么用
 
 ```powershell
@@ -99,7 +116,15 @@ docker compose up -d sandbox-runner ai-platform
 # 验收
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --install
+docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --snapshot
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --re
+```
+
+```powershell
+# 手动快照/回滚（对运行中的 runner）
+$h = @{ "X-Internal-Token" = $env:INTERNAL_API_TOKEN }
+Invoke-RestMethod -Method Post -Uri http://sandbox-runner:8101/v1/tasks/<id>/snapshots -Headers $h -Body '{"scope":"all","label":"before-rm"}'
+Invoke-RestMethod -Method Post -Uri http://sandbox-runner:8101/v1/tasks/<id>/restore -Headers $h -Body '{"snapshot_id":"latest","scope":"work"}'
 ```
 
 开关（compose 已配）：
@@ -113,8 +138,10 @@ docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task
 | `SANDBOX_MAX_TASKS` | 8 | 同时存活的任务环境上限 |
 | `SANDBOX_TTL_SECONDS` | 86400 | 闲置任务自动销毁 |
 | `SANDBOX_MAX_TIMEOUT` | 1200 | 单次执行上限 |
+| `SANDBOX_SNAPSHOT_BEFORE` | `work` | 每次 exec 前的快照层（none/work/root/all） |
+| `SANDBOX_SNAPSHOT_KEEP` | 5 | 每任务保留的快照数 |
 
-## 4. 已知边界（P4-1 收口时明确）
+## 4. 已知边界（P4-1 / P4-2 收口时明确）
 
 1. 这是**命名空间隔离**，不是微虚机；内核 0day 面前不是强隔离。
 2. 沙箱内是 userns root：apt 的 `_apt` 降权不可用 → 用 `APT_CONFIG` 关掉（`APT::Sandbox::User root`）；
@@ -124,3 +151,5 @@ docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task
    时卷仍在，但 overlay 需重新挂载（自动）；只有显式 `DELETE` / TTL sweep 才真正删数据。
 5. 当前 overlay 的 upper 直接放在 Docker 卷（ext3/ext4），磁盘配额（P4-5）尚未强制，
    恶意任务可以写满卷（有 `RLIMIT_FSIZE=512MB` 单文件兜底，但**不是**总量兜底）。
+6. 快照也占卷空间：`work` 很小，但 `root` 会把装过的包一起打包（hashcat 任务约 2.9GB）。
+   默认只自动快照 `work`；`root/all` 需显式指定，且目前只有"保留 5 个"没有总量配额（P4-5 一起做）。

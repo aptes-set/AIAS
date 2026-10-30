@@ -317,6 +317,46 @@ preflight：32/32 ALL GREEN（新增 sentinel-sandbox 容器 / runner health / b
 
 ---
 
+## P4-2 · 快照 / 回滚（2026-10-31）
+
+> 目标：破坏性动作后能回到执行前。实现见 `app/sandbox/snapshots.py`，设计补在 ADR-007 §7.4。
+
+### 已修 / 已设计进去的边界
+
+| # | 发现 | 影响 | 处理 |
+|---|---|---|---|
+| A9-1 | 回滚 root 层时 overlay 还挂着，直接替换 upper 会写出"半新半旧"的根 | 回滚后环境不可信 | 先 `unmount`，确认 `/proc/self/mountinfo` 里没了才替换；还挂着就直接拒绝 |
+| A9-2 | root 快照把 apt 缓存/索引也打进去（动辄几百 MB） | 快照慢、占空间 | 排除 `var/cache/apt/archives`、`var/lib/apt/lists`、`var/cache/debconf`（可再生产） |
+| A9-3 | 执行前快照失败时若继续执行 | "可回滚"变成空话 | **fail-closed**：快照失败直接返回错误，不执行 |
+| A9-4 | 解包失败会把任务目录毁成一半 | 任务数据丢失 | 解到临时目录 → 原子 rename 替换；失败换回旧目录 |
+| A9-5 | 每次 exec 都留快照会无限涨盘 | 卷被写满 | 每任务只保留最新 `SANDBOX_SNAPSHOT_KEEP`（默认 5）个 |
+| A9-6 | runner 重启后 `_states` 为空，查 `info/snapshots` 会误报 not found | 数据在却看不见 | `_ensure_state_if_exists` 按需重新挂载并登记 |
+| A9-7 | 默认 root 快照会把装过的工具链也复制一遍（2.9GB 级） | 每次执行都慢 | 默认只快照 `work`；root/all 需显式指定 |
+| A9-8 | 任务正在执行时快照/回滚 | 拿到不一致状态 | 同一把任务锁 + `running` 检查，直接拒绝 |
+
+### 待修
+
+| # | 项 | 归属 |
+|---|---|---|
+| A9-9 | 快照总量没有独立配额（只有"保留 N 个"），root 快照在大任务上仍可能很大 | P4-5 一起做磁盘配额 |
+| A9-10 | 快照不支持"命名恢复点"的自动策略（例如每个阶段一个），目前只有 `pre-exec` 自动 + 显式 API | P4-6 编排器接入时决定 |
+
+### 实测（对运行中的 runner）
+
+```text
+单测：31 passed（原 22 + 快照 9）
+集成（manual_task_sandbox.py --snapshot）：17/17（隔离 8 + 快照 9）
+  auto_snapshot_id：exec 返回 snapshot_before=work，snapshot_id=snap-...
+  snapshot_created：scope=all
+  destructive_applied：data.txt/marker 改写、keep/ 目录删除
+  restore_ok：layers=['work','root']
+  work_rolled_back：DATA=before、KEEP_OK
+  root_rolled_back：MARKER=before
+  snapshot_listing：count=4（自动 + 显式，按 keep=5 保留）
+```
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；

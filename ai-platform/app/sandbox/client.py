@@ -89,6 +89,7 @@ class RunnerClient:
         stdin: str = "",
         network: bool = False,
         profile: str | None = None,
+        snapshot_before: str | None = None,
     ) -> dict:
         prof = resolve_profile(profile)
         effective = max(1, int(timeout or prof.timeout_s))
@@ -101,10 +102,32 @@ class RunnerClient:
             "network": bool(network),
             "profile": profile or prof.name,
         }
+        if snapshot_before is not None:
+            payload["snapshot_before"] = snapshot_before
         # HTTP 超时必须比任务超时宽，否则客户端先断开、runner 还在跑
         return await self._request(
             "POST", "/v1/exec", payload, timeout=effective + EXEC_TIMEOUT_MARGIN
         )
+
+    async def snapshot(self, task_id: str, scope: str = "work", label: str = "") -> dict:
+        return await self._request(
+            "POST", f"/v1/tasks/{task_id}/snapshots",
+            {"scope": scope, "label": label},
+        )
+
+    async def snapshots(self, task_id: str) -> dict:
+        return await self._request("GET", f"/v1/tasks/{task_id}/snapshots")
+
+    async def restore(self, task_id: str, snapshot_id: str = "latest",
+                      scope: str | None = None) -> dict:
+        return await self._request(
+            "POST", f"/v1/tasks/{task_id}/restore",
+            {"snapshot_id": snapshot_id, "scope": scope},
+            timeout=EXEC_TIMEOUT_MARGIN + 300,
+        )
+
+    async def delete_snapshot(self, task_id: str, snapshot_id: str) -> dict:
+        return await self._request("DELETE", f"/v1/tasks/{task_id}/snapshots/{snapshot_id}")
 
     async def health(self) -> dict:
         return await self._request("GET", "/v1/health", timeout=10)
@@ -144,6 +167,7 @@ async def execute_code(
     stdin: str = "",
     network: bool = False,
     profile: str | None = None,
+    snapshot_before: str | None = None,
 ) -> dict:
     """``execute_code`` 工具的入口：按配置选后端。"""
     if backend() == "runner":
@@ -155,7 +179,15 @@ async def execute_code(
             stdin=stdin,
             network=network,
             profile=profile,
+            snapshot_before=snapshot_before,
         )
+
+    if snapshot_before and snapshot_before != "none":
+        return {
+            "error": "snapshot_before 需要任务级沙箱（SANDBOX_BACKEND=runner）："
+                     "process 后端没有快照/回滚能力",
+            "sandbox": "process",
+        }
 
     if network:
         return {

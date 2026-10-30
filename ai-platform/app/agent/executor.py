@@ -122,6 +122,7 @@ async def _dispatch_execute_code(args: dict, task_id: str = "") -> dict:
         stdin=args.get("stdin", ""),
         network=bool(args.get("network")),
         profile=args.get("profile"),
+        snapshot_before=args.get("snapshot_before"),
     )
 
 

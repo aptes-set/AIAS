@@ -72,6 +72,26 @@ bwrap --die-with-parent --new-session --unshare-pid --unshare-uts --unshare-ipc
 | 无 task_id 的临时调用 | 用 `adhoc-<uuid>`，执行完**立刻销毁**（保持旧沙箱语义） |
 | 崩溃残留 | runner 启动时 + 每 10 分钟 `sweep`：超过 `SANDBOX_TTL_SECONDS`（默认 24h）未用即销毁 |
 
+### 7.4 快照 / 回滚（P4-2 落地）
+
+一次任务有两层可变状态，都要能回到"破坏性动作之前"：
+
+| 层 | 内容 | 快照方式 |
+|---|---|---|
+| `work` | 沙箱内 `/work`（任务数据、脚本、下载物） | `tar.gz` 整个 workdir |
+| `root` | overlay 的 upper（装过的包、改过的 `/etc`、编译产物） | `tar.gz` upper，排除 apt 缓存/lists（可再生产） |
+
+- 快照存 `<task>/snapshots/<id>/`，与任务同生命周期；每任务只保留最新 `SANDBOX_SNAPSHOT_KEEP`（默认 5）个。
+- `exec` 支持 `snapshot_before=none|work|root|all`；默认值由 runner 的 `SANDBOX_SNAPSHOT_BEFORE` 决定
+  （compose 用 `work`）。**快照失败即拒绝执行**（fail-closed），否则"可回滚"是空话。
+- 回滚是**替换式**的：先解到临时目录，再原子 `rename` 覆盖；失败换回旧目录。
+  root 层回滚前必须先 `unmount` overlay，确认 `/proc/self/mountinfo` 里没了才替换 upper。
+- 接口：`POST /v1/tasks/{id}/snapshots`、`GET .../snapshots`、
+  `POST .../restore {snapshot_id|latest, scope}`、`DELETE .../snapshots/{sid}`。
+
+**同一条边界**：root 快照大小 ≈ 任务装包体积（hashcat 任务约 2.9GB），所以默认不自动快照 root；
+总量配额与任务磁盘限额一起在 P4-5 做。
+
 ## 后果
 
 **好处**

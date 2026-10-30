@@ -4,12 +4,14 @@
 
     docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py
     docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --install
+    docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --snapshot
     docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --re
     docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --ghidra
 
 - 默认：健康检查、任务隔离、断网、销毁幂等（秒级）
 - ``--install``：在任务里 apt 装 hashcat 并真跑一次破解，再断网复跑
-- ``--re``：装 radare2 + headless JRE 并跑（Ghidra 的替代证据，网络受限时用）
+- ``--snapshot``：执行前快照 + 破坏性动作后回滚（work 与 root 两层）
+- ``--re``：装 binwalk/gdb/headless JRE 并跑（Ghidra 的替代证据，网络受限时用）
 - ``--ghidra``：解压 Ghidra（GitHub release）到任务工作区并跑 ``analyzeHeadless``（重，约 400MB）
 
 全部断言失败会 exit 1，成功 exit 0；输出是 JSON 行，便于粘贴进审计日志。
@@ -133,6 +135,52 @@ async def scenario_install(client: httpx.AsyncClient) -> None:
     await call(client, "DELETE", "/v1/tasks/manual-tools")
 
 
+async def scenario_snapshot(client: httpx.AsyncClient) -> None:
+    """P4-2：执行前快照 + 破坏性动作后回滚（work + root 两层）。"""
+    setup = await exec_code(
+        client, task="manual-snap", timeout=60, language="bash",
+        code="mkdir -p /work/keep; echo before > /work/data.txt; "
+             "echo before > /etc/snap-marker; echo SETUP_OK",
+    )
+    check("snapshot_setup", "SETUP_OK" in setup.get("stdout", ""),
+          setup.get("error") or setup.get("stderr"))
+
+    # 自动快照：exec 结果里应带 snapshot_id（compose 默认 SANDBOX_SNAPSHOT_BEFORE=work）
+    check("auto_snapshot_id", bool(setup.get("snapshot_id")),
+          f"snapshot_before={setup.get('snapshot_before')} id={setup.get('snapshot_id')}")
+
+    snapped = await call(client, "POST", "/v1/tasks/manual-snap/snapshots",
+                         {"scope": "all", "label": "pre-destructive"})
+    snap_id = (snapped.get("snapshot") or {}).get("id")
+    check("snapshot_created", bool(snap_id), snapped.get("error") or snap_id)
+
+    destroy = await exec_code(
+        client, task="manual-snap", timeout=60, language="bash",
+        code="echo after > /work/data.txt; rm -rf /work/keep; "
+             "echo after > /etc/snap-marker; cat /work/data.txt /etc/snap-marker; echo DESTROYED",
+    )
+    check("destructive_applied",
+          "after" in destroy.get("stdout", "") and "DESTROYED" in destroy.get("stdout", ""),
+          destroy.get("error") or destroy.get("stderr"))
+
+    restored = await call(client, "POST", "/v1/tasks/manual-snap/restore",
+                          {"snapshot_id": snap_id, "scope": "all"}, timeout=300)
+    check("restore_ok", restored.get("restored") is True, restored.get("error") or restored.get("layers"))
+
+    verify = await exec_code(
+        client, task="manual-snap", timeout=60, language="bash",
+        code="echo DATA=$(cat /work/data.txt); echo MARKER=$(cat /etc/snap-marker); "
+             "test -d /work/keep && echo KEEP_OK || echo KEEP_MISSING",
+    )
+    out = verify.get("stdout", "")
+    check("work_rolled_back", "DATA=before" in out and "KEEP_OK" in out, out or verify.get("stderr"))
+    check("root_rolled_back", "MARKER=before" in out, out or verify.get("stderr"))
+
+    listing = await call(client, "GET", "/v1/tasks/manual-snap/snapshots", timeout=30)
+    check("snapshot_listing", listing.get("count", 0) >= 2, f"count={listing.get('count')}")
+    await call(client, "DELETE", "/v1/tasks/manual-snap")
+
+
 async def scenario_re(client: httpx.AsyncClient) -> None:
     """装逆向/取证工具链（binwalk + gdb + headless JRE）。
 
@@ -211,6 +259,7 @@ async def scenario_ghidra(client: httpx.AsyncClient) -> None:
 async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--install", action="store_true", help="验证 apt 装 hashcat")
+    parser.add_argument("--snapshot", action="store_true", help="验证快照/回滚（P4-2）")
     parser.add_argument("--re", action="store_true", help="验证 radare2/JDK 工具链")
     parser.add_argument("--ghidra", action="store_true", help="验证 Ghidra headless（需 GitHub 可达）")
     args = parser.parse_args()
@@ -223,6 +272,8 @@ async def main() -> int:
         await scenario_isolation(client)
         if args.install:
             await scenario_install(client)
+        if args.snapshot:
+            await scenario_snapshot(client)
         if args.re:
             await scenario_re(client)
         if args.ghidra:

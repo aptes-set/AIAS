@@ -23,8 +23,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.sandbox.bwrap import build_argv, bwrap_version, find_bwrap
-from app.sandbox.overlay import OverlayError, OverlayRoot
+from app.sandbox.overlay import OverlayError, OverlayRoot, is_mounted
 from app.sandbox.profiles import resolve_profile
+from app.sandbox.snapshots import SnapshotError, SnapshotStore
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ MAX_TIMEOUT = 1200
 MAX_CODE_BYTES = 100_000
 MAX_OUTPUT_CHARS = 8000
 FILE_SIZE_LIMIT_BYTES = 512 * 1024 * 1024  # 单文件上限（装包/编译留余量；P4-5 再按磁盘配额收紧）
+SNAPSHOT_SCOPES = ("none", "work", "root", "all")
 
 try:  # POSIX-only
     import resource  # type: ignore
@@ -97,6 +99,8 @@ class TaskSandboxManager:
         max_timeout: int = MAX_TIMEOUT,
         output_chars: int = MAX_OUTPUT_CHARS,
         apt_mirror: str | None = None,
+        snapshot_keep: int = 5,
+        snapshot_before: str | None = None,
     ) -> None:
         self.root = Path(root)
         self.bwrap = bwrap if bwrap is not None else find_bwrap()
@@ -107,6 +111,14 @@ class TaskSandboxManager:
         # 沙箱内 apt 用哪个 Debian 源（空=沿用镜像里的 sources.list）
         self.apt_mirror = (apt_mirror if apt_mirror is not None
                            else os.getenv("SANDBOX_APT_MIRROR", "")).strip().rstrip("/")
+        # P4-2：每次执行前默认快照哪一层（none/work/root/all；runner 可用环境变量覆盖）
+        self.snapshot_keep = max(1, int(snapshot_keep))
+        default_snapshot = snapshot_before if snapshot_before is not None else os.getenv(
+            "SANDBOX_SNAPSHOT_BEFORE", "none"
+        )
+        self.snapshot_before_default = (default_snapshot or "none").strip().lower()
+        if self.snapshot_before_default not in SNAPSHOT_SCOPES:
+            self.snapshot_before_default = "none"
         self._states: dict[str, _TaskState] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._semaphore = asyncio.Semaphore(self.max_tasks)
@@ -198,6 +210,118 @@ class TaskSandboxManager:
         for rel in ("var/cache/apt/archives/partial", "var/lib/apt/lists/partial"):
             (overlay.upper / rel).mkdir(parents=True, exist_ok=True)
 
+    # ---------- 快照（P4-2） ----------
+
+    def _store(self, state: _TaskState) -> SnapshotStore:
+        return SnapshotStore(
+            state.task_dir, state.workdir, state.overlay.upper, state.overlay.merged,
+            keep=self.snapshot_keep,
+        )
+
+    async def _ensure_state_if_exists(self, task_id: str) -> _TaskState | None:
+        """重启后 `_states` 为空，但任务目录还在：按需挂载并登记，避免"数据在却查不到"。"""
+        safe_id = _safe_id(task_id)
+        state = self._states.get(safe_id)
+        if state is not None:
+            return state
+        task_dir = self.root / safe_id
+        if not task_dir.is_dir():
+            return None
+        overlay = OverlayRoot(task_dir)
+        try:
+            await asyncio.to_thread(overlay.mount)
+            await asyncio.to_thread(self._prepare_task_root, overlay)
+        except (OverlayError, OSError) as exc:
+            logger.warning("sandbox remount failed task=%s: %s", task_id, exc)
+            return None
+        state = _TaskState(task_id=task_id, safe_id=safe_id, overlay=overlay, workdir=overlay.workdir)
+        self._states[safe_id] = state
+        return state
+
+    async def snapshot(self, task_id: str, scope: str = "work", label: str = "") -> dict:
+        scope = (scope or "work").strip().lower()
+        if scope not in ("work", "root", "all"):
+            return _error(f"invalid snapshot scope: {scope!r}", task_id=task_id)
+        state = await self._ensure_state_if_exists(task_id)
+        if state is None:
+            return _error("task not found", task_id=task_id)
+        lock = self._locks.setdefault(state.safe_id, asyncio.Lock())
+        async with lock:
+            if state.running:
+                return _error("task is running; snapshot refused", task_id=task_id)
+            try:
+                meta = await asyncio.to_thread(self._store(state).create, scope, label)
+            except SnapshotError as exc:
+                return _error(str(exc), task_id=task_id)
+            state.last_used_at = time.time()
+        return {
+            "snapshot": {
+                "id": meta.id, "scope": meta.scope, "label": meta.label,
+                "created_at": meta.created_at, "bytes": meta.bytes,
+            },
+            "task_id": task_id,
+        }
+
+    async def list_snapshots(self, task_id: str) -> dict:
+        state = await self._ensure_state_if_exists(task_id)
+        if state is None:
+            return _error("task not found", task_id=task_id)
+        metas = await asyncio.to_thread(self._store(state).list)
+        return {
+            "task_id": task_id,
+            "snapshots": [
+                {"id": m.id, "scope": m.scope, "label": m.label,
+                 "created_at": m.created_at, "bytes": m.bytes}
+                for m in metas
+            ],
+            "count": len(metas),
+        }
+
+    async def restore(self, task_id: str, snapshot_id: str = "latest",
+                      scope: str | None = None) -> dict:
+        state = await self._ensure_state_if_exists(task_id)
+        if state is None:
+            return _error("task not found", task_id=task_id)
+        lock = self._locks.setdefault(state.safe_id, asyncio.Lock())
+        async with lock:
+            if state.running:
+                return _error("task is running; restore refused", task_id=task_id)
+            store = self._store(state)
+            meta = await asyncio.to_thread(store.resolve, snapshot_id)
+            if meta is None:
+                return _error(f"snapshot not found: {snapshot_id}", task_id=task_id)
+            effective = (scope or meta.scope).strip().lower()
+            needs_root = effective in ("root", "all") and bool(meta.root_archive)
+            if needs_root:
+                # overlay 挂载着的时候不能替换 upper：先卸载
+                await asyncio.to_thread(state.overlay.unmount)
+                if await asyncio.to_thread(is_mounted, state.overlay.merged):
+                    return _error("overlay still mounted; restore refused", task_id=task_id)
+            try:
+                result = await asyncio.to_thread(store.restore, snapshot_id, scope)
+            except SnapshotError as exc:
+                return _error(str(exc), task_id=task_id)
+            finally:
+                if needs_root:
+                    try:
+                        await asyncio.to_thread(state.overlay.mount)
+                        await asyncio.to_thread(self._prepare_task_root, state.overlay)
+                    except (OverlayError, OSError) as exc:
+                        logger.exception("remount after root restore failed")
+                        return _error(f"回滚完成但重挂载失败：{exc}", task_id=task_id, restored=True)
+            state.last_used_at = time.time()
+        result["task_id"] = task_id
+        return result
+
+    async def delete_snapshot(self, task_id: str, snapshot_id: str) -> dict:
+        state = await self._ensure_state_if_exists(task_id)
+        if state is None:
+            return _error("task not found", task_id=task_id)
+        lock = self._locks.setdefault(state.safe_id, asyncio.Lock())
+        async with lock:
+            deleted = await asyncio.to_thread(self._store(state).delete, snapshot_id)
+        return {"deleted": deleted, "snapshot_id": snapshot_id, "task_id": task_id}
+
     # ---------- 执行 ----------
 
     async def exec(
@@ -210,6 +334,7 @@ class TaskSandboxManager:
         stdin: str = "",
         network: bool = False,
         profile: str | None = None,
+        snapshot_before: str | None = None,
     ) -> dict:
         if language not in ALLOWED_LANGUAGES:
             return _error(f"unsupported language: {language}", allowed=sorted(ALLOWED_LANGUAGES))
@@ -248,10 +373,33 @@ class TaskSandboxManager:
                         )
                     state.running = True
                     try:
+                        # P4-2：破坏性动作前的回滚点。快照失败就拒绝执行（fail-closed），
+                        # 否则"可回滚"就是一句空话。
+                        effective_snapshot = (
+                            snapshot_before if snapshot_before is not None
+                            else self.snapshot_before_default
+                        )
+                        effective_snapshot = (effective_snapshot or "none").strip().lower()
+                        if effective_snapshot not in SNAPSHOT_SCOPES:
+                            effective_snapshot = "none"
+                        snapshot_id = None
+                        if effective_snapshot != "none":
+                            try:
+                                meta = await asyncio.to_thread(
+                                    self._store(state).create, effective_snapshot, "pre-exec"
+                                )
+                                snapshot_id = meta.id
+                            except SnapshotError as exc:
+                                logger.exception("pre-exec snapshot failed task=%s", logical_id)
+                                return _error(
+                                    f"执行前快照失败（fail-closed，未执行）：{exc}",
+                                    task_id=logical_id, snapshot_failed=True,
+                                )
                         return await self._run_in_state(
                             state=state, language=language, code=code,
                             timeout=timeout, stdin=stdin, network=network,
                             profile=prof.name, started=started,
+                            snapshot_id=snapshot_id, snapshot_before=effective_snapshot,
                         )
                     finally:
                         state.running = False
@@ -280,6 +428,8 @@ class TaskSandboxManager:
         network: bool,
         profile: str,
         started: float,
+        snapshot_id: str | None = None,
+        snapshot_before: str = "none",
     ) -> dict:
         script_dir = state.workdir / ".sx"
         script_dir.mkdir(parents=True, exist_ok=True)
@@ -347,6 +497,8 @@ class TaskSandboxManager:
             "task_id": state.task_id,
             "workspace": "/work",
             "profile": profile,
+            "snapshot_before": snapshot_before,
+            "snapshot_id": snapshot_id,
             "duration_s": round(time.time() - started, 3),
             "runs": state.runs + 1,
         }
@@ -378,16 +530,19 @@ class TaskSandboxManager:
         return result
 
     async def info(self, task_id: str) -> dict:
-        state = self._find_state(task_id)
+        state = await self._ensure_state_if_exists(task_id)
         if state is None:
             return {"exists": False, "task_id": task_id}
         size = await asyncio.to_thread(self._disk_bytes, state.task_dir)
+        snaps = await asyncio.to_thread(self._store(state).list)
         return {
             "exists": True,
             "task_id": state.task_id,
             "safe_id": state.safe_id,
             "path": str(state.task_dir),
             "bytes": size,
+            "snapshots": len(snaps),
+            "snapshots_bytes": sum(m.bytes for m in snaps),
             "runs": state.runs,
             "running": state.running,
             "created_at": state.created_at,

@@ -14,6 +14,89 @@ from app.sandbox import profiles
 from app.sandbox.bwrap import build_argv, find_bwrap, sandbox_env
 from app.sandbox.client import RunnerClient, execute_code, set_runner_client
 from app.sandbox.manager import TaskSandboxManager, _safe_id
+from app.sandbox.snapshots import SnapshotError, SnapshotStore
+
+
+def _store(tmp_path, keep: int = 5) -> tuple[SnapshotStore, "object", "object"]:
+    task = tmp_path / "task"
+    work = task / "workdir"
+    upper = task / "upper"
+    merged = task / "merged"
+    for path in (work, upper, merged):
+        path.mkdir(parents=True)
+    return SnapshotStore(task, work, upper, merged, keep=keep), work, upper
+
+
+# --------------------------------------------------------------------------- 快照/回滚（P4-2）
+
+
+def test_snapshot_work_roundtrip(tmp_path):
+    store, work, _upper = _store(tmp_path)
+    (work / "a.txt").write_text("v1", encoding="utf-8")
+    meta = store.create("work", "pre-exec")
+    assert meta.id.startswith("snap-")
+    assert meta.bytes > 0
+    assert store.get(meta.id) is not None
+
+    (work / "a.txt").write_text("v2", encoding="utf-8")
+    (work / "b.txt").write_text("new", encoding="utf-8")
+    result = store.restore(meta.id)
+    assert result["restored"] is True
+    assert "work" in result["layers"]
+    assert (work / "a.txt").read_text(encoding="utf-8") == "v1"
+    assert not (work / "b.txt").exists()
+
+
+def test_snapshot_restore_latest(tmp_path):
+    store, work, _upper = _store(tmp_path)
+    (work / "a.txt").write_text("one", encoding="utf-8")
+    store.create("work")
+    (work / "a.txt").write_text("two", encoding="utf-8")
+    second = store.create("work")
+    (work / "a.txt").write_text("three", encoding="utf-8")
+    result = store.restore("latest")
+    assert result["snapshot_id"] == second.id
+    assert (work / "a.txt").read_text(encoding="utf-8") == "two"
+
+
+def test_snapshot_root_roundtrip(tmp_path):
+    store, _work, upper = _store(tmp_path)
+    etc = upper / "etc"
+    etc.mkdir()
+    (etc / "marker").write_text("v1", encoding="utf-8")
+    meta = store.create("root")
+    (etc / "marker").write_text("v2", encoding="utf-8")
+    store.restore(meta.id)
+    assert (etc / "marker").read_text(encoding="utf-8") == "v1"
+
+
+def test_snapshot_prune_keeps_last(tmp_path):
+    store, work, _upper = _store(tmp_path, keep=2)
+    (work / "a.txt").write_text("0", encoding="utf-8")
+    ids = [store.create("work").id for _ in range(3)]
+    metas = store.list()
+    assert len(metas) == 2
+    assert {m.id for m in metas} == set(ids[-2:])
+    assert store.get(ids[0]) is None
+
+
+def test_snapshot_rejects_bad_scope_and_missing(tmp_path):
+    store, _work, _upper = _store(tmp_path)
+    with pytest.raises(SnapshotError):
+        store.create("everything")
+    with pytest.raises(SnapshotError):
+        store.restore("snap-does-not-exist")
+    with pytest.raises(SnapshotError):
+        store.delete("../../etc")
+
+
+def test_snapshot_delete(tmp_path):
+    store, work, _upper = _store(tmp_path)
+    (work / "a.txt").write_text("x", encoding="utf-8")
+    meta = store.create("work")
+    assert store.delete(meta.id) is True
+    assert store.get(meta.id) is None
+    assert store.delete(meta.id) is False
 
 
 # --------------------------------------------------------------------------- profiles
@@ -198,6 +281,21 @@ class _FakeManager:
         self.destroyed.append(task_id)
         return {"destroyed": True, "task_id": task_id}
 
+    async def snapshot(self, task_id: str, scope: str = "work", label: str = "") -> dict:
+        return {"task_id": task_id, "snapshot": {"id": "snap-1", "scope": scope,
+                                                 "label": label, "created_at": 0.0, "bytes": 1}}
+
+    async def list_snapshots(self, task_id: str) -> dict:
+        return {"task_id": task_id, "snapshots": [{"id": "snap-1"}], "count": 1}
+
+    async def restore(self, task_id: str, snapshot_id: str = "latest",
+                      scope: str | None = None) -> dict:
+        return {"task_id": task_id, "restored": True, "snapshot_id": snapshot_id,
+                "layers": ["work"]}
+
+    async def delete_snapshot(self, task_id: str, snapshot_id: str) -> dict:
+        return {"task_id": task_id, "deleted": True, "snapshot_id": snapshot_id}
+
 
 def _api_client(monkeypatch, token="test-token"):
     from fastapi.testclient import TestClient
@@ -232,6 +330,24 @@ def test_runner_api_exec_and_destroy(monkeypatch):
         assert client.get("/v1/tasks", headers=headers).json()["count"] == 0
 
 
+def test_runner_api_snapshot_routes(monkeypatch):
+    with _api_client(monkeypatch) as client:
+        headers = {"X-Internal-Token": "test-token"}
+        created = client.post("/v1/tasks/t1/snapshots",
+                              json={"scope": "work", "label": "pre"}, headers=headers)
+        assert created.status_code == 200
+        assert created.json()["snapshot"]["id"] == "snap-1"
+        listed = client.get("/v1/tasks/t1/snapshots", headers=headers)
+        assert listed.json()["count"] == 1
+        restored = client.post("/v1/tasks/t1/restore",
+                               json={"snapshot_id": "snap-1", "scope": "work"}, headers=headers)
+        assert restored.json()["restored"] is True
+        deleted = client.delete("/v1/tasks/t1/snapshots/snap-1", headers=headers)
+        assert deleted.json()["deleted"] is True
+        # 未带 token 一律 401
+        assert client.get("/v1/tasks/t1/snapshots").status_code == 401
+
+
 # --------------------------------------------------------------------------- client 选择
 
 
@@ -239,6 +355,20 @@ def test_execute_code_process_backend_blocks_network(monkeypatch):
     monkeypatch.setenv("SANDBOX_BACKEND", "process")
     result = asyncio.run(execute_code(task_id="t1", code="print(1)", network=True))
     assert "SANDBOX_BACKEND=runner" in result["error"]
+
+
+def test_execute_code_process_backend_blocks_snapshot(monkeypatch):
+    monkeypatch.setenv("SANDBOX_BACKEND", "process")
+    result = asyncio.run(execute_code(task_id="t1", code="print(1)", snapshot_before="work"))
+    assert "snapshot_before" in result["error"]
+
+
+def test_manager_snapshot_missing_task(tmp_path):
+    mgr = TaskSandboxManager(root=tmp_path / "root", bwrap="/bin/true")
+    result = asyncio.run(mgr.snapshot("nope"))
+    assert "not found" in result["error"]
+    info = asyncio.run(mgr.info("nope"))
+    assert info["exists"] is False
 
 
 def test_execute_code_runner_backend(monkeypatch):

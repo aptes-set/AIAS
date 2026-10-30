@@ -628,6 +628,11 @@ TOOL_EXECUTE_CODE = {
                     "default": "standard",
                     "description": "资源档位（P4-5）：standard/deep/aggressive/custom",
                 },
+                "snapshot_before": {
+                    "type": "string",
+                    "enum": ["none", "work", "root", "all"],
+                    "description": "执行前回滚点范围；缺省由沙箱配置决定（默认 work）",
+                },
             },
             "required": ["language", "code"],
         },

@@ -45,6 +45,18 @@ class ExecRequest(BaseModel):
     stdin: str = ""
     network: bool = False
     profile: str | None = None
+    # P4-2：执行前快照范围（none/work/root/all）；None = 用 runner 的环境变量默认值
+    snapshot_before: str | None = None
+
+
+class SnapshotRequest(BaseModel):
+    scope: str = "work"
+    label: str = ""
+
+
+class RestoreRequest(BaseModel):
+    snapshot_id: str = "latest"
+    scope: str | None = None
 
 
 def _manager_from_env() -> TaskSandboxManager:
@@ -53,6 +65,8 @@ def _manager_from_env() -> TaskSandboxManager:
         max_tasks=int(os.getenv("SANDBOX_MAX_TASKS", "8")),
         ttl_seconds=int(os.getenv("SANDBOX_TTL_SECONDS", str(24 * 3600))),
         max_timeout=int(os.getenv("SANDBOX_MAX_TIMEOUT", str(MAX_TIMEOUT))),
+        snapshot_keep=int(os.getenv("SANDBOX_SNAPSHOT_KEEP", "5")),
+        snapshot_before=os.getenv("SANDBOX_SNAPSHOT_BEFORE", "none"),
     )
 
 
@@ -114,7 +128,24 @@ def create_app(manager: TaskSandboxManager | None = None) -> FastAPI:
             stdin=body.stdin,
             network=body.network,
             profile=body.profile,
+            snapshot_before=body.snapshot_before,
         )
+
+    @app.post("/v1/tasks/{task_id}/snapshots", dependencies=[Depends(require_token)])
+    async def create_snapshot(task_id: str, body: SnapshotRequest) -> dict:
+        return await mgr.snapshot(task_id, scope=body.scope, label=body.label)
+
+    @app.get("/v1/tasks/{task_id}/snapshots", dependencies=[Depends(require_token)])
+    async def list_snapshots(task_id: str) -> dict:
+        return await mgr.list_snapshots(task_id)
+
+    @app.post("/v1/tasks/{task_id}/restore", dependencies=[Depends(require_token)])
+    async def restore_task(task_id: str, body: RestoreRequest) -> dict:
+        return await mgr.restore(task_id, snapshot_id=body.snapshot_id, scope=body.scope)
+
+    @app.delete("/v1/tasks/{task_id}/snapshots/{snapshot_id}", dependencies=[Depends(require_token)])
+    async def delete_snapshot(task_id: str, snapshot_id: str) -> dict:
+        return await mgr.delete_snapshot(task_id, snapshot_id)
 
     @app.get("/v1/tasks", dependencies=[Depends(require_token)])
     async def list_tasks() -> dict:
