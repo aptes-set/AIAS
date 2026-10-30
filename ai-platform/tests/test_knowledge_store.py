@@ -117,3 +117,10 @@ def test_legacy_db_gets_grams_backfilled(tmp_path):
 
     rows = store.recall("SQL注入", path=db)
     assert rows and rows[0]["url"] == "https://a.test/x"
+
+
+def test_cve_query_does_not_match_another_cve(tmp_path):
+    """bigram 召回不能把 CVE-2099-0001 召回成 CVE-2024-1234（必须整串出现）。"""
+    db = _db(tmp_path)
+    store.remember("https://nvd.test/x", "CVE-2024-1234 影响组件 1.0-1.4", path=db)
+    assert store.recall("CVE-2099-0001", path=db) == []

@@ -197,15 +197,23 @@ def recall(query: str, *, limit: int = 3, include_stale: bool = False,
         return _recall_like(query, limit=limit, include_stale=include_stale, path=path)
 
     out: list[dict] = []
+    has_cjk = bool(_CJK.search(normalized))
+    min_score = max(1, -(-len(query_grams) * 3 // 5))  # ceil(0.6 * n)
     for url, source, title, text, fetched_at, ttl_days in rows:
         stale = _is_stale(fetched_at, ttl_days)
         if stale and not include_stale:
+            continue
+        # 二次过滤：CVE/英文查询要求"整串出现"（否则 2099 会召回 2024）；
+        # 中文按 bigram 覆盖率（≥60%）兜底，因为中文没有空格、跨词是常态。
+        doc_norm = _normalize(f"{title or ''} {text or ''}")[:GRAM_TEXT_LIMIT]
+        score = scores.get(url, 0)
+        if normalized not in doc_norm and not (has_cjk and score >= min_score):
             continue
         out.append({
             "url": url, "source": source or "", "title": title or "",
             "text": text or "", "fetched_at": fetched_at or "",
             "stale": stale,
-            "_score": scores.get(url, 0),
+            "_score": score,
         })
     out.sort(key=lambda item: (item["_score"], item["fetched_at"]), reverse=True)
     for item in out:
