@@ -107,6 +107,8 @@ public class AgentTaskService {
         m.put("tokenBudget", t.getTokenBudget());
         m.put("tokenUsed", t.getTokenUsed() == null ? 0 : t.getTokenUsed());
         m.put("maxDurationSeconds", t.getMaxDurationSeconds());
+        // P1：任务所属交战（授权边界），AI 侧据此做范围强制
+        m.put("engagementId", t.getEngagementId());
         m.put("updateTime", t.getUpdateTime() == null ? null : t.getUpdateTime().toString());
         return m;
     }

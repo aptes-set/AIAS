@@ -1,0 +1,71 @@
+"""内核上下文（P1）：把"本次任务属于哪个交战 / 哪些动作已批准"传给策略层。
+
+为什么不走函数参数：``execute_tool(name, args, user_id, task_id)`` 的签名被 22 个工具、
+几十处调用依赖，为了加两个字段去改所有调用方不值得。用 ``contextvars``：
+
+- 编排器在任务开始时 ``set_engagement(eid)``；
+- :func:`app.agent.executor.execute_tool` 组装 ``InvocationContext`` 时读一次；
+- 任务结束 ``reset``，不会串到下一个任务（含并发任务，因为 contextvar 是协程隔离的）。
+
+这是"最小侵入 + 并发安全"的折中；将来若重构成显式传参，只需要改 executor 一处。
+"""
+from __future__ import annotations
+
+from contextvars import ContextVar, Token
+
+_engagement_id: ContextVar[int | None] = ContextVar("sx_engagement_id", default=None)
+_approved_actions: ContextVar[tuple[str, ...]] = ContextVar("sx_approved_actions", default=())
+_approval_id: ContextVar[str] = ContextVar("sx_approval_id", default="")
+_phase: ContextVar[str] = ContextVar("sx_phase", default="")
+
+__all__ = [
+    "set_engagement",
+    "get_engagement",
+    "reset_engagement",
+    "set_approved_actions",
+    "get_approved_actions",
+    "set_phase",
+    "current_extra",
+]
+
+
+def set_engagement(engagement_id: int | None) -> Token:
+    return _engagement_id.set(engagement_id)
+
+
+def get_engagement() -> int | None:
+    return _engagement_id.get()
+
+
+def reset_engagement(token: Token) -> None:
+    _engagement_id.reset(token)
+
+
+def set_approved_actions(actions) -> Token:
+    return _approved_actions.set(tuple(actions or ()))
+
+
+def get_approved_actions() -> tuple[str, ...]:
+    return _approved_actions.get()
+
+
+def set_phase(phase: str) -> Token:
+    return _phase.set(phase or "")
+
+
+def current_extra() -> dict:
+    """组装 ``InvocationContext.extra``：策略层只认这个字典。"""
+    extra: dict = {}
+    eid = _engagement_id.get()
+    if eid:
+        extra["engagement_id"] = eid
+    approved = _approved_actions.get()
+    if approved:
+        extra["approved_actions"] = approved
+    approval_id = _approval_id.get()
+    if approval_id:
+        extra["approval_id"] = approval_id
+    phase = _phase.get()
+    if phase:
+        extra["phase"] = phase
+    return extra

@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +62,24 @@ class ApprovalServiceImplTest {
         assertThat(saved.getUserId()).isEqualTo(1L);
         assertThat(saved.getExpiresAt()).isAfter(LocalDateTime.now().plusMinutes(25));
         verify(mapper).insert(any(ApprovalRequest.class));
+    }
+
+    @Test
+    void createRedactsSecretsInPayload() {
+        ApprovalCreateDTO dto = new ApprovalCreateDTO();
+        dto.setTaskId(91L);
+        dto.setAction("execute_code");
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("url", "https://app.test/x");
+        payload.put("password", "P@ssw0rd!");
+        dto.setPayload(payload);
+
+        ApprovalRequest saved = service.create(dto, 1L);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> stored = (Map<String, Object>) saved.getPayload();
+        assertThat(stored.get("url")).isEqualTo("https://app.test/x");
+        assertThat(stored.get("password")).isEqualTo("***");
     }
 
     @Test

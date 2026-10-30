@@ -31,5 +31,5 @@ public interface ApprovalService {
     ApprovalRequest decide(Long id, String decision, String reason, Long userId);
 
     /** 把过期的 pending 标为 expired，返回处理条数（列表/决策前调用） */
-    int expireStale(Long taskId);
+    int expireStale(Long taskId, Long userId);
 }

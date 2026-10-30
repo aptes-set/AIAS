@@ -22,6 +22,7 @@ from app.agents.reflection import ReflectionAgent
 from app.agents.review import ReviewAgent
 from app.agents.verification import VerificationOrchestrator
 from app.clients import backend as backend_client
+from app.kernel.context import reset_engagement, set_engagement
 
 logger = logging.getLogger(__name__)
 
@@ -79,14 +80,38 @@ class Orchestrator:
         self._stop_event.set()
 
     async def run(self, url: str, max_exploits: int = 3) -> dict:
-        if self._injected_dag is not None and self._injected_finding is not None:
-            return await self._run_with(
-                self._injected_dag, self._injected_finding, url, max_exploits
-            )
-        async with DagPersister(task_id=self.task_id, user_id=self.user_id) as dag, \
-                   FindingPersister(task_id=self.task_id, user_id=self.user_id,
-                                    event_bus=self._event_bus) as finding:
-            return await self._run_with(dag, finding, url, max_exploits)
+        # P1：开了范围强制才去查交战（默认关闭 → 行为与之前完全一致，测试不受影响）
+        engagement_token = await self._enter_engagement()
+        try:
+            if self._injected_dag is not None and self._injected_finding is not None:
+                return await self._run_with(
+                    self._injected_dag, self._injected_finding, url, max_exploits
+                )
+            async with DagPersister(task_id=self.task_id, user_id=self.user_id) as dag, \
+                       FindingPersister(task_id=self.task_id, user_id=self.user_id,
+                                        event_bus=self._event_bus) as finding:
+                return await self._run_with(dag, finding, url, max_exploits)
+        finally:
+            if engagement_token is not None:
+                reset_engagement(engagement_token)
+
+    async def _enter_engagement(self):
+        """把任务的交战 id 放进内核上下文（ScopePolicy 据此做范围强制）。"""
+        from app.kernel.policy import ScopePolicy
+
+        if not ScopePolicy().enabled:
+            return None
+        try:
+            from app.engagement import task_engagement_id
+
+            engagement_id = await task_engagement_id(self.user_id, int(self.task_id))
+        except Exception:  # noqa: BLE001  查不到就不挂，ScopePolicy 会按无交战处理
+            logger.exception("resolve engagement failed")
+            return None
+        if not engagement_id:
+            return None
+        self._emit_thinking("mission", f"任务归属交战 #{engagement_id}，范围检查已启用")
+        return set_engagement(engagement_id)
 
     async def _run_with(self, dag, finding, url: str, max_exploits: int) -> dict:
         recon = ReconAgent(task_id=self.task_id, user_id=self.user_id,
@@ -410,6 +435,15 @@ class Orchestrator:
                     r = await exploit.run(nxt["nodeId"])
                     executed = bool(r.get("executed"))
                     finding_id = r.get("finding_id")
+                    # 审计 A0-4：被内核挂起的分支记为"待人工"，不计入 exploits，
+                    # 也不让 LLM 把 pending_approval 当成观测继续乱试。
+                    if r.get("needs_human"):
+                        stats["pending_approvals"] = stats.get("pending_approvals", 0) + 1
+                        self._emit_thinking(
+                            "exploit",
+                            f"intent {nxt.get('nodeId')} 需要人工审批，已暂停该分支"
+                            f"（approval_id={r.get('approval_id')}）",
+                        )
 
                 if executed:
                     stats["exploits"] += 1

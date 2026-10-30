@@ -53,7 +53,9 @@ public class ApprovalServiceImpl implements ApprovalService {
         entity.setStepId(dto.getStepId());
         entity.setAction(dto.getAction());
         entity.setRiskLevel(risk);
-        entity.setPayload(dto.getPayload());
+        // 审计 A2-5：落库前统一脱敏，不依赖调用方自觉
+        entity.setPayload(dto.getPayload() == null
+                ? null : com.sentinel.sentinel_x.utils.SecretRedactor.redact(dto.getPayload()));
         entity.setStatus("pending");
         long ttl = dto.getExpiresInSeconds() == null ? DEFAULT_TTL_SECONDS : dto.getExpiresInSeconds();
         entity.setExpiresAt(ttl <= 0 ? null : LocalDateTime.now().plusSeconds(ttl));
@@ -75,7 +77,7 @@ public class ApprovalServiceImpl implements ApprovalService {
 
     @Override
     public List<ApprovalRequest> listByTask(Long taskId, Long userId, String status) {
-        expireStale(taskId);
+        expireStale(taskId, userId);
         QueryWrapper<ApprovalRequest> wrapper = new QueryWrapper<>();
         wrapper.eq("task_id", taskId).eq("user_id", userId);
         if (status != null && !status.isBlank()) {
@@ -87,7 +89,8 @@ public class ApprovalServiceImpl implements ApprovalService {
 
     @Override
     public List<ApprovalRequest> listPending(Long userId) {
-        expireStale(null);
+        // 审计 A2-4：只扫本人，避免一个用户的列表触发全库更新
+        expireStale(null, userId);
         return mapper.selectList(new QueryWrapper<ApprovalRequest>()
                 .eq("user_id", userId)
                 .eq("status", "pending")
@@ -122,13 +125,16 @@ public class ApprovalServiceImpl implements ApprovalService {
 
     @Override
     @Transactional
-    public int expireStale(Long taskId) {
+    public int expireStale(Long taskId, Long userId) {
         QueryWrapper<ApprovalRequest> wrapper = new QueryWrapper<>();
         wrapper.eq("status", "pending")
                 .isNotNull("expires_at")
                 .lt("expires_at", LocalDateTime.now());
         if (taskId != null) {
             wrapper.eq("task_id", taskId);
+        }
+        if (userId != null) {
+            wrapper.eq("user_id", userId);
         }
         List<ApprovalRequest> stale = mapper.selectList(wrapper);
         for (ApprovalRequest item : stale) {

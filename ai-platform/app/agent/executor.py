@@ -16,6 +16,7 @@ import httpx
 
 from app.agent.tools import TOOL_NAMES
 from app.kernel import InvocationContext, ToolSpec, register
+from app.kernel.context import current_extra
 from app.kernel.invoke import invoke_tool
 
 
@@ -36,7 +37,12 @@ async def execute_tool(name: str, args: dict, user_id: int = 0, task_id: str = "
     保证对外行为与重构前逐字一致。
     """
     return await invoke_tool(
-        name, args, InvocationContext(user_id=user_id, task_id=task_id)
+        name, args, InvocationContext(
+            user_id=user_id,
+            task_id=task_id,
+            # P1：把"当前交战/已批准动作"从 contextvar 带进策略层（见 app.kernel.context）
+            extra=current_extra(),
+        )
     )
 
 

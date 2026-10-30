@@ -13,7 +13,8 @@
 | **0** | 工具与 invoke 解耦（ADR-004 内核骨架） | ✅ **完成** | 1079 passed（1061+18 新），容器 healthy |
 | **1** | V9 迁移 + 攻击目录（20 谓词 / 12 原语）+ 一键部署迁移执行器 | ✅ **完成** | 38 表；新装演练 0 ERROR；**1098 passed**；迁移连跑两遍幂等 |
 | **2** | backend：Engagement / Approval 实体 + API + V11 权限码 | ✅ **完成** | 114 backend tests；真实接口端到端通过；ADMIN 6 / USER 2 条授权 |
-| 3 | 计划 `approval_required` + 批准 API + 内核审批生效 + 编排器识别挂起 | ⏳ 下一步 | 未批准时工具**不得**执行（含"挂起时不喂回 LLM"） |
+| **3** | 范围强制 + 审批挂起（内核生效、编排器不喂回 LLM） | ✅ **完成（后端/内核/编排器）** | AI 1110 passed；范围判定端到端 True/False/False；审批挂起有测试 |
+| 3b | 前端待审批面板 | ⏳ 下一步 | 批准/拒绝 + 原因，实时事件驱动 |
 | 4 | 凭据保险箱接线（`cred_ref` 间接引用） | ⏳ | 明文不入 prompt/日志/证据 |
 | 5 | 无题解 guard 三层拦截 + 审计 | ⏳ | B10 基准 12 条用例通过 |
 | 6 | 审计补 `task_id` / `decision`；`operation_log` 扩展 | ⏳ | 每个决策可追溯到人/任务/模型 |
@@ -172,18 +173,32 @@ scripts\gen_catalog_seed.py      ← 本轮新增：谓词/原语种子生成
 
 ---
 
-## 5. 下一步（Step 3）
+## 5. 下一步（Step 3b）
 
-1. AI 侧：`app/engagement/` 客户端（查范围 + 提交/轮询审批）；
-2. 内核：`ScopePolicy` 接到 `isTargetAllowed`；`ApprovalPolicy` 打开后挂起；
-3. 编排器：识别 `pending_approval`，**暂停分支**并发 `approval_required` 事件，而不是把它当观测喂回 LLM；
-4. 前端：待批面板（批准/拒绝 + 原因）；
-5. 验收：未批准时 `execute_code` 必然阻塞（测试 + 端到端）；
-6. 审计 + 部署同步。
+1. 前端待批面板：`/api/approvals/pending` 轮询 + 事件驱动，批准/拒绝（拒绝必填原因）；
+2. 审批通过后恢复分支：把 `approved_actions` 放进内核上下文，重跑被挂起的 intent；
+3. `KERNEL_SCOPE_ENABLED` / `KERNEL_APPROVAL_ENABLED` 灰度开关（UI 可见，默认关闭）；
+4. 审计 + 部署同步（重建 backend 镜像）。
 
 ---
 
-## 6. Step 2 做了什么（已完成）
+## 6. Step 3 做了什么（已完成）
+
+| 组件 | 内容 |
+|---|---|
+| `app/kernel/context.py` | contextvar 传递 `engagement_id` / `approved_actions`：不改工具签名，并发任务天然隔离 |
+| `app/engagement/client.py` | 范围校验 / 提交审批 / 轮询 / 取任务交战；失败返回 `None`（策略层据此 fail-closed） |
+| `ScopePolicy` | 未挂交战 → 放行；挂了但校验器缺失/不可用/异常 → **拒绝**；有结论 → 按结论 |
+| `ApprovalPolicy` | 高风险工具未批准 → `pending_approval`，handler **不执行**；预批准可放行 |
+| `ExploitAgent` | 识别 `pending_approval`/`blocked` → 暂停分支、发事件、fact 只记门禁信息（**不喂回 LLM**） |
+| `Orchestrator` | 启动时解析交战（仅 `KERNEL_SCOPE_ENABLED=1`）；统计 `pending_approvals` |
+| backend | 任务状态接口补 `engagementId`；`expireStale` 按用户收窄；`SecretRedactor` 落库前脱敏 |
+
+**数字**：AI **1110 passed**（1098 + 12），backend **121 passed**（114 + 7）；真实环境验证范围判定（True/False/False）与状态透传。
+
+---
+
+## 7. Step 2 做了什么（已完成）
 
 | 层 | 内容 |
 |---|---|

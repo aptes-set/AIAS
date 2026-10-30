@@ -104,6 +104,46 @@ reject 无原因 -> 40002 拒绝必须填写原因
 
 ---
 
+## Step 3 · 范围强制 + 审批挂起（2026-10-30）
+
+### 已修（承接前两步的待修项）
+
+| # | 原编号 | 处理 |
+|---|---|---|
+| S3-1 | **A0-4** | 编排器不再把 `pending_approval` 当观测：ExploitAgent 识别后**暂停分支**、发 `approval_required` 事件、fact 里只记"等待审批"，工具输出不进 prompt；orchestrator 记 `stats.pending_approvals` 并 emit 提示 |
+| S3-2 | **A2-4** | `expireStale(taskId, userId)` 只扫本人，避免单用户列表触发全库更新 |
+| S3-3 | **A2-5** | 新增 `SecretRedactor`：审批 payload 落库前**服务端**递归脱敏（敏感键 + Bearer/JWT 值），不再依赖调用方自觉 |
+| S3-4 | **A2-7** | 挂了交战但校验器缺失/不可用/异常 → **拒绝**（fail-closed）；有校验器时按后端结论放行/拒绝 |
+
+### 本轮新增（Step 3 自身）
+
+| # | 内容 | 说明 |
+|---|---|---|
+| S3-5 | `app/kernel/context.py` | 用 contextvar 把 `engagement_id` / `approved_actions` 传进内核，避免改 22 个工具的签名；并发任务天然隔离 |
+| S3-6 | `app/engagement/client.py` | 范围校验、提交审批、轮询状态、取任务交战 id；后端不可达返回 `None`（策略层据此 fail-closed） |
+| S3-7 | 编排器启动时解析交战 | **只在 `KERNEL_SCOPE_ENABLED=1` 时才查**，默认行为与之前完全一致（也正是因此 1061 个旧测试不受影响） |
+| S3-8 | 任务状态接口补 `engagementId` | AI 侧据此知道任务属于哪个交战 |
+
+### 端到端实测
+
+```text
+allow(https://app.test/x)      = True    # 范围内
+allow(https://pay.app.test/y)  = False   # 命中排除项
+allow(https://evil.test/z)     = False   # 范围外
+scan_task 63 设置 engagement_id=1 后 -> status.engagementId = 1
+```
+
+### 待修（仍未做）
+
+| # | 项 | 为什么还没做 |
+|---|---|---|
+| A1-7 | `init.sql` / `V8` 中文注释双重编码乱码 | 纯观感问题，需要逐行解码验证；不想和功能改动混在一个提交里 |
+| A2-8 | backend 镜像未重建（当前是 `docker cp` 的 jar） | 需要联网 `docker compose build backend`；已写进发布检查项 |
+| S3-9 | **前端待批面板** | 这是 Step 3 的最后一块，本轮只做到"后端 + 内核 + 编排器"；面板单独一轮做，避免半成品 |
+| S3-10 | `ScopePolicy` 默认仍是关闭 | 打开会让所有历史任务开始查交战；建议在 UI 提供开关并灰度，而不是默认改行为 |
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；

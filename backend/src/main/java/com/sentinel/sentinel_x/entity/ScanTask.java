@@ -25,6 +25,8 @@ public class ScanTask {
     private Boolean autoReport;
     private String assetType;
     private String authorizationRef;
+    /** P1：所属交战（授权边界）；NULL=历史任务 */
+    private Long engagementId;
     private Integer tokenBudget;
     private Integer tokenUsed;
     private Integer maxDurationSeconds;
