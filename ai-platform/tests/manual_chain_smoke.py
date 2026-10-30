@@ -1,0 +1,68 @@
+"""真实闭环冒烟：规划器 → 执行 → 三元组证据 → 新事实（跑完即删）。
+
+靶场：sx-lab-web（sentinel-net 内）。工具：`execute_tool`（走内核 → backend → 靶场）。
+链路：链 1（LFI 读配置）、链 3（SSRF → 元数据 → 云凭据）。
+"""
+import asyncio
+import json
+
+from app.agent.executor import execute_tool
+from app.planner.autoplan import BREAK_HIGH, run_chain
+from app.planner.loop import LoopAdvisor
+
+BASE = "http://sx-lab-web:8080"
+
+
+async def tool(name, args):
+    return await execute_tool(name, args, user_id=1, task_id="smoke-autoplan")
+
+
+async def chain1():
+    advisor = LoopAdvisor({"predicate": "can_read_file", "args": {"path": "*"}})
+    advisor.add_fact("can_control_input", {"where": "/api/download", "kind": "path_or_param"})
+    run = await run_chain(advisor, base_url=BASE, tool_fn=tool, max_steps=2)
+    return run
+
+
+async def chain3():
+    advisor = LoopAdvisor({"predicate": "has_credential",
+                           "args": {"principal": "*", "kind": "cloud"}})
+    advisor.add_fact("can_control_input", {"where": "/api/fetch", "kind": "url"})
+    advisor.add_fact("can_ssrf", {"host_port": "169.254.169.254"})
+    run = await run_chain(advisor, base_url=BASE, tool_fn=tool, max_steps=2)
+    return run
+
+
+async def breakpoint_check():
+    advisor = LoopAdvisor({"predicate": "has_credential",
+                           "args": {"principal": "*", "kind": "cloud"}})
+    advisor.add_fact("can_control_input", {"where": "/api/fetch", "kind": "url"})
+    advisor.add_fact("can_ssrf", {"host_port": "169.254.169.254"})
+    return await run_chain(advisor, base_url=BASE, tool_fn=tool, max_steps=1,
+                           breakpoint_mode=BREAK_HIGH, approved=set())
+
+
+def show(name, run):
+    print(f"--- {name} ---")
+    print("finished=", run.finished, "stopped_for=", run.stopped_for)
+    for step in run.steps:
+        print(f"  step {step.primitive}: ok={step.ok} rule={step.rule} "
+              f"probe={step.probe} control={step.control}")
+    print("  facts=", json.dumps([{"p": f["predicate"], "a": f["args"]}
+                                  for f in run.facts], ensure_ascii=False))
+    if run.next_action:
+        print("  next=", (run.next_action or {}).get("primitive"),
+              "|", ((run.next_action or {}).get("why") or "")[:80])
+
+
+async def main():
+    show("chain1 LFI -> 读配置", await chain1())
+    show("chain3 SSRF -> 云凭据", await chain3())
+    run = await breakpoint_check()
+    print("--- breakpoint ---")
+    print("stopped_for=", run.stopped_for, "steps=", len(run.steps),
+          "next=", (run.next_action or {}).get("primitive"))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

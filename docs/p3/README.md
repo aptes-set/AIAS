@@ -61,11 +61,33 @@ API：`POST /api/v1/plan/next`（facts 或 observations + goal → 下一步/路
 **审计边界**：工具报错**不**自动记负经验（`http_request` 超时可能只是网络抖动），
 只有验证层确认"该原语在此目标上失败"时才调用 `mark_failed`。
 
-## 5. 还没做（P3 第三波）
+## 5. 第三波：自动执行 + 断点 + 强制三元组（已完成）
+
+| 组件 | 说明 |
+|---|---|
+| `app/planner/realize.py` | 实现器：原语 → 工具调用（**含对照请求**）。当前覆盖 `http.read_file` / `cloud.metadata` / `cmd.exec`，其余降级为"提示 LLM" |
+| `app/planner/autoplan.py` | `run_chain()`：搜索 → 实现 → 执行 → 三元组判定 → 落事实；失败写负经验并剪枝 |
+| 断点 | `AUTOPLAN_BREAKPOINTS=none|high_risk|every_step`，断点发生在**执行之前**，可从 `next_action` 继续 |
+| 三元组 | 每步都发 probe + control；只有 `probe 命中 && control 未命中` 才算成立（`signal_without_control`） |
+| 编排器 | `KERNEL_AUTOPLAN=1` 时先跑最多 `AUTOPLAN_MAX_STEPS` 步（默认 3），结果写 `stats.autoplan`，之后仍走 LLM 循环 |
+
+**真实闭环实测**（对自控靶场 sx-lab-web，工具走内核 → backend）：
+
+```text
+链 1  LFI: probe=200 matched / control=404 not matched -> can_read_file(/srv/lab-files/secret.txt)
+链 3  SSRF: probe=200 matched(371B) / control=200 not matched -> can_cloud_metadata(aws) + has_credential(lab-role, cloud)
+断点：high_risk 模式下在执行前停下，next_action=cloud.metadata
+```
+
+**关键约束**：链的目标必须先在 egress 里登记为"任务目标"，否则内网被拦——
+这正好证明治理生效（见审计 A6-1）。
+
+## 6. 还没做（P3 第四波）
 
 | # | 项 | 说明 |
 |---|---|---|
-| 1 | Gadget 参与搜索 | 目前 Gadget 只入库可查，搜索还没把"反序列化入口 + 可用链"编成边 |
-| 2 | 每边验证（ADR-005 三元组） | 边只有 `verification.signal` 声明，未强制 control/probe 落证据 |
-| 3 | 反向规划 | `producers()` 已有，尚未做预算感知的倒推 |
-| 4 | 真实目标回归 | 三条链只在单测与接口层验证，未在 lab 上跑完整闭环 |
+| 1 | 更多实现器 | 目前 3 个原语有实现器；`auth.session_forge` / `upload.write` / `deser.*` 仍靠 LLM |
+| 2 | 链 2 闭环 | 上传→写→反序列化需要"上传成功→can_write_file"的 grounding 规则 |
+| 3 | Gadget 参与搜索 | 反序列化入口 + 可用链还没编成边 |
+| 4 | 断点续跑 | 现在断点只"停"，恢复仍靠任务 resume；未做"从第 N 步继续" |
+| 5 | 报告呈现 | `stats.autoplan` 已产出，但报告页还没画链条图 |

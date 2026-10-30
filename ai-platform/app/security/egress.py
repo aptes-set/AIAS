@@ -70,6 +70,14 @@ def set_task_targets(urls: list[str]) -> object:
     return _task_hosts.set(hosts)
 
 
+def clear_task_targets(token) -> None:
+    """恢复 set_task_targets 之前的允许集合（任务结束/链结束用）。"""
+    try:
+        _task_hosts.reset(token)
+    except Exception:  # noqa: BLE001  token 不匹配时忽略（不致命）
+        pass
+
+
 def resolve_target_url(value: str) -> str:
     """把 LLM 常用的 target / {target} / 相对路径解析成绝对 URL。"""
     raw = (value or "").strip()

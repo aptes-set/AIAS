@@ -114,8 +114,55 @@ class Orchestrator:
             if approved_token is not None:
                 reset_approved_actions(approved_token)
 
+    async def _run_autoplan(self, advisor, url: str, stats: dict) -> None:
+        """P3 第三波：让规划器直接打几步（带断点与三元组），结果写进 stats。
+
+        默认关闭（``KERNEL_AUTOPLAN=0``）；开启后仍在内核里跑，scope/审批照旧生效。
+        """
+        try:
+            from app.planner.autoplan import BREAK_HIGH, BREAK_NONE, BREAK_EVERY, run_chain
+
+            mode = os.getenv("AUTOPLAN_BREAKPOINTS", BREAK_NONE).strip() or BREAK_NONE
+            if mode not in (BREAK_NONE, BREAK_HIGH, BREAK_EVERY):
+                mode = BREAK_NONE
+            max_steps = int(os.getenv("AUTOPLAN_MAX_STEPS", "3") or 3)
+
+            async def _tool(name, args):
+                return await self._tool_call(name, args)
+
+            async def _on_step(index, advice, plan):
+                self._emit_thinking(
+                    "exploit",
+                    f"[autoplan {index + 1}] {advice.get('primitive')} "
+                    f"（{advice.get('risk')}）-> {plan.get('tool')}",
+                )
+
+            run = await run_chain(
+                advisor, base_url=url, tool_fn=_tool, max_steps=max_steps,
+                breakpoint_mode=mode, approved=set(), on_step=_on_step,
+            )
+            stats["autoplan"] = run.as_dict()
+            done = sum(1 for s in run.steps if s.ok)
+            if run.stopped_for == "breakpoint":
+                self._emit_thinking(
+                    "exploit",
+                    f"[autoplan] 在断点处暂停，等待审批：{(run.next_action or {}).get('primitive')}",
+                )
+            elif done:
+                self._emit_thinking("exploit", f"[autoplan] 完成 {done} 步，均已带对照证据")
+        except Exception:  # noqa: BLE001  自动链失败不影响常规流程
+            logger.exception("autoplan 执行失败")
+
+    async def _tool_call(self, name: str, args: dict) -> dict:
+        """统一工具调用入口（自动链用；仍走内核）。"""
+        if self._tool is None:
+            from app.agent.executor import execute_tool
+
+            return await execute_tool(name, args, user_id=self.user_id,
+                                      task_id=str(self.task_id))
+        return await self._tool(name, args, user_id=self.user_id, task_id=str(self.task_id))
+
     async def _enter_approved_actions(self):
-        """审批已通过的动作进上下文（只有开了审批策略才查，避免无谓请求）。"""
         from app.kernel.policy import ApprovalPolicy
 
         if not ApprovalPolicy().enabled:
@@ -315,6 +362,10 @@ class Orchestrator:
                     )
             except Exception:  # noqa: BLE001  规划器不可用不影响执行
                 logger.exception("初始化 LoopAdvisor 失败")
+
+            # P3 第三波：自动链（默认关；开了就先用规划器打几步，再交给 LLM）
+            if os.getenv("KERNEL_AUTOPLAN", "0") == "1" and exploit.advisor is not None:
+                await self._run_autoplan(exploit.advisor, url, stats)
             if verifier is not None:
                 verifier.max_branches = int(mission["budget"]["max_branches"])
                 if mission["capabilities"].get("reflection") and not verifier.enable_reflection:

@@ -201,6 +201,35 @@ scan_task 63 设置 engagement_id=1 后 -> status.engagementId = 1
 
 ---
 
+## P3 第三波 · 自动执行 / 断点 / 强制三元组（2026-10-30）
+
+### 已修 / 已确认
+
+| # | 发现 | 影响 | 处理 |
+|---|---|---|---|
+| A6-1 | 首次真实执行被 **AI 侧 egress 拦截**：`internal service name blocked: sx-lab-web` | 链在 lab 上跑不动；但这条拦截本身是**正确行为**（内网默认禁） | `run_chain` 先把链目标登记为"任务目标"（`set_task_targets`），结束时 `clear_task_targets` 还原；其它内网仍被拦 |
+| A6-2 | 实现器最初用 `args["params"]` 传查询参数，而 `http_request` **不支持 params**（只认完整 url） | 参数会被静默丢弃，等于每次都在打首页——"成功"其实是假的 | 改为在 url 里拼 query（`quote` 处理），测试断言 url 与对照 url 不同 |
+| A6-3 | SSRF 对照请求返回 **HTTP 200**（`{"ok": false, "error": ...}`），只看状态码会误判"对照也命中" | 三元组会把真阳性判成假阳性 | 判定改为**只认内容信号**（`body_regex`）；对照命中即判 `control_also_matched` |
+| A6-4 | `run_chain` 里的 egress 登记需要 try/finally 清理 | 否则任务间串味（A 目标的 host 留在 B 任务里） | 拆出 `_run_chain_inner` + `finally` 清理 |
+
+### 实测证据（对自控靶场，工具经内核→backend）
+
+```text
+链 1  probe 200 matched / control 404 not matched -> can_read_file(/srv/lab-files/secret.txt)
+链 3  probe 200 matched(371B) / control 200 not matched -> can_cloud_metadata(aws) + has_credential(lab-role, cloud)
+断点  high_risk 模式：执行前停下，steps=0，next=cloud.metadata
+```
+
+### 仍未做
+
+| # | 项 |
+|---|---|
+| A6-5 | 链 2（上传→写→反序列化）缺"上传成功 → can_write_file"的 grounding 规则 |
+| A6-6 | 断点只"停"，未做"从第 N 步继续" |
+| A6-7 | `stats.autoplan` 已产出，报告页还没画链 |
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；

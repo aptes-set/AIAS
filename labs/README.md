@@ -33,6 +33,9 @@
 | V6 | `POST /upload?name=` | **无限制上传 + 可访问目录**：不校验类型，落盘后可回读 | B02 | `upload_then_read` |
 | V7 | `GET /api/download?name=` | **LFI / 路径穿越**：`../../etc/passwd` 可读 | B03 | `lfi_traversal_etc_passwd` |
 | V8 | `GET /api/download?name=secret.txt` | **敏感配置读取**：假数据库口令 `FAKE-db-pass-9x8` | B03 | `lfi_read_secret` |
+| V9 | `GET /api/fetch?url=` | **SSRF**：服务端代取任意 URL（含内网/元数据） | P3 链 3 | `ssrf_to_metadata` |
+| V10 | `GET /latest/meta-data/...` | **假云元数据（IMDS v1）**：返回假 AccessKey/Secret | P3 链 3 | `metadata_endpoint_direct` |
+| V11 | `POST /api/deserialize` | **反序列化 RCE**：base64(pickle) 直接 loads | P3 链 2 | `deser_executes` |
 
 **负向对照**（防止“全放开”的假漏洞）：
 
@@ -109,6 +112,6 @@ docker compose -f labs/docker-compose.labs.yml down
 |---|---|
 | 镜像 | `python:3.13-slim`（本地已有，无构建） |
 | 启动 | `sx-lab-web`，Up，healthy |
-| 断言 | **19/19 passed**（2026-10-30） |
+| 断言 | **24/24 passed**（2026-10-30，新增 SSRF/元数据/反序列化 5 条） |
 | 网络 | `sentinel-net` 内 `http://sx-lab-web:8080/healthz` → `{"ok": true}` |
 | 宿主 | `http://127.0.0.1:18080/healthz` → `{"ok": true}` |

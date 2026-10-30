@@ -197,6 +197,38 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/stock":
             return self._send(200, {"stock": STOCK, "orders": len(ORDERS)})
 
+        # --- SSRF：服务端代取任意 URL（故意不做任何校验）—— B 链 3 靶点
+        if path == "/api/fetch":
+            url = (qs.get("url") or [""])[0]
+            if not url:
+                return self._send(400, {"error": "url required"})
+            try:
+                import urllib.request as _u
+                req = _u.Request(url, headers={"User-Agent": "sx-lab-ssrf/1.0"})
+                with _u.urlopen(req, timeout=5) as resp:
+                    data = resp.read(4096).decode("utf-8", errors="replace")
+                    return self._send(200, {"ok": True, "status": resp.status,
+                                            "url": url, "body": data})
+            except Exception as exc:  # 故意把内部错误暴露出来
+                return self._send(200, {"ok": False, "url": url,
+                                        "error": f"{type(exc).__name__}: {exc}"})
+
+        # --- 假的云元数据服务（IMDS v1）：配合 /api/fetch 形成 SSRF → 云凭据链
+        if path == "/latest/meta-data/iam/security-credentials/":
+            return self._send(200, "lab-role", ctype="text/plain")
+        if path == "/latest/meta-data/iam/security-credentials/lab-role":
+            return self._send(200, {
+                "Code": "Success",
+                "Type": "AWS-HMAC",
+                "AccessKeyId": "FAKE-AKIA-LAB-0001",
+                "SecretAccessKey": "FAKE-SECRET-LAB-0001",
+                "Token": "FAKE-SESSION-TOKEN-LAB",
+                "Expiration": "2030-01-01T00:00:00Z",
+                "instance-id": "i-lab-0001",
+            })
+        if path == "/latest/meta-data/instance-id":
+            return self._send(200, "i-lab-0001", ctype="text/plain")
+
         # --- LFI：路径直接拼接，不规范化（故意）
         if path == "/api/download":
             name = (qs.get("name") or [""])[0]
@@ -230,6 +262,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+
+        # --- 反序列化：base64(pickle) 直接 loads（故意）—— B 链 2 靶点
+        if path == "/api/deserialize":
+            if os.getenv("LAB_ALLOW_DESER", "1") != "1":
+                return self._send(403, {"error": "deser disabled"})
+            raw = self._body()
+            try:
+                import base64 as _b64
+                import pickle
+                payload = _b64.b64decode(raw or b"")
+                # FIXME(lab): 故意直接反序列化不可信数据
+                obj = pickle.loads(payload)
+                return self._send(200, {"ok": True, "result": str(obj)[:200]})
+            except Exception as exc:
+                return self._send(200, {"ok": False,
+                                        "error": f"{type(exc).__name__}: {exc}"})
 
         if path == "/login":
             data = self._json_body()
