@@ -17,4 +17,5 @@ from .cve import router as cve
 from .ai_security import router as ai_security
 from .intent import router as intent
 from .research import router as research
-
+from .knowledge import router as knowledge
+from .plan import router as plan

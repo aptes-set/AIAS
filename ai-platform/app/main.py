@@ -310,6 +310,8 @@ def _register_routers(app: FastAPI):
         ai_security,
         intent,
         research,
+        knowledge,
+        plan,
 
     )
 
@@ -344,6 +346,8 @@ def _register_routers(app: FastAPI):
         ai_security,
         intent,
         research,
+        knowledge,
+        plan,
 
     ]
 
