@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,6 +24,10 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_PATH = os.getenv("KNOWLEDGE_DB", "/app/data/knowledge.db")
 MAX_TEXT = 20000
+#: 语法/索引版本：变更时触发一次全量重建（A5-4）
+GRAM_VERSION = "1"
+#: 只对前 N 个字符建 bigram（正文可能 20k 字符，全建索引太大）
+GRAM_TEXT_LIMIT = 3000
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS knowledge_doc (
@@ -36,11 +41,73 @@ CREATE TABLE IF NOT EXISTS knowledge_doc (
 );
 CREATE INDEX IF NOT EXISTS idx_kdoc_sha ON knowledge_doc(sha256);
 CREATE INDEX IF NOT EXISTS idx_kdoc_fetched ON knowledge_doc(fetched_at);
+-- A5-4：中文没有空格，不能靠 LIKE 整词命中。用「字符 bigram 倒排」做子串召回。
+CREATE TABLE IF NOT EXISTS knowledge_gram (
+    doc_url TEXT NOT NULL,
+    gram    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_kgram_gram ON knowledge_gram(gram);
+CREATE INDEX IF NOT EXISTS idx_kgram_doc ON knowledge_gram(doc_url);
+CREATE TABLE IF NOT EXISTS knowledge_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+);
 """
+
+_CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _normalize(text: str) -> str:
+    """小写 + 去掉空白/标点；保留字母数字与 CJK。"""
+    text = (text or "").lower()
+    return "".join(ch for ch in text if ch.isalnum())
+
+
+def _grams(text: str, *, limit: int = GRAM_TEXT_LIMIT) -> list[str]:
+    """字符 bigram（覆盖中文：不需要分词，2 字词也能召回）。"""
+    norm = _normalize(text)[:limit]
+    if len(norm) < 2:
+        return []
+    return [norm[i:i + 2] for i in range(len(norm) - 1)]
+
+
+def _insert_grams(conn: sqlite3.Connection, url: str, title: str, text: str) -> None:
+    conn.execute("DELETE FROM knowledge_gram WHERE doc_url=?", (url,))
+    grams = sorted(set(_grams(f"{title or ''} {text or ''}")))
+    if grams:
+        conn.executemany(
+            "INSERT INTO knowledge_gram(doc_url, gram) VALUES(?, ?)",
+            [(url, gram) for gram in grams],
+        )
+
+
+def _ensure_grams(conn: sqlite3.Connection) -> None:
+    """老库/首次升级时补建 bigram 索引（只做一次，版本号记在 meta 表）。"""
+    try:
+        row = conn.execute(
+            "SELECT value FROM knowledge_meta WHERE key='gram_version'"
+        ).fetchone()
+    except sqlite3.Error:
+        return
+    if row and row[0] == GRAM_VERSION:
+        return
+    try:
+        rows = conn.execute("SELECT url, title, text FROM knowledge_doc").fetchall()
+        conn.execute("DELETE FROM knowledge_gram")
+        for url, title, text in rows:
+            _insert_grams(conn, url, title, text)
+        conn.execute(
+            "INSERT INTO knowledge_meta(key, value) VALUES('gram_version', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (GRAM_VERSION,),
+        )
+        conn.commit()
+    except sqlite3.Error:
+        logger.exception("knowledge gram backfill failed")
 
 
 def _connect(path: str | None = None) -> sqlite3.Connection:
@@ -48,6 +115,7 @@ def _connect(path: str | None = None) -> sqlite3.Connection:
     Path(target).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(target)
     conn.executescript(_SCHEMA)
+    _ensure_grams(conn)
     return conn
 
 
@@ -78,6 +146,7 @@ def remember(url: str, text: str, *, source: str = "", title: str = "",
                 "sha256=excluded.sha256, fetched_at=excluded.fetched_at, ttl_days=excluded.ttl_days",
                 (url, source, title, text[:MAX_TEXT], digest, fetched, int(ttl_days)),
             )
+            _insert_grams(conn, url, title, text)
         return True
     except Exception:  # noqa: BLE001  缓存失败绝不能影响主流程
         logger.exception("knowledge remember failed url=%s", url)
@@ -86,7 +155,67 @@ def remember(url: str, text: str, *, source: str = "", title: str = "",
 
 def recall(query: str, *, limit: int = 3, include_stale: bool = False,
            path: str | None = None) -> list[dict]:
-    """按关键词召回本地缓存（简单 LIKE；够用且可解释）。"""
+    """按关键词召回本地缓存（A5-4：字符 bigram 倒排，中文不需要分词）。
+
+    打分：命中 bigram 数 / 查询 bigram 数；先按命中数取候选，再按 fetched_at 排。
+    单字符查询直接放弃（噪音太大）；索引缺失/异常时回退到旧的 LIKE 实现。
+    """
+    normalized = _normalize(query)
+    if len(normalized) < 2:
+        return []
+    query_grams = sorted(set(_grams(normalized, limit=200)))
+    if not query_grams:
+        return []
+
+    try:
+        with _connect(path) as conn:
+            placeholders = ",".join("?" for _ in query_grams)
+            scored = conn.execute(
+                f"SELECT doc_url, COUNT(*) AS c FROM knowledge_gram "
+                f"WHERE gram IN ({placeholders}) GROUP BY doc_url "
+                "ORDER BY c DESC LIMIT ?",
+                (*query_grams, max(20, int(limit) * 10)),
+            ).fetchall()
+            if not scored:
+                return []
+            # 至少覆盖一半查询 bigram，避免长查询只命中一个常用字就召回
+            threshold = max(1, (len(query_grams) + 1) // 2)
+            candidates = [(url, int(count)) for url, count in scored if int(count) >= threshold]
+            if not candidates:
+                # 长查询可能因为跨词 bigram 不连续而全不过阈值：退一步取最高分前几个
+                candidates = [(url, int(count)) for url, count in scored[:max(1, int(limit))]]
+            scores = dict(candidates)
+            urls = [url for url, _ in candidates]
+            url_placeholders = ",".join("?" for _ in urls)
+            rows = conn.execute(
+                "SELECT url,source,title,text,fetched_at,ttl_days FROM knowledge_doc "
+                f"WHERE url IN ({url_placeholders})",
+                (*urls,),
+            ).fetchall()
+    except Exception:  # noqa: BLE001
+        logger.exception("knowledge recall failed; fallback to LIKE")
+        return _recall_like(query, limit=limit, include_stale=include_stale, path=path)
+
+    out: list[dict] = []
+    for url, source, title, text, fetched_at, ttl_days in rows:
+        stale = _is_stale(fetched_at, ttl_days)
+        if stale and not include_stale:
+            continue
+        out.append({
+            "url": url, "source": source or "", "title": title or "",
+            "text": text or "", "fetched_at": fetched_at or "",
+            "stale": stale,
+            "_score": scores.get(url, 0),
+        })
+    out.sort(key=lambda item: (item["_score"], item["fetched_at"]), reverse=True)
+    for item in out:
+        item.pop("_score", None)
+    return out[:max(1, int(limit))]
+
+
+def _recall_like(query: str, *, limit: int, include_stale: bool,
+                 path: str | None) -> list[dict]:
+    """旧实现（保留为兜底）：空格分词 + LIKE 整词匹配。"""
     terms = [t for t in (query or "").split() if len(t) >= 2][:5]
     if not terms:
         return []
@@ -100,9 +229,8 @@ def recall(query: str, *, limit: int = 3, include_stale: bool = False,
                 (*params, max(1, int(limit))),
             ).fetchall()
     except Exception:  # noqa: BLE001
-        logger.exception("knowledge recall failed")
+        logger.exception("knowledge recall (LIKE fallback) failed")
         return []
-
     out: list[dict] = []
     for url, source, title, text, fetched_at, ttl_days in rows:
         stale = _is_stale(fetched_at, ttl_days)
@@ -110,8 +238,7 @@ def recall(query: str, *, limit: int = 3, include_stale: bool = False,
             continue
         out.append({
             "url": url, "source": source or "", "title": title or "",
-            "text": text or "", "fetched_at": fetched_at or "",
-            "stale": stale,
+            "text": text or "", "fetched_at": fetched_at or "", "stale": stale,
         })
     return out
 

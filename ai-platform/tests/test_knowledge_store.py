@@ -67,3 +67,53 @@ def test_empty_input_is_ignored(tmp_path):
     db = _db(tmp_path)
     assert store.remember("", "x", path=db) is False
     assert store.remember("https://a.test/x", "   ", path=db) is False
+
+
+# ---------------------------------------------------------------- A5-4 中文 bigram 召回
+
+
+def test_chinese_query_matches_despite_spaces(tmp_path):
+    """旧 LIKE 实现会被空格打败：查 "SQL注入" 命不中正文 "SQL 注入"。"""
+    db = _db(tmp_path)
+    store.remember("https://owasp.test/sqli", "SQL 注入漏洞的利用方式：联合查询与盲注",
+                   title="SQL 注入", source="owasp", path=db)
+    rows = store.recall("SQL注入", path=db)
+    assert rows and rows[0]["url"] == "https://owasp.test/sqli"
+
+
+def test_chinese_cross_word_query(tmp_path):
+    """两个词在正文里不相邻（注入…利用），bigram 只要覆盖一半就算命中。"""
+    db = _db(tmp_path)
+    store.remember("https://a.test/x", "SQL 注入漏洞的利用方式与绕过技巧", path=db)
+    rows = store.recall("注入 利用", path=db)
+    assert rows and rows[0]["url"] == "https://a.test/x"
+
+
+def test_recall_ranks_more_overlap_first(tmp_path):
+    db = _db(tmp_path)
+    store.remember("https://a.test/more", "SQL 注入 利用 盲注 联合查询", path=db)
+    store.remember("https://b.test/less", "SQL 注入 简介", path=db)
+    rows = store.recall("SQL注入利用", path=db, limit=2)
+    assert [r["url"] for r in rows][:1] == ["https://a.test/more"]
+
+
+def test_english_partial_still_matches(tmp_path):
+    db = _db(tmp_path)
+    store.remember("https://a.test/e", "vulnerability detection with rules", path=db)
+    assert store.recall("vuln", path=db)
+
+
+def test_legacy_db_gets_grams_backfilled(tmp_path):
+    """老库没有 gram/meta：recall 时自动补建（一次性）。"""
+    import sqlite3
+
+    db = _db(tmp_path)
+    store.remember("https://a.test/x", "SQL 注入 利用", path=db)
+    conn = sqlite3.connect(db)
+    conn.execute("DELETE FROM knowledge_gram")
+    conn.execute("DELETE FROM knowledge_meta")
+    conn.commit()
+    conn.close()
+
+    rows = store.recall("SQL注入", path=db)
+    assert rows and rows[0]["url"] == "https://a.test/x"
