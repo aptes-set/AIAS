@@ -516,6 +516,25 @@ preflight：33/33 ALL GREEN
 
 ---
 
+## 遗留清理（2026-10-31，A2-8 起）
+
+> 交接文档 §6 的 10 项遗留逐条清理；MySQL80 由用户在本机自行处理（需要管理员）。
+
+### A2-8 · backend 镜像重建（Java 17 不变）
+
+| 步骤 | 实测 |
+|---|---|
+| 先验证风险是否真实存在 | 镜像内 `/app/app.jar` sha256 = `c8fdaa3b…aaee9`，与 `backend/target/sentinel-x-0.0.1-SNAPSHOT.jar`、运行中容器 jar **完全一致**（说明之前 `docker cp` 的 jar 与镜像同源） |
+| 回滚准备 | 旧镜像打 tag `sentinel-x/backend:4.0-pre-a28` |
+| 重建 | `docker build -f sentinel-docker/docker/backend.artifact.Dockerfile -t sentinel-x/backend:4.0 <临时ctx(app.jar)>` |
+| 部署 | `docker compose up -d --no-deps --force-recreate backend`（不再 `docker cp`） |
+| 验证 | 容器内 jar hash 一致；`/actuator/health`=200；`mvn -o test` **131 passed / BUILD SUCCESS** |
+
+**结论**：A2-8 关闭。镜像与代码同源、可 `force-recreate`，不再依赖容器内手工 cp；
+Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一致。
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；
