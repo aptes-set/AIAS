@@ -104,8 +104,12 @@ def plan_next(
     graph: Graph | None = None,
     max_depth: int = MAX_DEPTH,
     beam_width: int = BEAM_WIDTH,
+    excluded: frozenset[str] = frozenset(),
 ) -> PlanResult:
-    """找一条从 ``facts`` 到 ``goal`` 的最短路径（按成本近似）。"""
+    """找一条从 ``facts`` 到 ``goal`` 的最短路径（按成本近似）。
+
+    ``excluded``：已被证否/失败过的原语 id，搜索时直接剪枝（负经验）。
+    """
     graph = graph or default_graph()
     if not goal or not goal.get("predicate"):
         return PlanResult(False, goal, reason="goal 未指定")
@@ -122,7 +126,7 @@ def plan_next(
         if len(path) >= max_depth:
             continue
 
-        candidates = [p for p in graph.applicable(current_facts)]
+        candidates = [p for p in graph.applicable(current_facts) if p.id not in excluded]
         candidates.sort(key=lambda p: (p.cost_requests, len(p.effects)))
 
         for prim in islice(candidates, beam_width):

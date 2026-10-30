@@ -298,6 +298,23 @@ class Orchestrator:
             planner.mission_text = mission.get("prompt") or ""
             planner.target_url = url
             exploit.mission_text = mission.get("prompt") or ""
+            # P3：把"原语级规划"接进执行循环（ADR-001 模型 C）
+            try:
+                from app.planner.loop import LoopAdvisor
+
+                focus = list((mission.get("intent") or {}).get("focus") or [])
+                advisor = LoopAdvisor()
+                goal = advisor.default_goal(ctf=(mission.get("mode") == "ctf"), focus=focus)
+                advisor.goal = goal
+                exploit.advisor = advisor
+                stats["plan_goal"] = goal or {}
+                if goal:
+                    self._emit_thinking(
+                        "planner",
+                        f"规划目标：{goal.get('predicate')}（{focus[:4] or '默认'}）",
+                    )
+            except Exception:  # noqa: BLE001  规划器不可用不影响执行
+                logger.exception("初始化 LoopAdvisor 失败")
             if verifier is not None:
                 verifier.max_branches = int(mission["budget"]["max_branches"])
                 if mission["capabilities"].get("reflection") and not verifier.enable_reflection:

@@ -45,12 +45,27 @@ API：`POST /api/v1/plan/next`（facts 或 observations + goal → 下一步/路
 缺前置时返回 `found=false` + 4 条 `blocked` 提示。
 `pytest tests/test_chain_search.py -> 15 passed`。
 
-## 4. 还没做（P3 第二波）
+## 4. 第二波：接入主循环 + 负经验 + Gadget（已完成）
+
+| 组件 | 说明 |
+|---|---|
+| `app/planner/facts.py` | `FactStore`：任务内事实集合，支持否定事实（负经验），可 JSON 往返 |
+| `app/planner/loop.py` | `LoopAdvisor`：`observe()` 把工具结果 ground 成事实；`advise()` 算下一步；`mark_failed()` 记负经验并**剪枝** |
+| `ExploitAgent` | 每步先把"规划建议"写进 Prompt（原语 + 为什么 + 预期证据），执行后把结果 ground 成事实 |
+| `Orchestrator` | 按 mission 的 mode/focus 选目标（flag→读文件 / rce→命令执行 / idor→后台），注入 `exploit.advisor` |
+| `app/catalog/gadgets.py` + V13 | 7 条 Gadget（java×2 / php×2 / python / dotnet / node），每条带适用库、验证信号、失败原因 |
+
+**剪枝规则**：`mark_failed(primitive)` 会加进 `failed_primitives`，搜索直接跳过，
+避免"同一个死路重试 N 次"。
+
+**审计边界**：工具报错**不**自动记负经验（`http_request` 超时可能只是网络抖动），
+只有验证层确认"该原语在此目标上失败"时才调用 `mark_failed`。
+
+## 5. 还没做（P3 第三波）
 
 | # | 项 | 说明 |
 |---|---|---|
-| 1 | **接入主循环** | 现在链搜索是"可调用"，编排器还没用它选下一步（要等 grounding 接 HTTP 观测） |
-| 2 | Gadget 目录 | `attack_catalog` 支持 `kind='gadget'`，但还没种子（Java/PHP/.NET/Node 链） |
-| 3 | 失败负经验 | 原语失败 → 写 `negated` 事实，避免重复踩坑 |
-| 4 | 反向规划（从目标倒推） | `producers()` 已具备，尚未做"预算感知的反向选择" |
-| 5 | 每边验证（ADR-005 三元组） | 边目前只有 `verification.signal` 声明，未强制 control/probe 落库 |
+| 1 | Gadget 参与搜索 | 目前 Gadget 只入库可查，搜索还没把"反序列化入口 + 可用链"编成边 |
+| 2 | 每边验证（ADR-005 三元组） | 边只有 `verification.signal` 声明，未强制 control/probe 落证据 |
+| 3 | 反向规划 | `producers()` 已有，尚未做预算感知的倒推 |
+| 4 | 真实目标回归 | 三条链只在单测与接口层验证，未在 lab 上跑完整闭环 |

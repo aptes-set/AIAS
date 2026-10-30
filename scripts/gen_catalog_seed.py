@@ -18,9 +18,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ai-platform"))
 
 from app.catalog import PREDICATES, PRIMITIVES  # noqa: E402
+from app.catalog.gadgets import GADGETS  # noqa: E402
 from app.catalog.primitives import CONSUMERS, PRODUCERS  # noqa: E402
 
 V9 = ROOT / "migration" / "V9__p1_engagement_approval.sql"
+V13 = ROOT / "migration" / "V13__p3_gadgets.sql"
 
 H8 = "-- ------------------------------------------------------------ 8. 谓词种子"
 H9 = "-- ------------------------------------------------------------ 9. 原语种子"
@@ -79,6 +81,34 @@ def primitive_block() -> str:
     return "\n".join(lines) + "\n" + ",\n".join(rows) + ";\n\n"
 
 
+def gadget_block() -> str:
+    rows = []
+    for gadget in GADGETS:
+        payload = gadget.as_payload()
+        rows.append(
+            " ('gadget','{}','{}','{}','medium',\n  '{}',{},'{}')".format(
+                _q(gadget.id), _q(gadget.name), _q(gadget.ecosystem),
+                _q(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))),
+                gadget.version, _q(gadget.source),
+            )
+        )
+    return (
+        "-- ============================================================\n"
+        "-- V13__p3_gadgets.sql\n"
+        "-- P3：Gadget 目录种子（{} 条，覆盖 java/php/python/dotnet/node）\n"
+        "--\n"
+        "-- 本文件由 scripts/gen_catalog_seed.py --gadgets 生成，**请勿手改**。\n"
+        "-- 幂等：INSERT IGNORE（同名不覆盖线上调整）。\n"
+        "-- ============================================================\n\n"
+        "INSERT IGNORE INTO `attack_catalog` "
+        "(`kind`,`id`,`name`,`domain`,`risk`,`payload`,`version`,`source`) VALUES\n"
+    ).format(len(GADGETS)) + ",\n".join(rows) + ";\n\n" + (
+        "INSERT INTO `schema_migrations` (`version`,`note`)\n"
+        "VALUES ('V13','P3：Gadget 目录（{} 条）')\n"
+        "ON DUPLICATE KEY UPDATE `note`=VALUES(`note`);\n"
+    ).format(len(GADGETS))
+
+
 def build(sql: str) -> str:
     i8 = sql.index(H8)
     i9 = sql.index(H9)
@@ -89,8 +119,14 @@ def build(sql: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--write", action="store_true", help="重写 V9 种子段")
+    parser.add_argument("--gadgets", action="store_true", help="重写 V13 gadget 种子")
     parser.add_argument("--check", action="store_true", help="只校验是否已同步")
     args = parser.parse_args()
+
+    if args.gadgets:
+        V13.write_text(gadget_block(), encoding="utf-8")
+        print(f"rewrote {V13.relative_to(ROOT)} ({len(GADGETS)} gadgets)")
+        return 0
 
     sql = V9.read_text(encoding="utf-8")
     expected = build(sql)

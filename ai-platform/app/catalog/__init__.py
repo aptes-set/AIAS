@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+from app.catalog.gadgets import GADGETS, GADGET_IDS, Gadget, gadgets_for, get_gadget
 from app.catalog.primitives import (
     CONSUMERS,
     PRIMITIVES,
@@ -52,6 +53,11 @@ __all__ = [
     "CONSUMERS",
     "producers_of",
     "consumers_of",
+    "GADGETS",
+    "GADGET_IDS",
+    "Gadget",
+    "get_gadget",
+    "gadgets_for",
     "get_primitive",
     "tools_of",
 ]

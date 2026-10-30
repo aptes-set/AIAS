@@ -61,6 +61,45 @@ def _pick_sources(query: str, scope: str) -> list[Source]:
     return list(sources_for())
 
 
+def _from_cache(query: str, *, ctf: bool, keywords: list[str] | None) -> LookupResult | None:
+    """本地缓存命中就直接返回（带原始 fetched_at，标 stale=false）。"""
+    try:
+        from app.knowledge import store as kstore
+
+        rows = kstore.recall(query, limit=3)
+    except Exception:  # noqa: BLE001
+        return None
+    if not rows:
+        return None
+
+    citations: list[Citation] = []
+    for row in rows:
+        text = row.get("text") or ""
+        if not check_result(text, query=query, ctf=ctf):
+            record_stat("R-G3.result_dropped")
+            continue
+        citation = build_citation(
+            row.get("url") or "",
+            snippet(text, keywords or query.split()[:3]),
+            title=row.get("title") or "",
+            source=row.get("source") or "cache",
+            fetched_at=row.get("fetched_at") or "",
+            stale=bool(row.get("stale")),
+        )
+        if is_usable(citation):
+            citations.append(citation)
+    if not citations:
+        return None
+    return LookupResult(
+        answer="\n\n".join(c.quote for c in citations if c.quote)[:1500],
+        confidence=min(0.85, 0.45 + 0.15 * len(citations)),
+        citations=citations,
+        refused=False,
+        stale=any(c.stale for c in citations),
+        source="cache",
+    )
+
+
 async def lookup(
     query: str,
     *,
@@ -84,6 +123,11 @@ async def lookup(
 
     if scope == "local":
         return _refuse("scope=local：本接口只做现场查询，本地检索请用 /knowledge/search")
+
+    # 1.5) 本地缓存优先（P2 第二波）：命中且未过期就不联网
+    cached = _from_cache(search_query, ctf=ctf, keywords=keywords)
+    if cached is not None:
+        return cached
 
     # 2) 逐个来源抓取（限额，失败即跳过）
     fetch_fn = fetcher or fetch
@@ -117,6 +161,15 @@ async def lookup(
         if is_usable(citation):
             citations.append(citation)
             used_source = used_source or source.id
+            # 2.5) 入库（去重由 sha256 负责；失败不影响本次结果）
+            try:
+                from app.knowledge import store as kstore
+
+                kstore.remember(citation.url, parsed.text, source=source.id,
+                                title=parsed.title, ttl_days=source.ttl_days,
+                                fetched_at=citation.fetched_at)
+            except Exception:  # noqa: BLE001
+                logger.exception("knowledge remember 失败")
 
     # 4) 没有可用引用 → 明确拒绝（不编）
     if not citations:
