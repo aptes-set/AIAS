@@ -178,6 +178,10 @@ def test_argv_isolation_flags():
     if os.path.exists("/etc/resolv.conf"):
         idx = argv.index("/etc/resolv.conf")
         assert argv[idx - 1] == "--ro-bind"
+    # 离线资产目录存在时只读挂入（P5 用；不存在则不加）
+    if os.path.isdir("/artifacts"):
+        idx = argv.index("/artifacts")
+        assert argv[idx - 1] == "--ro-bind"
 
 
 def test_argv_network_optin_removes_netns():

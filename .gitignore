@@ -110,3 +110,6 @@ reports/audit/tmp/
 reports/audit/*.py
 
 reports/
+
+# 离线资产（scripts/fetch_artifacts.py 抓取，不入库）
+artifacts/

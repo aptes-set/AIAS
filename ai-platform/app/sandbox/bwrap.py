@@ -115,6 +115,8 @@ def build_argv(
         # overlay 的 lower 层看不到 Docker 挂进来的 /etc/resolv.conf（空文件），
         # 不显式绑回去则沙箱内 DNS 全挂（实测 gaierror -3，但直连 IP 正常）。
         *sum((["--ro-bind", p, p] for p in _RESOLV_FILES if os.path.exists(p)), []),
+        # 离线资产（scripts/fetch_artifacts.py 抓取）：有就只读挂进来，没有不影响
+        *(["--ro-bind", "/artifacts", "/artifacts"] if os.path.isdir("/artifacts") else []),
         "--dev", "/dev",
         "--proc", "/proc",
         # pocl/opencl、jit 等要看 CPU 拓扑与内存（/sys/devices/system/...），

@@ -288,7 +288,7 @@ scan_task 63 设置 engagement_id=1 后 -> status.engagementId = 1
 | A8-11 | 磁盘**总量**配额未强制：`RLIMIT_FSIZE=512MB` 只兜单文件，恶意任务可写满卷 | P4-5 |
 | A8-12 | `network=true` 时沙箱与 runner 共享 `sx-sandbox-net`，可访问 ai:8100；egress 白名单未强制 | P4-3 |
 | A8-13 | 沙箱内 root 在 userns 里拥有全部 caps（namespaced）；虽出不了 userns，但仍是"比预期宽" | 记录；P4-5 收口时评估 `--cap-drop`（bwrap 0.13 不提供） |
-| A8-14 | Ghidra 未实测：Debian 无包、GitHub release 400MB 下载超时；`--ghidra` 场景脚本已留 | 环境可达时补跑 |
+| A8-14 | ~~Ghidra 未实测~~ **已补测（2026-10-31）**：抓取 Ghidra 12.2 离线资产，沙箱内装 OpenJDK 25 后 `analyzeHeadless` 导入 `/bin/ls` → exit 0 | 关闭；坑见 `docs/offline-artifacts.md`（JDK25 / chmod / --no-same-owner） |
 | A8-15 | `execute_code` 的 `profile` 目前只影响默认超时；CPU/内存/磁盘未按 profile 强制 | P4-5 |
 
 ### 已确认无问题

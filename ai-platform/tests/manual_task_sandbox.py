@@ -16,7 +16,7 @@
 - ``--quota``：profile 资源配额（内存超限可解释、deep 档可放行）
 - ``--sandbox-http``：实现器 HTTP 在任务沙箱里执行（P4-6，经代理并审计）
 - ``--re``：装 binwalk/gdb/headless JRE 并跑（Ghidra 的替代证据，网络受限时用）
-- ``--ghidra``：解压 Ghidra（GitHub release）到任务工作区并跑 ``analyzeHeadless``（重，约 400MB）
+- ``--ghidra``：用离线资产（`/artifacts/ghidra`）+ OpenJDK 25 跑 Ghidra `analyzeHeadless`
 
 全部断言失败会 exit 1，成功 exit 0；输出是 JSON 行，便于粘贴进审计日志。
 """
@@ -394,37 +394,37 @@ async def scenario_re(client: httpx.AsyncClient) -> None:
 
 
 async def scenario_ghidra(client: httpx.AsyncClient) -> None:
-    """Ghidra：Debian 没有包（实测 packages.debian.org/trixie/ghidra = not found），
-    走官方 GitHub release zip + headless JRE。"""
-    prep = await exec_code(
-        client, task="manual-ghidra", network=True, timeout=900, profile="aggressive",
-        language="bash",
-        code="DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "
-             "default-jre-headless unzip python3 >/dev/null && java -version 2>&1 | head -2 && echo JRE_OK",
-    )
-    check("ghidra_jre", "JRE_OK" in prep.get("stdout", ""), prep.get("error") or prep.get("stderr", "")[-500:])
+    """Ghidra 12.2：**完全离线**用 /artifacts 里的 JDK 25 + Ghidra 跑 headless。
 
-    download = await exec_code(
-        client, task="manual-ghidra", network=True, timeout=1800, profile="aggressive",
+    Ghidra 12.x 要求 JDK 25（21 会报 unsupported java version）。这里不装 apt，
+    直接解压 Temurin 25 + Ghidra zip；zip 解压后补执行位（Python zipfile 不保留）。
+    """
+    extract = await exec_code(
+        client, task="manual-ghidra", network=False, timeout=600, profile="aggressive",
         language="bash",
-        code="set -e; cd /work; "
+        code="set -e; mkdir -p /work/tools /work/proj; "
+             "tar --no-same-owner -xzf /artifacts/jdk/temurin25-jdk-linux-x64.tar.gz -C /work; "
+             "JHOME=$(ls -d /work/jdk-25* | head -1); chmod +x \"$JHOME\"/bin/*; "
              "python3 - <<'PY'\n"
-             "import urllib.request\n"
-             "url='https://github.com/NationalSecurityAgency/ghidra/releases/download/"
-             "Ghidra_11.1.2_build/ghidra_11.1.2_PUBLIC_20240709.zip'\n"
-             "urllib.request.urlretrieve(url, '/work/ghidra.zip')\n"
-             "print('downloaded')\n"
+             "import glob, zipfile\n"
+             "zips = glob.glob('/artifacts/ghidra/ghidra_*.zip')\n"
+             "assert zips, 'no ghidra zip in /artifacts/ghidra'\n"
+             "zipfile.ZipFile(zips[0]).extractall('/work/tools')\n"
+             "print('EXTRACT_OK', zips[0])\n"
              "PY\n"
-             "unzip -q -o ghidra.zip -d /work/tools && ls /work/tools && echo UNZIP_OK",
+             "g=$(ls -d /work/tools/ghidra_* | head -1); "
+             "chmod +x \"$g\"/support/*.sh \"$g\"/ghidraRun \"$g\"/support/analyzeHeadless 2>/dev/null || true; "
+             "\"$JHOME/bin/java\" -version 2>&1 | head -1; echo SETUP_DONE",
     )
-    check("ghidra_download_unzip", "UNZIP_OK" in download.get("stdout", ""),
-          download.get("error") or download.get("stderr", "")[-500:])
+    check("ghidra_extract", "SETUP_DONE" in extract.get("stdout", ""),
+          extract.get("error") or (extract.get("stderr") or "")[-500:])
 
     run = await exec_code(
-        client, task="manual-ghidra", network=False, timeout=300, profile="deep",
+        client, task="manual-ghidra", network=False, timeout=300, profile="aggressive",
         language="bash",
-        code="g=$(ls -d /work/tools/ghidra_* | head -1); "
-             "\"$g/support/analyzeHeadless\" /tmp/ghidra_proj demo -import /bin/ls >/tmp/ghidra.log 2>&1; "
+        code="JHOME=$(ls -d /work/jdk-25* | head -1); export JAVA_HOME=\"$JHOME\"; "
+             "g=$(ls -d /work/tools/ghidra_* | head -1); "
+             "\"$g/support/analyzeHeadless\" /work/proj demo -import /bin/ls >/tmp/ghidra.log 2>&1; "
              "rc=$?; tail -5 /tmp/ghidra.log; echo \"GHIDRA_EXIT=$rc\"",
     )
     check("ghidra_headless", "GHIDRA_EXIT=0" in run.get("stdout", ""),

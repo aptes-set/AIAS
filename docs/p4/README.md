@@ -82,15 +82,15 @@ apt-get install hashcat ocl-icd-libopencl1 → hashcat v6.2.6
 > 这说明任务环境真的**可装包、可编译依赖（pocl 拉了 clang-18）、装完断网可复用**，
 > 而不是"执行一次就消失的临时目录"。
 
-### 2.3 Ghidra：本机不可验证（记录原因，不粉饰）
+### 2.3 Ghidra：已用离线资产补测（2026-10-31）
 
-- Debian 没有 ghidra 包：`packages.debian.org/trixie/ghidra` → not found；
-  也没有 radare2/rizin（`apt-cache Candidate: (none)`）；
-- 官方只发 GitHub release zip（~400 MB）：本机到 GitHub release 下载实测 **超时**；
-- 同机制证据（`--re` 3/3）：任务里 apt 装 `binwalk 2.4.3` + `gdb 16.3` + `default-jre-headless`
-  （OpenJDK 21），断网后 `binwalk /bin/ls` 正常输出 ELF 结构 —— 说明"重工具链 + JDK 可装可跑"；
-  Ghidra 的 "JDK + zip 解压 + analyzeHeadless" 场景脚本已留
-  （`manual_task_sandbox.py --ghidra`），在 GitHub 可达的环境可直接跑。
+- 之前不可验证的原因：Debian 无 ghidra 包，GitHub release 400MB 本机直连超时；
+- 现在已把官方 release 抓进 `artifacts/`（见 [docs/offline-artifacts.md](../offline-artifacts.md)），
+  在任务沙箱里**全程离线**验证：**Ghidra 12.2 + Temurin 25，`analyzeHeadless` 导入 `/bin/ls` → exit 0**
+  （分析/保存/导入均成功）；`manual_task_sandbox.py --ghidra` 10/10；
+- 坑：Ghidra 12.x 要 **JDK 25**（21 报 `unsupported java version`）；zip 解压后要
+  `chmod +x support/*.sh`；tar 要 `--no-same-owner`；
+- 同机制证据（`--re` 3/3）：binwalk 2.4.3 + gdb 16.3 + OpenJDK 21 断网可跑。
 
 ### 2.4 快照 / 回滚（P4-2，17/17 含隔离 8）
 
