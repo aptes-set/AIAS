@@ -162,8 +162,11 @@ class Orchestrator:
             objective = None
             if not reason:
                 from app.agents.flag_hunter import hunt_flag
+                tool_fn = self._tool
+                if tool_fn is None:
+                    from app.agent.executor import execute_tool as tool_fn
                 objective = await hunt_flag(
-                    url, self._tool,
+                    url, tool_fn,
                     user_id=self.user_id,
                     task_id=str(self.task_id),
                     hint=self._hint,
