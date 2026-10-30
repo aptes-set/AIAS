@@ -6,7 +6,8 @@
 
 设计：
 - 只保存"已确认"的事实；``negated=True`` 表示该动作在此目标上**已被证否**；
-- 事实去重按 ``(predicate, args)``；同键新事实以置信度更高者为准；
+- 事实去重按 ``(predicate, args)``，但**通配与具体值视为同一条**（A5-6）：
+  具体值升级通配、通配不降级具体；不同具体值才是两条；
 - 全部可 JSON 序列化，便于写进报告 / DAG。
 """
 from __future__ import annotations
@@ -15,6 +16,16 @@ import json
 from dataclasses import dataclass, field
 
 from app.planner.graph import Fact, matches
+
+
+def _covers(general: dict, specific: dict) -> bool:
+    """``general`` 是否比 ``specific`` 更宽（通配 * 或值相同）。"""
+    for key, value in general.items():
+        if value == "*":
+            continue
+        if specific.get(key) != value:
+            return False
+    return True
 
 
 @dataclass
@@ -68,6 +79,32 @@ class FactStore:
         return record
 
     def _upsert(self, record: FactRecord) -> None:
+        # A5-6：同一谓词下，通配（*）与具体值不应算两条事实。
+        # - 已有通配、来了具体值 → 用具体值**升级**（信息更多）；
+        # - 已有具体值、来了通配 → 丢通配（不降级）；
+        # - 两个不同的具体值 → 都保留（确实是两条事实）；
+        # - 否定事实保持精确匹配（避免"一个否定覆盖全部"的误剪枝）。
+        if not record.negated:
+            for key, old in list(self._records.items()):
+                if old.negated or old.predicate != record.predicate:
+                    continue
+                if set(old.args) != set(record.args):
+                    continue
+                old_covers = _covers(old.args, record.args)
+                new_covers = _covers(record.args, old.args)
+                if old_covers and new_covers:
+                    # 同具体度（值相同或双方都通配）：置信度高者胜
+                    if record.confidence >= old.confidence:
+                        self._records[key] = record
+                    return
+                if old_covers:
+                    # old 是通配、new 是具体：升级
+                    del self._records[key]
+                    break
+                if new_covers:
+                    # new 是通配、old 是具体：不降级，直接丢弃
+                    return
+
         old = self._records.get(record.key)
         if old is None or record.confidence >= old.confidence:
             self._records[record.key] = record
