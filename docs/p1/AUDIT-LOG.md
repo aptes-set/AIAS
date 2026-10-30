@@ -255,8 +255,9 @@ scan_task 63 设置 engagement_id=1 后 -> status.engagementId = 1
 
 | # | 项 |
 |---|---|
-| A7-5 | `auth.session_forge` / `upload.write` / `http.write_file` 还没有实现器 |
-| A7-6 | 报告页未渲染 `stats.autoplan`（数据已有） |
+| A7-5 | `upload.write` / `http.write_file` 还没有实现器（`auth.session_forge` 已补） |
+| A7-6 | ✅ 已修：报告新增"攻击链（自动规划）"章节（逐步 probe/control + 事实 + 断点） |
+| A7-7 | 报告最初只在 `steps` 非空时渲染，导致"断点在第一步之前"时整段消失 | 条件改为 `steps 或 stopped_for`，并加测试 |
 
 ---
 

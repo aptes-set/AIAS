@@ -158,6 +158,39 @@ def _build_report(run: "PentestRun") -> str:
                   f"- 响应：`{unavailable.get('body')}`",
                   "- 已停止后续 LLM/验证请求，避免在死目标上空转。",
                   ""]
+    autoplan = stats.get("autoplan") or {}
+    # 断点情况下可能一步未执行，但"在断点处暂停"同样要写进报告
+    if autoplan.get("steps") or autoplan.get("stopped_for"):
+        lines += ["## 攻击链（自动规划，带对照证据）", ""]
+        goal = (autoplan.get("next_action") or {}).get("goal") or {}
+        if goal.get("predicate"):
+            lines.append(f"- 目标：`{goal.get('predicate')}`")
+        lines += ["", "| # | 原语 | 结论 | probe | control | 信号 |", "|---|---|---|---|---|---|"]
+        for idx, step in enumerate(autoplan.get("steps") or [], start=1):
+            probe = step.get("probe") or {}
+            control = step.get("control") or {}
+            signal = (step.get("signal") or {}).get("kind") or "-"
+            verdict = "成立" if step.get("ok") else f"未成立（{step.get('rule') or '-'}）"
+            lines.append(
+                f"| {idx} | `{step.get('primitive')}` | {verdict} | "
+                f"{probe.get('status')}/{'命中' if probe.get('matched') else '未命中'} | "
+                f"{control.get('status')}/{'命中' if control.get('matched') else '未命中'} | "
+                f"{signal} |"
+            )
+        facts = autoplan.get("facts") or []
+        if facts:
+            lines += ["", "### 已确认事实", ""]
+            for fact in facts[:20]:
+                if fact.get("negated"):
+                    continue
+                args = ", ".join(f"{k}={v}" for k, v in (fact.get("args") or {}).items())
+                lines.append(f"- `{fact.get('predicate')}({args})`")
+        stopped = autoplan.get("stopped_for")
+        if stopped == "breakpoint":
+            lines += ["", f"- 已在断点处暂停，等待审批：`{(autoplan.get('next_action') or {}).get('primitive')}`"]
+        elif stopped:
+            lines += ["", f"- 停止原因：`{stopped}`"]
+        lines.append("")
     if objective:
         lines += ["## 目标成果", ""]
         if objective.get("found"):

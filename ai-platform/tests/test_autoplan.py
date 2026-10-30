@@ -152,15 +152,14 @@ async def test_missing_goal_stops_cleanly():
 
 @pytest.mark.asyncio
 async def test_no_realizer_degrades_to_llm_hint():
-    advisor = LoopAdvisor({"predicate": "has_session", "args": {"role": "admin"}})
-    advisor.add_fact("can_read_file", {"path": "/a"})
-    advisor.add_fact("has_secret", {"kind": "jwt_secret"})
+    # upload.write 有前置但**没有实现器**：应停在 no_realizer，交给 LLM
+    advisor = LoopAdvisor({"predicate": "can_upload", "args": {"dir": "*"}})
+    advisor.add_fact("can_control_input", {"where": "/upload", "kind": "file"})
 
     async def tool(name, args):
         return {"status": 200, "body": "x"}
 
     run = await run_chain(advisor, base_url="http://lab", tool_fn=tool)
-    # auth.session_forge 没有实现器 → 停下来交给 LLM，而不是硬编码
     assert run.stopped_for == "no_realizer"
 
 
@@ -169,7 +168,8 @@ def test_realizers_cover_expected_primitives():
     assert has_realizer("cloud.metadata")
     assert has_realizer("cmd.exec")
     assert has_realizer("python.pickle")
-    assert not has_realizer("auth.session_forge")
+    assert has_realizer("auth.session_forge")
+    assert not has_realizer("upload.write")
 
 
 # ---------------------------------------------------------------- 链 2：反序列化 → RCE

@@ -100,11 +100,27 @@ API：`POST /api/v1/plan/next`（facts 或 observations + goal → 下一步/路
 | 2 pickle | probe 200 matched / control 200 not matched | `can_exec_cmd(lab)` |
 | 3 SSRF | probe 200 matched(371B) / control 200 not matched | `can_cloud_metadata(aws)` + `has_credential(lab-role, cloud)` |
 
-## 7. 还没做（P3 第五波）
+## 7. 第五波：会话伪造实现器 + 报告画链（已完成）
+
+| 组件 | 说明 |
+|---|---|
+| `auth.session_forge` 实现器 | 本地用弱密钥算 HS256 token → `GET /api/admin`；对照用**错密钥**签的同形 token。链路 1 现在能一路打到管理端 |
+| 报告"攻击链"章节 | `_build_report` 新增：每步原语 / 结论 / probe / control / 信号 表格 + 已确认事实（否定事实不展示）+ 断点/停止原因 |
+| 断点无步骤也上报 | 断点发生在第一步之前时，报告同样写"已在断点处暂停，等待审批 X" |
+
+**实测（对自控靶场，全部带对照）**
+
+| 链 | probe | control | 结论 |
+|---|---|---|---|
+| LFI 读配置 | 200 命中 | **404 未命中** | `can_read_file(...)` |
+| 伪造会话进后台 | 200 命中（88B，含 admin 数据） | **401 未命中** | `has_session(admin)` |
+| pickle → RCE | 200 命中 | 200 未命中 | `can_exec_cmd(lab)` |
+| SSRF → 云凭据 | 200 命中（371B） | 200 未命中 | `can_cloud_metadata(aws)` + `has_credential(lab-role, cloud)` |
+
+## 8. 还没做（P3 收口项）
 
 | # | 项 | 说明 |
 |---|---|---|
-| 1 | 更多实现器 | `auth.session_forge` / `upload.write` / `http.write_file` 仍靠 LLM |
-| 2 | 上传→写→反序列化 的前两跳 | 需要"上传成功 → can_write_file"的 grounding 与带会话的上传实现器 |
-| 3 | 报告画链 | `stats.autoplan` 已有快照与逐步证据，报告页还没渲染 |
-| 4 | 反向规划/预算感知 | `producers()` 已有，未做倒推搜索 |
+| 1 | `upload.write` / `http.write_file` 实现器 | 需要"带会话的上传"与"上传成功→can_write_file"的 grounding；也是链 2 前半段的补齐 |
+| 2 | 报告里的链**图**（DAG） | 现在是表格 + 事实列表，还不是节点/边可视化 |
+| 3 | 反向规划/预算感知 | `producers()` 已有，未做倒推搜索 |
