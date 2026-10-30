@@ -175,17 +175,20 @@ def _build_report(run: "PentestRun") -> str:
                     )
         clues = objective.get("clues") or []
         if clues:
-            lines += ["", "## 线索链", ""]
+            lines += ["", "## 线索链" + ("（已利用）" if objective.get("found") else ""), ""]
             for c in clues[:12]:
                 lines.append(f"- [{c.get('kind')}] {c.get('value')}（来源 `{c.get('source')}`）")
-            lines += ["", "## 下一步（按线索）", ""]
-            if any(c.get("kind") == "robots" for c in clues):
-                lines.append("- robots.txt 暴露了隐藏路径，应逐个访问并检查响应。")
-            if any(c.get("kind") == "secret-file" for c in clues):
-                lines.append("- 已拿到密钥/提示文件，下一步用它解码 JS/接口返回或构造签名。")
-            if any(c.get("kind") == "js-obfuscated" for c in clues):
-                lines.append("- 页面 JS 存在 atob/混淆，需提取字符串数组并用密钥解码，查找 flag。")
-            lines.append("- 上述线索尚未直接匹配 flag；报告不会把“没找到 flag”写成“没漏洞”。")
+            if objective.get("found"):
+                lines.append("- 上述线索已用于定位并取得 flag。")
+            else:
+                lines += ["", "## 下一步（按线索）", ""]
+                if any(c.get("kind") == "robots" for c in clues):
+                    lines.append("- robots.txt 暴露了隐藏路径，应逐个访问并检查响应。")
+                if any(c.get("kind") == "secret-file" for c in clues):
+                    lines.append("- 已拿到密钥/提示文件，下一步用它解码 JS/接口返回或构造签名。")
+                if any(c.get("kind") == "js-obfuscated" for c in clues):
+                    lines.append("- 页面 JS 存在 atob/混淆，需提取字符串数组并用密钥解码，查找 flag。")
+                lines.append("- 上述线索尚未直接匹配 flag；报告不会把“没找到 flag”写成“没漏洞”。")
         lines.append("")
     lines += [
         "## 执行统计",
@@ -241,6 +244,31 @@ def _build_report(run: "PentestRun") -> str:
         lines += ["", "## 思考摘要", ""]
         for e in thoughts[-12:]:
             lines.append(f"- [{e.get('agent') or 'agent'}] {str(e.get('content') or '')[:220]}")
+    audit = stats.get("code_audit") or {}
+    engine = stats.get("engine") or {}
+    if engine.get("calls"):
+        lines += ["", "## 工具与引擎", ""]
+        for c in engine["calls"]:
+            lines.append(f"- {c.get('engine')}：findings={c.get('count')} "
+                         f"error={c.get('error') or '-'} elapsed={c.get('elapsed_ms') or '-'}ms")
+    if audit:
+        lines += ["", "## 代码审计（静态）", "", f"- 语言：{audit.get('language')}",
+                  f"- 结论：{audit.get('verdict')}", ""]
+        for s in (audit.get("sinks") or [])[:10]:
+            lines.append(f"- [{s.get('severity')}] **{s.get('name')}**（L{s.get('line')}）：{s.get('why')}")
+        try:
+            from app.agents.code_audit import build_lenses
+            lenses = build_lenses(audit, objective, run.hint)
+            lines += ["", "## 五位一体分析", ""]
+            for key in ("attack_surface", "dataflow", "code_audit", "behavior", "evidence"):
+                item = lenses.get(key) or {}
+                lines.append(f"### {item.get('title') or key}")
+                lines.append("")
+                for row in item.get("items") or ["（本轮无数据）"]:
+                    lines.append(f"- {row}")
+                lines.append("")
+        except Exception:  # noqa: BLE001
+            pass
     lines += [
         "",
         "## 证据与过程",

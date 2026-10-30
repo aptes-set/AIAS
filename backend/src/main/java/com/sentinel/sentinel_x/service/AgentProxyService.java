@@ -318,9 +318,10 @@ public class AgentProxyService {
                 "/api/v1/agent/users/" + userId + "/pentest", null, userId);
     }
 
-    public Map<String, Object> getOrchestrator(Long taskId, Long userId) {
+    public Map<String, Object> getOrchestrator(Long taskId, Long userId, int since) {
         return proxyJson("GET",
-                "/api/v1/agent/users/" + userId + "/pentest/" + taskId, null, userId);
+                "/api/v1/agent/users/" + userId + "/pentest/" + taskId + "?since=" + Math.max(0, since),
+                null, userId);
     }
 
     public Map<String, Object> stopOrchestrator(Long taskId, Long userId) {

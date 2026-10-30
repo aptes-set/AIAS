@@ -11,6 +11,9 @@ logger = logging.getLogger(__name__)
 
 RECON_PROMPT = """你是渗透测试的侦察 Agent。目标 URL：{url}
 
+实际 HTTP 基线响应（由平台真实请求获得）：
+{baseline}
+
 请输出严格 JSON：
 {{
   "tech_stack": {{"framework": "...", "server": "...", "language": "..."}},
@@ -22,9 +25,10 @@ RECON_PROMPT = """你是渗透测试的侦察 Agent。目标 URL：{url}
 
 class ReconAgent(BaseAgent):
     hint = ""
+    baseline = ""
 
     async def run(self, url: str) -> list[dict]:
-        prompt = RECON_PROMPT.format(url=url)
+        prompt = RECON_PROMPT.format(url=url, baseline=self.baseline or "（未取得基线，按 URL 推断）")
         if self.hint:
             prompt += f"\n\n用户测试要求（优先围绕它侦察，但不要编造事实）：{self.hint}"
         raw = await self.ask_json(prompt)

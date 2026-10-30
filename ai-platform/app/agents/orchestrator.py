@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 import uuid
 
@@ -152,19 +153,79 @@ class Orchestrator:
 
         try:
             reason = await self._check_stop(start_ts, total_calls())
+            tool_fn = self._tool
+            if tool_fn is None:
+                from app.agent.executor import execute_tool as tool_fn
+            from urllib.parse import urlparse
+            host = (urlparse(url).hostname or "").lower()
+            network_target = bool(host) and (
+                "." in host or host == "localhost" or host.startswith("127.")
+            ) and not os.getenv("PYTEST_CURRENT_TEST")
+            if not reason and network_target:
+                # 真实基线请求：让 Recon 看到状态码/头/源码，而不是只看到 URL
+                try:
+                    base_resp = await tool_fn(
+                        "http_request",
+                        {"method": "GET", "url": url, "followRedirects": True,
+                         "timeout": 10},
+                        user_id=self.user_id, task_id=str(self.task_id),
+                    )
+                    if isinstance(base_resp, dict):
+                        baseline = {
+                            "status": base_resp.get("status"),
+                            "headers": base_resp.get("headers"),
+                            "body": str(base_resp.get("body") or "")[:6000],
+                            "error": base_resp.get("error"),
+                        }
+                        recon.baseline = json.dumps(baseline, ensure_ascii=False)
+                        self._emit_thinking(
+                            "recon",
+                            f"基线请求 {url} -> status={baseline['status']} "
+                            f"body_len={len(baseline['body'])}",
+                        )
+                        try:
+                            from app.agents.code_audit import audit_source
+                            audit = audit_source(str(baseline.get("body") or ""))
+                            stats["code_audit"] = audit
+                            self._emit_thinking(
+                                "code_audit",
+                                f"静态审计：{audit.get('verdict')}；"
+                                + "；".join(f"{s['name']}(L{s['line']})" for s in audit.get("sinks") or []),
+                            )
+                        except Exception:  # noqa: BLE001
+                            logger.debug("source audit failed", exc_info=True)
+                except Exception as exc:  # noqa: BLE001
+                    recon.baseline = f"基线请求失败：{type(exc).__name__}: {exc}"
             if not reason:
                 facts = await recon.run(url)
                 stats["facts"] += len(facts)
                 last_calls = await self._flush_tokens(last_calls, total_calls())
                 tree, tree_node = await self._bootstrap_attack_tree(recon, dag, url)
 
+            # 引擎基线：真正调用 nuclei/sqlmap（失败不阻断）
+            if not reason and network_target:
+                try:
+                    from app.agents.engine_baseline import run_engine_baseline
+                    engine = await run_engine_baseline(
+                        url, tool_fn, user_id=self.user_id,
+                        task_id=str(self.task_id), event_bus=self._event_bus,
+                    )
+                    stats["engine"] = engine
+                    if engine.get("calls"):
+                        self._emit_thinking(
+                            "engine",
+                            "引擎基线：" + "；".join(
+                                f"{c['engine']} findings={c['count']}"
+                                + (f" err={c['error']}" if c.get("error") else "")
+                                for c in engine["calls"]),
+                        )
+                except Exception:  # noqa: BLE001
+                    logger.exception("引擎基线失败（不阻断）")
+
             # 用户要求找 flag 时，先做确定性 artifact 扫描；命中即结束主循环
             objective = None
             if not reason:
                 from app.agents.flag_hunter import hunt_flag
-                tool_fn = self._tool
-                if tool_fn is None:
-                    from app.agent.executor import execute_tool as tool_fn
                 objective = await hunt_flag(
                     url, tool_fn,
                     user_id=self.user_id,
@@ -179,6 +240,47 @@ class Orchestrator:
                         "flag_hunter",
                         f"已找到 flag：{objective.get('flag')}（{objective.get('checked')} 个探针）",
                     )
+                else:
+                    # 只有用户明确要求 flag 时才跑 CTF playbook，避免普通任务被拖慢
+                    if objective.get("skipped"):
+                        # 非 flag 任务：跳过 phar/命令注入 playbook
+                        pass
+                    else:
+                        # PHP phar 反序列化 playbook：源码匹配 __destruct/file_exists 时自动尝试
+                        from app.agents.phar_hunter import hunt_phar
+                        phar = await hunt_phar(
+                            url, tool_fn,
+                            user_id=self.user_id,
+                            task_id=str(self.task_id),
+                            event_bus=self._event_bus,
+                        )
+                        stats["objective"]["phar"] = phar
+                        if phar.get("found"):
+                            objective["found"] = True
+                            objective["flag"] = phar["flag"]
+                            objective["artifacts"] = [f"phar: {phar['flag']}"]
+                            reason = "flag_found"
+                            self._emit_thinking(
+                                "phar_hunter",
+                                f"phar 反序列化成功拿到 flag：{phar['flag']}",
+                            )
+                        else:
+                            from app.agents.command_hunter import hunt_command_injection
+                            cmd = await hunt_command_injection(
+                                url, tool_fn,
+                                user_id=self.user_id, task_id=str(self.task_id),
+                                event_bus=self._event_bus,
+                            )
+                            stats["objective"]["command"] = cmd
+                            if cmd.get("found"):
+                                objective["found"] = True
+                                objective["flag"] = cmd["flag"]
+                                objective["artifacts"] = [f"command: {cmd['flag']}"]
+                                reason = "flag_found"
+                                self._emit_thinking(
+                                    "command_hunter",
+                                    f"命令注入成功拿到 flag：{cmd['flag']}",
+                                )
 
             reason = reason or await self._check_stop(start_ts, total_calls())
             if not reason:
