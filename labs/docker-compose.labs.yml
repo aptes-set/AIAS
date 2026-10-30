@@ -1,0 +1,31 @@
+# SX Lab — 自控授权靶场
+#
+# 只挂到 sentinel-net，**不发布端口**（宿主要访问请用 loopback 映射，见下方注释）。
+# 启动：docker compose -f labs/docker-compose.labs.yml up -d
+# 停止：docker compose -f labs/docker-compose.labs.yml down
+# 注意：这是**故意有漏洞**的靶场，禁止进生产、禁止挂到公网。
+
+services:
+  sx-lab-web:
+    image: python:3.13-slim
+    container_name: sx-lab-web
+    working_dir: /lab
+    command: ["python", "app.py"]
+    environment:
+      LAB_PORT: "8080"
+      LAB_JWT_SECRET: "lab-secret-2026"   # 故意弱密钥（B05 靶点）
+      LAB_ALLOW_ALG_NONE: "1"             # 故意允许 alg=none（B05 靶点）
+      LAB_UPLOAD_DIR: "/tmp/sx-lab-uploads"
+    volumes:
+      - ./sx-lab-web:/lab:ro
+    # 宿主调试用：仅绑回环，不对外。基准任务走 http://sx-lab-web:8080（sentinel-net 内）
+    ports:
+      - "127.0.0.1:18080:8080"
+    networks:
+      - sentinel-net
+    restart: unless-stopped
+
+networks:
+  sentinel-net:
+    external: true
+    name: sentinel-net
