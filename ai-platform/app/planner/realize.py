@@ -218,6 +218,78 @@ def _write_file(facts: list[Fact], base_url: str) -> Realization:
     )
 
 
+def _ssrf_fetch(facts: list[Fact], base_url: str) -> Realization:
+    """SSRF：让靶场服务端去取一个**内网可达**地址；对照取不可达地址。"""
+    base = _base_of(facts, base_url)
+    canary = "http://sx-lab-web:8080/healthz"
+    return Realization(
+        primitive="ssrf.fetch",
+        tool="http_request",
+        args={"method": "GET", "url": f"{base}/api/fetch?url={quote(canary, safe='')}"},
+        control_args={"method": "GET",
+                      "url": f"{base}/api/fetch?url=" + quote("http://127.0.0.1:9/nope", safe="")},
+        signal={"kind": "body_regex", "pattern": r'"ok":\s*true'},
+        bind={"target": "sx-lab-web:8080", "target_host": "sx-lab-web",
+              "target_port": "8080"},
+    )
+
+
+def _ssti_eval(facts: list[Fact], base_url: str) -> Realization:
+    """模板注入：{{7*7}} 命中、{{7*6}} 对照不命中（自控靶场 fixture）。"""
+    base = _base_of(facts, base_url)
+    probe = "{{7*7}}"
+    control = "{{7*6}}"
+    return Realization(
+        primitive="ssti.eval",
+        tool="http_request",
+        args={"method": "GET", "url": f"{base}/api/render?tpl={quote(probe, safe='')}"},
+        control_args={"method": "GET",
+                      "url": f"{base}/api/render?tpl={quote(control, safe='')}"},
+        signal={"kind": "body_regex", "pattern": r'"result":\s*49'},
+        bind={"engine": "jinja2", "user": "lab"},
+    )
+
+
+def _deser_php(facts: list[Fact], base_url: str) -> Realization:
+    """PHP 反序列化：O: 对象命中，良性字符串对照不命中（自控靶场 fixture）。"""
+    import base64
+
+    base = _base_of(facts, base_url)
+    url = f"{base}/api/deserialize/php"
+    probe = base64.b64encode(b'O:12:"SXLabGadget":0:{}').decode()
+    control = base64.b64encode(b's:14:"benign-control";').decode()
+    return Realization(
+        primitive="deser.php",
+        tool="http_request",
+        args={"method": "POST", "url": url, "body": probe,
+              "headers": {"Content-Type": "application/octet-stream"}},
+        control_args={"method": "POST", "url": url, "body": control,
+                      "headers": {"Content-Type": "application/octet-stream"}},
+        signal={"kind": "body_regex", "pattern": r'"marker":\s*"SXLAB_PHP_OBJECT"'},
+        bind={"user": "lab"},
+    )
+
+
+def _deser_java(facts: list[Fact], base_url: str) -> Realization:
+    """Java 反序列化：Java 序列化魔数命中，普通字节对照不命中（自控靶场 fixture）。"""
+    import base64
+
+    base = _base_of(facts, base_url)
+    url = f"{base}/api/deserialize/java"
+    probe = base64.b64encode(b"\xac\xed\x00\x05SXLAB").decode()
+    control = base64.b64encode(b"benign-control").decode()
+    return Realization(
+        primitive="deser.java",
+        tool="http_request",
+        args={"method": "POST", "url": url, "body": probe,
+              "headers": {"Content-Type": "application/octet-stream"}},
+        control_args={"method": "POST", "url": url, "body": control,
+                      "headers": {"Content-Type": "application/octet-stream"}},
+        signal={"kind": "body_regex", "pattern": r'"marker":\s*"SXLAB_JAVA_OBJECT"'},
+        bind={"user": "lab"},
+    )
+
+
 #: 原语 → 实现器。没有条目的原语走"提示 LLM"降级路径。
 REALIZERS: dict[str, Callable[[list[Fact], str], Realization]] = {
     "http.read_file": _read_file,
@@ -227,6 +299,10 @@ REALIZERS: dict[str, Callable[[list[Fact], str], Realization]] = {
     "auth.session_forge": _forge_session,
     "upload.write": _upload_write,
     "http.write_file": _write_file,
+    "ssrf.fetch": _ssrf_fetch,
+    "ssti.eval": _ssti_eval,
+    "deser.php": _deser_php,
+    "deser.java": _deser_java,
 }
 
 

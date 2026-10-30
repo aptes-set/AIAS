@@ -213,6 +213,31 @@ def main() -> int:
     check("deser_bad_payload_survives", status == 200 and b'"ok": false' in raw,
           f"status={status}")
 
+    # 21) SSTI fixture（A7-5）：{{7*7}} 求值 49，{{7*6}} 对照 42
+    status, raw, _ = req("GET", "/api/render?tpl=" + urllib.parse.quote("{{7*7}}", safe=""))
+    check("ssti_fixture_probe", status == 200 and b'"result": 49' in raw, f"status={status}")
+    status, raw, _ = req("GET", "/api/render?tpl=" + urllib.parse.quote("{{7*6}}", safe=""))
+    check("ssti_fixture_control", status == 200 and b'"result": 42' in raw, f"status={status}")
+
+    # 22) PHP 反序列化 fixture：O: 对象命中，良性字符串不命中
+    status, raw, _ = req("POST", "/api/deserialize/php",
+                         _b64.b64encode(b'O:12:"SXLabGadget":0:{}'),
+                         {"Content-Type": "application/octet-stream"})
+    check("deser_php_probe", status == 200 and b"SXLAB_PHP_OBJECT" in raw, f"status={status}")
+    status, raw, _ = req("POST", "/api/deserialize/php",
+                         _b64.b64encode(b's:14:"benign-control";'),
+                         {"Content-Type": "application/octet-stream"})
+    check("deser_php_control", status == 200 and b'"ok": false' in raw, f"status={status}")
+
+    # 23) Java 反序列化 fixture：Java 魔数命中，普通字节不命中
+    status, raw, _ = req("POST", "/api/deserialize/java",
+                         _b64.b64encode(b"\xac\xed\x00\x05SXLAB"),
+                         {"Content-Type": "application/octet-stream"})
+    check("deser_java_probe", status == 200 and b"SXLAB_JAVA_OBJECT" in raw, f"status={status}")
+    status, raw, _ = req("POST", "/api/deserialize/java", _b64.b64encode(b"benign-control"),
+                         {"Content-Type": "application/octet-stream"})
+    check("deser_java_control", status == 200 and b'"ok": false' in raw, f"status={status}")
+
     failed = [name for name, ok, _ in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     if failed:

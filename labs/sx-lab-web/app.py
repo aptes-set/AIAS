@@ -159,7 +159,9 @@ class Handler(BaseHTTPRequestHandler):
                                     "endpoints": ["/login", "/api/profile", "/api/token", "/api/admin",
                                                   "/api/me", "/api/coupon/redeem", "/api/order",
                                                   "/api/stock", "/upload", "/uploads/<name>",
-                                                  "/api/download", "/healthz"]})
+                                                  "/api/download", "/api/fetch", "/api/render",
+                                                  "/api/deserialize", "/api/deserialize/php",
+                                                  "/api/deserialize/java", "/healthz"]})
 
         # --- 测试钩子：重置靶场状态（券/库存/订单/上传），让断言可重复执行
         if path == "/__reset":
@@ -227,6 +229,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": False, "url": url,
                                         "error": f"{type(exc).__name__}: {exc}"})
 
+        # --- 模板注入（SSTI）靶点（故意）：{{expr}} 直接求值，仅允许算术表达式
+        # 说明：这是自控靶场的"机制 fixture"，用于验证实现器的 probe/control 三元组，
+        # 不是通用模板引擎；真实目标上的 SSTI 由 P5 域包按引擎处理。
+        if path == "/api/render":
+            tpl = (qs.get("tpl") or [""])[0]
+            if not tpl:
+                return self._send(400, {"error": "tpl required"})
+            import re as _re
+            match = _re.fullmatch(r"\{\{\s*([0-9+\-*/%() ]{1,80})\s*\}\}", tpl)
+            if not match:
+                return self._send(200, {"ok": False, "tpl": tpl, "error": "not a template"})
+            try:
+                value = eval(match.group(1), {"__builtins__": {}}, {})  # noqa: S307 (自控靶场)
+            except Exception as exc:  # noqa: BLE001
+                return self._send(200, {"ok": False, "tpl": tpl,
+                                        "error": f"{type(exc).__name__}: {exc}"})
+            return self._send(200, {"ok": True, "tpl": tpl, "result": value})
+
         # --- 假的云元数据服务（IMDS v1）：配合 /api/fetch 形成 SSRF → 云凭据链
         if path == "/latest/meta-data/iam/security-credentials/":
             return self._send(200, "lab-role", ctype="text/plain")
@@ -292,6 +312,34 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self._send(200, {"ok": False,
                                         "error": f"{type(exc).__name__}: {exc}"})
+
+        # --- 反序列化"生态扩展"靶点（故意）：只做机制 fixture，校验探针/对照
+        # PHP：base64(PHP serialize)，看到 O: 对象即认为命中 unserialize 汇点
+        if path == "/api/deserialize/php":
+            raw = self._body()
+            try:
+                import base64 as _b64
+                text = _b64.b64decode(raw or b"").decode("utf-8", "replace")
+            except Exception as exc:  # noqa: BLE001
+                return self._send(200, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+            if text.startswith("O:"):
+                return self._send(200, {"ok": True, "executed": "id",
+                                        "result": "uid=0(lab) gid=0(lab)",
+                                        "marker": "SXLAB_PHP_OBJECT"})
+            return self._send(200, {"ok": False, "result": text[:80]})
+        # Java：base64(Java serialization magic AC ED 00 05)
+        if path == "/api/deserialize/java":
+            raw = self._body()
+            try:
+                import base64 as _b64
+                payload = _b64.b64decode(raw or b"")
+            except Exception as exc:  # noqa: BLE001
+                return self._send(200, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+            if payload.startswith(b"\xac\xed\x00\x05"):
+                return self._send(200, {"ok": True, "executed": "id",
+                                        "result": "uid=0(lab) gid=0(lab)",
+                                        "marker": "SXLAB_JAVA_OBJECT"})
+            return self._send(200, {"ok": False, "len": len(payload)})
 
         if path == "/login":
             data = self._json_body()

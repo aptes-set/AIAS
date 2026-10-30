@@ -580,6 +580,18 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 
 **结论**：A5-6 关闭（`path=*` 与具体路径现在只算一条）。
 
+### A7-5 · 补齐缺失实现器（4/6 落地，2 项明确归属 P5）
+
+| 项 | 内容 |
+|---|---|
+| 实查 | 12 原语中 6 个没有实现器：`ssrf.fetch / ssti.eval / deser.php / deser.java / credential.use / pivot.blackbox` |
+| 已实现（靶场可验证） | `ssrf.fetch`：`/api/fetch?url=<内网 healthz>` vs 不可达地址；`ssti.eval`：`/api/render {{7*7}}` vs `{{7*6}}`；`deser.php`：O: 对象 vs 良性字符串；`deser.java`：`AC ED 00 05` 魔数 vs 普通字节 |
+| 靶场 | 新增 3 个**机制 fixture**：`/api/render`、`/api/deserialize/php`、`/api/deserialize/java`（自控靶场，不是通用引擎；已在端点清单登记） |
+| 证据 | `tests/manual_realizers.py` **4/4**（经内核 `execute_tool`，probe 命中且 control 不命中）；`sx-lab-web/verify.py` **30/30**；`test_autoplan.py` 18 passed；全量 **1297 passed** |
+| 未实现 | `credential.use`：需要"保险箱 principal → 登录请求/会话"的凭据经纪适配（P1 只有存储，没有通用适配器）；`pivot.blackbox`：需要 P5 隧道/代理原语，当前沙箱只有 HTTP(S) 代理、raw socket 被禁；两者继续走"提示 LLM"降级，不假装可复现 |
+
+**结论**：A7-5 **部分关闭（4/6）**；剩 2 项明确列入 P5，不虚报完成。
+
 ---
 
 ## 审计方法（可复用）

@@ -171,7 +171,26 @@ def test_realizers_cover_expected_primitives():
     assert has_realizer("auth.session_forge")
     assert has_realizer("upload.write")
     assert has_realizer("http.write_file")
+    # A7-5：靶场可验证的四个新实现器
+    assert has_realizer("ssrf.fetch")
+    assert has_realizer("ssti.eval")
+    assert has_realizer("deser.php")
+    assert has_realizer("deser.java")
+    # 仍需 P5 能力：凭据经纪 / 通用 pivot
+    assert not has_realizer("credential.use")
     assert not has_realizer("pivot.blackbox")
+
+
+def test_new_realizers_have_control_and_signal():
+    facts = []
+    for primitive in ("ssrf.fetch", "ssti.eval", "deser.php", "deser.java"):
+        plan = realize(primitive, facts, "http://sx-lab-web:8080")
+        assert plan is not None, primitive
+        assert plan.tool == "http_request", primitive
+        assert plan.signal and plan.signal.get("pattern"), primitive
+        assert plan.args and plan.control_args, primitive
+        assert plan.args != plan.control_args, primitive
+        assert plan.bind, primitive
 
 
 # ---------------------------------------------------------------- 链 2：反序列化 → RCE
