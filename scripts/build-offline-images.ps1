@@ -61,12 +61,18 @@ if (-not $SkipAi) {
 if ($Restart) {
     $deploy = Join-Path (Split-Path -Parent $repo) "sentinel-docker"
     if (-not (Test-Path $deploy)) { Die "未找到部署仓 sentinel-docker，跳过重启" }
-    Info "重启 backend / frontend / ai ..."
-    Push-Location $deploy
-    try {
-        docker compose up -d --no-deps --force-recreate backend frontend ai-platform
-    } finally {
-        Pop-Location
+    $services = @()
+    if (-not $SkipBackend) { $services += "backend" }
+    if (-not $SkipFrontend) { $services += "frontend" }
+    if (-not $SkipAi) { $services += "ai-platform" }
+    if ($services.Count -gt 0) {
+        Info ("重启 " + ($services -join " / ") + " ...")
+        Push-Location $deploy
+        try {
+            docker compose up -d --no-deps --force-recreate $services
+        } finally {
+            Pop-Location
+        }
     }
 }
 
