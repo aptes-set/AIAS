@@ -9,7 +9,7 @@
 |---|---|---|
 | 部署 Preflight | **28 项 ALL GREEN** | `scripts/preflight.ps1` |
 | 备份 → 恢复演练 | 32 表、user/finding/scan_task 行数一致、中文与 `utf8mb4_unicode_ci` 正常 | 本文件 §3 |
-| 真实资产授权强制 | `assetType=real` 且无 `authorizationRef` → 40002 拒绝（backend + ai 双层） | `test_authorization_ref.py` 3 例 + API 实测 |
+| 真实资产授权提示 | `assetType=real` 未填 `authorizationRef` 时**提示但不拦截**（平台无核验手段，建议填写用于审计） | `test_authorization_ref.py` 2 例 + API 实测 |
 | 报告闭环 | 攻击链/修复建议/证据引用；仅 Finding 任务也能出报告 | CP-9 报告实测 |
 | 队列可视化 | MQ 深度/消费者/失败任务 | `cp9-queue.png` |
 | 全量回归 | ai **940**（含 authRef 3 例）、backend **83**、前端 15、engine 188 | 见 §4 |
@@ -55,13 +55,14 @@ role 中文正常；collation=utf8mb4_unicode_ci
 
 ## 5. 真实资产授权流程（CP-10/CP-11）
 
-1. 资产登记时填写 `assetType=real`；
-2. 启动扫描必须在请求里带 `authorizationRef`（授权单号/合同号/授权书文件哈希）；
-3. backend `startOrchestrator` 与 ai `pentest/start` 双层校验，缺失直接拒绝；
-4. 扫描任务落库时 `asset_type`/`authorization_ref` 一并保存，报告与审计可追溯；
-5. 报告页可导出 HTML/PDF，作为交付证据。
+> 平台没有核验授权凭证的手段，因此**只提示、不拦截**；是否合规由使用者与流程保证。
 
-**禁止**：未拿到书面授权就填 `real`；不允许用 `sandbox` 绕过授权扫真实目标。
+1. 选 `assetType=real` 时，前端提示「建议填写授权编号」，未填写只弹提示、不阻断启动；
+2. backend `startOrchestrator` 与 ai `pentest/start` 在缺失时打 WARN 日志（不返回错误）；
+3. 填写后 `authorization_ref` 随任务落库，报告/审计可追溯；
+4. 报告页可导出 HTML/PDF，作为交付证据。
+
+**约定**：未拿到书面授权不要填 `real`；也不要用 `sandbox` 绕过授权扫真实目标。
 
 ## 6. CP-11 实战前 Runbook
 

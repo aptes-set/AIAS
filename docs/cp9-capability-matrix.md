@@ -61,7 +61,7 @@
 
 ## 验证
 
-- ai-platform **940 passed**（strategy 5 例 + authRef 3 例）；
+- ai-platform **939 passed**（strategy 5 例 + authRef 提示 2 例）；
 - backend **83 passed**；
 - 前端 vitest **15 passed**，`vite build` 成功；
 - 浏览器 e2e 6 步全 ok；`/queue`、`/strategy` 截图见 `docs/assets/cp9-queue.png`、`cp9-strategy.png`。
