@@ -556,6 +556,19 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 
 **结论**：A5-4 关闭（口径从"只适合整词命中"改为"bigram 子串召回 + 相关性排序"）。
 
+### A5-5 · Gadget 覆盖补浏览器
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | Gadget 只有 7 条，生态 `java/php/python/dotnet/node`，浏览器/Electron 没有"入口 → 影响"的链 |
+| 新增 | `browser.dom_xss`：前置 `can_control_input(kind=html)` + `can_reach(victim)`；效果 `has_session($victim)` + `can_ssrf($internal)`（浏览器侧请求）；验证 `browser_dialog|oob_callback`，失败原因含 CSP/HttpOnly/sink |
+| 新增 | `browser.electron_node_integration`：前置 `has_vuln(electron,<12.0.0)` + `can_control_input(kind=html)`；效果 `can_exec_cmd($client)` + `can_read_file(*)`；失败原因含 contextIsolation/sandbox/asar |
+| 种子 | 新增 `migration/V15__p4_browser_gadgets.sql`（upsert 9 条，由 `gen_catalog_seed.py --gadgets-v3` 生成）；`init.sql` 同步；**空库演练 9 条**、运行库已应用 V15 |
+| 测试 | `test_gadgets.py` 改为 9 条/6 生态 + V15 种子与代码一致；`test_gadgets + test_catalog + test_chain_search` **39 passed** |
+| 边界 | 这是**规划层机制**：真正利用仍要浏览器执行器（`browser_capture`/后续 P5），gadget 只保证搜索能看见"入口+可用链" |
+
+**结论**：A5-5 关闭（浏览器 gadget 已入图、入种子、有验证信号与失败原因）。
+
 ---
 
 ## 审计方法（可复用）

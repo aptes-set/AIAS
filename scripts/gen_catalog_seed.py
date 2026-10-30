@@ -24,6 +24,7 @@ from app.catalog.primitives import CONSUMERS, PRODUCERS  # noqa: E402
 V9 = ROOT / "migration" / "V9__p1_engagement_approval.sql"
 V13 = ROOT / "migration" / "V13__p3_gadgets.sql"
 V14 = ROOT / "migration" / "V14__p3_gadgets_v2.sql"
+V15 = ROOT / "migration" / "V15__p4_browser_gadgets.sql"
 
 H8 = "-- ------------------------------------------------------------ 8. 谓词种子"
 H9 = "-- ------------------------------------------------------------ 9. 原语种子"
@@ -125,6 +126,7 @@ def main() -> int:
     parser.add_argument("--write", action="store_true", help="重写 V9 种子段")
     parser.add_argument("--gadgets", action="store_true", help="重写 V13 gadget 种子")
     parser.add_argument("--gadgets-v2", action="store_true", help="重写 V14 gadget 修正（upsert）")
+    parser.add_argument("--gadgets-v3", action="store_true", help="重写 V15 浏览器 gadget 补充（upsert）")
     parser.add_argument("--check", action="store_true", help="只校验是否已同步")
     args = parser.parse_args()
 
@@ -138,6 +140,20 @@ def main() -> int:
                        .replace("P3：Gadget 目录种子", "P3：Gadget 目录修正（upsert）"),
                        encoding="utf-8")
         print(f"rewrote {V14.relative_to(ROOT)} (upsert)")
+        return 0
+
+    if args.gadgets_v3:
+        block = gadget_block(upsert=True, version="V15")
+        block = (block
+                 .replace("V13__p3_gadgets.sql", "V15__p4_browser_gadgets.sql")
+                 .replace("P3：Gadget 目录种子", "P4：Gadget 目录补充（浏览器，upsert）")
+                 .replace("P3：Gadget 目录（{} 条）".format(len(GADGETS)),
+                          "P4：Gadget 目录（{} 条，浏览器）".format(len(GADGETS)))
+                 .replace("幂等：INSERT IGNORE（同名不覆盖线上调整）。",
+                          "幂等：INSERT ... ON DUPLICATE KEY UPDATE（同名覆盖修正）。")
+                 .replace("覆盖 java/php/python/dotnet/node", "覆盖 java/php/python/dotnet/node/browser"))
+        V15.write_text(block, encoding="utf-8")
+        print(f"rewrote {V15.relative_to(ROOT)} (upsert, {len(GADGETS)} gadgets)")
         return 0
 
     sql = V9.read_text(encoding="utf-8")

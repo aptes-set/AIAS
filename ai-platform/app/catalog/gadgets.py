@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 class Gadget:
     id: str
     name: str
-    ecosystem: str                     # java | php | python | dotnet | node
+    ecosystem: str                     # java | php | python | dotnet | node | browser
     libraries: tuple[str, ...]
     preconditions: tuple[dict, ...]
     effects: tuple[dict, ...]
@@ -116,6 +116,37 @@ GADGETS: tuple[Gadget, ...] = (
         effects=_cmd(),
         verification={"signal": "body_regex|oob_callback", "control_required": True},
         failure_reasons=("frozen_prototype", "no_sink", "sanitized_merge"),
+    ),
+    # ---- 浏览器（A5-5）：不是反序列化链，而是"浏览器侧入口 → 影响"的链 ----
+    Gadget(
+        "browser.dom_xss", "DOM XSS → 会话窃取 / 浏览器侧 SSRF", "browser",
+        libraries=("browser:dom", "csp:unsafe-inline|missing"),
+        preconditions=(
+            {"predicate": "can_control_input", "args": {"where": "$source", "kind": "html"}},
+            {"predicate": "can_reach", "args": {"host": "$victim", "port": 443}},
+        ),
+        effects=(
+            {"predicate": "has_session", "args": {"role": "$victim"}},
+            {"predicate": "can_ssrf", "args": {"host_port": "$internal"}},
+        ),
+        verification={"signal": "browser_dialog|oob_callback", "control_required": True},
+        failure_reasons=("csp_blocked", "sink_not_reached", "httponly_cookie",
+                         "encoding_sanitized"),
+    ),
+    Gadget(
+        "browser.electron_node_integration", "Electron nodeIntegration → 客户端 RCE", "browser",
+        libraries=("electron:<12.0.0", "electron:<14.0.0"),
+        preconditions=(
+            {"predicate": "has_vuln", "args": {"component": "electron", "range": "<12.0.0"}},
+            {"predicate": "can_control_input", "args": {"kind": "html"}},
+        ),
+        effects=(
+            {"predicate": "can_exec_cmd", "args": {"user": "$client"}},
+            {"predicate": "can_read_file", "args": {"path": "*"}},
+        ),
+        verification={"signal": "oob_callback", "control_required": True},
+        failure_reasons=("context_isolation", "node_integration_off", "sandbox_on",
+                         "asar_integrity"),
     ),
 )
 
