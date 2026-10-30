@@ -448,6 +448,13 @@ def _owned_run(user_id: int, task_id: int):
     return run
 
 
+@router.get("/api/v1/agent/users/{user_id}/pentest/strategy")
+async def pentest_strategy(user_id: int):
+    """CP-9.3：专家策略元数据（规则层/信号层/分支权重），只读。"""
+    from app.agents.strategy import build_strategy
+    return {"code": 200, "message": "ok", "data": build_strategy()}
+
+
 @router.get("/api/v1/agent/users/{user_id}/pentest/{task_id}")
 async def get_pentest(user_id: int, task_id: int, since: int = 0):
     run = _owned_run(user_id, task_id)

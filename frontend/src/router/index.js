@@ -12,6 +12,8 @@ import AiPentest from '@/views/AiPentest.vue'
 import AiSettings from '@/views/AiSettings.vue'
 import SessionManager from '@/views/SessionManager.vue'
 import SystemMonitor from '@/views/SystemMonitor.vue'
+import QueueMonitor from '@/views/QueueMonitor.vue'
+import ExpertStrategy from '@/views/ExpertStrategy.vue'
 import LoginView from '@/views/LoginView.vue'
 import UserCenter from '@/views/UserCenter.vue'
 import AdminUsers from '@/views/admin/AdminUsers.vue'
@@ -44,6 +46,8 @@ const routes = [
             { path: 'ai-settings', component: AiSettings, meta: { requiresAuth: true, requiresExpert: true } },
             { path: 'session-manager', component: SessionManager, meta: { requiresAuth: true, requiresExpert: true } },
             { path: 'monitor', component: SystemMonitor, meta: { requiresAuth: true, requiresExpert: true } },
+      { path: 'queue', component: QueueMonitor, meta: { requiresAuth: true, requiresExpert: true } },
+      { path: 'strategy', component: ExpertStrategy, meta: { requiresAuth: true, requiresExpert: true } },
 
             // ===== 管理员 =====
             { path: 'admin/users', component: AdminUsers, meta: { requiresAuth: true, permission: 'user:list' } },

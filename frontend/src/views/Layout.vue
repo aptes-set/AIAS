@@ -35,8 +35,8 @@
       </el-scrollbar>
 
       <div class="sx-aside__foot">
-        <span v-if="!collapsed" class="sx-aside__version">v2.0 · SOC</span>
-        <span v-else class="sx-aside__version-dot" title="Sentinel-X v2.0" aria-hidden="true"></span>
+        <span v-if="!collapsed" class="sx-aside__version">v6.0 · SOC</span>
+        <span v-else class="sx-aside__version-dot" title="Sentinel-X v6.0" aria-hidden="true"></span>
       </div>
     </el-aside>
 
@@ -145,6 +145,8 @@ import {
   Lock,
   MagicStick,
   Odometer,
+  Timer,
+  Operation,
   Setting,
   Tickets,
   User,
@@ -217,7 +219,9 @@ const menuGroups = computed(() => {
     items.push(
       { path: '/ai-settings', label: 'AI 设置', icon: Setting },
       { path: '/session-manager', label: '会话管理', icon: Connection },
-      { path: '/monitor', label: '系统监控', icon: Histogram }
+      { path: '/monitor', label: '系统监控', icon: Histogram },
+      { path: '/queue', label: '队列监控', icon: Timer },
+      { path: '/strategy', label: '专家策略', icon: Operation }
     )
     groups.push({ key: 'expert', title: '专家工具', items })
   }

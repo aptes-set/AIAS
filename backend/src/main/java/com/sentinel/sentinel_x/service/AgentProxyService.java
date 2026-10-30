@@ -250,6 +250,7 @@ public class AgentProxyService {
             } else if ("DELETE".equals(method)) {
                 reqBuilder.DELETE();
             } else {
+                reqBuilder.header("X-Internal-Token", internalToken == null ? "" : internalToken);
                 reqBuilder.GET();
             }
 
@@ -339,6 +340,12 @@ public class AgentProxyService {
     public Map<String, Object> planBranches(Map<String, Object> body, Long userId) {
         return proxyJson("POST",
                 "/api/v1/agent/users/" + userId + "/pentest/plan", body, userId);
+    }
+
+    /** CP-9.3 专家策略元数据（只读）。 */
+    public Map<String, Object> getStrategy(Long userId) {
+        return proxyJson("GET",
+                "/api/v1/agent/users/" + userId + "/pentest/strategy", null, userId);
     }
 
     /** JWT 静态分析。 */

@@ -132,7 +132,7 @@
               <span class="lp-badge-dot" aria-hidden="true"></span>
               AI-DRIVEN PENETRATION TESTING
               <span class="lp-badge-sep" aria-hidden="true"></span>
-              <span class="lp-badge-ver">v4.0</span>
+              <span class="lp-badge-ver">v6.0</span>
             </span>
 
             <h1 id="hero-title" class="lp-hero-title">
@@ -686,10 +686,10 @@
               </p>
               <a
                 class="lp-text-link"
-                href="mailto:contact@sentinel-x.dev"
-                aria-label="发送邮件至 contact@sentinel-x.dev"
+                href="mailto:aptes906@163.com"
+                aria-label="发送邮件至 aptes906@163.com"
               >
-                contact@sentinel-x.dev
+                aptes906@163.com
                 <el-icon :size="14" aria-hidden="true"><ArrowRight /></el-icon>
               </a>
             </div>
@@ -829,8 +829,8 @@
         <div class="lp-footer-bottom">
           <span>© 2026 Sentinel-X. All rights reserved.</span>
           <span class="lp-footer-legal">
-            <a href="mailto:security@sentinel-x.dev" aria-label="安全响应邮箱">
-              security@sentinel-x.dev
+            <a href="mailto:aptes906@163.com" aria-label="安全响应邮箱">
+              aptes906@163.com
             </a>
             <span class="lp-meta-dot" aria-hidden="true"></span>
             浙ICP备00000000号-1（占位）
@@ -1307,7 +1307,7 @@ const footerColumns = [
     title: '公司',
     links: [
       { label: '关于我们' },
-      { label: '安全响应', href: 'mailto:security@sentinel-x.dev' },
+      { label: '安全响应', href: 'mailto:aptes906@163.com' },
       { label: '加入我们' },
       { label: '合作伙伴' }
     ]
@@ -1315,10 +1315,10 @@ const footerColumns = [
   {
     title: '联系',
     links: [
-      { label: 'contact@sentinel-x.dev', href: 'mailto:contact@sentinel-x.dev' },
+      { label: 'aptes906@163.com', href: 'mailto:aptes906@163.com' },
       { label: '中国 · 杭州' },
       { label: '工作日 09:30–18:30' },
-      { label: '预约部署评估', href: 'mailto:contact@sentinel-x.dev?subject=部署评估' }
+      { label: '预约部署评估', href: 'mailto:aptes906@163.com?subject=部署评估' }
     ]
   }
 ]
