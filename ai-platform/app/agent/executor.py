@@ -62,21 +62,48 @@ async def _dispatch_fetch_js_content(args: dict) -> dict:
 
 
 async def _dispatch_search_knowledge(args: dict) -> dict:
+    """知识检索（含无题解护栏，ADR-006 / P1 Step 5）。
+
+    护栏在**发请求之前**判：命中即拒，不消耗检索预算，也不把题解拉进上下文。
+    """
+    from app.guard import check_query, check_result, record_stat
+    from app.kernel.context import get_ctf
+
+    ctf = get_ctf()
+    raw_query = str(args.get("query", "") or "")
+    decision = check_query(raw_query, ctf=ctf)
+    if not decision.allowed:
+        record_stat(decision.rule)
+        return {
+            "error": "guard_blocked",
+            "rule": decision.rule,
+            "reason": decision.reason,
+        }
+    query = decision.sanitized or raw_query
+
     from app.kb.retriever import hybrid_search
     hits = await hybrid_search(
-        query=args.get("query", ""),
+        query=query,
         top_k=min(int(args.get("top_k") or 5), 20),
     )
-    return {
-        "results": [
-            {
-                "text": getattr(h, "text", "")[:2000],
-                "score": float(getattr(h, "score", 0.0) or 0.0),
-                "metadata": getattr(h, "metadata", {}) or {},
-            }
-            for h in (hits or [])
-        ]
-    }
+    results = []
+    dropped = 0
+    for hit in (hits or []):
+        text = getattr(hit, "text", "") or ""
+        if not check_result(text, query=query, ctf=ctf):
+            dropped += 1
+            continue
+        results.append({
+            "text": text[:2000],
+            "score": float(getattr(hit, "score", 0.0) or 0.0),
+            "metadata": getattr(hit, "metadata", {}) or {},
+        })
+    out = {"results": results}
+    if decision.action == "redact":
+        out["guard"] = {"action": "redact", "rule": decision.rule}
+    if dropped:
+        out["guard_dropped"] = dropped
+    return out
 
 
 async def _dispatch_execute_code(args: dict) -> dict:

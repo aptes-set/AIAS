@@ -17,6 +17,7 @@ _engagement_id: ContextVar[int | None] = ContextVar("sx_engagement_id", default=
 _approved_actions: ContextVar[tuple[str, ...]] = ContextVar("sx_approved_actions", default=())
 _approval_id: ContextVar[str] = ContextVar("sx_approval_id", default="")
 _phase: ContextVar[str] = ContextVar("sx_phase", default="")
+_ctf: ContextVar[bool] = ContextVar("sx_ctf", default=False)
 
 __all__ = [
     "set_engagement",
@@ -25,6 +26,8 @@ __all__ = [
     "set_approved_actions",
     "get_approved_actions",
     "set_phase",
+    "set_ctf",
+    "get_ctf",
     "current_extra",
 ]
 
@@ -49,8 +52,25 @@ def get_approved_actions() -> tuple[str, ...]:
     return _approved_actions.get()
 
 
+def reset_approved_actions(token: Token) -> None:
+    _approved_actions.reset(token)
+
+
 def set_phase(phase: str) -> Token:
     return _phase.set(phase or "")
+
+
+def set_ctf(ctf: bool) -> Token:
+    """标记当前任务是否 CTF：无题解护栏据此启用解法词拦截。"""
+    return _ctf.set(bool(ctf))
+
+
+def get_ctf() -> bool:
+    return _ctf.get()
+
+
+def reset_ctf(token: Token) -> None:
+    _ctf.reset(token)
 
 
 def current_extra() -> dict:
@@ -68,4 +88,6 @@ def current_extra() -> dict:
     phase = _phase.get()
     if phase:
         extra["phase"] = phase
+    if _ctf.get():
+        extra["ctf"] = True
     return extra

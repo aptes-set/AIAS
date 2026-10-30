@@ -144,6 +144,36 @@ scan_task 63 设置 engagement_id=1 后 -> status.engagementId = 1
 
 ---
 
+## Step 3b/4/5/6 · P1 收口（2026-10-30）
+
+### 已完成
+
+| # | 内容 | 验证 |
+|---|---|---|
+| S4-1 | **前端待审批面板** `ApprovalCenter.vue` + `/approvals/pending` 轮询 + 批准/拒绝（拒绝必填原因） | vitest 18 passed（15 + 3 新） |
+| S4-2 | **凭据保险箱**：`credential` 表 + 加密存储（AES-GCM 复用 `ApiKeyEncryptor`）+ 指纹去重 + 列表只回元数据 + 内部 resolve 接口（写审计，不记明文） | backend 131 passed；真实接口 `resolve(999) -> data=null` 且日志只记 id/user |
+| S4-3 | **无题解护栏**：意图层（flag/解法词/题目身份）+ 结果层（writeup 文体）三层拦截；命中不发出检索请求 | 31 passed（6 条该拦 / 6 条该放行 / 结果层 / 审计不含原文） |
+| S4-4 | **多轮澄清**：最多 3 问、按"卡住执行的严重度"排序、能推断不问、每问带 why/assumption | 12 passed |
+| S4-5 | **审计字段**：`operation_log` 补 `task_id / decision / rule` + 索引；凭据解析写审计 | V12 迁移；新装演练 3 列齐 |
+
+### 本轮审计发现
+
+| # | 发现 | 影响 | 处理 |
+|---|---|---|---|
+| A4-1 | **宿主机上有个原生 mysqld 占了 3306**，`mvn test` 的 `SentinelXApplicationTests` 连的是它里面一个**旧 schema 的 `sentinel_x`**，不是容器库 | 后端测试其实没有验证真实 schema；定时任务因此报 `Unknown column 'asset_type'`（被 Spring 调度器吞掉，所以测试仍"通过"） | 已记录。建议：把容器 MySQL 映射到 `127.0.0.1:3307` 供测试用，或用独立测试库；当前靠 `check-schema-parity.ps1` 兜底验证 |
+| A4-2 | 前端组件测试必须显式装 `ElementPlus` 插件 | 否则 el-table 渲染报错 | 已按现有测试约定补上 |
+| A4-3 | 凭据列表用 `select(META_COLUMNS)`，但从 SQL 层排除密文后仍需防"将来有人改回 selectList" | 密文外泄风险 | 已在服务里再置空一次 `encryptedBlob`（双保险）+ 测试断言 |
+
+### 仍未做（P1 之外）
+
+| # | 项 |
+|---|---|
+| A2-8 | backend 镜像未重建（当前是 `docker cp` 的 jar） |
+| A1-7 | `init.sql` / `V8` 中文注释乱码 |
+| S4-6 | AI 侧被拦截事件尚未落 `operation_log`（目前记录在 `approval_request` 与内核日志里） |
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；

@@ -186,6 +186,13 @@ def analyze_intent(text: str, *, target: str = "", mode: str = "auto",
     profile["plan"] = build_plan(profile)
     profile["summary"] = explain(profile)
     _fill_gaps(profile)
+    # P1 Step 7：结构化澄清（最多 3 个、按卡住执行的严重度排序）
+    try:
+        from app.intent.clarify import build_clarifications
+
+        profile["clarifications"] = build_clarifications(profile, text=combined)
+    except Exception:  # noqa: BLE001  澄清失败不能影响意图分析
+        profile["clarifications"] = []
     return profile
 
 

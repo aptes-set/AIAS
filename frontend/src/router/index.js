@@ -27,6 +27,7 @@ const routes = [
             { path: 'tasks', component: () => import('@/views/ScanTask.vue'), meta: { requiresAuth: true, title: '扫描任务' } },
             { path: 'findings', component: () => import('@/views/Finding.vue'), meta: { requiresAuth: true, title: '漏洞' } },
             { path: 'ai-pentest', component: () => import('@/views/AiPentest.vue'), meta: { requiresAuth: true, title: 'AI 渗透' } },
+            { path: 'approvals', component: () => import('@/views/ApprovalCenter.vue'), meta: { requiresAuth: true, permission: 'approval:list', title: '待审批' } },
             { path: 'research', component: () => import('@/views/ResearchConsole.vue'), meta: { requiresAuth: true, title: '漏洞研究' } },
             { path: 'reports', component: () => import('@/views/ReportView.vue'), meta: { requiresAuth: true, title: '报告' } },
             { path: 'user-center', component: () => import('@/views/UserCenter.vue'), meta: { requiresAuth: true, title: '个人中心' } },

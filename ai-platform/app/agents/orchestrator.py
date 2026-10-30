@@ -22,7 +22,14 @@ from app.agents.reflection import ReflectionAgent
 from app.agents.review import ReviewAgent
 from app.agents.verification import VerificationOrchestrator
 from app.clients import backend as backend_client
-from app.kernel.context import reset_engagement, set_engagement
+from app.kernel.context import (
+    reset_approved_actions,
+    reset_ctf,
+    reset_engagement,
+    set_approved_actions,
+    set_ctf,
+    set_engagement,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +89,15 @@ class Orchestrator:
     async def run(self, url: str, max_exploits: int = 3) -> dict:
         # P1：开了范围强制才去查交战（默认关闭 → 行为与之前完全一致，测试不受影响）
         engagement_token = await self._enter_engagement()
+        ctf_token = None
+        approved_token = None
         try:
+            # P1 Step 5：CTF 任务启用无题解护栏（解法词拦截）
+            hint_low = (self._hint or "").lower()
+            is_ctf = any(k in hint_low for k in ("ctf", "flag", "夺旗", "靶场", "题目"))
+            ctf_token = set_ctf(is_ctf)
+            # P1 Step 3b：把"本任务已批准的动作"装进上下文（审批通过后恢复执行用）
+            approved_token = await self._enter_approved_actions()
             if self._injected_dag is not None and self._injected_finding is not None:
                 return await self._run_with(
                     self._injected_dag, self._injected_finding, url, max_exploits
@@ -94,6 +109,29 @@ class Orchestrator:
         finally:
             if engagement_token is not None:
                 reset_engagement(engagement_token)
+            if ctf_token is not None:
+                reset_ctf(ctf_token)
+            if approved_token is not None:
+                reset_approved_actions(approved_token)
+
+    async def _enter_approved_actions(self):
+        """审批已通过的动作进上下文（只有开了审批策略才查，避免无谓请求）。"""
+        from app.kernel.policy import ApprovalPolicy
+
+        if not ApprovalPolicy().enabled:
+            return None
+        try:
+            from app.engagement import list_approvals
+
+            rows = await list_approvals(self.user_id, int(self.task_id), status="approved")
+        except Exception:  # noqa: BLE001
+            logger.exception("load approved actions failed")
+            return None
+        actions = tuple({str(r.get("action")) for r in rows if r.get("action")})
+        if not actions:
+            return None
+        self._emit_thinking("mission", f"已批准动作 {len(actions)} 个：{', '.join(sorted(actions))}")
+        return set_approved_actions(actions)
 
     async def _enter_engagement(self):
         """把任务的交战 id 放进内核上下文（ScopePolicy 据此做范围强制）。"""
