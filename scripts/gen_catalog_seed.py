@@ -82,7 +82,7 @@ def primitive_block() -> str:
     return "\n".join(lines) + "\n" + ",\n".join(rows) + ";\n\n"
 
 
-def gadget_block(upsert: bool = False) -> str:
+def gadget_block(upsert: bool = False, version: str = "V13") -> str:
     rows = []
     for gadget in GADGETS:
         payload = gadget.as_payload()
@@ -108,7 +108,7 @@ def gadget_block(upsert: bool = False) -> str:
         "`version`=VALUES(`version`);\n\n" if upsert else ";\n\n"
     ) + (
         "INSERT INTO `schema_migrations` (`version`,`note`)\n"
-        "VALUES ('V13','P3：Gadget 目录（{} 条）')\n"
+        "VALUES ('" + version + "','P3：Gadget 目录（{} 条）')\n"
         "ON DUPLICATE KEY UPDATE `note`=VALUES(`note`);\n"
     ).format(len(GADGETS))
 
@@ -134,7 +134,7 @@ def main() -> int:
         return 0
 
     if args.gadgets_v2:
-        V14.write_text(gadget_block(upsert=True).replace("V13__p3_gadgets.sql", "V14__p3_gadgets_v2.sql")
+        V14.write_text(gadget_block(upsert=True, version="V14").replace("V13__p3_gadgets.sql", "V14__p3_gadgets_v2.sql")
                        .replace("P3：Gadget 目录种子", "P3：Gadget 目录修正（upsert）"),
                        encoding="utf-8")
         print(f"rewrote {V14.relative_to(ROOT)} (upsert)")
