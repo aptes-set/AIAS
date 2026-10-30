@@ -28,6 +28,7 @@ async def hunt_command_injection(
     user_id: int,
     task_id: str,
     event_bus: Any = None,
+    seed: dict | None = None,
 ) -> dict:
     base = base_url if base_url.endswith("/") else base_url + "/"
 
@@ -50,7 +51,7 @@ async def hunt_command_injection(
         except Exception as exc:  # noqa: BLE001
             return {"error": f"{type(exc).__name__}: {exc}"}
 
-    root = await call("GET", base)
+    root = seed if isinstance(seed, dict) and seed.get("body") is not None else await call("GET", base)
     body = str(root.get("body") or "")
     names = [n for n in INPUT_RE.findall(body)
              if n.lower() not in ("submit", "button", "action", "method")]

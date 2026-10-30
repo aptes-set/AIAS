@@ -12,6 +12,7 @@ async def run_engine_baseline(
     user_id: int,
     task_id: str,
     event_bus: Any = None,
+    timeout: int = 25,
 ) -> dict:
     def emit(payload: dict) -> None:
         if event_bus is not None:
@@ -40,10 +41,10 @@ async def run_engine_baseline(
               "content": f"{name} -> findings={count} error={result.get('error') or '-'}"})
 
     # nuclei: fast critical/high template baseline
-    await run("nuclei_scan", {"url": url, "severity": ["critical", "high"], "timeout": 45})
+    await run("nuclei_scan", {"url": url, "severity": ["critical", "high"], "timeout": timeout})
     # sqlmap only when there is an actual query parameter to test
     if parse_qs(urlparse(url).query):
-        await run("sqlmap_scan", {"url": url, "level": 1, "risk": 1, "timeout": 60})
+        await run("sqlmap_scan", {"url": url, "level": 1, "risk": 1, "timeout": timeout})
 
     return {"calls": calls, "findings": findings[:20],
             "used": [c["engine"] for c in calls]}

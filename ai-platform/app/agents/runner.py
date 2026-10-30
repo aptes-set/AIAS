@@ -151,6 +151,13 @@ def _build_report(run: "PentestRun") -> str:
         f"- 用户测试要求：{run.hint or '（未填写）'}",
         "",
     ]
+    unavailable = stats.get("target_unavailable") or {}
+    if unavailable:
+        lines += ["## 目标不可达", "",
+                  f"- 基线状态：{unavailable.get('status')}",
+                  f"- 响应：`{unavailable.get('body')}`",
+                  "- 已停止后续 LLM/验证请求，避免在死目标上空转。",
+                  ""]
     if objective:
         lines += ["## 目标成果", ""]
         if objective.get("found"):
@@ -190,6 +197,25 @@ def _build_report(run: "PentestRun") -> str:
                     lines.append("- 页面 JS 存在 atob/混淆，需提取字符串数组并用密钥解码，查找 flag。")
                 lines.append("- 上述线索尚未直接匹配 flag；报告不会把“没找到 flag”写成“没漏洞”。")
         lines.append("")
+    mission = stats.get("mission") or {}
+    if mission:
+        caps = mission.get("capabilities") or {}
+        used = [k for k, v in caps.items() if v]
+        skipped = [k for k, v in caps.items() if not v]
+        lines += [
+            "## Mission Control",
+            "",
+            f"- 模式：{mission.get('mode')}（{mission.get('task_type')} / {mission.get('target_type')}）",
+            f"- 目标：{'、'.join(mission.get('goals') or []) or '-'}",
+            f"- 策略 family：{', '.join(f.get('name') for f in mission.get('families') or []) or '-'}",
+            f"- 机制：{', '.join(m.get('name') for m in mission.get('mechanisms') or []) or '-'}",
+            f"- 攻击面：{(mission.get('surface') or {}).get('endpoints', 0)} 个端点",
+            f"- 预算：exploits={mission.get('budget', {}).get('max_exploits')} / "
+            f"branches={mission.get('budget', {}).get('max_branches')}",
+            f"- 已启用：{', '.join(used) or '-'}",
+            f"- 未启用：{', '.join(skipped) or '-'}",
+            "",
+        ]
     lines += [
         "## 执行统计",
         "",
@@ -245,6 +271,15 @@ def _build_report(run: "PentestRun") -> str:
         for e in thoughts[-12:]:
             lines.append(f"- [{e.get('agent') or 'agent'}] {str(e.get('content') or '')[:220]}")
     audit = stats.get("code_audit") or {}
+    research = stats.get("research") or {}
+    if research:
+        taint = research.get("taint") or {}
+        lines += ["", "## 研究模式（surface / taint）", "",
+                  f"- 端点：{(research.get('surface') or {}).get('endpoints', 0)}",
+                  f"- 数据流：{taint.get('flow_count', 0)}（高危未消毒 {taint.get('high_count', 0)}）"]
+        for f in (taint.get("flows") or [])[:8]:
+            lines.append(f"- {f.get('source') or 'source'} → {f.get('sink')} "
+                         f"(L{f.get('line')}, {f.get('severity')}, sanitized={f.get('sanitized')})")
     engine = stats.get("engine") or {}
     if engine.get("calls"):
         lines += ["", "## 工具与引擎", ""]

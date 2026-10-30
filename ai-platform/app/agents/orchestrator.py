@@ -13,6 +13,7 @@ from app.agents.attack_chain import AttackChainAgent, build_chain, next_targets
 from app.agents.attack_tree import build_attack_tree, map_vuln_to_tactic, mark_achieved
 from app.agents.exploit import ExploitAgent
 from app.agents.event_bus import EventBus
+from app.agents.mission import build_mission, mission_event
 from app.agents.finding_persister import FindingPersister
 from app.agents.persister import DagPersister
 from app.agents.planner_agent import PlannerAgent
@@ -150,6 +151,8 @@ class Orchestrator:
         stop_reason: str | None = None
         tree = None
         tree_node = None
+        baseline_data: dict = {}
+        mission: dict = {}
 
         try:
             reason = await self._check_stop(start_ts, total_calls())
@@ -177,6 +180,7 @@ class Orchestrator:
                             "body": str(base_resp.get("body") or "")[:6000],
                             "error": base_resp.get("error"),
                         }
+                        baseline_data = baseline
                         recon.baseline = json.dumps(baseline, ensure_ascii=False)
                         self._emit_thinking(
                             "recon",
@@ -196,19 +200,79 @@ class Orchestrator:
                             logger.debug("source audit failed", exc_info=True)
                 except Exception as exc:  # noqa: BLE001
                     recon.baseline = f"基线请求失败：{type(exc).__name__}: {exc}"
+            # 目标已下线/网关 502：快速失败，别让验证分支在死目标上耗几分钟
+            if baseline_data:
+                _status = baseline_data.get("status")
+                _body = str(baseline_data.get("body") or "")
+                if (str(_body).strip().lower() == "target not found"
+                        or (_status in (502, 503) and not _body.strip())):
+                    reason = "target_unavailable"
+                    stats["target_unavailable"] = {
+                        "status": _status, "body": _body[:200],
+                    }
+                    self._emit_thinking(
+                        "recon",
+                        f"目标不可用（status={_status}, body={_body[:80]!r}），快速结束，避免空转",
+                    )
+            # 统一能力编排：意图/CTF/策略/机制/攻击面/预算/工具权限
+            mission = build_mission(self._hint, url, baseline_data)
+            stats["mission"] = mission
+            if self._event_bus is not None:
+                try:
+                    self._event_bus.emit(mission_event(mission))
+                except Exception:  # noqa: BLE001
+                    pass
+            self._emit_thinking(
+                "mission",
+                f"模式={mission['mode']}；family="
+                + ",".join(f["name"] for f in mission.get("families") or [])
+                + "；机制=" + ",".join(m["name"] for m in mission.get("mechanisms") or [])
+                + f"；攻击面={mission.get('surface', {}).get('endpoints', 0)} 端点"
+                + f"；预算 exploits={mission['budget']['max_exploits']}"
+                + f"/branches={mission['budget']['max_branches']}",
+            )
+            planner.mission_text = mission.get("prompt") or ""
+            exploit.mission_text = mission.get("prompt") or ""
+            if verifier is not None:
+                verifier.max_branches = int(mission["budget"]["max_branches"])
+                if mission["capabilities"].get("reflection") and not verifier.enable_reflection:
+                    try:
+                        from app.llm import llm as _default_llm
+                        verifier.reflector = ReflectionAgent(
+                            self._llm or _default_llm, enabled=True)
+                        verifier.enable_reflection = True
+                    except Exception:  # noqa: BLE001
+                        pass
+            if max_exploits == 3:
+                max_exploits = int(mission["budget"]["max_exploits"])
+            # 研究/JS：surface + inline JS taint（不额外打目标，普通 Web 也可用）
+            if (mission["capabilities"].get("research")
+                    or mission["capabilities"].get("js_analysis")) and not reason:
+                try:
+                    from app.agents.research_bridge import analyze_research
+                    research = analyze_research(url, baseline_data)
+                    stats["research"] = research
+                    self._emit_thinking(
+                        "research",
+                        f"研究模式：surface={research.get('surface', {}).get('endpoints')}，"
+                        f"taint flows={research.get('taint', {}).get('flow_count', 0)}",
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.exception("research bridge 失败（不阻断）")
             if not reason:
                 facts = await recon.run(url)
                 stats["facts"] += len(facts)
                 last_calls = await self._flush_tokens(last_calls, total_calls())
                 tree, tree_node = await self._bootstrap_attack_tree(recon, dag, url)
 
-            # 引擎基线：真正调用 nuclei/sqlmap（失败不阻断）
-            if not reason and network_target:
+            # 引擎基线：普通 Web 才跑；CTF 优先确定性 playbook（性能优先）
+            if not reason and network_target and mission["capabilities"].get("engine", True):
                 try:
                     from app.agents.engine_baseline import run_engine_baseline
                     engine = await run_engine_baseline(
                         url, tool_fn, user_id=self.user_id,
                         task_id=str(self.task_id), event_bus=self._event_bus,
+                        timeout=int(mission["budget"].get("engine_timeout", 25)),
                     )
                     stats["engine"] = engine
                     if engine.get("calls"):
@@ -232,6 +296,8 @@ class Orchestrator:
                     task_id=str(self.task_id),
                     hint=self._hint,
                     event_bus=self._event_bus,
+                    max_requests=int(mission["budget"].get("flag_probes", 24)),
+                    seed=baseline_data,
                 )
                 stats["objective"] = objective
                 if objective.get("found"):
@@ -253,6 +319,7 @@ class Orchestrator:
                             user_id=self.user_id,
                             task_id=str(self.task_id),
                             event_bus=self._event_bus,
+                            seed=baseline_data,
                         )
                         stats["objective"]["phar"] = phar
                         if phar.get("found"):
@@ -270,6 +337,7 @@ class Orchestrator:
                                 url, tool_fn,
                                 user_id=self.user_id, task_id=str(self.task_id),
                                 event_bus=self._event_bus,
+                                seed=baseline_data,
                             )
                             stats["objective"]["command"] = cmd
                             if cmd.get("found"):
@@ -308,6 +376,7 @@ class Orchestrator:
                 )
 
                 if verifier is not None:
+                    nxt["fingerprints"] = mission.get("fingerprints") or []
                     r = await verifier.verify(nxt)
                     executed = bool(r.get("branches"))
                     finding_id = r.get("finding_id")

@@ -176,6 +176,7 @@ class VerificationOrchestrator:
                 jku_url=intent.get("jkuUrl") or intent.get("jwtJkuUrl"),
                 oauth_login=intent.get("oauthLogin"),
                 oauth_consent=intent.get("oauthConsent"),
+                fingerprints=intent.get("fingerprints"),
             )
         except Exception:  # noqa: BLE001
             logger.exception("确定性分支规划失败，回落到 LLM")

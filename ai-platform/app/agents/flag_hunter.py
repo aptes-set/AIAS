@@ -56,6 +56,7 @@ async def hunt_flag(
     hint: str = "",
     event_bus: Any = None,
     max_requests: int = 24,
+    seed: dict | None = None,
 ) -> dict:
     """Probe flag/clue locations; return {found, flag, probes, clues, artifacts}."""
     if not _wants_flag(hint):
@@ -113,13 +114,16 @@ async def hunt_flag(
         seen.add(url)
 
         try:
-            result = await execute_tool(
-                "http_request",
-                {"method": "GET", "url": url, "label": f"flag-hunt:{raw_path}",
-                 "followRedirects": True, "timeout": 8},
-                user_id=user_id,
-                task_id=task_id,
-            )
+            if raw_path == "/" and isinstance(seed, dict) and seed.get("body") is not None:
+                result = seed
+            else:
+                result = await execute_tool(
+                    "http_request",
+                    {"method": "GET", "url": url, "label": f"flag-hunt:{raw_path}",
+                     "followRedirects": True, "timeout": 8},
+                    user_id=user_id,
+                    task_id=task_id,
+                )
         except Exception as exc:  # noqa: BLE001
             result = {"error": f"{type(exc).__name__}: {exc}"}
 

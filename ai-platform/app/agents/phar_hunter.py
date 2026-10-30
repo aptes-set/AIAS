@@ -57,6 +57,7 @@ async def hunt_phar(
     user_id: int,
     task_id: str,
     event_bus: Any = None,
+    seed: dict | None = None,
 ) -> dict:
     base = base_url if base_url.endswith("/") else base_url + "/"
 
@@ -80,8 +81,8 @@ async def hunt_phar(
         except Exception as exc:  # noqa: BLE001
             return {"error": f"{type(exc).__name__}: {exc}"}
 
-    # 1. fetch source
-    root = await call("GET", base)
+    # 1. fetch source (reuse baseline when available)
+    root = seed if isinstance(seed, dict) and seed.get("body") is not None else await call("GET", base)
     body = str(root.get("body") or "")
     source = _source_text(body)
     if not looks_like_phar_source(source):

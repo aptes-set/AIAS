@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 
 from app.agents.base import BaseAgent
@@ -13,12 +14,21 @@ PLANNER_PROMPT = """你是渗透测试的规划 Agent。当前已知 fact：
 
 {facts}
 
+Mission Control（意图/CTF/策略/机制/攻击面/预算，必须遵循）：
+{mission}
+
 请输出严格 JSON，产出最多 3 个 intent：
 {{
   "intents": [
-    {{"description": "尝试 SSTI 注入 /api/x", "parent_facts": ["recon-abc123"]}}
+    {{"description": "尝试 SSTI 注入 /api/x", "parent_facts": ["recon-abc123"],
+      "family": "ssti", "tool_hint": "http_request"}}
   ]
 }}
+规划要求：
+- 不要重复“请求首页/看响应头”这类已完成的基线动作；
+- 优先覆盖 Mission 中的 family/机制/CTF 技巧，并写清目标参数/路径；
+- 不要编造不存在的参数；缺少证据时先写“枚举/确认”型 intent；
+- 每条 intent 必须能落到一个具体工具与 URL。
 只输出 JSON。"""
 
 
@@ -27,6 +37,7 @@ class PlannerAgent(BaseAgent):
     # CP-2 1.10：攻击树引导（由 Orchestrator 注入）
     attack_tree = None
     hint = ""
+    mission_text = ""
 
     async def run(self, *, gaps: list[dict] | None = None) -> list[dict]:
         facts = await self.dag.list()
@@ -61,12 +72,25 @@ class PlannerAgent(BaseAgent):
                 )
             facts_text += "\n\n攻击链缺口（请优先围绕这些缺口产出 intent）：\n" + "\n".join(lines)
 
-        raw = await self.ask_json(PLANNER_PROMPT.format(facts=facts_text))
+        raw = await self.ask_json(PLANNER_PROMPT.format(
+            facts=facts_text[:12000], mission=self.mission_text or "（无）"))
         intents = raw.get("intents") or []
         created: list[dict] = []
-        for it in intents[:3]:
+        seen_tokens: list[set[str]] = []
+
+        def _tokens(text: str) -> set[str]:
+            return {t for t in re.split(r"[^a-z0-9\u4e00-\u9fff]+", text.lower()) if len(t) > 1}
+
+        for it in intents[:6]:
+            desc = (it.get("description") or "").strip()
+            if not desc:
+                continue
+            toks = _tokens(desc)
+            # 与已生成 intent 高度相似则跳过，避免同一方向重复三遍
+            if any(toks and len(toks & old) / max(1, len(toks | old)) > 0.78 for old in seen_tokens):
+                continue
+            seen_tokens.append(toks)
             node_id = f"intent-{uuid.uuid4().hex[:8]}"
-            desc = it.get("description") or ""
             parents = it.get("parent_facts") or []
             self._emit({
                 "type": "thinking",
