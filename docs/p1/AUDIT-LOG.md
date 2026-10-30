@@ -592,6 +592,18 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 
 **结论**：A7-5 **部分关闭（4/6）**；剩 2 项明确列入 P5，不虚报完成。
 
+### A8-5 · 审批通过后自动续跑
+
+| 项 | 内容 |
+|---|---|
+| 旧行为 | 内核把高风险动作挂起 → `ExploitAgent._handle_gate` 直接返回 `needs_human`；即使审批通过，也要人工重启任务才会再试 |
+| 新实现 | `ExploitAgent` 收到 `pending_approval` 后轮询审批（`app.engagement.get_approval`，默认 2s 一次），状态 `approved` 时**自动重试同一工具**，成功后继续正常的观测/finding 流程；`rejected/expired/cancelled` 或超时则回退到原 gate 路径（人工处理） |
+| 开关 | 代码默认 **关**（`APPROVAL_AUTO_RESUME=0`，避免对既有测试/无审批环境产生阻塞）；部署在 compose 打开：`APPROVAL_AUTO_RESUME=1`、`APPROVAL_RESUME_TIMEOUT=120`（已重建 ai 容器生效） |
+| 测试 | 新增 `tests/test_approval_resume.py` **5 passed**：批准重试/拒绝不重试/超时/关闭/重试仍挂起；全量 **1302 passed** |
+| 边界 | 只覆盖"同一进程内等待审批"；超过超时后才批准仍需重启任务。审批服务暂时不可达时会继续轮询到超时 |
+
+**结论**：A8-5 关闭（部署态已启用；默认关闭只为兼容测试与无审批环境）。
+
 ---
 
 ## 审计方法（可复用）
