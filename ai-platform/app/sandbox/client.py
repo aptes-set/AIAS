@@ -115,6 +115,29 @@ class RunnerClient:
     async def egress_events(self, task_id: str, limit: int = 200) -> dict:
         return await self._request("GET", f"/v1/tasks/{task_id}/egress?limit={int(limit)}")
 
+    async def http_request(
+        self,
+        *,
+        task_id: str,
+        method: str = "GET",
+        url: str = "",
+        headers: dict | None = None,
+        body: str = "",
+        timeout: int = 30,
+        allow_hosts: list[str] | None = None,
+    ) -> dict:
+        payload = {
+            "task_id": task_id or "",
+            "method": (method or "GET").upper(),
+            "url": url,
+            "headers": {str(k): str(v) for k, v in (headers or {}).items()},
+            "body": body or "",
+            "timeout": max(1, min(int(timeout or 30), 300)),
+        }
+        if allow_hosts:
+            payload["allow_hosts"] = list(allow_hosts)
+        return await self._request("POST", "/v1/http", payload, timeout=float(payload["timeout"]) + 30)
+
     async def snapshot(self, task_id: str, scope: str = "work", label: str = "") -> dict:
         return await self._request(
             "POST", f"/v1/tasks/{task_id}/snapshots",
@@ -208,4 +231,31 @@ async def execute_code(
 
     return await get_sandbox().run(
         language=language, code=code, timeout=timeout, stdin=stdin
+    )
+
+
+async def http_in_sandbox(
+    *,
+    task_id: str,
+    method: str = "GET",
+    url: str = "",
+    headers: dict | None = None,
+    body: str = "",
+    timeout: int = 30,
+    allow_hosts: list[str] | None = None,
+) -> dict:
+    """在任务沙箱里发 HTTP（P4-6 实现器用）。process 后端没有沙箱网络，直接拒绝。"""
+    if backend() != "runner":
+        return {
+            "error": "sandbox_http 需要任务级沙箱（SANDBOX_BACKEND=runner）",
+            "sandbox": "process",
+        }
+    return await get_runner_client().http_request(
+        task_id=task_id,
+        method=method,
+        url=url,
+        headers=headers,
+        body=body,
+        timeout=timeout,
+        allow_hosts=allow_hosts,
     )

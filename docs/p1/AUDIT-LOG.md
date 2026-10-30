@@ -477,6 +477,45 @@ preflight：33/33 ALL GREEN
 
 ---
 
+## P4-6 · 实现器在任务沙箱里跑（2026-10-31）
+
+> 目标：P3 实现器的 HTTP 调用不再借 ai 的出网栈，而是**在任务沙箱里发出**；三条基准链容器化后仍闭环。
+
+### 已修 / 已设计进去的边界
+
+| # | 发现 | 影响 | 处理 |
+|---|---|---|---|
+| A13-1 | 沙箱代理跑在 runner 里，而 runner 只在 `sx-sandbox-net`，**到不了** `sx-lab-web`（sentinel-net） | 所有沙箱 HTTP 502，链全挂 | 新建 `sx-egress-net`：只有**靶标**与 runner 加入；runner 仍不在 sentinel-net，因此仍摸不到 backend/mysql/redis |
+| A13-2 | 代理 uid(1500) 能 DNS/出网，但沙箱（uid 0）被 iptables 断了 DNS | 这是设计（唯一出口）；但用 root 在 runner 里测试会误判"runner 网络坏" | 用 `docker exec -u 1500` 验证；沙箱内工具必须走代理（已由 `http_proxy/https_proxy` 注入） |
+| A13-3 | 新访问器命名 `task_targets()` 与既有的 `@contextmanager task_targets(urls)` **重名** | 后者覆盖前者，调用报 `missing 1 required positional argument`（单测抓到） | 改名 `current_task_hosts()`，注释写明原因 |
+| A13-4 | `sandbox_http` 与 ai 侧 `http_request` 是两套 cookie jar | 混用做"登录→上传"会丢会话（P3 曾踩过粘性会话的坑） | 沙箱请求统一用 `/work/.cookies.txt`；自动链统一改走 `sandbox_http`；文档标注不要混用 |
+| A13-5 | 忘记把目标加进 allowlist → 代理 403 | 实现器每次都要记得传 | manager 自动把 URL host 加进 allowlist，再并上任务目标（`set_task_targets`） |
+| A13-6 | 实现器绕过内核？ | 越权 | `sandbox_http` 是普通内核工具：EgressPolicy/Scope/审批仍先跑；runner 代理再按 allowlist 放行 |
+| A13-7 | `sandbox_http` 的返回体是文本 | 二进制响应会失真 | 截断 200KB + UTF-8 replace；需要二进制/原始报文时仍用 `raw_http`（ai 侧、内核 egress 检查） |
+
+### 待修 / 已知限制
+
+| # | 项 | 说明 |
+|---|---|---|
+| A13-8 | 只有 HTTP(S)；raw socket/nmap 仍不走沙箱 | 与 A10-11 同一条边界 |
+| A13-9 | 多步链的 cookie 在任务工作区明文 | 任务销毁即删；P4-2 可回滚；若含敏感凭据，P6 再上保险箱 |
+| A13-10 | `sx-egress-net` 需要靶标 compose 一起改（labs compose 已加） | 其它靶场（DVWA/cp2）尚未加入，P5 逐个补 |
+
+### 实测
+
+```text
+单测：6 passed（test_p4_sandbox_http.py）+ API 路由 1；全量 1283 passed
+集成（manual_task_sandbox.py --sandbox-http）：11/11（隔离 8 + 3）
+  status=200 body 含 FAKE-db-pass；sandbox=bwrap；egress={proxy_port:8900, uid:1500}
+  runner egress 审计：egress.allow host=sx-lab-web
+三条链回归（manual_chain_smoke.py）：
+  LFI 200/404、pickle 200/200(no match)、SSRF 200/200(no match)、上传 200/404 —— 全部 ok
+  断点 high_risk 仍在执行前停（steps=0）
+preflight：33/33 ALL GREEN
+```
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；

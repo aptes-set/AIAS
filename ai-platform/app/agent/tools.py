@@ -706,9 +706,33 @@ TOOL_FORGE = {
 }
 
 
+TOOL_SANDBOX_HTTP = {
+    "type": "function",
+    "function": {
+        "name": "sandbox_http",
+        "description": (
+            "【P4-6】在**任务沙箱里**发 HTTP 请求（与 http_request 同形，但出网走任务代理、"
+            "cookie 落在任务工作区）。自动链实现器默认用它；需要原始报文/异常特性时仍用 http_request。"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "method": {"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]},
+                "url": {"type": "string"},
+                "headers": {"type": "object"},
+                "body": {"type": "string"},
+                "timeout": {"type": "number", "default": 30},
+            },
+            "required": ["method", "url"],
+        },
+    },
+}
+
+
 ALL_TOOLS = [
     TOOL_EXECUTE_CODE,  # P0: 强制计算走代码
     TOOL_FORGE,
+    TOOL_SANDBOX_HTTP,
     TOOL_CRAWL_WEBSITE,
     TOOL_FETCH_JS,
     TOOL_ANALYZE_JS,

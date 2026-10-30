@@ -23,9 +23,14 @@ services:
       - "127.0.0.1:18080:8080"
     networks:
       - sentinel-net
+      # P4-6：沙箱代理所在的 runner 通过这张网络访问靶场（runner 不进 sentinel-net）
+      - sx-egress-net
     restart: unless-stopped
 
 networks:
   sentinel-net:
     external: true
     name: sentinel-net
+  sx-egress-net:
+    external: true
+    name: sx-egress-net

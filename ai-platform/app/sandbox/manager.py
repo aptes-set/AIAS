@@ -10,6 +10,7 @@ ai 只能通过 ``/v1/exec`` 间接使用它。找不到 bwrap / 挂载失败时
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -46,6 +47,50 @@ DEFAULT_EGRESS_PORT_BASE = 8900
 DEFAULT_EGRESS_PORT_SPAN = 100
 # 不通过代理就允许的本地端口：8101=runner 自身 API（healthcheck 用）
 LOCAL_ALLOW_PORTS = (8101,)
+MAX_HTTP_BODY_BYTES = 200_000
+
+# 在任务沙箱里发 HTTP 请求的小脚本：读 stdin JSON，打印一行结果 JSON。
+# cookie jar 落在 /work/.cookies.txt，保证"登录→上传"这类多步链的会话语义。
+HTTP_IN_SANDBOX_SCRIPT = r'''
+import base64, json, sys, urllib.request, urllib.error, http.cookiejar
+params = json.load(sys.stdin)
+jar = http.cookiejar.LWPCookieJar("/work/.cookies.txt")
+try:
+    jar.load(ignore_discard=True, ignore_expires=True)
+except Exception:
+    pass
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+body = params.get("body_b64")
+data = base64.b64decode(body) if body else None
+req = urllib.request.Request(params["url"], data=data, method=params.get("method") or "GET")
+for key, value in (params.get("headers") or {}).items():
+    try:
+        req.add_header(key, str(value))
+    except Exception:
+        pass
+status, raw, headers = 0, b"", {}
+try:
+    with opener.open(req, timeout=float(params.get("timeout") or 30)) as resp:
+        status = resp.status
+        headers = {k: v for k, v in resp.headers.items()}
+        raw = resp.read(200000)
+except urllib.error.HTTPError as exc:
+    status = exc.code
+    headers = {k: v for k, v in exc.headers.items()}
+    raw = exc.read(200000)
+set_cookies = [v for k, v in headers.items() if k.lower() == "set-cookie"]
+try:
+    jar.save(ignore_discard=True, ignore_expires=True)
+except Exception:
+    pass
+print(json.dumps({
+    "status": status,
+    "headers": headers,
+    "body": raw.decode("utf-8", "replace"),
+    "body_len": len(raw),
+    "set_cookies": set_cookies,
+}, ensure_ascii=False))
+'''
 
 try:  # POSIX-only
     import resource  # type: ignore
@@ -460,6 +505,75 @@ class TaskSandboxManager:
         handle.pump = asyncio.create_task(self._pump_proxy_log(handle))
         self._proxies[state.safe_id] = handle
         return handle, ""
+
+    async def http_request(
+        self,
+        *,
+        task_id: str,
+        method: str = "GET",
+        url: str,
+        headers: dict | None = None,
+        body: str = "",
+        timeout: int = 30,
+        allow_hosts: list[str] | None = None,
+    ) -> dict:
+        """在任务沙箱里发 HTTP 请求（P4-6）：实现器不再借用 ai 的出网栈。
+
+        返回与内核 ``http_request`` 同形的 ``{status, headers, body, set_cookies}``，
+        外加 ``sandbox/bwrap/network/egress`` 证据字段；cookie jar 落 ``/work/.cookies.txt``，
+        保证"登录→上传"这类多步链在沙箱内也有会话。
+        """
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(url or "")
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return _error("sandbox http: 只支持 http/https 绝对 URL", task_id=task_id)
+        host = parsed.hostname
+        try:
+            timeout = max(1, min(int(timeout or 30), 300))
+        except (TypeError, ValueError):
+            timeout = 30
+        payload = {
+            "method": (method or "GET").upper(),
+            "url": url,
+            "headers": {str(k): str(v) for k, v in (headers or {}).items()},
+            "body_b64": base64.b64encode(body.encode("utf-8")).decode() if body else "",
+            "timeout": timeout,
+        }
+        result = await self.exec(
+            task_id=task_id,
+            language="python",
+            code=HTTP_IN_SANDBOX_SCRIPT,
+            timeout=timeout + 10,
+            stdin=json.dumps(payload),
+            network=True,
+            allow_hosts=[host, *(allow_hosts or [])],
+        )
+        if result.get("error"):
+            return {**result, "sandbox_http": True}
+        data = None
+        for line in reversed((result.get("stdout") or "").splitlines()):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                data = json.loads(line)
+            except ValueError:
+                continue
+            break
+        if not isinstance(data, dict):
+            return _error("sandbox http: 无法解析脚本输出", task_id=task_id,
+                          stdout=(result.get("stdout") or "")[-500:])
+        data.update({
+            "sandbox": "bwrap",
+            "sandbox_http": True,
+            "network": True,
+            "network_isolated": False,
+            "task_id": task_id,
+            "egress": result.get("egress"),
+            "duration_s": result.get("duration_s"),
+        })
+        return data
 
     async def egress_events(self, task_id: str, limit: int = 200) -> dict:
         state = await self._ensure_state_if_exists(task_id)

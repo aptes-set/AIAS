@@ -128,6 +128,12 @@ class Orchestrator:
             max_steps = int(os.getenv("AUTOPLAN_MAX_STEPS", "3") or 3)
 
             async def _tool(name, args):
+                # P4-6：实现器的 HTTP 调用改在任务沙箱里跑（服务端仍走唯一出口代理）。
+                # 关掉：SANDBOX_HTTP_IN_TASK=0（回退到 ai 侧 http_request）。
+                if (name == "http_request"
+                        and os.getenv("SANDBOX_BACKEND", "").strip().lower() == "runner"
+                        and os.getenv("SANDBOX_HTTP_IN_TASK", "1").strip() != "0"):
+                    name = "sandbox_http"
                 return await self._tool_call(name, args)
 
             async def _on_step(index, advice, plan):

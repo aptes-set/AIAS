@@ -296,6 +296,10 @@ class _FakeManager:
     async def delete_snapshot(self, task_id: str, snapshot_id: str) -> dict:
         return {"task_id": task_id, "deleted": True, "snapshot_id": snapshot_id}
 
+    async def http_request(self, **kwargs) -> dict:
+        return {"status": 200, "body": "ok", "task_id": kwargs.get("task_id", ""),
+                "sandbox_http": True}
+
 
 def _api_client(monkeypatch, token="test-token"):
     from fastapi.testclient import TestClient
@@ -328,6 +332,17 @@ def test_runner_api_exec_and_destroy(monkeypatch):
         assert client.post("/v1/exec", json={"task_id": "t1"}, headers=headers).status_code == 422
         assert client.delete("/v1/tasks/t1", headers=headers).status_code == 200
         assert client.get("/v1/tasks", headers=headers).json()["count"] == 0
+
+
+def test_runner_api_http_in_sandbox(monkeypatch):
+    with _api_client(monkeypatch) as client:
+        headers = {"X-Internal-Token": "test-token"}
+        resp = client.post("/v1/http", json={
+            "task_id": "t1", "method": "GET", "url": "http://x.example/",
+        }, headers=headers)
+        assert resp.status_code == 200
+        assert resp.json()["status"] == 200
+        assert resp.json()["sandbox_http"] is True
 
 
 def test_runner_api_snapshot_routes(monkeypatch):

@@ -118,8 +118,8 @@ async def _dispatch_execute_code(args: dict, task_id: str = "") -> dict:
     if args.get("network"):
         # P4-3：沙箱出网白名单 = 本任务已登记的目标（set_task_targets），
         # 例如 autoplan.run_chain 的 base URL；镜像源等由 runner 的全局白名单兜底。
-        from app.security.egress import task_targets
-        allow_hosts = sorted(task_targets())
+        from app.security.egress import current_task_hosts
+        allow_hosts = sorted(current_task_hosts())
     return await execute_code(
         task_id=task_id or "",
         language=args.get("language", "python"),
@@ -147,6 +147,22 @@ async def _dispatch_forge_tool(args: dict, task_id: str = "") -> dict:
         cases=args.get("cases") or [],
         timeout=int(args.get("timeout") or 60),
         task_id=task_id or "",
+    )
+
+
+async def _dispatch_sandbox_http(args: dict, task_id: str = "") -> dict:
+    """P4-6：在任务沙箱里发 HTTP（实现器默认走这里）。"""
+    from app.sandbox.client import http_in_sandbox
+    from app.security.egress import current_task_hosts
+
+    return await http_in_sandbox(
+        task_id=task_id or "",
+        method=str(args.get("method") or "GET"),
+        url=str(args.get("url") or ""),
+        headers=args.get("headers") or {},
+        body=str(args.get("body") or ""),
+        timeout=int(args.get("timeout") or 30),
+        allow_hosts=sorted(current_task_hosts()),
     )
 
 
@@ -1056,6 +1072,11 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
              extra=("task_id",),
              side_effects="exec", risk="high", requires_approval=True,
              domains=("any",), description="沙箱内执行代码（ADR-004：高风险需审批）"),
+    ToolSpec("sandbox_http", _dispatch_sandbox_http,
+             extra=("task_id",),
+             risk="medium", side_effects="read",
+             domains=("web", "sandbox"),
+             description="任务沙箱内发 HTTP（P4-6：实现器默认用它）"),
     ToolSpec("raw_http", _dispatch_raw_http,
              primitives=("can_reach", "can_control_input"), risk="medium",
              domains=("web", "network"), description="原始 HTTP/TCP 报文（走私/畸形包）"),

@@ -78,8 +78,11 @@ def clear_task_targets(token) -> None:
         pass
 
 
-def task_targets() -> frozenset[str]:
-    """当前任务已登记的目标主机（供沙箱 egress 白名单复用）。"""
+def current_task_hosts() -> frozenset[str]:
+    """当前任务已登记的目标主机（供沙箱 egress 白名单复用）。
+
+    注意：不能叫 ``task_targets``——那个名字已经是"临时设置目标"的上下文管理器。
+    """
     return _task_hosts.get()
 
 

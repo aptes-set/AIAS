@@ -2,18 +2,28 @@
 
 靶场：sx-lab-web（sentinel-net 内）。工具：`execute_tool`（走内核 → backend → 靶场）。
 链路：链 1（LFI 读配置）、链 3（SSRF → 元数据 → 云凭据）。
+
+P4-6：``SANDBOX_BACKEND=runner`` 时，实现器的 ``http_request`` 自动改走
+``sandbox_http``（请求在任务沙箱里发出，出网走任务代理）；``SANDBOX_HTTP_IN_TASK=0`` 可回退。
 """
 import asyncio
 import json
+import os
 
 from app.agent.executor import execute_tool
 from app.planner.autoplan import BREAK_HIGH, run_chain
 from app.planner.loop import LoopAdvisor
 
 BASE = "http://sx-lab-web:8080"
+SANDBOX_HTTP = (
+    os.getenv("SANDBOX_BACKEND", "").strip().lower() == "runner"
+    and os.getenv("SANDBOX_HTTP_IN_TASK", "1").strip() != "0"
+)
 
 
 async def tool(name, args):
+    if name == "http_request" and SANDBOX_HTTP:
+        name = "sandbox_http"
     return await execute_tool(name, args, user_id=1, task_id="smoke-autoplan")
 
 
@@ -78,6 +88,7 @@ def show(name, run):
 
 
 async def main():
+    print("sandbox_http =", SANDBOX_HTTP, "（实现器 HTTP 调用在任务沙箱里执行）")
     run1 = await chain1_full()
     show("chain1 完整：伪造会话进后台", run1)
     # 顺便渲染报告章节，确认"链图 + 表格"能被人看懂
@@ -97,6 +108,14 @@ async def main():
     print("--- breakpoint ---")
     print("stopped_for=", run.stopped_for, "steps=", len(run.steps),
           "next=", (run.next_action or {}).get("primitive"))
+
+    # P4-6：把沙箱里的 smoke 任务清掉，避免留 24h 的临时环境
+    if SANDBOX_HTTP:
+        try:
+            from app.sandbox.client import get_runner_client
+            await get_runner_client().destroy("smoke-autoplan")
+        except Exception as exc:  # noqa: BLE001
+            print("cleanup sandbox task failed:", exc)
 
 
 if __name__ == "__main__":

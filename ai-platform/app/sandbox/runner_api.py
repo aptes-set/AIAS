@@ -61,6 +61,16 @@ class RestoreRequest(BaseModel):
     scope: str | None = None
 
 
+class HttpRequest(BaseModel):
+    task_id: str = ""
+    method: str = "GET"
+    url: str
+    headers: dict | None = None
+    body: str = ""
+    timeout: int = 30
+    allow_hosts: list[str] | None = None
+
+
 def _manager_from_env() -> TaskSandboxManager:
     return TaskSandboxManager(
         root=os.getenv("SANDBOX_ROOT", DEFAULT_ROOT),
@@ -146,6 +156,18 @@ def create_app(manager: TaskSandboxManager | None = None) -> FastAPI:
     @app.get("/v1/tasks/{task_id}/egress", dependencies=[Depends(require_token)])
     async def egress_events(task_id: str, limit: int = 200) -> dict:
         return await mgr.egress_events(task_id, limit=limit)
+
+    @app.post("/v1/http", dependencies=[Depends(require_token)])
+    async def http_in_sandbox(body: HttpRequest) -> dict:
+        return await mgr.http_request(
+            task_id=body.task_id,
+            method=body.method,
+            url=body.url,
+            headers=body.headers,
+            body=body.body,
+            timeout=body.timeout,
+            allow_hosts=body.allow_hosts,
+        )
 
     @app.post("/v1/tasks/{task_id}/snapshots", dependencies=[Depends(require_token)])
     async def create_snapshot(task_id: str, body: SnapshotRequest) -> dict:

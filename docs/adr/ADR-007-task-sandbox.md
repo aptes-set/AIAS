@@ -36,6 +36,8 @@ ai-platform (appuser, 无特权)  --HTTP+token-->  sandbox-runner (root, privile
   `privileged: true`、`user: 0:0`。
 - **独立网络** `sx-sandbox-net`：只有 `ai-platform` 与 `sandbox-runner` 加入。
   runner **不在** `sentinel-net` 上 → 它摸不到 MySQL/Redis/Qdrant/backend。
+  另加 `sx-egress-net`（P4-6）：只有**靶标**与 runner 加入，让沙箱代理能访问靶场，
+  同时 runner 依然不在 `sentinel-net`。
 - **独立卷** `sx_task_workspaces` 挂到 runner 的 `/var/lib/sentinel/tasks`（overlay upper 必须落在卷上）。
 - AI 侧**只**通过内核工具 `execute_code` 调 runner（`SANDBOX_BACKEND=runner`），token 用
   `INTERNAL_API_TOKEN`，与 backend 内部接口同一套；runner 永远看不到 prompt/LLM 上下文。
@@ -137,6 +139,17 @@ bwrap --die-with-parent --new-session --unshare-pid --unshare-uts --unshare-ipc
   （deep/aggressive 内存偏大是实测需要：hashcat/pocl 在 2G 地址空间下 `pthread_create` EAGAIN。）
 - 所有失败都带 `limits` 与 `resource_exceeded`（"超限可解释"）；普通失败不带该字段。
 - 已知：磁盘是软配额（不硬拦写入）、`profile.pids` 暂未强制（RLIMIT_NPROC 对 root 无效）。
+
+### 7.8 实现器的 HTTP 在沙箱里跑（P4-6 落地）
+
+- 新增内核工具 `sandbox_http`：请求由 runner 在任务沙箱内执行（`/v1/http`），
+  返回 `{status, headers, body, set_cookies}` + `sandbox=bwrap` + `egress` 证据。
+- cookie jar 落 `/work/.cookies.txt`，多步链（登录 → 上传 → 回读）在沙箱内保持会话。
+- 自动链里 `http_request` 自动映射为 `sandbox_http`（`SANDBOX_BACKEND=runner` 且
+  `SANDBOX_HTTP_IN_TASK=1`）；`http_request` 本体仍保留给 ai 侧的原始报文场景。
+- 治理不变：`sandbox_http` 是普通内核工具 → Scope/Approval/Egress 策略先跑；
+  runner 侧还有代理 allowlist（URL host 自动加入 + 任务目标）。
+- 网络依赖：runner 必须在 `sx-egress-net` 上与靶标同网；否则代理 `502`（P4-6 首轮实测）。
 
 ## 后果
 

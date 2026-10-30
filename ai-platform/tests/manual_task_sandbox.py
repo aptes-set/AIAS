@@ -14,6 +14,7 @@
 - ``--egress``：唯一出口（每任务代理 + 白名单 + 审计）
 - ``--forge``：ToolForge（回归门禁 → 注册 → 经内核在沙箱里执行）
 - ``--quota``：profile 资源配额（内存超限可解释、deep 档可放行）
+- ``--sandbox-http``：实现器 HTTP 在任务沙箱里执行（P4-6，经代理并审计）
 - ``--re``：装 binwalk/gdb/headless JRE 并跑（Ghidra 的替代证据，网络受限时用）
 - ``--ghidra``：解压 Ghidra（GitHub release）到任务工作区并跑 ``analyzeHeadless``（重，约 400MB）
 
@@ -326,6 +327,36 @@ async def scenario_quota(client: httpx.AsyncClient) -> None:
     await call(client, "DELETE", "/v1/tasks/manual-quota")
 
 
+async def scenario_sandbox_http() -> None:
+    """P4-6：实现器的 HTTP 请求在任务沙箱里发出（经唯一出口代理，带审计）。"""
+    from app.agent.executor import execute_tool
+    from app.sandbox.client import get_runner_client
+    from app.security.egress import clear_task_targets, set_task_targets
+
+    token = set_task_targets(["http://sx-lab-web:8080"])
+    try:
+        result = await execute_tool(
+            "sandbox_http",
+            {"method": "GET", "url": "http://sx-lab-web:8080/api/download?name=secret.txt"},
+            user_id=1, task_id="manual-p46",
+        )
+    finally:
+        clear_task_targets(token)
+
+    check("sandbox_http_ran",
+          result.get("sandbox_http") is True and result.get("status") == 200
+          and "FAKE-db-pass" in (result.get("body") or ""),
+          "status=%s sandbox=%s egress=%s" % (result.get("status"), result.get("sandbox"), result.get("egress")))
+    check("sandbox_http_not_ai_stack",
+          (result.get("egress") or {}).get("uid") == 1500,
+          result.get("egress"))
+
+    events = await get_runner_client().egress_events("manual-p46", limit=10)
+    hosts = [e.get("host") for e in events.get("events") or [] if e.get("event") == "egress.allow"]
+    check("sandbox_http_audited", "sx-lab-web" in hosts, hosts)
+    await get_runner_client().destroy("manual-p46")
+
+
 async def scenario_re(client: httpx.AsyncClient) -> None:
     """装逆向/取证工具链（binwalk + gdb + headless JRE）。
 
@@ -408,6 +439,7 @@ async def main() -> int:
     parser.add_argument("--egress", action="store_true", help="验证唯一出口/白名单/审计（P4-3）")
     parser.add_argument("--forge", action="store_true", help="验证 ToolForge 回归门禁/注册/执行（P4-4）")
     parser.add_argument("--quota", action="store_true", help="验证 profile 资源配额（P4-5）")
+    parser.add_argument("--sandbox-http", action="store_true", help="验证实现器 HTTP 在沙箱内执行（P4-6）")
     parser.add_argument("--re", action="store_true", help="验证 radare2/JDK 工具链")
     parser.add_argument("--ghidra", action="store_true", help="验证 Ghidra headless（需 GitHub 可达）")
     args = parser.parse_args()
@@ -428,6 +460,8 @@ async def main() -> int:
             await scenario_forge()
         if args.quota:
             await scenario_quota(client)
+        if args.sandbox_http:
+            await scenario_sandbox_http()
         if args.re:
             await scenario_re(client)
         if args.ghidra:
