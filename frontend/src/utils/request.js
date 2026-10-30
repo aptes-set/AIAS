@@ -29,6 +29,7 @@ request.interceptors.request.use(
 
 // 响应拦截器：统一处理返回结果和错误，并实现自动刷新
 let refreshPromise = null
+let lastRateToastAt = 0
 
 // 跳转登录页并清理状态
 function redirectToLogin() {
@@ -103,6 +104,13 @@ request.interceptors.response.use(
             if (status === 401) {
                 // 刷新接口本身返回 401，直接跳转登录
                 redirectToLogin()
+            } else if (status === 429) {
+                // 限流提示 30 秒最多一次，避免轮询/批量任务刷屏
+                const now = Date.now()
+                if (now - lastRateToastAt > 30000) {
+                    lastRateToastAt = now
+                    ElMessage.warning('AI 请求过于频繁，已自动放慢；请稍后再试')
+                }
             } else if (status === 403) {
                 ElMessage.error('没有权限访问')
             } else if (status >= 500) {

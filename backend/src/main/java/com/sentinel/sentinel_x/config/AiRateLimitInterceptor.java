@@ -29,13 +29,20 @@ public class AiRateLimitInterceptor implements HandlerInterceptor {
     private final int limitPerMinute;
 
     public AiRateLimitInterceptor(RedisUtils redisUtils,
-                                  @Value("${ai.rate-limit.per-minute:30}") int limitPerMinute) {
+                                  @Value("${ai.rate-limit.per-minute:240}") int limitPerMinute) {
         this.redisUtils = redisUtils;
         this.limitPerMinute = limitPerMinute;
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        // 只对“会触发 LLM/扫描”的非 GET 请求限流；前端 1.2s 轮询任务状态是 GET，
+        // 绝对不能计入（否则 30/min 必然 429，用户看到连续“请求过于频繁”）。
+        String method = request.getMethod();
+        if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)
+                || "OPTIONS".equalsIgnoreCase(method)) {
+            return true;
+        }
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || auth.getName() == null) {
             // 未认证请求由 Spring Security 处理，此处直接放行

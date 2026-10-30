@@ -66,6 +66,17 @@ class PlannerAgent(BaseAgent):
         created: list[dict] = []
         for it in intents[:3]:
             node_id = f"intent-{uuid.uuid4().hex[:8]}"
+            desc = it.get("description") or ""
+            parents = it.get("parent_facts") or []
+            self._emit({
+                "type": "thinking",
+                "agent": "planner",
+                "phase": "plan",
+                "content": (
+                    f"生成 intent：{desc[:240]}；依据 fact：{', '.join(parents[:5]) or 'recon'}"
+                ),
+                "node_id": node_id,
+            })
             node = await self._create_node(
                 node_id,
                 "intent",

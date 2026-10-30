@@ -171,11 +171,10 @@ class HttpEngine:
         if spec.proxy:
             logger.warning("per-request proxy 暂不支持（httpx 需 client 级配置），已忽略 proxy=%s", spec.proxy)
 
-        from urllib.parse import urljoin
-
         from dataclasses import replace
 
-        from app.security.egress import EgressBlocked, check_url
+        from app.security.egress import EgressBlocked, check_url, resolve_target_url
+        spec = replace(spec, url=resolve_target_url(spec.url))
         try:
             check_url(spec.url)
         except EgressBlocked as exc:
@@ -206,6 +205,7 @@ class HttpEngine:
                 location = raw_resp.headers.get("location")
                 if not location:
                     break
+                from urllib.parse import urljoin
                 next_url = urljoin(str(raw_resp.url), location)
                 try:
                     check_url(next_url)

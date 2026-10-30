@@ -27,11 +27,13 @@ class BaseAgent(ABC):
         llm: Any = None,
         execute_tool_fn: Any = None,
         max_llm_retries: int = 2,
+        event_bus: Any = None,
     ) -> None:
         self.task_id = task_id
         self.user_id = user_id
         self.dag = dag
         self.finding = finding
+        self.event_bus = event_bus
         if llm is None:
             from app.llm import llm as _llm
             llm = _llm
@@ -42,6 +44,14 @@ class BaseAgent(ABC):
         self.execute_tool_fn = execute_tool_fn
         self.max_llm_retries = max_llm_retries
         self._llm_calls: int = 0
+
+    def _emit(self, event: dict) -> None:
+        if self.event_bus is None:
+            return
+        try:
+            self.event_bus.emit(event)
+        except Exception:  # noqa: BLE001
+            logger.debug("event emit failed", exc_info=True)
 
     async def ask_json(self, prompt: str) -> dict:
         last = None

@@ -87,8 +87,9 @@ ai:
     connect-timeout-ms: ${AI_CONNECT_TIMEOUT_MS:3000}
     read-timeout-ms: ${AI_READ_TIMEOUT_MS:60000}
   rate-limit:
-    # AI 接口限流：每用户每分钟最大请求数（防滥用，保护 LLM 配额；Redis 故障时 fail-open）
-    per-minute: ${AI_RATE_LIMIT_PER_MINUTE:30}
+    # 仅对非 GET 的 AI 动作限流；GET 轮询不计入。默认 240 次/分钟/用户，
+    # 避免正常轮询/批量任务被误伤。
+    per-minute: ${AI_RATE_LIMIT_PER_MINUTE:240}
 mybatis-plus:
   configuration:
     # 开启驼峰映射（若实体字段与数据库字段一致可省略）

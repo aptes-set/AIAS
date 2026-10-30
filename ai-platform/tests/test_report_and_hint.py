@@ -34,7 +34,8 @@ def test_report_without_findings_still_generated():
     run.state = "completed"
     run.stats = {"confirmed": [], "stop_reason": "intent_exhausted"}
     report = _build_report(run)
-    assert "本轮未确认任何漏洞" in report
+    assert "本轮未确认漏洞" in report
+    assert "事件流/思考" in report
 
 
 def test_orchestrator_accepts_hint():

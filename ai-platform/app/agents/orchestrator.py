@@ -89,16 +89,20 @@ class Orchestrator:
     async def _run_with(self, dag, finding, url: str, max_exploits: int) -> dict:
         recon = ReconAgent(task_id=self.task_id, user_id=self.user_id,
                            dag=dag, finding=finding,
-                           llm=self._llm, execute_tool_fn=self._tool)
+                           llm=self._llm, execute_tool_fn=self._tool,
+                           event_bus=self._event_bus)
         planner = PlannerAgent(task_id=self.task_id, user_id=self.user_id,
                                dag=dag, finding=finding,
-                               llm=self._llm, execute_tool_fn=self._tool)
+                               llm=self._llm, execute_tool_fn=self._tool,
+                               event_bus=self._event_bus)
         exploit = ExploitAgent(task_id=self.task_id, user_id=self.user_id,
                                dag=dag, finding=finding,
-                               llm=self._llm, execute_tool_fn=self._tool)
+                               llm=self._llm, execute_tool_fn=self._tool,
+                               event_bus=self._event_bus)
         review = ReviewAgent(task_id=self.task_id, user_id=self.user_id,
                              dag=dag, finding=finding,
-                             llm=self._llm, execute_tool_fn=self._tool)
+                             llm=self._llm, execute_tool_fn=self._tool,
+                             event_bus=self._event_bus)
         agents = [recon, planner, exploit, review]
         # 用户自然语言要求注入到侦察/规划提示词（不改变确定性状态机）
         if self._hint:
@@ -107,6 +111,11 @@ class Orchestrator:
                     agent.hint = self._hint
                 except Exception:  # noqa: BLE001
                     pass
+        try:
+            exploit.target_url = url
+            exploit.hint = self._hint
+        except Exception:  # noqa: BLE001
+            pass
         self._emit_thinking("orchestrator", f"开始任务：{url}" + (f"；要求：{self._hint}" if self._hint else ""))
 
         verifier = None
@@ -149,6 +158,25 @@ class Orchestrator:
                 last_calls = await self._flush_tokens(last_calls, total_calls())
                 tree, tree_node = await self._bootstrap_attack_tree(recon, dag, url)
 
+            # 用户要求找 flag 时，先做确定性 artifact 扫描；命中即结束主循环
+            objective = None
+            if not reason:
+                from app.agents.flag_hunter import hunt_flag
+                objective = await hunt_flag(
+                    url, self._tool,
+                    user_id=self.user_id,
+                    task_id=str(self.task_id),
+                    hint=self._hint,
+                    event_bus=self._event_bus,
+                )
+                stats["objective"] = objective
+                if objective.get("found"):
+                    reason = "flag_found"
+                    self._emit_thinking(
+                        "flag_hunter",
+                        f"已找到 flag：{objective.get('flag')}（{objective.get('checked')} 个探针）",
+                    )
+
             reason = reason or await self._check_stop(start_ts, total_calls())
             if not reason:
                 planner.attack_tree = tree
@@ -157,6 +185,8 @@ class Orchestrator:
                 last_calls = await self._flush_tokens(last_calls, total_calls())
 
             for iteration in range(max_exploits):
+                if reason:
+                    break
                 reason = await self._check_stop(start_ts, total_calls())
                 if reason:
                     stop_reason = reason
@@ -245,10 +275,12 @@ class Orchestrator:
             await self._flush_tokens(last_calls, total_calls())
             if stop_reason:
                 stats["stop_reason"] = stop_reason
-                try:
-                    await backend_client.report_stop(self.task_id, stop_reason)
-                except Exception:
-                    logger.exception("report_stop 失败")
+                # flag_found 是正常完成，不要把 backend 任务标成 STOPPED
+                if stop_reason not in ("flag_found",):
+                    try:
+                        await backend_client.report_stop(self.task_id, stop_reason)
+                    except Exception:
+                        logger.exception("report_stop 失败")
             # 攻击树回写（achieved 状态 + finding 关联），失败不影响主流程
             if tree is not None and tree_node:
                 await self._persist_attack_tree(dag, tree, tree_node)

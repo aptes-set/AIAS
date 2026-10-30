@@ -886,6 +886,9 @@ async def _dispatch_raw_http(args):
     if not host:
         return {"error": "host required"}
 
+    from app.security.egress import EgressBlocked, check_egress, resolve_target_host
+    host = resolve_target_host(host)
+
     try:
         port = int(args.get("port") or 0)
         timeout = float(args.get("timeout") or 5)

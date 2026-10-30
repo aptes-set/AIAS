@@ -48,5 +48,13 @@ class ReviewAgent(BaseAgent):
             from_status="candidate",
             verified_by="auto",
         )
+        self._emit({
+            "type": "thinking",
+            "agent": "review",
+            "phase": "verdict",
+            "content": (
+                f"复核 finding {finding_id} -> {decision}；理由：{str(raw.get('reasoning') or '')[:300]}"
+            ),
+        })
         logger.info("ReviewAgent finding %s -> %s", finding_id, decision)
         return {"reviewed": True, "status": out.get("status")}

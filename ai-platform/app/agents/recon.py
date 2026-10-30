@@ -28,6 +28,18 @@ class ReconAgent(BaseAgent):
         if self.hint:
             prompt += f"\n\n用户测试要求（优先围绕它侦察，但不要编造事实）：{self.hint}"
         raw = await self.ask_json(prompt)
+        tech = raw.get("tech_stack") or {}
+        endpoints = raw.get("endpoints") or []
+        notes = raw.get("notes") or ""
+        self._emit({
+            "type": "thinking",
+            "agent": "recon",
+            "phase": "observe",
+            "content": (
+                f"侦察 {url}：技术栈 {json.dumps(tech, ensure_ascii=False)[:300]}；"
+                f"发现 {len(endpoints)} 个端点/路径；备注：{notes[:300]}"
+            ),
+        })
         node_id = f"recon-{uuid.uuid4().hex[:8]}"
         content = json.dumps({
             "url": url,

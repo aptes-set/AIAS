@@ -54,3 +54,14 @@ def test_task_targets_contextmanager(monkeypatch):
         egress.check_egress("10.1.2.3", 80)
     with pytest.raises(egress.EgressBlocked):
         egress.check_egress("10.1.2.3", 80)
+
+
+def test_resolve_target_placeholder(monkeypatch):
+    monkeypatch.setenv("ALLOW_INTERNAL_TARGETS", "0")
+    token = egress.set_task_targets(["http://ctf.example.com/base/"])
+    try:
+        assert egress.resolve_target_url("target") == "http://ctf.example.com/base"
+        assert egress.resolve_target_url("/flag") == "http://ctf.example.com/base/flag"
+        egress.check_egress("target", 80)
+    finally:
+        egress._task_hosts.reset(token)

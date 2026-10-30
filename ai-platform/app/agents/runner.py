@@ -141,6 +141,7 @@ def _build_report(run: "PentestRun") -> str:
     """确定性 Markdown 报告（不依赖 LLM，保证一定有报告可看）。"""
     stats = run.stats or {}
     confirmed = stats.get("confirmed") or []
+    objective = stats.get("objective") or {}
     lines = [
         "# Sentinel-X AI 渗透报告",
         "",
@@ -149,6 +150,31 @@ def _build_report(run: "PentestRun") -> str:
         f"- 停止原因：{stats.get('stop_reason') or '-'}",
         f"- 用户测试要求：{run.hint or '（未填写）'}",
         "",
+    ]
+    if objective:
+        lines += ["## 目标成果", ""]
+        if objective.get("found"):
+            lines += [
+                f"- **已找到 flag：`{objective.get('flag')}`**",
+                f"- 命中位置：{objective.get('artifacts') or '-'}",
+            ]
+        elif objective.get("skipped"):
+            lines.append(f"- 未启用 flag 扫描：{objective.get('skipped')}")
+        else:
+            lines.append(
+                f"- 未找到 flag：已探测 {objective.get('checked', 0)} 个常见位置"
+                "（/flag、robots.txt、源码、备份等）。"
+            )
+            probes = objective.get("probes") or []
+            if probes:
+                lines += ["", "| 探测路径 | 状态 | 长度 | 错误 |", "|---|---|---|---|"]
+                for p in probes[:12]:
+                    lines.append(
+                        f"| `{p.get('path')}` | {p.get('status')} | {p.get('body_len')} | "
+                        f"{(p.get('error') or '-')[:80]} |"
+                    )
+        lines.append("")
+    lines += [
         "## 执行统计",
         "",
         "| 指标 | 数值 |",
@@ -158,6 +184,7 @@ def _build_report(run: "PentestRun") -> str:
         f"| 执行利用 | {stats.get('exploits', 0)} |",
         f"| 确认发现 | {stats.get('findings', 0)} |",
         f"| 复核通过 | {stats.get('reviewed', 0)} |",
+        f"| flag 探针 | {objective.get('checked', 0) if objective else 0} |",
         "",
         "## 确认发现",
         "",
@@ -171,7 +198,15 @@ def _build_report(run: "PentestRun") -> str:
                 f"{f.get('finding_id') or '-'} |"
             )
     else:
-        lines.append("本轮未确认任何漏洞。")
+        if objective.get("found"):
+            lines.append("已通过 flag 扫描达成目标，本轮未继续漏洞确认。")
+        else:
+            lines.append(
+                "本轮未确认漏洞，但这不等于“什么都没做”："
+                f"已完成 {stats.get('exploits', 0)} 次利用尝试、"
+                f"{stats.get('facts', 0)} 个 fact、{stats.get('intents', 0)} 个 intent；"
+                "具体观察见「事件流/思考」与「目标成果」。"
+            )
     lines += ["", "## 攻击链", ""]
     chain = stats.get("attack_chain")
     if chain:
@@ -187,6 +222,12 @@ def _build_report(run: "PentestRun") -> str:
         lines += ["", "## 下一步建议", ""]
         for item in nxt[:5]:
             lines.append(f"- {item}")
+
+    thoughts = [e for e in (run.events or []) if e.get("type") == "thinking"]
+    if thoughts:
+        lines += ["", "## 思考摘要", ""]
+        for e in thoughts[-12:]:
+            lines.append(f"- [{e.get('agent') or 'agent'}] {str(e.get('content') or '')[:220]}")
     lines += [
         "",
         "## 证据与过程",

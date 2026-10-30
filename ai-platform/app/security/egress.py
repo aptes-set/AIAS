@@ -24,7 +24,7 @@ import os
 import socket
 from contextlib import contextmanager
 from contextvars import ContextVar
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 METADATA_HOSTS = {
     "169.254.169.254", "metadata.google.internal", "metadata",
@@ -37,6 +37,7 @@ METADATA_IPS = {
 }
 
 _task_hosts: ContextVar[frozenset[str]] = ContextVar("egress_task_hosts", default=frozenset())
+_task_base: ContextVar[str] = ContextVar("egress_task_base", default="")
 
 
 class EgressBlocked(PermissionError):
@@ -58,7 +59,45 @@ def _host_of(url: str) -> str:
 
 def set_task_targets(urls: list[str]) -> object:
     hosts = frozenset(h for h in (_host_of(u) for u in urls) if h)
+    # 记录第一个完整 URL 作为基址，供 LLM 输出 "target" / "/path" 时解析
+    base = ""
+    for u in urls:
+        if u and "://" in u:
+            base = u
+            break
+    if base:
+        _task_base.set(base.rstrip("/"))
     return _task_hosts.set(hosts)
+
+
+def resolve_target_url(value: str) -> str:
+    """把 LLM 常用的 target / {target} / 相对路径解析成绝对 URL。"""
+    raw = (value or "").strip()
+    if not raw:
+        return raw
+    base = _task_base.get()
+    if raw in ("target", "{target}", "$target", "<target>"):
+        return base
+    if "{target}" in raw:
+        raw = raw.replace("{target}", base)
+    if raw.startswith("/") and base:
+        return urljoin(base + "/", raw.lstrip("/"))
+    if "://" not in raw and base and not raw.startswith("//"):
+        # 形如 "login.php" / "api/user" 的相对路径
+        if "/" in raw or "." in raw:
+            return urljoin(base + "/", raw)
+    if "://" not in raw and not raw.startswith("//"):
+        # 形如 "example.com/path"：补 http://
+        if "." in raw.split("/")[0]:
+            return "http://" + raw
+    return raw
+
+
+def resolve_target_host(host: str) -> str:
+    h = _norm(host)
+    if h in ("target", "{target}", "$target", "<target>"):
+        return _host_of(_task_base.get())
+    return h
 
 
 def reset_task_targets(token) -> None:
@@ -103,6 +142,8 @@ def _resolve_ips(host: str, port: int) -> list[ipaddress._BaseAddress]:
 def check_egress(host: str, port: int = 0) -> None:
     """Raise ``EgressBlocked`` if the host is not allowed. No network on success."""
     h = _norm(host)
+    if h in ("target", "{target}", "$target", "<target>"):
+        h = _host_of(_task_base.get())
     if not h:
         raise EgressBlocked("egress: empty host")
     if h in METADATA_HOSTS:
