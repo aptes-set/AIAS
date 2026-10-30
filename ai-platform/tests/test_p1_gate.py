@@ -234,7 +234,9 @@ class _RecordingBus:
         self.events.append(event)
 
 
-async def test_exploit_pauses_on_pending_approval_without_feeding_llm():
+async def test_exploit_pauses_on_pending_approval_without_feeding_llm(monkeypatch):
+    # 该用例验证"暂停 + 不把结果喂回 LLM"；关掉 A8-5 自动重试，避免等待审批超时
+    monkeypatch.setenv("APPROVAL_AUTO_RESUME", "0")
     bus = _RecordingBus()
     llm = _FakeLLM({"tool": "execute_code", "args": {"code": "id"}, "reasoning": "验证命令执行"})
 

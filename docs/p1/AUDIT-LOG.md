@@ -616,6 +616,17 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 
 **结论**：该遗留关闭（后端报告页可见自动链；AI 会话报告原本已有）。
 
+### Qdrant client 版本钉住（配置/守护已修，镜像待下载窗口重建）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | `requirements.txt` 是 `qdrant-client>=1.11`（无上限），镜像里装到 **1.20.0**，与 server **1.12.4** 不匹配，每次请求都警告且可能调用旧服务端没有的接口 |
+| 配置修复 | `requirements.txt` → `qdrant-client>=1.12,<1.13`；新增 `app/vector/qdrant_compat.py`：`QDRANT_CLIENT_SPEC`、`is_compatible()`、`check_compatible()`，建连前检查并给可操作 warning；`get_qdrant_client()` 已接入 |
+| 测试 | 新增 `tests/test_qdrant_compat.py` **5 passed**（区间/版本判断/当前安装可读/不抛异常/requirements 与常量一致）；compose 增加 requirements 只读挂载供测试读取 |
+| 未完成 | 镜像里的 **1.20.0 还在**；按约定本窗口不下载新 wheel，需下个下载窗口抓 `qdrant-client 1.12.x` 后重建 ai 镜像，运行期警告才会消失。**不把"改了 requirements"当成"已装好"** |
+
+**结论**：Qdrant 版本问题**配置与守护层关闭，运行镜像待重建**（已明确记录，不虚报）。
+
 ---
 
 ## 审计方法（可复用）

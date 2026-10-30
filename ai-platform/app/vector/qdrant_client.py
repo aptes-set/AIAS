@@ -18,6 +18,9 @@ def get_qdrant_client():
     try:
         from qdrant_client import QdrantClient
 
+        from app.vector.qdrant_compat import check_compatible
+
+        check_compatible()
         client = QdrantClient(
             url=settings.qdrant_url,
             api_key=settings.qdrant_api_key or None,
