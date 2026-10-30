@@ -15,6 +15,8 @@ import traceback
 import httpx
 
 from app.agent.tools import TOOL_NAMES
+from app.kernel import InvocationContext, ToolSpec, register
+from app.kernel.invoke import invoke_tool
 
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://backend:8080")
@@ -26,114 +28,60 @@ _INTERNAL_HEADERS = {"X-Internal-Token": INTERNAL_API_TOKEN} if INTERNAL_API_TOK
 
 
 async def execute_tool(name: str, args: dict, user_id: int = 0, task_id: str = "") -> dict:
-    """执行 tool，返回结构化 dict（失败返回 {"error": ...}，不抛）。"""
-    if name not in TOOL_NAMES:
-        return {"error": f"unknown tool: {name}"}
+    """执行 tool（薄适配器）。
 
-    try:
-        # ---------- 沙箱代码执行（P0：强制计算走代码） ----------
-        if name == "execute_code":
-            from app.agent.sandbox import get_sandbox
-            sb = get_sandbox()
-            return await sb.run(
-                language=args.get("language", "python"),
-                code=args.get("code", ""),
-                timeout=int(args.get("timeout", 60)),
-                stdin=args.get("stdin", ""),
-            )
+    真正的流程在 :mod:`app.kernel.invoke`（ADR-004）：
+    ``resolve -> policy -> execute -> post-hooks``。
+    本函数只负责把旧签名 ``(name, args, user_id, task_id)`` 映射成 InvocationContext，
+    保证对外行为与重构前逐字一致。
+    """
+    return await invoke_tool(
+        name, args, InvocationContext(user_id=user_id, task_id=task_id)
+    )
 
-        # ---------- HTTP tools ----------
-        if name == "crawl_website":
-            return await _http_post("/api/crawler/sync-crawl", {
-                "url": args.get("url", ""),
-                "maxDepth": args.get("max_depth", 3),
-                "maxUrls": args.get("max_urls", 200),
-            })
 
-        if name == "fetch_js_content":
-            return await _http_get("/api/crawler/fetch-js", {
-                "url": args.get("url", ""),
-            })
+# ---------------------------------------------------------------- 内联工具 dispatcher
+# 这几个原本直接写在 execute_tool 里；抽出来才能进注册表（工具与 invoke 解耦）。
 
-        # ---------- LOCAL tools（M8: 统一包装为假设 + 数据充分性门控） ----------
-        if name == "analyze_js":
-            return await _dispatch_analyze_js(args)
+async def _dispatch_crawl_website(args: dict) -> dict:
+    return await _http_post("/api/crawler/sync-crawl", {
+        "url": args.get("url", ""),
+        "maxDepth": args.get("max_depth", 3),
+        "maxUrls": args.get("max_urls", 200),
+    })
 
-        if name == "analyze_crypto":
-            return await _dispatch_analyze_crypto(args)
 
-        if name == "analyze_dev_mindset":
-            return await _dispatch_analyze_dev_mindset(args)
+async def _dispatch_fetch_js_content(args: dict) -> dict:
+    return await _http_get("/api/crawler/fetch-js", {"url": args.get("url", "")})
 
-        if name == "analyze_psychology":
-            return await _dispatch_analyze_psychology(args)
 
-        if name == "analyze_dataflow":
-            return await _dispatch_analyze_dataflow(args)
-
-        if name == "search_knowledge":
-            from app.kb.retriever import hybrid_search
-            hits = await hybrid_search(
-                query=args.get("query", ""),
-                top_k=min(int(args.get("top_k") or 5), 20),
-            )
-            return {
-                "results": [
-                    {
-                        "text": getattr(h, "text", "")[:2000],
-                        "score": float(getattr(h, "score", 0.0) or 0.0),
-                        "metadata": getattr(h, "metadata", {}) or {},
-                    }
-                    for h in (hits or [])
-                ]
+async def _dispatch_search_knowledge(args: dict) -> dict:
+    from app.kb.retriever import hybrid_search
+    hits = await hybrid_search(
+        query=args.get("query", ""),
+        top_k=min(int(args.get("top_k") or 5), 20),
+    )
+    return {
+        "results": [
+            {
+                "text": getattr(h, "text", "")[:2000],
+                "score": float(getattr(h, "score", 0.0) or 0.0),
+                "metadata": getattr(h, "metadata", {}) or {},
             }
-
-        # ---------- M4 新工具 ----------
-        if name == "http_request":
-            return await _dispatch_http_request(args, user_id, task_id)
-
-        if name == "session_create":
-            return await _dispatch_session_create(args, user_id)
-
-        if name == "session_switch":
-            return await _dispatch_session_switch(args, user_id)
-
-        if name == "evidence_get":
-            return await _dispatch_evidence_get(args, user_id)
-
-        if name == "browser_capture":
-            return await _dispatch_browser_capture(args, user_id, task_id)
-
-        if name == "mutate_compare":
-            return await _dispatch_mutate_compare(args, user_id, task_id)
-
-        if name == "nuclei_scan":
-            return await _dispatch_nuclei_scan(args, user_id, task_id)
-
-        if name == "sqlmap_scan":
-            return await _dispatch_sqlmap_scan(args, user_id, task_id)
-
-        if name == "nikto_scan":
-            return await _dispatch_nikto_scan(args, user_id, task_id)
-
-        if name == "protocol_probe":
-            return await _dispatch_protocol_probe(args, user_id, task_id)
-
-        if name == "js_extract_apis":
-            return await _dispatch_js_extract_apis(args)
-
-        if name == "infer_state_machine":
-            return await _dispatch_infer_state_machine(args)
-
-        if name == "raw_http":
-            return await _dispatch_raw_http(args)
+            for h in (hits or [])
+        ]
+    }
 
 
-    except Exception as e:
-        traceback.print_exc()
-        return {"error": f"{type(e).__name__}: {e}"}
-
-    return {"error": f"tool not implemented: {name}"}
+async def _dispatch_execute_code(args: dict) -> dict:
+    from app.agent.sandbox import get_sandbox
+    sb = get_sandbox()
+    return await sb.run(
+        language=args.get("language", "python"),
+        code=args.get("code", ""),
+        timeout=int(args.get("timeout", 60)),
+        stdin=args.get("stdin", ""),
+    )
 
 
 async def _http_post(path: str, body: dict) -> dict:
@@ -973,3 +921,83 @@ async def _dispatch_raw_http(args):
         "response_hash": "sha256:" + hashlib.sha256(raw).hexdigest() if raw else None,
         "response_text": raw.decode("utf-8", errors="replace")
     }
+
+
+# ---------------------------------------------------------------- 工具注册（ADR-004）
+# kernel 不 import executor；由 executor 在模块加载时把自己注册进去。
+# 元数据说明：primitives 是它可能产出的谓词（ADR-002），side_effects 供 ROE 的只读策略使用。
+_TOOL_SPECS: tuple[ToolSpec, ...] = (
+    ToolSpec("crawl_website", _dispatch_crawl_website,
+             primitives=("can_reach",), domains=("web",),
+             description="同步爬取站点，产出页面/链接"),
+    ToolSpec("fetch_js_content", _dispatch_fetch_js_content,
+             primitives=("can_control_input",), domains=("web",),
+             description="抓取 JS 内容供分析"),
+    ToolSpec("analyze_js", _dispatch_analyze_js,
+             primitives=("can_control_input", "can_ssrf"), domains=("web",),
+             description="JS 静态分析：接口/污点/加密"),
+    ToolSpec("analyze_crypto", _dispatch_analyze_crypto,
+             primitives=("has_secret",), domains=("crypto",),
+             description="前端加密用法识别"),
+    ToolSpec("analyze_dev_mindset", _dispatch_analyze_dev_mindset,
+             domains=("web",), description="开发者心智模型推断"),
+    ToolSpec("analyze_psychology", _dispatch_analyze_psychology,
+             domains=("social",), description="业务/心理视角分析"),
+    ToolSpec("analyze_dataflow", _dispatch_analyze_dataflow,
+             primitives=("can_control_input",), domains=("web",),
+             description="source→sink 数据流"),
+    ToolSpec("search_knowledge", _dispatch_search_knowledge,
+             risk="low", domains=("knowledge",), description="本地知识混合检索"),
+    ToolSpec("http_request", _dispatch_http_request, extra=("user_id", "task_id"),
+             primitives=("can_reach", "can_control_input"), risk="medium",
+             domains=("web",), description="发 HTTP 请求（带会话）"),
+    ToolSpec("session_create", _dispatch_session_create, extra=("user_id",),
+             primitives=("has_session",), side_effects="write", risk="low",
+             domains=("auth",), description="创建/登录会话"),
+    ToolSpec("session_switch", _dispatch_session_switch, extra=("user_id",),
+             primitives=("has_session",), domains=("auth",), description="切换会话"),
+    ToolSpec("evidence_get", _dispatch_evidence_get, extra=("user_id",),
+             domains=("evidence",), description="取历史请求证据"),
+    ToolSpec("browser_capture", _dispatch_browser_capture, extra=("user_id", "task_id"),
+             primitives=("can_control_input",), risk="medium", domains=("web",),
+             description="浏览器采集（HAR/JS/XHR/截图）"),
+    ToolSpec("mutate_compare", _dispatch_mutate_compare, extra=("user_id", "task_id"),
+             primitives=("can_control_input",), risk="medium", domains=("web",),
+             description="定向变异 + 差分对比"),
+    ToolSpec("nuclei_scan", _dispatch_nuclei_scan, extra=("user_id", "task_id"),
+             primitives=("has_vuln",), risk="medium", domains=("web",),
+             description="nuclei 模板扫描"),
+    ToolSpec("sqlmap_scan", _dispatch_sqlmap_scan, extra=("user_id", "task_id"),
+             primitives=("can_control_input", "has_data"), risk="medium",
+             domains=("web",), description="sqlmap 注入扫描"),
+    ToolSpec("nikto_scan", _dispatch_nikto_scan, extra=("user_id", "task_id"),
+             primitives=("has_vuln",), risk="medium", domains=("web",),
+             description="nikto 服务器扫描"),
+    ToolSpec("protocol_probe", _dispatch_protocol_probe, extra=("user_id", "task_id"),
+             primitives=("can_reach",), risk="medium", domains=("network",),
+             description="协议探测（RDP/SMB/WinRM/MSSQL 等）"),
+    ToolSpec("js_extract_apis", _dispatch_js_extract_apis,
+             primitives=("can_control_input",), domains=("web",),
+             description="从 JS 提取 API 端点"),
+    ToolSpec("infer_state_machine", _dispatch_infer_state_machine,
+             domains=("business",), description="推断业务状态机"),
+    ToolSpec("execute_code", _dispatch_execute_code,
+             side_effects="exec", risk="high", requires_approval=True,
+             domains=("any",), description="沙箱内执行代码（ADR-004：高风险需审批）"),
+    ToolSpec("raw_http", _dispatch_raw_http,
+             primitives=("can_reach", "can_control_input"), risk="medium",
+             domains=("web", "network"), description="原始 HTTP/TCP 报文（走私/畸形包）"),
+)
+
+def _register_tools() -> None:
+    """幂等注册（kernel 懒加载时也会调用它，见 registry.ensure_builtins）。"""
+    for _spec in _TOOL_SPECS:
+        register(_spec)
+
+
+_register_tools()
+
+# 注意：``captcha_submit`` 在 TOOL_NAMES 里但**故意不注册** —— 它至今没有实现，
+# 注册表里缺它时内核会返回 ``tool not implemented``，与重构前一致。
+# 这条"缺口"由 tests/test_kernel.py::test_unimplemented_tools_are_frozen 冻结：
+# 新增任何未实现的工具都会让该测试失败，避免再出现"注册了但调不通"。
