@@ -40,6 +40,7 @@ public class UserAccountServiceImpl implements UserAccountService {
     private static final long REFRESH_TOKEN_TTL_SECONDS = 604800; // 7天
     private static final long PERM_CACHE_TTL_SECONDS = 1800; // 30分钟
     private static final int MAX_FAIL_COUNT = 5;
+    private static final int MAX_IP_FAIL_COUNT = 30;
     private static final long FAIL_WINDOW_SECONDS = 300; // 5分钟
 
     private static final String SESSION_USER_PREFIX = "session:user:";
@@ -113,20 +114,15 @@ public class UserAccountServiceImpl implements UserAccountService {
         // 1. 验证图形验证码
         captchaService.verifyCaptcha(loginDTO.getCaptchaId(), loginDTO.getCaptchaCode());
 
-        // 1.5 失败次数锁定（防止暴力破解；5 次 / 5 分钟）
-        String failKeyPre = LOGIN_FAIL_PREFIX + loginDTO.getUsername();
-        String failRaw = redisUtils.get(failKeyPre);
-        if (failRaw != null && !failRaw.isBlank()) {
-            int fails;
-            try {
-                fails = Integer.parseInt(failRaw.trim());
-            } catch (NumberFormatException ignored) {
-                fails = 0;
-            }
-            if (fails >= MAX_FAIL_COUNT) {
-                throw new BusinessException(ErrorCode.PASSWORD_ERROR,
-                        "登录失败次数过多，请 5 分钟后再试");
-            }
+        // 1.5 失败次数锁定：按 username+IP 与 IP 双维度，避免只按 username
+        // 被攻击者用来定向锁死 admin（原来任何人可 5 次错误锁死任意账号）。
+        String clientIp = loginContextDTO == null ? "" : loginContextDTO.getIp();
+        String ipHash = sha256Hex(clientIp == null ? "" : clientIp).substring(0, 16);
+        String failKeyPre = LOGIN_FAIL_PREFIX + loginDTO.getUsername() + ":" + ipHash;
+        String ipFailKey = LOGIN_FAIL_PREFIX + "ip:" + ipHash;
+        if (isLocked(failKeyPre, MAX_FAIL_COUNT) || isLocked(ipFailKey, MAX_IP_FAIL_COUNT)) {
+            throw new BusinessException(ErrorCode.PASSWORD_ERROR,
+                    "登录失败次数过多，请 5 分钟后再试");
         }
 
         // 2. 查询用户
@@ -134,7 +130,7 @@ public class UserAccountServiceImpl implements UserAccountService {
         queryWrapper.eq("username", loginDTO.getUsername());
         UserAccount existUserAccount = userAccountMapper.selectOne(queryWrapper);
         if (existUserAccount == null) {
-            incrementFailCount(loginDTO.getUsername());
+            incrementFailCount(loginDTO.getUsername(), clientIp);
             throw new BusinessException(ErrorCode.USER_NOT_FOUND, "用户名或密码错误");
         }
 
@@ -148,12 +144,13 @@ public class UserAccountServiceImpl implements UserAccountService {
 
         // 4. 验证密码
         if (!passwordEncoder.matches(loginDTO.getPassword(), existUserAccount.getPassword())) {
-            incrementFailCount(loginDTO.getUsername());
+            incrementFailCount(loginDTO.getUsername(), clientIp);
             throw new BusinessException(ErrorCode.PASSWORD_ERROR, "用户名或密码错误");
         }
 
-        // 5. 清除失败计数
-        redisUtils.delete(LOGIN_FAIL_PREFIX + loginDTO.getUsername());
+        // 5. 清除失败计数（该账号+IP 与 IP 维度）
+        redisUtils.delete(failKeyPre);
+        redisUtils.delete(ipFailKey);
 
         // 6. 生成设备标识
         String deviceId = generateDeviceId(loginContextDTO);
@@ -251,7 +248,8 @@ public class UserAccountServiceImpl implements UserAccountService {
         }
 
         String username = claims.getSubject();
-        String redisToken = redisUtils.get(REFRESH_KEY_PREFIX + username);
+        String refreshKey = REFRESH_KEY_PREFIX + username;
+        String redisToken = redisUtils.get(refreshKey);
         if (redisToken == null || !refreshToken.equals(redisToken)) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "refresh token不存在或已失效");
         }
@@ -262,15 +260,19 @@ public class UserAccountServiceImpl implements UserAccountService {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "用户状态异常");
         }
 
-        // 检查设备会话：确保 refresh token 对应的设备与当前会话一致（可选，需要传递设备信息）
-        // 由于接口未传递设备信息，此处跳过；若需要可在前端传递设备码并在 Redis 中校验
+        // 原子比较并删除：并发/重放同一个 refresh token 时只有一个请求能成功，
+        // 避免“双发都返回新 token”导致旧 token 仍然有效。
+        if (!redisUtils.compareAndDelete(refreshKey, refreshToken)) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID,
+                    "refresh token 已被使用或并发刷新，请重新登录");
+        }
 
         // 生成新的 access token 和 refresh token（轮换）
         String newAccessToken = jwtUtils.generateAccessToken(username);
         String newRefreshToken = jwtUtils.generateRefreshToken(username);
 
         // 更新 Redis 中的 refresh token
-        redisUtils.set(REFRESH_KEY_PREFIX + username, newRefreshToken, REFRESH_TOKEN_TTL_SECONDS);
+        redisUtils.set(refreshKey, newRefreshToken, REFRESH_TOKEN_TTL_SECONDS);
 
         return new LoginResponseDTO(newAccessToken, newRefreshToken, username,
                 user.getMustChangePassword() != null && user.getMustChangePassword() == 1);
@@ -281,14 +283,35 @@ public class UserAccountServiceImpl implements UserAccountService {
         return sha256Hex(raw);
     }
 
-    private void incrementFailCount(String username) {
-        String failKey = LOGIN_FAIL_PREFIX + username;
+    private boolean isLocked(String key, int threshold) {
+        String raw = redisUtils.get(key);
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        try {
+            return Integer.parseInt(raw.trim()) >= threshold;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    private void incrementFailCount(String username, String ip) {
+        String ipHash = sha256Hex(ip == null ? "" : ip).substring(0, 16);
+        String failKey = LOGIN_FAIL_PREFIX + username + ":" + ipHash;
+        String ipFailKey = LOGIN_FAIL_PREFIX + "ip:" + ipHash;
         Long failCount = redisUtils.increment(failKey);
-        if (failCount == 1) {
+        if (failCount != null && failCount == 1L) {
             redisUtils.expire(failKey, FAIL_WINDOW_SECONDS);
         }
-        if (failCount > MAX_FAIL_COUNT) {
+        Long ipCount = redisUtils.increment(ipFailKey);
+        if (ipCount != null && ipCount == 1L) {
+            redisUtils.expire(ipFailKey, FAIL_WINDOW_SECONDS);
+        }
+        if (failCount != null && failCount >= MAX_FAIL_COUNT) {
             throw new BusinessException(ErrorCode.PASSWORD_ERROR, "失败次数过多，请稍后再试");
+        }
+        if (ipCount != null && ipCount >= MAX_IP_FAIL_COUNT) {
+            throw new BusinessException(ErrorCode.PASSWORD_ERROR, "当前 IP 失败次数过多，请稍后再试");
         }
     }
 

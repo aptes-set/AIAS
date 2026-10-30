@@ -240,7 +240,7 @@ Rules:
 - 数据不足时返回 `insufficient_data`，不输出猜测
 - 每个结论必须绑定 exchangeId
 - 五维是假设，不是结论
-- 如果遇到验证码或高风险操作，暂停并提示用户（captcha_submit 将在后续版本上线）
+- 如果遇到验证码或高风险操作，立即暂停并在事件里说明原因；由人工在 UI 完成验证码/确认后，通过恢复接口继续（工具列表中没有 captcha_submit）
 - Answer in Chinese if user hint is Chinese, otherwise English
 - Be thorough — this is a real security assessment, not a demo
 

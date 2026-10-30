@@ -42,7 +42,7 @@
 | ID | 位置 | 问题 | 修复 | 验证 |
 |---|---|---|---|---|
 | P0-1 | `app/collector/session.py`、`app/agent/executor.py` | SessionStore 进程级单例 + 单一 `_current`，并发任务 A 会带 B（含 admin）的 Cookie | 会话与 current 按 `user_id` 分区；get/switch/list/delete 全部校验归属；executor 全链路传 `user_id` | `tests/test_session_partition.py` 5 例；容器全量 1039 |
-| P0-2 | `PentestAgentController`、`AssetServiceImpl` | 任意自助注册用户可让平台对任意第三方主机跑真实渗透；`assetType=real` 无授权凭证仅告警 | 新增目标闸门：real 必须 `authorizationRef` + host 命中当前用户资产台账；sandbox 仅允许本机/内网/已登记资产；`stream/start/orchestrator` 三入口统一拦截 | 后端编译 + 83 测试；逻辑见 `AssetServiceImpl.isTargetOwned` |
+| P0-2（产品口径） | `PentestAgentController`、`AssetServiceImpl` | 任意登录用户可让平台对任意第三方主机跑真实渗透；平台无核验授权的手段 | **按产品要求：不校验、不拦截，只告警放行**。`assertTargetAllowed` 保留三条 WARN 审计日志（未填 authorizationRef / 未登记资产 / 外部目标），不改变请求结果；`assetType=real/sandbox` 都可直接给 URL 启动。风险由部署方与使用者承担 | admin 外部目标启动返回 200；后端 83 |
 
 ### 3.2 P1
 
@@ -100,14 +100,14 @@
 | R-5 | P1 | Monitor 无权限码 | `MonitorController` 加 `@RequirePermission("system:user:manage")`；前端 monitor/queue 已同码 | admin `/api/monitor/overview` 200；后端 83 |
 | R-6 | P2 | Crawler SSRF | 新增 Java `OutboundGuard`（DNS 解析后逐 IP 校验、元数据永久拒绝），禁用自动重定向；`crawler.allow-internal` 默认 false | 后端编译 + 83 |
 | R-7 | P2 | 每请求新建 HttpClient | `AgentProxyService` 改为单例 `HttpClient` 复用连接 | 后端编译 + 83 |
-| R-8 | P2 | JWT refresh 非原子、登录仅按 username 锁定、XFF 无条件信任 | **未修**（需要 Redis Lua 轮换 + 可信代理链解析，单独迭代） | — |
+| R-8 | P2 | JWT refresh 非原子、登录仅按 username 锁定、XFF 无条件信任 | Redis `compareAndDelete` 原子轮换（并发只有一个成功）；登录失败按 `username+IP` 与 `IP` 双维度计数；`IpUtils` 仅在本端是回环/私网代理时才采信 `X-Real-IP`/XFF 末位 | 后端 83 |
 | R-9 | P2 | N+1：recentAiAnalysis 51 查、证据图谱内存分页、批量删除 3N | 批量 `in` 查 vulnIds；证据 `count + LIMIT offset`；批量删除 2 次往返 | 后端 83 |
-| R-10 | P2 | 前端轮询未全换 SSE、AiPentest events 无界、Finding 无分页、模板 CSS 拼接 | **未修**（需要后端 SSE/分页/模板沙箱配套） | — |
-| R-11 | P2 | `planner` prompt 仍提 captcha_submit | **未修**（文案统一） | — |
-| R-12 | P2 | `.bak`/`.backup-2.0a`/未引用组件 | **未修**（单独清理提交，避免大 diff 混入审计） | — |
+| R-10 | P2 | 前端轮询未全换 SSE、AiPentest events 无界、Finding 无分页、模板 CSS 拼接 | Finding 改后端 `/{taskId}/page` + `el-pagination`；AiPentest 终态停轮询、并发保护、events 环形 2000 + cursor；**模板 CSS 沙箱仍未做** | 前端 15 + build |
+| R-11 | P2 | `planner` prompt 仍提 captcha_submit | 改为“人工在 UI 完成验证码后通过恢复接口继续，工具列表无 captcha_submit” | AI 1039 |
+| R-12 | P2 | `.bak`/`.backup-2.0a`/未引用组件 | 清理全部 `.bak*`、`.backup-2.0a`、5 个无引用组件（Dataflow/ExpertAnalysis 有测试引用，保留） | build 通过 |
 
-> 说明：R-8/R-10/R-11/R-12 不影响本轮安全闸门与核心能力，已明确留待下一迭代；
-> 其余“残余”全部在代码与运行态验证关闭。
+> 说明：R-10 只剩“ReportTemplates 模板 CSS 原样拼 `<style>`”未做沙箱化（预览安全，
+> 落库报告依赖后端转义）；其余残余均已在代码与运行态关闭。
 
 ## 6. 复现命令
 

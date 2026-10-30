@@ -2,6 +2,8 @@ package com.sentinel.sentinel_x.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinel.sentinel_x.common.BusinessException;
 import com.sentinel.sentinel_x.dto.FindingCreateDTO;
@@ -130,6 +132,24 @@ public class FindingServiceImpl implements FindingService {
         if (vulnType != null && !vulnType.isBlank()) w.eq("vuln_type", vulnType);
         w.orderByDesc("id");
         return mapper.selectList(w);
+    }
+
+    @Override
+    public IPage<Finding> page(Long taskId, Long userId, int pageNum, int pageSize,
+                               String severity, String status, String vulnType) {
+        int safePage = Math.max(1, pageNum);
+        int safeSize = Math.min(Math.max(1, pageSize), 200);
+        Page<Finding> page = new Page<>(safePage, safeSize);
+        QueryWrapper<Finding> w = new QueryWrapper<>();
+        w.eq("task_id", taskId);
+        if (userId != null) {
+            w.eq("user_id", userId);
+        }
+        if (severity != null && !severity.isBlank()) w.eq("severity", severity);
+        if (status != null && !status.isBlank()) w.eq("status", status);
+        if (vulnType != null && !vulnType.isBlank()) w.eq("vuln_type", vulnType);
+        w.orderByDesc("id");
+        return mapper.selectPage(page, w);
     }
 
     @Override

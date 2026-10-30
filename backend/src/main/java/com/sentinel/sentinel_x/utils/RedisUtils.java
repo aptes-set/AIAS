@@ -37,6 +37,19 @@ public class RedisUtils {
         return redisTemplate.opsForValue().getAndDelete(key);
     }
 
+    /**
+     * 原子“比较并删除”：只有当前值等于 expected 时才删除。
+     * 用于 refresh token 单次轮换，避免并发双发都成功。
+     */
+    public boolean compareAndDelete(String key, String expected) {
+        String script = "if redis.call('get', KEYS[1]) == ARGV[1] "
+                + "then return redis.call('del', KEYS[1]) else return 0 end";
+        DefaultRedisScript<Long> redisScript = new DefaultRedisScript<>(script, Long.class);
+        Long result = redisTemplate.execute(
+                redisScript, java.util.Collections.singletonList(key), expected);
+        return result != null && result == 1L;
+    }
+
     public Long increment(String key) {
         return redisTemplate.opsForValue().increment(key);
     }

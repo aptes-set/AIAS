@@ -7,6 +7,10 @@ export function listFindings(taskId, params = {}) {
   return request.get(`${BASE}/${taskId}`, { params })
 }
 
+export function pageFindings(taskId, params = {}) {
+  return request.get(`${BASE}/${taskId}/page`, { params })
+}
+
 export function getFinding(taskId, id) {
   return request.get(`${BASE}/${taskId}/${id}`)
 }

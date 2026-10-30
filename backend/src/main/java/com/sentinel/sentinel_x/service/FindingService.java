@@ -1,5 +1,6 @@
 package com.sentinel.sentinel_x.service;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.sentinel.sentinel_x.dto.FindingCreateDTO;
 import com.sentinel.sentinel_x.dto.FindingPatchDTO;
 import com.sentinel.sentinel_x.dto.FindingTransitionDTO;
@@ -21,6 +22,10 @@ public interface FindingService {
     List<Finding> list(Long taskId, String severity, String status, String vulnType);
 
     List<Finding> list(Long taskId, Long userId, String severity, String status, String vulnType);
+
+    /** 数据库分页，避免前端一次拉取全部 finding。 */
+    IPage<Finding> page(Long taskId, Long userId, int pageNum, int pageSize,
+                        String severity, String status, String vulnType);
 
     Finding patch(Long taskId, Long id, FindingPatchDTO dto);
 

@@ -1,5 +1,6 @@
 package com.sentinel.sentinel_x.controller;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.sentinel.sentinel_x.annotation.RequirePermission;
 import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.dto.FindingTransitionDTO;
@@ -27,6 +28,19 @@ public class FindingController {
                                        @RequestParam(required = false) String status,
                                        @RequestParam(required = false) String vulnType) {
         return Result.success(findingService.list(taskId, uid(), severity, status, vulnType));
+    }
+
+    /** 分页列表：前端 Finding 页使用，避免一次拉全量。 */
+    @GetMapping("/{taskId}/page")
+    @RequirePermission("vuln:read")
+    public Result<IPage<Finding>> page(@PathVariable Long taskId,
+                                       @RequestParam(defaultValue = "1") int pageNum,
+                                       @RequestParam(defaultValue = "20") int pageSize,
+                                       @RequestParam(required = false) String severity,
+                                       @RequestParam(required = false) String status,
+                                       @RequestParam(required = false) String vulnType) {
+        return Result.success(findingService.page(taskId, uid(), pageNum, pageSize,
+                severity, status, vulnType));
     }
 
     @GetMapping("/{taskId}/{id}")

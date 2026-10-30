@@ -83,6 +83,18 @@
         </el-table-column>
       </el-table>
       <el-empty v-if="!loading && rows.length === 0" description="没有 finding" />
+      <div class="pager" v-if="page.total > 0">
+        <el-pagination
+          background
+          layout="total, sizes, prev, pager, next"
+          :total="page.total"
+          v-model:current-page="page.pageNum"
+          v-model:page-size="page.pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          @current-change="loadList"
+          @size-change="onPageSizeChange"
+        />
+      </div>
     </el-card>
 
     <el-dialog v-model="detailVisible" :title="isExpert ? 'Finding 详情（专家视图）' : 'Finding 详情'" width="70%">
@@ -146,7 +158,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { listFindings, getFinding, transitionFinding } from '@/api/finding'
+import { pageFindings, getFinding, transitionFinding } from '@/api/finding'
 import { useUserStore } from '@/store/user'
 
 const userStore = useUserStore()
@@ -154,6 +166,7 @@ const isExpert = computed(() => userStore.viewMode === 'expert')
 
 const filters = reactive({ taskId: null, severity: '', status: '', vulnType: '' })
 const rows = ref([])
+const page = reactive({ pageNum: 1, pageSize: 20, total: 0 })
 const loading = ref(false)
 const detailVisible = ref(false)
 const detail = ref(null)
@@ -175,23 +188,35 @@ async function loadList() {
   sessionStorage.setItem('finding_task_id', String(filters.taskId))
   loading.value = true
   try {
-    const r = await listFindings(filters.taskId, {
+    const r = await pageFindings(filters.taskId, {
+      pageNum: page.pageNum,
+      pageSize: page.pageSize,
       severity: filters.severity || undefined,
       status: filters.status || undefined,
       vulnType: filters.vulnType || undefined,
     })
-    rows.value = r.data || []
+    const payload = r.data || {}
+    rows.value = payload.records || []
+    page.total = Number(payload.total || 0)
   } catch (e) {
     rows.value = []
+    page.total = 0
+    ElMessage.error('Finding 列表加载失败：' + (e?.message || '网络错误'))
   } finally {
     loading.value = false
   }
+}
+
+function onPageSizeChange() {
+  page.pageNum = 1
+  loadList()
 }
 
 function resetFilters() {
   filters.severity = ''
   filters.status = ''
   filters.vulnType = ''
+  page.pageNum = 1
   if (filters.taskId) loadList()
 }
 
@@ -297,4 +322,5 @@ code {
 .five-dim { margin-top: 16px; }
 .dim-row { margin-bottom: 12px; }
 .dim-title { color: #93c5fd; font-size: 13px; margin-bottom: 4px; }
+.pager { display: flex; justify-content: flex-end; margin-top: 14px; }
 </style>
