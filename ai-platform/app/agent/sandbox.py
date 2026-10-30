@@ -119,9 +119,18 @@ class CodeSandbox:
 
         timeout = max(1, min(int(timeout or DEFAULT_TIMEOUT), MAX_TIMEOUT))
         isolated = _netns_available()
-        if os.getenv("SANDBOX_STRICT", "0") == "1" and not isolated:
-            return {"error": "network isolation unavailable (SANDBOX_STRICT=1)",
-                    "network_isolated": False}
+        # Fail-closed by default: a same-uid child can read /proc/1/environ and
+        # reach internal services, so running without netns is an explicit opt-in
+        # for single-tenant labs only.
+        strict = os.getenv("SANDBOX_STRICT", "1") == "1"
+        allow_unisolated = os.getenv("SANDBOX_ALLOW_UNISOLATED", "0") == "1"
+        if not isolated and strict and not allow_unisolated:
+            return {
+                "error": "network isolation unavailable; refusing to execute untrusted code "
+                         "(set SANDBOX_ALLOW_UNISOLATED=1 only for a single-tenant lab)",
+                "network_isolated": False,
+                "strict": True,
+            }
 
         workdir = tempfile.mkdtemp(prefix="sx-sbx-")
 

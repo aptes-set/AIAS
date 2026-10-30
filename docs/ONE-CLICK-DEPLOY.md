@@ -138,6 +138,18 @@ powershell -ExecutionPolicy Bypass -File scripts\build-offline-images.ps1 -Resta
 `InsecureConfigWarner` 会在启动时对弱 DB 口令/过短 JWT 告警；设置
 `security.enforce-strict-config=true` 可直接拒绝启动。
 
+安全默认（6.0 第二轮）：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `SANDBOX_STRICT` | `1` | 无 netns 时拒绝执行 `execute_code` |
+| `SANDBOX_ALLOW_UNISOLATED` | `0` | 仅单租户授权靶场显式设 1 |
+| `CRAWLER_ALLOW_INTERNAL` | `false` | 后端爬虫是否允许内网目标 |
+
+> 当前 Docker Desktop 容器拿不到 `unshare -n`，因此默认 `execute_code` 会拒绝执行。
+> 这是有意的 fail-closed；需要该能力时，在**完全可信的单租户靶场**里显式
+> `SANDBOX_ALLOW_UNISOLATED=1` 并承担风险，多租户环境不要打开。
+
 ---
 
 ## 6. 端口与服务

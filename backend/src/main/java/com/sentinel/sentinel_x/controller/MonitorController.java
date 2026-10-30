@@ -1,5 +1,6 @@
 package com.sentinel.sentinel_x.controller;
 
+import com.sentinel.sentinel_x.annotation.RequirePermission;
 import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.service.MonitorService;
 import com.sentinel.sentinel_x.service.QueueStatsService;
@@ -16,6 +17,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/monitor")
+@RequirePermission("system:user:manage")
 public class MonitorController {
 
     private final MonitorService monitorService;

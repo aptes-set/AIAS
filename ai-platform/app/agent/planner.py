@@ -276,6 +276,9 @@ async def run_agent(
     {"type": "done", "elapsed": N}
     """
     started = time.time()
+    # 本任务的出站白名单：只允许目标主机（+ 显式 ALLOW_INTERNAL_TARGETS）
+    from app.security.egress import set_task_targets
+    set_task_targets([seed_url])
     _budget, _time_limit = _budget_for_mode(mode)
     _budget_label = "无上限" if _budget == 0 else str(_budget)
     _step_iter = range(1, _budget + 1) if _budget > 0 else itertools.count(1)
@@ -438,11 +441,17 @@ async def run_agent(
                     result = {"truncated": True, "preview": truncated}
                     result_str = json.dumps(result, ensure_ascii=False, default=str)
 
+                # 工具结果视为不可信数据：注入/越狱检测 + 结构化隔离，
+                # 防止被扫页面里的“ignore previous instructions”劫持 agent。
+                from app.security.untrusted import wrap_tool_result
+                result_str, _sec = wrap_tool_result(result_str, tool=name)
+
                 if _is_progress(result):
                     _last_progress = step
                     _progress_events += 1
 
-                yield {"type": "tool_result", "step": step, "name": name, "result": result}
+                yield {"type": "tool_result", "step": step, "name": name,
+                       "result": result, "security": _sec}
 
                 messages.append({
                     "role": "tool",

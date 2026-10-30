@@ -45,6 +45,12 @@ public class AgentProxyService {
 
     private final UserAiConfigService userAiConfigService;
 
+    /** 复用连接池：原实现每个请求 new HttpClient，SSE/心跳场景会耗尽线程与连接。 */
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
+
     /**
      * 流式代理 Agent SSE（阻塞直到 Python 流结束或异常）。
      *
@@ -64,10 +70,7 @@ public class AgentProxyService {
         ServletOutputStream out = resp.getOutputStream();
 
         // 2. 构造请求
-        HttpClient client = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
+        HttpClient client = httpClient;
 
         String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(body);
         log.info("Agent request body JSON: {}", json);
@@ -168,10 +171,7 @@ public class AgentProxyService {
      */
     public Map<String, Object> intervene(String agentId, String message, Long userId) {
         try {
-            HttpClient client = HttpClient.newBuilder()
-                    .version(HttpClient.Version.HTTP_1_1)
-                    .connectTimeout(Duration.ofSeconds(10))
-                    .build();
+            HttpClient client = httpClient;
 
             String json = new com.fasterxml.jackson.databind.ObjectMapper()
                     .writeValueAsString(Map.of("message", message == null ? "" : message));
@@ -222,10 +222,7 @@ public class AgentProxyService {
     private Map<String, Object> proxyJson(String method, String path, Map<String, Object> body,
                                            Long userId) {
         try {
-            HttpClient client = HttpClient.newBuilder()
-                    .version(HttpClient.Version.HTTP_1_1)
-                    .connectTimeout(Duration.ofSeconds(10))
-                    .build();
+            HttpClient client = httpClient;
 
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(aiServiceUrl.replaceAll("/+$", "") + path))
@@ -391,10 +388,7 @@ public class AgentProxyService {
 
         ServletOutputStream out = resp.getOutputStream();
 
-        HttpClient client = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
+        HttpClient client = httpClient;
 
         String path = "/api/v1/agent/users/" + userId + "/tasks/" + taskId + "/stream?since=" + since;
 

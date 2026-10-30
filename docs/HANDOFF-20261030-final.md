@@ -7,11 +7,13 @@
 > **2026-10-30 审计升级增量（本文件之后的最新事实）**
 > - 全量审计 + 修复：2 个 P0（跨用户会话串线、任意目标真实渗透）、18 个 P1；
 > - 新增 0day 研究引擎（攻击面/污点/补丁差分/定向变异/差分确认/攻击链）与
->   自然语言 + CTF 意图理解，测试从 939 → **1026**；
+>   自然语言 + CTF 意图理解，测试从 939 → **1039**；
 > - 新增「漏洞研究台」页面，前端主包 2.39MB → 943KB；
 > - 新增 `quickstart.ps1/.sh` 一条命令部署与离线增量镜像；
-> - 入口：`docs/audit/README.md`；仍未修复项（沙箱隔离、间接注入、出站策略等）
->   在 `docs/audit/FULL-AUDIT-20261030.md` §5 明确列出，不粉饰。
+> - 入口：`docs/audit/README.md`；第二轮已收口沙箱 fail-closed、间接注入、出站 egress、
+>   MQ DLQ、Monitor 权限、Crawler SSRF、HttpClient、3 处 N+1；剩余非阻塞项
+>   （JWT refresh 原子性/锁定/XFF、前端分页轮询、死代码）在
+>   `docs/audit/FULL-AUDIT-20261030.md` §5 明确列出。
 
 ---
 
@@ -23,7 +25,7 @@ git status --short; git log --oneline -3
 docker ps --format "table {{.Names}}\t{{.Status}}"
 
 # 全量测试
-docker exec -w /app -e PYTHONPATH=/app sentinel-ai python -m pytest tests -q     # 1026
+docker exec -w /app -e PYTHONPATH=/app sentinel-ai python -m pytest tests -q     # 1039
 cd D:\projects\sentinel\engine; py -3.10 -m pytest tests\tests -q               # 188
 cd D:\projects\sentinel\backend; mvn -o test                                     # 83
 cd D:\projects\sentinel\frontend; npx vitest run                                 # 15

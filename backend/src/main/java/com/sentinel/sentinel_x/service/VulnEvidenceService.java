@@ -6,6 +6,12 @@ import java.util.List;
 
 public interface VulnEvidenceService {
     List<VulnEvidence> getEvidenceByVulnId(Long vulnId);
+
+    /** 数据库层证据分页（避免先全量加载再 subList）。 */
+    List<VulnEvidence> getEvidencePage(Long vulnId, int offset, int limit);
+
+    long countByVulnId(Long vulnId);
+
     /**
      * 查询漏洞关联的 JS 分析证据（evidence_type='JS_ANALYSIS'），用于业务逻辑分析展示
      */

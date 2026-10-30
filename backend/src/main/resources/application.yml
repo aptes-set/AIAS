@@ -55,6 +55,8 @@ spring:
     password: ${RABBITMQ_PASSWORD:guest}
     publisher-confirm-type: correlated   # 开启发送确认
     publisher-returns: true
+    template:
+      mandatory: true                    # 路由失败时 return，而不是静默丢弃
     listener:
       simple:
         acknowledge-mode: manual         # 手动确认
@@ -101,12 +103,16 @@ mybatis-plus:
       logic-delete-value: 1
       logic-not-delete-value: 0
 
+crawler:
+  # 授权内网靶场才设为 true；云元数据地址无论如何都拒绝
+  allow-internal: ${CRAWLER_ALLOW_INTERNAL:false}
+
 logging:
   charset:
     console: UTF-8
     file: UTF-8
   level:
-    # 开发时可临时开启 DEBUG 查看 SQL，生产改为 INFO 或 WARN
-    com.sentinel.sentinel_x.mapper: DEBUG
-    org.springframework.amqp: DEBUG
-    com.sentinel.sentinel_x.mq: DEBUG
+    # 生产默认 INFO，避免 mapper DEBUG 把全量 SQL/参数写进日志
+    com.sentinel.sentinel_x.mapper: INFO
+    org.springframework.amqp: INFO
+    com.sentinel.sentinel_x.mq: INFO

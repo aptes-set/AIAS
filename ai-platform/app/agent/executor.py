@@ -904,6 +904,12 @@ async def _dispatch_raw_http(args):
     if not isinstance(payload_str, str) or not payload_str:
         return {"error": "payload required"}
 
+    from app.security.egress import EgressBlocked, check_egress
+    try:
+        check_egress(host, port)
+    except EgressBlocked as exc:
+        return {"error": str(exc)}
+
     try:
         payload = _decode_raw_http_payload(payload_str)
     except (ValueError, UnicodeError) as exc:

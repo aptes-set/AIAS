@@ -29,13 +29,33 @@ def test_strict_mode_refuses_without_netns(monkeypatch):
     assert r["network_isolated"] is False
 
 
-def test_result_reports_network_isolation(monkeypatch):
+def test_default_is_fail_closed(monkeypatch):
     monkeypatch.setattr(sb, "_netns_available", lambda: False)
     monkeypatch.delenv("SANDBOX_STRICT", raising=False)
+    monkeypatch.delenv("SANDBOX_ALLOW_UNISOLATED", raising=False)
+    r = __import__("asyncio").run(sb.CodeSandbox().run("python", "print(2)"))
+    assert r["network_isolated"] is False
+    assert r.get("strict") is True
+    assert "refusing to execute" in r["error"]
+
+
+def test_explicit_unisolated_optin(monkeypatch):
+    monkeypatch.setattr(sb, "_netns_available", lambda: False)
+    monkeypatch.setenv("SANDBOX_STRICT", "0")
+    monkeypatch.delenv("SANDBOX_ALLOW_UNISOLATED", raising=False)
     r = __import__("asyncio").run(sb.CodeSandbox().run("python", "print(2)"))
     assert r["network_isolated"] is False
     assert r["exit_code"] == 0
     assert "2" in r["stdout"]
+
+
+def test_allow_unisolated_flag(monkeypatch):
+    monkeypatch.setattr(sb, "_netns_available", lambda: False)
+    monkeypatch.delenv("SANDBOX_STRICT", raising=False)
+    monkeypatch.setenv("SANDBOX_ALLOW_UNISOLATED", "1")
+    r = __import__("asyncio").run(sb.CodeSandbox().run("python", "print(3)"))
+    assert r["exit_code"] == 0
+    assert "3" in r["stdout"]
 
 
 def test_minimal_env_has_no_secrets():

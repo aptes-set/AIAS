@@ -8,3 +8,5 @@ import os
 
 os.environ["AI_REQUIRE_INTERNAL_TOKEN"] = "0"
 os.environ.setdefault("CVE_DB_PATH", os.path.join("data", "cve.db"))
+# 单测里的 aiohttp/httpx 本地 fixture 是“内网目标”；生产默认 0（fail-closed）
+os.environ.setdefault("ALLOW_INTERNAL_TARGETS", "1")

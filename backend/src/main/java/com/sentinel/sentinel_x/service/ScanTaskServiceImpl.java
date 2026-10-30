@@ -335,6 +335,17 @@ public class ScanTaskServiceImpl implements ScanTaskService {
         wrapper.last("LIMIT " + safeLimit);
         List<ScanTask> tasks = scanTaskMapper.selectList(wrapper);
 
+        // 批量取 vulnIds，避免每个任务一次查询（原实现 50 条任务 = 51 次查询）
+        List<Long> taskIds = tasks.stream().map(ScanTask::getId).toList();
+        Map<Long, List<Long>> vulnIdsByTask = new HashMap<>();
+        if (!taskIds.isEmpty()) {
+            QueryWrapper<com.sentinel.sentinel_x.entity.Vulnerability> vw = new QueryWrapper<>();
+            vw.in("task_id", taskIds).select("id", "task_id");
+            for (com.sentinel.sentinel_x.entity.Vulnerability v : vulnerabilityMapper.selectList(vw)) {
+                vulnIdsByTask.computeIfAbsent(v.getTaskId(), k -> new ArrayList<>()).add(v.getId());
+            }
+        }
+
         List<Map<String, Object>> out = new ArrayList<>();
         for (ScanTask task : tasks) {
             Map<String, Object> item = new HashMap<>();
@@ -345,7 +356,7 @@ public class ScanTaskServiceImpl implements ScanTaskService {
             item.put("status", task.getStatus());
             item.put("createTime", task.getCreateTime());
             item.put("aiSummary", extractAiSummary(task.getResultJson()));
-            item.put("vulnIds", findVulnIdsByTask(task.getId()));
+            item.put("vulnIds", vulnIdsByTask.getOrDefault(task.getId(), List.of()));
             out.add(item);
         }
         return out;

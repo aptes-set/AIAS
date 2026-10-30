@@ -126,16 +126,17 @@ public class AssetServiceImpl implements AssetService {
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
-        int deleted = 0;
-        for (Long id : ids) {
-            Asset asset = assetMapper.selectById(id);
-            // 跳过不存在或非本人资产，保证批量操作部分失败不影响其余数据
-            if (asset == null || !asset.getUserId().equals(userId)) {
-                continue;
-            }
-            deleted += assetMapper.deleteById(id);
+        // 一次查询确认归属 + 一次批量删除（原实现 3N 次往返）
+        QueryWrapper<Asset> ownedQuery = new QueryWrapper<>();
+        ownedQuery.in("id", ids).eq("user_id", userId).select("id");
+        List<Asset> owned = assetMapper.selectList(ownedQuery);
+        if (owned.isEmpty()) {
+            return 0;
         }
-        return deleted;
+        List<Long> ownedIds = owned.stream().map(Asset::getId).toList();
+        QueryWrapper<Asset> deleteQuery = new QueryWrapper<>();
+        deleteQuery.in("id", ownedIds).eq("user_id", userId);
+        return assetMapper.delete(deleteQuery);
     }
 
     @Override

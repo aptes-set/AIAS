@@ -84,7 +84,8 @@ class HttpEngine:
         return httpx.AsyncClient(
             transport=transport,
             timeout=httpx.Timeout(_DEFAULT_TOTAL_TIMEOUT, connect=_DEFAULT_CONNECT_TIMEOUT),
-            follow_redirects=True,
+            # redirects are followed manually so every hop passes the egress check
+            follow_redirects=False,
             verify=True,
             trust_env=False,
         )
@@ -138,7 +139,7 @@ class HttpEngine:
             cookies=cookies,
             timeout=httpx.Timeout(spec.timeout) if spec.timeout else httpx.USE_CLIENT_DEFAULT,
         )
-        return await client.send(req, follow_redirects=spec.follow_redirects)
+        return await client.send(req, follow_redirects=False)
 
     async def _send_with_retry(self, spec: RequestSpec, headers: dict, cookies: dict) -> httpx.Response:
         method = spec.method.upper()
@@ -170,6 +171,16 @@ class HttpEngine:
         if spec.proxy:
             logger.warning("per-request proxy 暂不支持（httpx 需 client 级配置），已忽略 proxy=%s", spec.proxy)
 
+        from urllib.parse import urljoin
+
+        from dataclasses import replace
+
+        from app.security.egress import EgressBlocked, check_url
+        try:
+            check_url(spec.url)
+        except EgressBlocked as exc:
+            return ResponseSpec(error=str(exc))
+
         started = time.time()
         resp_spec = ResponseSpec()
 
@@ -188,6 +199,23 @@ class HttpEngine:
 
         try:
             raw_resp = await self._send_with_retry(spec, headers, cookies)
+            history = [str(raw_resp.url)]
+            hops = 0
+            while (spec.follow_redirects and raw_resp.status_code in (301, 302, 303, 307, 308)
+                   and hops < 5):
+                location = raw_resp.headers.get("location")
+                if not location:
+                    break
+                next_url = urljoin(str(raw_resp.url), location)
+                try:
+                    check_url(next_url)
+                except EgressBlocked as exc:
+                    resp_spec.error = f"redirect blocked: {exc}"
+                    break
+                hop_spec = replace(spec, url=next_url, follow_redirects=False)
+                raw_resp = await self._send_with_retry(hop_spec, headers, cookies)
+                history.append(str(raw_resp.url))
+                hops += 1
             elapsed = int((time.time() - started) * 1000)
 
             body_text = _decode_body(raw_resp.content)
@@ -202,7 +230,7 @@ class HttpEngine:
             resp_spec.body_preview = (body_text[:2000] if body_text else "")
             resp_spec.body_hash = _sha256(body_text)
             resp_spec.elapsed_ms = elapsed
-            resp_spec.redirect_chain = [str(h.url) for h in raw_resp.history] if raw_resp.history else []
+            resp_spec.redirect_chain = history
             resp_spec.tls_info = _extract_tls_info(raw_resp)
             try:
                 resp_spec.set_cookies = raw_resp.headers.get_list("set-cookie") or []

@@ -140,6 +140,8 @@ async def _execute(
     reflection: bool = True,
 ) -> None:
     run.emit({"type": "start", "target": run.url})
+    from app.security.egress import set_task_targets
+    set_task_targets([run.url])
     try:
         with use_user_creds(creds):
             orch = Orchestrator(

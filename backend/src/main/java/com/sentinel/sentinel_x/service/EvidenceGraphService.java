@@ -100,13 +100,12 @@ public class EvidenceGraphService {
             }
         }
 
-        // 证据节点：按时间序（攻击链顺序）分页返回，防止一次拉取全部数据
-        List<VulnEvidence> evidences = vulnEvidenceService.getEvidenceByVulnId(vulnId);
-        int totalEvidence = evidences.size();
+        // 证据节点：数据库层分页，避免把数千条证据先全量读入内存再 subList
+        long total = vulnEvidenceService.countByVulnId(vulnId);
+        int totalEvidence = (int) Math.min(total, Integer.MAX_VALUE);
         int totalPages = size > 0 ? (totalEvidence + size - 1) / size : 1;
         int fromIndex = Math.min((pageNo - 1) * size, totalEvidence);
-        int toIndex = Math.min(fromIndex + size, totalEvidence);
-        List<VulnEvidence> pageEvidences = evidences.subList(fromIndex, toIndex);
+        List<VulnEvidence> pageEvidences = vulnEvidenceService.getEvidencePage(vulnId, fromIndex, size);
 
         int seq = fromIndex;
         String prevEvidenceId = null;
@@ -134,7 +133,7 @@ public class EvidenceGraphService {
         graph.put("nodes", nodes);
         graph.put("edges", edges);
         graph.put("totalEvidence", totalEvidence);
-        graph.put("truncated", totalEvidence > toIndex);
+        graph.put("truncated", totalEvidence > fromIndex + pageEvidences.size());
         // 分页元信息，前端可据此翻页加载剩余证据
         Map<String, Object> pageInfo = new HashMap<>();
         pageInfo.put("page", pageNo);

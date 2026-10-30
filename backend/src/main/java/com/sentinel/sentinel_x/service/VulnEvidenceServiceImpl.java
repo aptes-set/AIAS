@@ -35,6 +35,26 @@ public class VulnEvidenceServiceImpl implements VulnEvidenceService {
     }
 
     @Override
+    public List<VulnEvidence> getEvidencePage(Long vulnId, int offset, int limit) {
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = Math.min(Math.max(1, limit), 500);
+        QueryWrapper<VulnEvidence> wrapper = new QueryWrapper<>();
+        wrapper.eq("vuln_id", vulnId)
+                .orderByAsc("create_time")
+                .orderByAsc("id")
+                .last("LIMIT " + safeOffset + "," + safeLimit);
+        return vulnEvidenceMapper.selectList(wrapper);
+    }
+
+    @Override
+    public long countByVulnId(Long vulnId) {
+        QueryWrapper<VulnEvidence> wrapper = new QueryWrapper<>();
+        wrapper.eq("vuln_id", vulnId);
+        Long count = vulnEvidenceMapper.selectCount(wrapper);
+        return count == null ? 0L : count;
+    }
+
+    @Override
     public List<VulnEvidence> getJsAnalysisEvidence(Long vulnId) {
         QueryWrapper<VulnEvidence> wrapper = new QueryWrapper<>();
         wrapper.eq("vuln_id", vulnId)

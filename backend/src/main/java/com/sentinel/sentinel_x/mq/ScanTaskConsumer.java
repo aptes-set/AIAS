@@ -17,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 
@@ -55,6 +56,7 @@ public class ScanTaskConsumer {
     private final VulnerabilityService vulnerabilityService;
     private final AssetService assetService;
     private final CrawlResultImportService crawlResultImportService;
+    private final RabbitTemplate rabbitTemplate;
 
     // 报告生成线程池
     private final ThreadPoolTaskExecutor reportExecutor = createReportExecutor();
@@ -94,11 +96,27 @@ public class ScanTaskConsumer {
             }
             channel.basicAck(deliveryTag, false);
         } catch (Exception e) {
-            // 解析类错误直接丢弃；处理类错误最多重投一次，避免 DB 抖动丢结果，
-            // 同时避免 poison message 无限循环（无 DLX 时的折中）。
+            // 首次失败重投一次；已重投仍失败 → 转 DLQ 后 ack，避免 poison message 无限循环，
+            // 同时保留原始消息供人工重放（scan_result_dlq）。
             boolean redelivered = message.getMessageProperties().isRedelivered();
-            log.error("处理结果消息失败 redelivered={} -> {}", redelivered, redelivered ? "drop" : "requeue", e);
-            channel.basicNack(deliveryTag, false, !redelivered);
+            log.error("处理结果消息失败 redelivered={}", redelivered, e);
+            if (!redelivered) {
+                channel.basicNack(deliveryTag, false, true);
+                return;
+            }
+            try {
+                rabbitTemplate.send(
+                        com.sentinel.sentinel_x.config.RabbitDlqConfig.DLX_EXCHANGE,
+                        com.sentinel.sentinel_x.config.RabbitDlqConfig.DLQ_ROUTING_KEY,
+                        message);
+                channel.basicAck(deliveryTag, false);
+                log.error("消息已转入 DLQ: exchange={} key={}",
+                        com.sentinel.sentinel_x.config.RabbitDlqConfig.DLX_EXCHANGE,
+                        com.sentinel.sentinel_x.config.RabbitDlqConfig.DLQ_ROUTING_KEY);
+            } catch (Exception dlqEx) {
+                log.error("DLQ 转发失败，丢弃消息避免阻塞队列", dlqEx);
+                channel.basicNack(deliveryTag, false, false);
+            }
         }
     }
 

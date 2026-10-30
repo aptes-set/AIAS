@@ -8,8 +8,10 @@ import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.dto.ScanTaskCreateDTO;
 import com.sentinel.sentinel_x.entity.ScanTask;
 import com.sentinel.sentinel_x.mapper.ScanTaskMapper;
+import com.sentinel.sentinel_x.utils.OutboundGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
@@ -39,6 +41,10 @@ public class CrawlerSyncService {
     private final ScanTaskService scanTaskService;
     private final ScanTaskMapper scanTaskMapper;
     private final ObjectMapper objectMapper;
+
+    /** 仅在内网靶场显式开启；默认拒绝私网/回环，元数据地址永远拒绝。 */
+    @Value("${crawler.allow-internal:false}")
+    private boolean allowInternal;
 
     /**
      * 同步爬虫：创建任务 → 轮询结果 → 返回 JSON。
@@ -117,6 +123,7 @@ public class CrawlerSyncService {
         if (url == null || url.isBlank()) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "URL 不能为空");
         }
+        OutboundGuard.check(url, allowInternal);
         // 简单 SSRF 防护：拒绝内网 IP 和 localhost（大内网靶场场景由 allow-internal 在上层处理）
         try {
             URI uri = URI.create(url);
@@ -156,11 +163,17 @@ public class CrawlerSyncService {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(10_000);
             conn.setReadTimeout(30_000);
-            conn.setInstanceFollowRedirects(true);
+            // 不自动跟随重定向：每一跳都必须重新过 OutboundGuard，避免 302→内网/元数据
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("User-Agent", "SentinelX-Agent/1.0");
             conn.connect();
 
             int status = conn.getResponseCode();
+            if (status >= 300 && status < 400) {
+                conn.disconnect();
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR,
+                        "JS 下载遇到重定向（已禁用自动跟随，防止 SSRF）: HTTP " + status);
+            }
             if (status < 200 || status >= 400) {
                 conn.disconnect();
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, "JS 下载失败: HTTP " + status);
