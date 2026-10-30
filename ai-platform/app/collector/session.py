@@ -247,6 +247,19 @@ class SessionStore:
                 "body_preview": resp.body_preview,
             }
 
+        # 很多站点登录失败仍返回 HTTP 200 + {"code":403/405}；不能当成功
+        try:
+            payload = json.loads(resp.body or "")
+            code = payload.get("code") if isinstance(payload, dict) else None
+            if code is not None and int(code) not in (200, 201, 204):
+                return {
+                    "error": f"登录失败: code={code}",
+                    "status": resp.status,
+                    "body_preview": resp.body_preview,
+                }
+        except (ValueError, TypeError):
+            pass
+
         new_cookies = _extract_set_cookies(resp.set_cookies)
         spec.cookies.update(new_cookies)
         logger.info("自动登录成功: session=%s status=%s new_cookies=%d total_cookies=%d",

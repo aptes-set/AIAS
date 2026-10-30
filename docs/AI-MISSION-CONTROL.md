@@ -81,7 +81,26 @@ AI_FLAG_MAX_PROBES=24
 - **工具与引擎**：nuclei/sqlmap 调用与结果；
 - **目标不可达**：状态码/响应，快速失败原因。
 
-## 5. 验证
+## 5. 认证会话与“全是 connect_error”修复
+
+两个独立问题：
+
+1. **`http://target/...` 占位符**：验证分支 LLM 常输出 `http://target/upload`，
+   但 `resolve_target_url` 只处理裸 `target`，没有替换完整 URL 的 placeholder host。
+   现在会把 `target/host/example` 这类 host 替换为真实任务 host，保留 path/query。
+2. **认证面**：`/upload`、`/download` 未登录时返回登录页 200，分支看起来“执行成功”
+   但什么也没验证。新增 `auth_bootstrap.py`：随机注册一次性账号 → 用
+   `session_create(autoLogin)` 登录 → cookies 自动附加到后续 `http_request`。
+   用户名不使用下划线（部分 Flask 登录实现会拒绝），并检查登录响应
+   `{"code":403/405}`（HTTP 200 也可能是失败）。
+
+实测 `0eeb...`：注册/登录成功，`cookiesCount=1`，后续 `/upload`、`/download`
+不再返回登录页；不再出现 `No address associated with hostname`。
+
+> 该靶场的 `/download` 仍对 `..` 做了阻断，flag 未取得；这属于目标逻辑，
+> 不是连接失败。报告会如实写“目标可达、认证成功、未拿到 flag”。
+
+## 6. 验证
 
 - AI **1059 passed**（新增 Mission 5 例：CTF/源码/普通/指纹/research bridge）；
 - backend 83、frontend 15、engine 188；

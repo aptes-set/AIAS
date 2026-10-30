@@ -62,6 +62,9 @@ def test_resolve_target_placeholder(monkeypatch):
     try:
         assert egress.resolve_target_url("target") == "http://ctf.example.com/base"
         assert egress.resolve_target_url("/flag") == "http://ctf.example.com/base/flag"
+        # LLM 常见的 http://target/... 也必须换成真实 host，保留 path/query
+        assert egress.resolve_target_url("http://target/upload?id=1") == \
+            "http://ctf.example.com/upload?id=1"
         egress.check_egress("target", 80)
     finally:
         egress._task_hosts.reset(token)

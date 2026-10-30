@@ -268,6 +268,7 @@ async def _dispatch_session_create(args: dict, user_id: int) -> dict:
         password=args.get("password"),
         login_url=args.get("loginUrl"),
         login_payload=args.get("loginPayload"),
+        headers=args.get("headers") or {},
         auto_login=bool(args.get("autoLogin")),
     )
     return await get_store().create(spec, user_id=user_id)

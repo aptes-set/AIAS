@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from typing import Any, Callable, Optional
+from urllib.parse import urljoin, urlparse
 
 from app.agents import planning as branch_planner
 from app.agents.steps import resolve_args
@@ -102,6 +104,7 @@ class VerificationOrchestrator:
         task_id: int,
         user_id: int,
         max_branches: int = 3,
+        target_url: str = "",
         integrator: Optional[BranchIntegrator] = None,
         reflector=None,
         enable_reflection: bool = False,
@@ -117,6 +120,7 @@ class VerificationOrchestrator:
         self.task_id = task_id
         self.user_id = user_id
         self.max_branches = max(1, int(max_branches))
+        self.target_url = target_url or ""
         self.integrator = integrator or BranchIntegrator()
         self.reflector = reflector
         self.enable_reflection = enable_reflection
@@ -147,23 +151,31 @@ class VerificationOrchestrator:
         return branches[: self.max_branches]
 
     def _plan_deterministic(self, intent: dict[str, Any], content: str) -> list[Branch]:
-        if not content or branch_planner.family_for(content) is None:
+        fam = branch_planner.family_for(content)
+        if not content or fam is None:
             return []
         plan_meta = intent.get("verificationPlan") or {}
         sessions = intent.get("sessions") or (
             plan_meta.get("sessions") if isinstance(plan_meta, dict) else None
         )
+        endpoint = intent.get("endpoint") or self._infer_endpoint(content)
+        param = intent.get("param") or self._infer_param(content)
+        target = intent.get("targetUrl") or self.target_url
+        if endpoint and target:
+            target = urljoin(self._origin(target), endpoint)
+        if param and target and "?" not in target and fam in ("lfi", "deser"):
+            target = f"{target}?{param}=1"
         try:
             planned = branch_planner.plan(
                 content,
                 max_branches=self.max_branches,
-                url=intent.get("targetUrl"),
+                url=target,
                 sessions=sessions if isinstance(sessions, dict) else None,
                 victim_marker=intent.get("victimMarker"),
-                param=intent.get("param"),
+                param=param,
                 os_name=intent.get("os") or "auto",
-                upload_url=intent.get("uploadUrl"),
-                field_name=intent.get("fieldName"),
+                upload_url=intent.get("uploadUrl") or (target if fam == "upload" else None),
+                field_name=intent.get("fieldName") or ("file" if fam == "upload" else None),
                 marker=intent.get("marker"),
                 landing_template=intent.get("landingTemplate"),
                 mode=intent.get("uploadMode") or "stored",
@@ -185,6 +197,24 @@ class VerificationOrchestrator:
         return [b for b in (branches or []) if isinstance(b, Branch)]
 
     # ---- 执行 ----
+
+    @staticmethod
+    def _origin(url: str) -> str:
+        p = urlparse(url)
+        return f"{p.scheme}://{p.netloc}/" if p.scheme and p.netloc else url
+
+    @staticmethod
+    def _infer_endpoint(content: str) -> str:
+        for token in ("/upload", "/download", "/login", "/register", "/admin"):
+            if token in content:
+                return token
+        m = re.search(r"(?<![\w:])/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+", content)
+        return m.group(0) if m else ""
+
+    @staticmethod
+    def _infer_param(content: str) -> str:
+        m = re.search(r"\b(filename|file|path|page|url|query|id|name)\b", content, re.I)
+        return m.group(1) if m else ""
 
     async def run_branch(self, branch: Branch) -> Branch:
         started = time.monotonic()

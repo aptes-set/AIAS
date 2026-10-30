@@ -24,7 +24,7 @@ import os
 import socket
 from contextlib import contextmanager
 from contextvars import ContextVar
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlunparse
 
 METADATA_HOSTS = {
     "169.254.169.254", "metadata.google.internal", "metadata",
@@ -80,6 +80,13 @@ def resolve_target_url(value: str) -> str:
         return base
     if "{target}" in raw:
         raw = raw.replace("{target}", base)
+    # LLM 常编造 http://target/... 占位 host；换成真实任务 host，保留 path/query
+    parsed = urlparse(raw)
+    if parsed.hostname in ("target", "host", "example", "example.com") and base:
+        bp = urlparse(base)
+        if bp.hostname:
+            return urlunparse((bp.scheme, bp.netloc, parsed.path or "/",
+                               parsed.params, parsed.query, parsed.fragment))
     if raw.startswith("/") and base:
         return urljoin(base + "/", raw.lstrip("/"))
     if "://" not in raw and base and not raw.startswith("//"):

@@ -135,6 +135,7 @@ class Orchestrator:
                 task_id=self.task_id,
                 user_id=self.user_id,
                 max_branches=self._max_branches,
+                target_url=url,
                 reflector=ReflectionAgent(verifier_llm, enabled=self._reflection),
                 enable_reflection=self._reflection,
             )
@@ -232,6 +233,7 @@ class Orchestrator:
                 + f"/branches={mission['budget']['max_branches']}",
             )
             planner.mission_text = mission.get("prompt") or ""
+            planner.target_url = url
             exploit.mission_text = mission.get("prompt") or ""
             if verifier is not None:
                 verifier.max_branches = int(mission["budget"]["max_branches"])
@@ -264,6 +266,23 @@ class Orchestrator:
                 stats["facts"] += len(facts)
                 last_calls = await self._flush_tokens(last_calls, total_calls())
                 tree, tree_node = await self._bootstrap_attack_tree(recon, dag, url)
+
+            # 有注册/登录面：先拿一次性账号 + 会话，否则 /upload /download 只会看到登录页
+            if not reason and mission["capabilities"].get("auth") and network_target:
+                try:
+                    from app.agents.auth_bootstrap import bootstrap_auth
+                    auth = await bootstrap_auth(
+                        url, tool_fn, user_id=self.user_id,
+                        task_id=str(self.task_id), event_bus=self._event_bus,
+                    )
+                    stats["auth"] = auth
+                    self._emit_thinking(
+                        "auth",
+                        f"认证面：注册/登录 {'成功' if auth.get('ok') else '失败'}；"
+                        f"session={auth.get('session_id')}；{auth.get('reason') or ''}",
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.exception("认证 bootstrap 失败（不阻断）")
 
             # 引擎基线：普通 Web 才跑；CTF 优先确定性 playbook（性能优先）
             if not reason and network_target and mission["capabilities"].get("engine", True):

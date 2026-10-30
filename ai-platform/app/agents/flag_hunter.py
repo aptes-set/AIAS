@@ -33,6 +33,7 @@ SCRIPT_RE = re.compile(r"<script[^>]+src=[\"']([^\"']+)[\"']", re.I)
 COMMENT_RE = re.compile(r"<!--(.*?)-->", re.S)
 ROBOTS_RE = re.compile(r"(?im)^\s*disallow:\s*(\S+)")
 SUSPICIOUS_JS = ("atob(", "cryptojs", "eval(", "_0x", "fromcharcode", "decrypt")
+VENDOR_JS = ("jquery", "bootstrap", "naranja", "lodash", "react", "vue", "angular")
 
 
 def _wants_flag(hint: str) -> bool:
@@ -187,8 +188,10 @@ async def hunt_flag(
                 if src not in seen and len(queue) < 44:
                     queue.insert(1, src)
                     js_count += 1
-        # JS 混淆/编码线索
+        # JS 混淆/编码线索（第三方库 minify 的 eval/fromCharCode 不算）
         if raw_path.lower().endswith(".js") or ".js?" in raw_path.lower():
+            if any(v in raw_path.lower() for v in VENDOR_JS):
+                continue
             flags = [token for token in SUSPICIOUS_JS if token in low]
             if flags:
                 add_clue("js-obfuscated", f"{raw_path} 含 {', '.join(flags)}，可能需要用密钥解码", raw_path)

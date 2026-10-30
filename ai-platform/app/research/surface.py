@@ -293,8 +293,15 @@ def build_surface(*, seed_url: str = "", html: str = "", js: str = "",
                           params=[classify_param(i["name"], i["value"]) for i in form["inputs"]],
                           note="form")
         for link in parser.links:
+            if not link:
+                continue
+            # 裸链接（/upload、/download、/login）也是攻击面；不要只收带 ? 的
+            if re.search(r"\.(?:css|js|png|jpg|jpeg|gif|svg|ico|woff2?)(?:$|\?)", link, re.I):
+                continue
             if "?" in link:
                 _add_endpoint(store, "get", link, source="html-link", params=_params_from_url(link))
+            elif link.startswith("/") or link.startswith("http"):
+                _add_endpoint(store, "get", link, source="html-link")
         for src in parser.scripts:
             notes.append(f"script:{src[:120]}")
 

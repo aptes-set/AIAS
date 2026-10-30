@@ -198,6 +198,14 @@ def _build_report(run: "PentestRun") -> str:
                 lines.append("- 上述线索尚未直接匹配 flag；报告不会把“没找到 flag”写成“没漏洞”。")
         lines.append("")
     mission = stats.get("mission") or {}
+    auth = stats.get("auth") or {}
+    if auth:
+        lines += ["## 认证会话", "",
+                  f"- 账号：{auth.get('username') or '-'}",
+                  f"- 会话：{auth.get('session_id') or '-'}",
+                  f"- 结果：{'登录成功' if auth.get('ok') else '失败'}",
+                  f"- 说明：{auth.get('reason') or '后续请求自动携带会话'}",
+                  ""]
     if mission:
         caps = mission.get("capabilities") or {}
         used = [k for k, v in caps.items() if v]

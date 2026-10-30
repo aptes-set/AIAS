@@ -17,6 +17,8 @@ PLANNER_PROMPT = """你是渗透测试的规划 Agent。当前已知 fact：
 Mission Control（意图/CTF/策略/机制/攻击面/预算，必须遵循）：
 {mission}
 
+目标基址：{target}
+
 请输出严格 JSON，产出最多 3 个 intent：
 {{
   "intents": [
@@ -38,6 +40,7 @@ class PlannerAgent(BaseAgent):
     attack_tree = None
     hint = ""
     mission_text = ""
+    target_url = ""
 
     async def run(self, *, gaps: list[dict] | None = None) -> list[dict]:
         facts = await self.dag.list()
@@ -73,7 +76,8 @@ class PlannerAgent(BaseAgent):
             facts_text += "\n\n攻击链缺口（请优先围绕这些缺口产出 intent）：\n" + "\n".join(lines)
 
         raw = await self.ask_json(PLANNER_PROMPT.format(
-            facts=facts_text[:12000], mission=self.mission_text or "（无）"))
+            facts=facts_text[:12000], mission=self.mission_text or "（无）",
+            target=self.target_url or "（未知）"))
         intents = raw.get("intents") or []
         created: list[dict] = []
         seen_tokens: list[set[str]] = []

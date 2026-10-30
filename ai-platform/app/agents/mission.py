@@ -129,6 +129,9 @@ def build_mission(hint: str, url: str, baseline: dict | None = None) -> dict:
         "five_lenses": True,
     }
     endpoints = surface.get("endpoints") or []
+    paths = [str(e.get("path") or "") for e in endpoints]
+    has_auth = any("/register" in p or "/login" in p for p in paths)
+    capabilities["auth"] = has_auth
     intents_text = ""
     plan = profile.get("plan") or {}
     if isinstance(plan, dict):
