@@ -168,7 +168,80 @@ def test_realizers_cover_expected_primitives():
     assert has_realizer("http.read_file")
     assert has_realizer("cloud.metadata")
     assert has_realizer("cmd.exec")
+    assert has_realizer("python.pickle")
     assert not has_realizer("auth.session_forge")
+
+
+# ---------------------------------------------------------------- 链 2：反序列化 → RCE
+
+@pytest.mark.asyncio
+async def test_chain2_deser_to_rce_with_triad():
+    advisor = LoopAdvisor({"predicate": "can_exec_cmd", "args": {"user": "*"}})
+    advisor.add_fact("can_deserialize", {"ecosystem": "python"})
+
+    async def tool(name, args):
+        # probe 的 pickle 载荷里有 eval；对照只是普通字符串
+        import base64
+
+        raw = base64.b64decode(args.get("body") or "")
+        if b"eval" in raw:
+            return {"status": 200, "body": '{"ok": true, "result": "42"}'}
+        return {"status": 200, "body": '{"ok": true, "result": "benign-control"}'}
+
+    run = await run_chain(advisor, base_url="http://lab", tool_fn=tool, max_steps=2)
+    assert run.finished is True
+    assert [s.primitive for s in run.steps] == ["python.pickle"]
+    assert run.steps[0].ok is True
+    assert run.steps[0].probe["matched"] is True
+    assert run.steps[0].control["matched"] is False
+    assert any(f["predicate"] == "can_exec_cmd" and not f["negated"] for f in run.facts)
+
+
+# ---------------------------------------------------------------- 断点续跑
+
+@pytest.mark.asyncio
+async def test_breakpoint_snapshot_can_resume():
+    from app.planner.loop import LoopAdvisor as Advisor
+
+    advisor = _advisor_chain3()
+
+    async def tool(name, args):
+        return {"status": 200, "body": "x"}
+
+    paused = await run_chain(advisor, base_url="http://lab", tool_fn=tool,
+                             breakpoint_mode=BREAK_HIGH, approved=set())
+    assert paused.stopped_for == "breakpoint"
+    snapshot = paused.snapshot
+    assert snapshot and snapshot["facts"]
+
+    # 用快照恢复：事实与剪枝集合都在，可以直接继续
+    resumed = Advisor.restore(snapshot)
+    assert len(resumed.store) == len(advisor.store)
+    assert resumed.goal == advisor.goal
+
+    async def tool_ok(name, args):
+        if "security-credentials" in str(args):
+            return {"status": 200, "body": '{"AccessKeyId":"A"}'}
+        return {"status": 200, "body": "nope"}
+
+    done = await run_chain(resumed, base_url="http://lab", tool_fn=tool_ok,
+                           breakpoint_mode=BREAK_HIGH,
+                           approved={"cloud.metadata"})
+    assert done.finished is True
+
+
+@pytest.mark.asyncio
+async def test_failed_primitives_survive_snapshot():
+    advisor = _advisor_chain3()
+
+    async def tool(name, args):
+        return {"status": 500, "body": "boom"}
+
+    run = await run_chain(advisor, base_url="http://lab", tool_fn=tool, max_steps=1)
+    snap = run.snapshot
+    assert "cloud.metadata" in snap["failed_primitives"]
+    restored = LoopAdvisor.restore(snap)
+    assert "cloud.metadata" in restored.failed_primitives
 
 
 def test_realize_builds_control_args():

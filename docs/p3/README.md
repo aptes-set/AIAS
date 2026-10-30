@@ -82,12 +82,29 @@ API：`POST /api/v1/plan/next`（facts 或 observations + goal → 下一步/路
 **关键约束**：链的目标必须先在 egress 里登记为"任务目标"，否则内网被拦——
 这正好证明治理生效（见审计 A6-1）。
 
-## 6. 还没做（P3 第四波）
+## 6. 第四波：链 2 闭环 + Gadget 进图 + 断点续跑（已完成）
+
+| 组件 | 说明 |
+|---|---|
+| Gadget 进图 | `build_graph(with_gadgets=True)`：Gadget 被转成"带版本的节点"（`gadget_as_primitive`），"反序列化入口 + 可用链"真正参与搜索 |
+| 通用效果落地 | `_bind_facts` 不再按原语 id 写死：成功后按目录里声明的 `effects` 落事实（`$var` 用实现器 bind 填），新增原语不用改执行器 |
+| `python.pickle` 实现器 | POST `/api/deserialize`（base64 pickle），对照用良性 pickle |
+| 断点续跑 | `LoopAdvisor.snapshot()/restore()` + `ChainRun.snapshot`：断点处导出事实与剪枝集合，恢复后**从断点继续**，不重跑已完成步骤 |
+| Gadget 前置收紧 | `php.laravel.rce` / `php.monolog` 增加 `has_vuln(<库>, <版本区间>)`——只凭"有反序列化入口"就成立太弱（V14 upsert） |
+
+**三条链现在都在真实靶场上闭环**（工具经内核 → backend）：
+
+| 链 | 证据 | 落库事实 |
+|---|---|---|
+| 1 LFI | probe 200 matched / control 404 not matched | `can_read_file(/srv/lab-files/secret.txt)` |
+| 2 pickle | probe 200 matched / control 200 not matched | `can_exec_cmd(lab)` |
+| 3 SSRF | probe 200 matched(371B) / control 200 not matched | `can_cloud_metadata(aws)` + `has_credential(lab-role, cloud)` |
+
+## 7. 还没做（P3 第五波）
 
 | # | 项 | 说明 |
 |---|---|---|
-| 1 | 更多实现器 | 目前 3 个原语有实现器；`auth.session_forge` / `upload.write` / `deser.*` 仍靠 LLM |
-| 2 | 链 2 闭环 | 上传→写→反序列化需要"上传成功→can_write_file"的 grounding 规则 |
-| 3 | Gadget 参与搜索 | 反序列化入口 + 可用链还没编成边 |
-| 4 | 断点续跑 | 现在断点只"停"，恢复仍靠任务 resume；未做"从第 N 步继续" |
-| 5 | 报告呈现 | `stats.autoplan` 已产出，但报告页还没画链条图 |
+| 1 | 更多实现器 | `auth.session_forge` / `upload.write` / `http.write_file` 仍靠 LLM |
+| 2 | 上传→写→反序列化 的前两跳 | 需要"上传成功 → can_write_file"的 grounding 与带会话的上传实现器 |
+| 3 | 报告画链 | `stats.autoplan` 已有快照与逐步证据，报告页还没渲染 |
+| 4 | 反向规划/预算感知 | `producers()` 已有，未做倒推搜索 |

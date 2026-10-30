@@ -33,6 +33,13 @@ async def chain3():
     return run
 
 
+async def chain2():
+    advisor = LoopAdvisor({"predicate": "can_exec_cmd", "args": {"user": "*"}})
+    advisor.add_fact("can_deserialize", {"ecosystem": "python"})
+    run = await run_chain(advisor, base_url=BASE, tool_fn=tool, max_steps=2)
+    return run
+
+
 async def breakpoint_check():
     advisor = LoopAdvisor({"predicate": "has_credential",
                            "args": {"principal": "*", "kind": "cloud"}})
@@ -57,6 +64,7 @@ def show(name, run):
 
 async def main():
     show("chain1 LFI -> 读配置", await chain1())
+    show("chain2 pickle -> RCE", await chain2())
     show("chain3 SSRF -> 云凭据", await chain3())
     run = await breakpoint_check()
     print("--- breakpoint ---")

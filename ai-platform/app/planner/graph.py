@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Iterable
 
 from app.catalog import PRIMITIVES, Primitive
+from app.catalog.gadgets import GADGETS, Gadget
 
 
 @dataclass(frozen=True)
@@ -142,8 +143,35 @@ def clause_satisfied(clause: dict, facts: Iterable[Fact]) -> bool:
     return any(matches(f, clause) for f in facts)
 
 
-def build_graph(primitives: Iterable[Primitive] | None = None) -> Graph:
-    return Graph(tuple(primitives) if primitives is not None else PRIMITIVES)
+def gadget_as_primitive(gadget: Gadget) -> Primitive:
+    """把 Gadget 转成图里的节点（ADR-003：gadget 是"带版本的原语"）。
+
+    这样"反序列化入口 + 可用链"就能被搜索用上，而不是只躺在目录里。
+    """
+    return Primitive(
+        id=gadget.id,
+        name=gadget.name,
+        domain=gadget.ecosystem,
+        risk="critical",
+        preconditions=gadget.preconditions,
+        effects=gadget.effects,
+        required_tools=(),
+        signal=gadget.verification.get("signal", ""),
+        control_required=bool(gadget.verification.get("control_required", True)),
+        cost_requests=1,
+        failure_modes=gadget.failure_reasons,
+        retry_space=("gadget_variant",),
+        source=gadget.source,
+        version=gadget.version,
+    )
+
+
+def build_graph(primitives: Iterable[Primitive] | None = None,
+                *, with_gadgets: bool = True) -> Graph:
+    nodes = list(primitives) if primitives is not None else list(PRIMITIVES)
+    if with_gadgets:
+        nodes += [gadget_as_primitive(g) for g in GADGETS]
+    return Graph(tuple(nodes))
 
 
 _DEFAULT: Graph | None = None

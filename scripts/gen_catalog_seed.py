@@ -23,6 +23,7 @@ from app.catalog.primitives import CONSUMERS, PRODUCERS  # noqa: E402
 
 V9 = ROOT / "migration" / "V9__p1_engagement_approval.sql"
 V13 = ROOT / "migration" / "V13__p3_gadgets.sql"
+V14 = ROOT / "migration" / "V14__p3_gadgets_v2.sql"
 
 H8 = "-- ------------------------------------------------------------ 8. 谓词种子"
 H9 = "-- ------------------------------------------------------------ 9. 原语种子"
@@ -81,7 +82,7 @@ def primitive_block() -> str:
     return "\n".join(lines) + "\n" + ",\n".join(rows) + ";\n\n"
 
 
-def gadget_block() -> str:
+def gadget_block(upsert: bool = False) -> str:
     rows = []
     for gadget in GADGETS:
         payload = gadget.as_payload()
@@ -102,7 +103,10 @@ def gadget_block() -> str:
         "-- ============================================================\n\n"
         "INSERT IGNORE INTO `attack_catalog` "
         "(`kind`,`id`,`name`,`domain`,`risk`,`payload`,`version`,`source`) VALUES\n"
-    ).format(len(GADGETS)) + ",\n".join(rows) + ";\n\n" + (
+    ).format(len(GADGETS)) + ",\n".join(rows) + (
+        "\nON DUPLICATE KEY UPDATE `name`=VALUES(`name`), `payload`=VALUES(`payload`), "
+        "`version`=VALUES(`version`);\n\n" if upsert else ";\n\n"
+    ) + (
         "INSERT INTO `schema_migrations` (`version`,`note`)\n"
         "VALUES ('V13','P3：Gadget 目录（{} 条）')\n"
         "ON DUPLICATE KEY UPDATE `note`=VALUES(`note`);\n"
@@ -120,12 +124,20 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--write", action="store_true", help="重写 V9 种子段")
     parser.add_argument("--gadgets", action="store_true", help="重写 V13 gadget 种子")
+    parser.add_argument("--gadgets-v2", action="store_true", help="重写 V14 gadget 修正（upsert）")
     parser.add_argument("--check", action="store_true", help="只校验是否已同步")
     args = parser.parse_args()
 
     if args.gadgets:
         V13.write_text(gadget_block(), encoding="utf-8")
         print(f"rewrote {V13.relative_to(ROOT)} ({len(GADGETS)} gadgets)")
+        return 0
+
+    if args.gadgets_v2:
+        V14.write_text(gadget_block(upsert=True).replace("V13__p3_gadgets.sql", "V14__p3_gadgets_v2.sql")
+                       .replace("P3：Gadget 目录种子", "P3：Gadget 目录修正（upsert）"),
+                       encoding="utf-8")
+        print(f"rewrote {V14.relative_to(ROOT)} (upsert)")
         return 0
 
     sql = V9.read_text(encoding="utf-8")

@@ -54,6 +54,7 @@ class ChainRun:
     finished: bool = False
     stopped_for: str = ""          # breakpoint / no_plan / no_realizer / limit / error
     next_action: dict = field(default_factory=dict)
+    snapshot: dict = field(default_factory=dict)   # 断点续跑状态
 
     def as_dict(self) -> dict:
         return {
@@ -62,6 +63,7 @@ class ChainRun:
             "finished": self.finished,
             "stopped_for": self.stopped_for,
             "next_action": self.next_action,
+            "snapshot": self.snapshot,
         }
 
 
@@ -144,16 +146,19 @@ async def _run_chain_inner(
         run.next_action = advice.as_dict()
         if not advice.found:
             run.stopped_for = "no_plan"
+            run.snapshot = advisor.snapshot()
             return run
 
         # 已达成目标（空路径）→ 结束
         if not advice.primitive:
             run.finished = True
+            run.snapshot = advisor.snapshot()
             return run
 
         plan = realize(advice.primitive, advisor.store.positive(), base_url)
         if plan is None:
             run.stopped_for = "no_realizer"
+            run.snapshot = advisor.snapshot()
             return run
 
         # 断点：高风险 / 每步
@@ -163,6 +168,7 @@ async def _run_chain_inner(
         )
         if need_break and approved is not None and advice.primitive not in approved:
             run.stopped_for = "breakpoint"
+            run.snapshot = advisor.snapshot()
             if on_step is not None:
                 await on_step(index, advice.as_dict(), plan.as_dict())
             return run
@@ -186,21 +192,35 @@ async def _run_chain_inner(
         run.facts = advisor.store.as_list()
 
     run.stopped_for = "limit"
+    run.snapshot = advisor.snapshot()
     return run
 
 
 def _bind_facts(plan) -> dict[str, dict]:
-    """把 Realization.bind 翻译成"谓词 → 参数"。"""
+    """把"原语成功"翻译成"效果事实"。
+
+    规则：原语/Gadget 在目录里声明的 effects 就是它成功后应得的事实；
+    ``$var`` 用实现器的 bind 填，填不上就记 ``*``（存在但参数未确定）。
+    比按原语 id 写死分支通用——新增原语不用改执行器。
+    """
     out: dict[str, dict] = {}
     bind = plan.bind or {}
-    if plan.primitive == "http.read_file":
-        out["can_read_file"] = {"path": bind.get("path", "*")}
-    elif plan.primitive == "cloud.metadata":
-        out["can_cloud_metadata"] = {"provider": bind.get("provider", "aws")}
-        out["has_credential"] = {"principal": bind.get("principal", "*"),
-                                 "kind": bind.get("kind", "cloud")}
-    elif plan.primitive == "cmd.exec":
-        out["can_exec_cmd"] = {"user": bind.get("user", "*")}
+    try:
+        from app.planner.graph import default_graph
+
+        node = next((p for p in default_graph().primitives if p.id == plan.primitive), None)
+    except Exception:  # noqa: BLE001
+        node = None
+    if node is None:
+        return out
+    for effect in node.effects:
+        args = {}
+        for name, value in (effect.get("args") or {}).items():
+            if isinstance(value, str) and value.startswith("$"):
+                args[name] = bind.get(value[1:], "*")
+            else:
+                args[name] = value
+        out[effect["predicate"]] = args
     return out
 
 

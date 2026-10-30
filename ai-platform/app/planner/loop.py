@@ -163,6 +163,25 @@ class LoopAdvisor:
                             "via": item.get("primitive") or ""})
         return out[:5]
 
+    # ---------------------------------------------------------------- 断点续跑
+
+    def snapshot(self) -> dict:
+        """导出可续跑的状态（事实 + 已失败原语）。"""
+        return {
+            "goal": dict(self.goal),
+            "facts": self.store.as_list(),
+            "failed_primitives": sorted(self.failed_primitives),
+        }
+
+    @classmethod
+    def restore(cls, snapshot: dict | None) -> "LoopAdvisor":
+        """从快照恢复（断点续跑用；事实与剪枝集合都还原）。"""
+        snapshot = snapshot or {}
+        advisor = cls(snapshot.get("goal") or {})
+        advisor.store = FactStore.load(snapshot.get("facts") or [])
+        advisor.failed_primitives = set(snapshot.get("failed_primitives") or [])
+        return advisor
+
     # ---------------------------------------------------------------- 目标选择
 
     def default_goal(self, *, ctf: bool = False, focus: list[str] | None = None) -> dict:

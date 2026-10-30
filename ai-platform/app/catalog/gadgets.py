@@ -69,6 +69,7 @@ GADGETS: tuple[Gadget, ...] = (
         libraries=("laravel/framework:<8.4.2",),
         preconditions=(
             {"predicate": "can_deserialize", "args": {"ecosystem": "php"}},
+            {"predicate": "has_vuln", "args": {"component": "laravel/framework", "range": "<8.4.2"}},
         ),
         effects=_cmd(),
         verification={"signal": "body_regex|oob_callback", "control_required": True},
@@ -80,6 +81,7 @@ GADGETS: tuple[Gadget, ...] = (
         preconditions=(
             {"predicate": "can_deserialize", "args": {"ecosystem": "php"}},
             {"predicate": "can_write_file", "args": {"path": "$phar_path"}},
+            {"predicate": "has_vuln", "args": {"component": "monolog/monolog", "range": "<2.0"}},
         ),
         effects=_cmd(),
         verification={"signal": "oob_callback", "control_required": True},

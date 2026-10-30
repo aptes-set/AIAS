@@ -231,6 +231,35 @@ scan_task 63 设置 engagement_id=1 后 -> status.engagementId = 1
 
 ---
 
+## P3 第四波 · 链 2 闭环 / Gadget 进图 / 断点续跑（2026-10-30）
+
+### 已修
+
+| # | 发现 | 影响 | 修法 |
+|---|---|---|---|
+| A7-1 | **Gadget 进图后暴露建模太弱**：`php.laravel.rce` 只要求 `can_deserialize(php)` → "有入口"就等于"能 RCE" | 搜索给出不成立的链（假阳性），链 2 的期望路径也被它抢走 | 给 laravel/monolog 补 `has_vuln(<库>,<版本区间>)`；V14 upsert 修正既有库 |
+| A7-2 | `bodyBase64` 会被 `http_request` **先解码成二进制**，而靶场接口期望 base64 文本 → `Incorrect padding` | 链 2 看似执行了其实载荷无效 | 实现器改用 `body`（文本），并用调试脚本确认往返 |
+| A7-3 | 成功后落哪些事实是**按原语 id 写死**的 | 新增原语/Gadget 必须改执行器，否则"成功了但没学到"（链 2 就卡这） | `_bind_facts` 改读目录声明的 `effects`，`$var` 用实现器 bind 填 |
+| A7-4 | 断点只停、不可续 | 恢复要重跑已完成步骤，慢且可能改变目标状态 | `LoopAdvisor.snapshot/restore` + `ChainRun.snapshot`（事实 + 剪枝集合），恢复即续跑 |
+
+### 实测（三条链全部在真实靶场闭环）
+
+```text
+链1 LFI:    probe 200 matched / control 404 not matched -> can_read_file(/srv/lab-files/secret.txt)
+链2 pickle: probe 200 matched / control 200 not matched -> can_exec_cmd(lab)
+链3 SSRF:   probe 200 matched / control 200 not matched -> can_cloud_metadata(aws) + has_credential(lab-role, cloud)
+断点续跑:   snapshot 恢复后直接继续，事实与剪枝集合一致
+```
+
+### 仍未做
+
+| # | 项 |
+|---|---|
+| A7-5 | `auth.session_forge` / `upload.write` / `http.write_file` 还没有实现器 |
+| A7-6 | 报告页未渲染 `stats.autoplan`（数据已有） |
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；
