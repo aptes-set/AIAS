@@ -82,6 +82,7 @@
 | A2-5 | 审批 `payload` 由调用方负责脱敏，服务端不校验 | 若 AI 侧误传明文凭据，会落库 | Step 4 与凭据保险箱一起做（落库前统一脱敏器） |
 | A2-6 | `expiresInSeconds <= 0` 表示"永不过期" | 可创建永久 pending，绕过超时拒绝 | 保留（运维需要），但 Step 3 在 UI 上标红 |
 | A2-7 | `isTargetAllowed` 在 `engagementId=null` 时返回 true | 调用方忘了传 engagementId 就等于没范围约束 | Step 3 让内核在"有 Engagement 的任务"里强制传参，缺参即拒 |
+| A2-8 | **backend 同样是"容器里的 jar"**：本次用 `mvn package + docker cp + restart` 部署，没重建镜像 | `docker compose up --force-recreate` 会退回镜像里的旧 jar，新接口消失——与 AI 侧踩过的坑同源 | 发布前必须 `docker compose build backend`；日常开发沿用 jar 下发，但验收记录要标注"用的是 cp 的 jar" |
 
 ### 已确认无问题
 
