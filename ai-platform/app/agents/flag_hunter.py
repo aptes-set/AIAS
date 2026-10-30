@@ -2,23 +2,22 @@
 
 The planner is vulnerability-oriented; when the user explicitly asks for a flag
 we must also run a deterministic, low-cost artifact sweep.  It probes common flag
-and source-disclosure locations, scans bodies/headers for flag patterns, and
-records every probe so the report can say what was tried even when nothing is
-found.
+and source-disclosure locations, follows robots.txt disallow entries and page
+scripts, scans bodies/headers for flag patterns, and records every probe/clue so
+the report can explain what was tried even when nothing is found.
 """
 from __future__ import annotations
 
 import json
 import re
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 FLAG_RE = re.compile(
     r"(?i)\b(?:flag|ctf|sctf|dasctf|nssctf|hgame|moectf|buu|iscc)\{[^}\r\n]{1,200}\}"
 )
+# 常见硬编码位置；入口页与 robots 会动态补充
 DEFAULT_PATHS = [
-    "/",
-    "/robots.txt",
     "/flag",
     "/flag.txt",
     "/flag.php",
@@ -30,6 +29,10 @@ DEFAULT_PATHS = [
     "/index.php~",
     "/.DS_Store",
 ]
+SCRIPT_RE = re.compile(r"<script[^>]+src=[\"']([^\"']+)[\"']", re.I)
+COMMENT_RE = re.compile(r"<!--(.*?)-->", re.S)
+ROBOTS_RE = re.compile(r"(?im)^\s*disallow:\s*(\S+)")
+SUSPICIOUS_JS = ("atob(", "cryptojs", "eval(", "_0x", "fromcharcode", "decrypt")
 
 
 def _wants_flag(hint: str) -> bool:
@@ -52,16 +55,22 @@ async def hunt_flag(
     task_id: str,
     hint: str = "",
     event_bus: Any = None,
-    max_requests: int = 12,
+    max_requests: int = 24,
 ) -> dict:
-    """Probe common flag locations; return {found, flag, probes, artifacts}."""
+    """Probe flag/clue locations; return {found, flag, probes, clues, artifacts}."""
     if not _wants_flag(hint):
-        return {"found": False, "flag": None, "probes": [], "skipped": "hint 未要求 flag"}
+        return {"found": False, "flag": None, "probes": [], "clues": [],
+                "artifacts": [], "skipped": "hint 未要求 flag"}
 
     base = base_url if base_url.endswith("/") else base_url + "/"
+    origin = "{0.scheme}://{0.netloc}/".format(urlparse(base))
+    queue: list[str] = ["/", "/robots.txt"] + DEFAULT_PATHS
+    seen: set[str] = set()
     probes: list[dict] = []
     artifacts: list[str] = []
+    clues: list[dict] = []
     found = None
+    js_count = 0
 
     def emit(payload: dict) -> None:
         if event_bus is not None:
@@ -70,19 +79,43 @@ async def hunt_flag(
             except Exception:  # noqa: BLE001
                 pass
 
+    def add_clue(kind: str, value: str, source: str) -> None:
+        value = (value or "").strip()
+        if not value:
+            return
+        item = {"kind": kind, "value": value[:300], "source": source}
+        if item not in clues:
+            clues.append(item)
+            emit({
+                "type": "thinking",
+                "agent": "flag_hunter",
+                "phase": "clue",
+                "content": f"发现线索 [{kind}]：{value[:200]}（来源 {source}）",
+            })
+
     emit({
         "type": "thinking",
         "agent": "flag_hunter",
         "phase": "plan",
-        "content": f"用户要求找 flag：将探测 {len(DEFAULT_PATHS[:max_requests])} 个常见位置（flag/源码/备份/robots）",
+        "content": "用户要求找 flag：先看首页/robots，再跟进 disallow 与页面脚本，最后探常见 flag/源码/备份路径",
     })
 
-    for path in DEFAULT_PATHS[:max_requests]:
-        url = urljoin(base, path.lstrip("/"))
+    while queue and len(probes) < max_requests:
+        raw_path = queue.pop(0)
+        if not raw_path:
+            continue
+        if raw_path.startswith("http://") or raw_path.startswith("https://"):
+            url = raw_path
+        else:
+            url = urljoin(origin if raw_path.startswith("/") else base, raw_path)
+        if url in seen:
+            continue
+        seen.add(url)
+
         try:
             result = await execute_tool(
                 "http_request",
-                {"method": "GET", "url": url, "label": f"flag-hunt:{path}",
+                {"method": "GET", "url": url, "label": f"flag-hunt:{raw_path}",
                  "followRedirects": True, "timeout": 8},
                 user_id=user_id,
                 task_id=task_id,
@@ -102,7 +135,7 @@ async def hunt_flag(
         text = f"{body}\n{headers}"
         hit = _extract(text)
         probes.append({
-            "path": path,
+            "path": raw_path,
             "status": status,
             "error": error,
             "body_len": len(str(body)),
@@ -113,31 +146,65 @@ async def hunt_flag(
             "agent": "flag_hunter",
             "phase": "probe",
             "content": (
-                f"探测 {path} -> status={status} len={len(str(body))}"
+                f"探测 {raw_path} -> status={status} len={len(str(body))}"
                 + (f"；命中 {hit}" if hit else "")
                 + (f"；错误 {error}" if error else "")
             ),
-            "path": path,
+            "path": raw_path,
         })
         if hit:
             found = hit
-            artifacts.append(f"{path}: {hit}")
+            artifacts.append(f"{raw_path}: {hit}")
             emit({"type": "objective_hit", "kind": "flag", "value": hit,
-                  "path": path, "url": url})
+                  "path": raw_path, "url": url})
             break
+
+        low = str(body).lower()
+        if "robots.txt" in raw_path.lower():
+            for dis in ROBOTS_RE.findall(str(body)):
+                add_clue("robots", dis, raw_path)
+                if len(queue) < 40:
+                    queue.insert(0, dis)
+        # secretkey / 密钥 / 提示文件
+        if any(k in raw_path.lower() for k in ("secret", "key", "password", "token")):
+            add_clue("secret-file", f"{raw_path} = {str(body)[:120]}", raw_path)
+        # 首页注释与脚本
+        if "<html" in low or "<script" in low or raw_path == "/":
+            for comment in COMMENT_RE.findall(str(body))[:3]:
+                if comment.strip():
+                    add_clue("html-comment", comment.strip(), raw_path)
+            for src in SCRIPT_RE.findall(str(body))[:14]:
+                if js_count >= 12:
+                    break
+                if src.startswith("//"):
+                    src = "http:" + src
+                elif not src.startswith("http"):
+                    src = urljoin(url, src)
+                if src not in seen and len(queue) < 44:
+                    queue.insert(1, src)
+                    js_count += 1
+        # JS 混淆/编码线索
+        if raw_path.lower().endswith(".js") or ".js?" in raw_path.lower():
+            flags = [token for token in SUSPICIOUS_JS if token in low]
+            if flags:
+                add_clue("js-obfuscated", f"{raw_path} 含 {', '.join(flags)}，可能需要用密钥解码", raw_path)
 
     if not found:
         emit({
             "type": "thinking",
             "agent": "flag_hunter",
             "phase": "verdict",
-            "content": f"已探测 {len(probes)} 个常见位置，未发现 flag 模式；继续按漏洞假设验证",
+            "content": (
+                f"已探测 {len(probes)} 个位置、发现 {len(clues)} 条线索，未直接匹配 flag；"
+                "将线索交给报告与后续利用假设"
+            ),
         })
 
     return {
         "found": bool(found),
         "flag": found,
         "probes": probes,
+        "clues": clues,
         "artifacts": artifacts,
         "checked": len(probes),
     }

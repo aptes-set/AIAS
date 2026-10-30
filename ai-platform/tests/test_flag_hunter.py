@@ -41,6 +41,25 @@ async def test_hunt_flag_skipped_without_request():
     assert "skipped" in r
 
 
+async def clue_tool(name, args, **kwargs):
+    url = args.get("url", "")
+    if url.endswith("/robots.txt"):
+        return {"status": 200, "body": "User-agent: *\nDisallow: /static/secretkey.txt", "headers": {}}
+    if url.endswith("/static/secretkey.txt"):
+        return {"status": 200, "body": "you-will-never-guess", "headers": {}}
+    return {"status": 404, "body": "not found", "headers": {}}
+
+
+@pytest.mark.asyncio
+async def test_hunt_flag_follows_robots_clue():
+    r = await hunt_flag("http://ctf.local/", clue_tool, user_id=1, task_id="1",
+                        hint="找到 flag", max_requests=6)
+    assert r["found"] is False
+    kinds = {c["kind"] for c in r["clues"]}
+    assert "robots" in kinds
+    assert "secret-file" in kinds
+
+
 def test_report_has_objective_section():
     run = PentestRun(task_id=1, user_id=1, url="http://ctf.local",
                      hint="找 flag")

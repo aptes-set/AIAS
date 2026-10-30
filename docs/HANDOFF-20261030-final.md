@@ -8,7 +8,7 @@
 > - 全量审计 + 修复：1 个技术 P0（跨用户会话串线）；目标校验按产品要求改为**仅告警不拦截**
 >   （任何登录用户可直接给 URL 渗透）；18 个 P1；沙箱默认 fail-closed；
 > - 新增 0day 研究引擎（攻击面/污点/补丁差分/定向变异/差分确认/攻击链）与
->   自然语言 + CTF 意图理解，测试从 939 → **1047**；
+>   自然语言 + CTF 意图理解，测试从 939 → **1048**；
 > - 登录持久化（记住我 7 天 / 启动静默刷新）、AI 模型配置入口、自然语言测试要求、
 >   报告/思考/证据/五维展示（见 `docs/UX-20261030.md`）；
 > - 新增「漏洞研究台」页面，前端主包 2.39MB → 943KB；
@@ -28,7 +28,7 @@ git status --short; git log --oneline -3
 docker ps --format "table {{.Names}}\t{{.Status}}"
 
 # 全量测试
-docker exec -w /app -e PYTHONPATH=/app sentinel-ai python -m pytest tests -q     # 1047
+docker exec -w /app -e PYTHONPATH=/app sentinel-ai python -m pytest tests -q     # 1048
 cd D:\projects\sentinel\engine; py -3.10 -m pytest tests\tests -q               # 188
 cd D:\projects\sentinel\backend; mvn -o test                                     # 83
 cd D:\projects\sentinel\frontend; npx vitest run                                 # 15

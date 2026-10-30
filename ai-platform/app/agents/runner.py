@@ -173,6 +173,19 @@ def _build_report(run: "PentestRun") -> str:
                         f"| `{p.get('path')}` | {p.get('status')} | {p.get('body_len')} | "
                         f"{(p.get('error') or '-')[:80]} |"
                     )
+        clues = objective.get("clues") or []
+        if clues:
+            lines += ["", "## 线索链", ""]
+            for c in clues[:12]:
+                lines.append(f"- [{c.get('kind')}] {c.get('value')}（来源 `{c.get('source')}`）")
+            lines += ["", "## 下一步（按线索）", ""]
+            if any(c.get("kind") == "robots" for c in clues):
+                lines.append("- robots.txt 暴露了隐藏路径，应逐个访问并检查响应。")
+            if any(c.get("kind") == "secret-file" for c in clues):
+                lines.append("- 已拿到密钥/提示文件，下一步用它解码 JS/接口返回或构造签名。")
+            if any(c.get("kind") == "js-obfuscated" for c in clues):
+                lines.append("- 页面 JS 存在 atob/混淆，需提取字符串数组并用密钥解码，查找 flag。")
+            lines.append("- 上述线索尚未直接匹配 flag；报告不会把“没找到 flag”写成“没漏洞”。")
         lines.append("")
     lines += [
         "## 执行统计",
