@@ -307,9 +307,70 @@ public class ScanReportServiceImpl implements ScanReportService {
             }
         }
         appendFindingSections(sb, task);
+        appendAutoplanStats(sb, task);
         sb.append("<p class='report-footer'>Sentinel-X 安全运营平台 自动生成</p>");
         sb.append("</body></html>");
         return sb.toString();
+    }
+
+    /**
+     * A8-6：把 Agent 的自动规划链（stats.autoplan）写进后端报告页。
+     * 结果 JSON 里没有该键时静默跳过（普通扫描任务不受影响）。
+     */
+    private void appendAutoplanStats(StringBuilder sb, ScanTask task) {
+        try {
+            String raw = task.getResultJson();
+            if (raw == null || raw.isBlank()) {
+                return;
+            }
+            JsonNode autoplan = objectMapper.readTree(raw).path("stats").path("autoplan");
+            if (autoplan.isMissingNode() || autoplan.isNull() || autoplan.isEmpty()) {
+                return;
+            }
+            JsonNode goal = autoplan.path("next_action").path("goal");
+            sb.append("<div class='section'><h3>自动规划攻击链（Autoplan）</h3>");
+            if (!goal.path("predicate").asText("").isBlank()) {
+                String args = goal.path("args").isObject() ? goal.path("args").toString() : "";
+                sb.append("<p class='info'><strong>目标：</strong><code>")
+                        .append(esc(goal.path("predicate").asText()))
+                        .append("</code> ").append(esc(args)).append("</p>");
+            }
+            JsonNode steps = autoplan.path("steps");
+            if (steps.isArray() && steps.size() > 0) {
+                sb.append("<table><thead><tr><th>#</th><th>原语</th><th>结论</th>")
+                        .append("<th>probe</th><th>control</th><th>信号</th></tr></thead><tbody>");
+                int idx = 1;
+                for (JsonNode step : steps) {
+                    JsonNode probe = step.path("probe");
+                    JsonNode control = step.path("control");
+                    boolean ok = step.path("ok").asBoolean(false);
+                    String verdict = ok ? "成立" : "未成立（" + step.path("rule").asText("-") + "）";
+                    sb.append("<tr><td>").append(idx++).append("</td>")
+                            .append("<td><code>").append(esc(step.path("primitive").asText())).append("</code></td>")
+                            .append("<td>").append(esc(verdict)).append("</td>")
+                            .append("<td>").append(probe.path("status").asText("-")).append("/")
+                            .append(probe.path("matched").asBoolean(false) ? "命中" : "未命中").append("</td>")
+                            .append("<td>").append(control.path("status").asText("-")).append("/")
+                            .append(control.path("matched").asBoolean(false) ? "命中" : "未命中").append("</td>")
+                            .append("<td>").append(esc(step.path("signal").path("kind").asText("-"))).append("</td></tr>");
+                }
+                sb.append("</tbody></table>");
+            }
+            String stopped = autoplan.path("stopped_for").asText("");
+            if (!stopped.isBlank()) {
+                sb.append("<p class='info'><strong>停止原因：</strong>").append(esc(stopped)).append("</p>");
+            }
+            JsonNode facts = autoplan.path("facts");
+            if (facts.isArray() && facts.size() > 0) {
+                sb.append("<p class='info'><strong>已确认事实：</strong>")
+                        .append(facts.size()).append(" 条</p>");
+            }
+            sb.append("</div>");
+        } catch (Exception e) {
+            // 报告附加信息失败不能影响主报告
+            sb.append("<p style='color:#e67e22;'>自动链统计解析失败: ")
+                    .append(esc(e.getMessage())).append("</p>");
+        }
     }
 
 

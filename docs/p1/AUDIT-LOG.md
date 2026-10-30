@@ -604,6 +604,18 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 
 **结论**：A8-5 关闭（部署态已启用；默认关闭只为兼容测试与无审批环境）。
 
+### 报告页 · stats.autoplan 进后端报告
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | AI 会话报告 markdown 已含自动链（`runner.py`），但**后端生成的 ScanReport HTML/PDF** 只按 scanType 渲染 resultJson + findings，`stats.autoplan` 完全没显示 |
+| 新实现 | `ScanReportServiceImpl.appendAutoplanStats()`：读 `resultJson.stats.autoplan`，渲染目标、逐步表格（原语/结论/probe/control/信号）、停止原因、事实数；缺键静默跳过；解析失败只在报告里提示，不影响主报告 |
+| 测试 | 新增 `ScanReportAutoplanTest` **2 passed**（有/无 stats、坏 JSON）；后端全量 **133 passed / 0 failed** |
+| 部署 | `mvn -o package` → artifact 镜像重建 → `compose up -d --no-deps --force-recreate backend`，容器 healthy |
+| 边界 | 只对 `resultJson` 里已存 `stats.autoplan` 的任务生效；历史报告需重新生成 |
+
+**结论**：该遗留关闭（后端报告页可见自动链；AI 会话报告原本已有）。
+
 ---
 
 ## 审计方法（可复用）
