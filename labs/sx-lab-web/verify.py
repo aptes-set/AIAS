@@ -67,6 +67,9 @@ def forge_none_jwt(claims: dict) -> str:
 
 
 def main() -> int:
+    # 0) 先重置状态：券/库存/订单/上传会被断言消费，不重置则第二次跑必失败
+    req("GET", "/__reset")
+
     # 1) 健康检查
     status, raw, _ = req("GET", "/healthz")
     check("healthz", status == 200 and b'"ok"' in raw, f"status={status}")

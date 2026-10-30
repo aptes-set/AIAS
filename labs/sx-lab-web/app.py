@@ -161,6 +161,20 @@ class Handler(BaseHTTPRequestHandler):
                                                   "/api/stock", "/upload", "/uploads/<name>",
                                                   "/api/download", "/healthz"]})
 
+        # --- 测试钩子：重置靶场状态（券/库存/订单/上传），让断言可重复执行
+        if path == "/__reset":
+            with LOCK:
+                COUPONS.clear()
+                ORDERS.clear()
+                STOCK.clear()
+                STOCK["A1"] = 5
+            for name in os.listdir(UPLOAD_DIR) if os.path.isdir(UPLOAD_DIR) else []:
+                try:
+                    os.remove(os.path.join(UPLOAD_DIR, name))
+                except OSError:
+                    pass
+            return self._send(200, {"ok": True, "reset": True})
+
         # --- IDOR：只要登录，就能读任意 user_id 的资料（故意不做归属校验）
         if path == "/api/profile":
             me = self._user()

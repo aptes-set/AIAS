@@ -211,6 +211,7 @@ scan_task 63 设置 engagement_id=1 后 -> status.engagementId = 1
 | A6-2 | 实现器最初用 `args["params"]` 传查询参数，而 `http_request` **不支持 params**（只认完整 url） | 参数会被静默丢弃，等于每次都在打首页——"成功"其实是假的 | 改为在 url 里拼 query（`quote` 处理），测试断言 url 与对照 url 不同 |
 | A6-3 | SSRF 对照请求返回 **HTTP 200**（`{"ok": false, "error": ...}`），只看状态码会误判"对照也命中" | 三元组会把真阳性判成假阳性 | 判定改为**只认内容信号**（`body_regex`）；对照命中即判 `control_also_matched` |
 | A6-4 | `run_chain` 里的 egress 登记需要 try/finally 清理 | 否则任务间串味（A 目标的 host 留在 B 任务里） | 拆出 `_run_chain_inner` + `finally` 清理 |
+| A6-8 | 靶场断言**不幂等**：券被核销、库存被卖掉后，第二次跑 `verify.py` 直接失败 | 基准/回归无法重复执行，等于"一次性的靶" | 靶场新增 `/__reset` 测试钩子（重置券/库存/订单/上传），`verify.py` 开头先调用；连跑两次 24/24 |
 
 ### 实测证据（对自控靶场，工具经内核→backend）
 
