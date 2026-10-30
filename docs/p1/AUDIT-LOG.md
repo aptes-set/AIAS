@@ -64,6 +64,45 @@
 
 ---
 
+## Step 2 · Engagement / Approval API（2026-10-30）
+
+### 已修
+
+| # | 发现 | 影响 | 修法 |
+|---|---|---|---|
+| A2-1 | `update` 允许把 `status` 直接改成 `closed` | 只有 `engagement:edit` 的人可以借此"关闭交战"，绕过 `engagement:close` 权限边界（状态机被绕） | `update` 拒绝 `status=closed`，必须走 `/close`；补测试 |
+| A2-2 | `create` 允许直接建 `status=closed` 的交战 | 语义不一致（关闭应有独立权限与审计） | `create` 拒绝 closed；补测试 |
+| A2-3 | Mockito 对 `insert`/`updateById` 的重载（T 与 Collection<T>）解析歧义 | 编译失败 | 用 `(Entity) any()` 显式指定类型 |
+
+### 待修（记入 Step 3/4）
+
+| # | 发现 | 影响 | 计划 |
+|---|---|---|---|
+| A2-4 | `listPending` 里的 `expireStale(null)` 会扫**全表**待批 | 单用户列表触发全库更新；多用户量大时是写放大 | Step 3 改为只扫本人（或加定时任务） |
+| A2-5 | 审批 `payload` 由调用方负责脱敏，服务端不校验 | 若 AI 侧误传明文凭据，会落库 | Step 4 与凭据保险箱一起做（落库前统一脱敏器） |
+| A2-6 | `expiresInSeconds <= 0` 表示"永不过期" | 可创建永久 pending，绕过超时拒绝 | 保留（运维需要），但 Step 3 在 UI 上标红 |
+| A2-7 | `isTargetAllowed` 在 `engagementId=null` 时返回 true | 调用方忘了传 engagementId 就等于没范围约束 | Step 3 让内核在"有 Engagement 的任务"里强制传参，缺参即拒 |
+
+### 已确认无问题
+
+- 所有查询都带 `user_id` 条件；`get` 对"存在但不属于你"统一返回无权限（不泄露存在性）；
+- 审批决策是**一次性状态迁移**：已决策不可改判、过期标 expired 后拒绝、拒绝必须写原因；
+- 内部接口（`/api/internal/**`）由 `InternalTokenFilter` default-deny 保护，本次新增路径无需白名单；
+- 权限码精确匹配（无 admin 旁路），所以 V11 必须同时种 `permission` 与 `role_permission`——已验证 ADMIN 6 条、USER 2 条。
+
+### 端到端实测（对运行中的 backend + MySQL）
+
+```text
+create  -> pending, expiresAt 已设置
+list    -> 命中所建记录
+decide  -> approved, decidedBy=1
+re-decide -> 40002 该审批已处理（不可改判）
+reject 无原因 -> 40002 拒绝必须填写原因
+```
+（测试数据已清理，`approval_request` 回 0 行）
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；

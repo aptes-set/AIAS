@@ -12,8 +12,8 @@
 |---|---|---|---|
 | **0** | 工具与 invoke 解耦（ADR-004 内核骨架） | ✅ **完成** | 1079 passed（1061+18 新），容器 healthy |
 | **1** | V9 迁移 + 攻击目录（20 谓词 / 12 原语）+ 一键部署迁移执行器 | ✅ **完成** | 38 表；新装演练 0 ERROR；**1098 passed**；迁移连跑两遍幂等 |
-| 2 | backend：Engagement / Approval / Credential 实体 + API | ⏳ 下一步 | 33+ 表不变；CRUD 测试；未授权拒跑 |
-| 3 | 计划 `approval_required` + 批准 API + 内核审批生效 + 编排器识别挂起 | ⏳ | 未批准时工具**不得**执行（含"挂起时不喂回 LLM"） |
+| **2** | backend：Engagement / Approval 实体 + API + V11 权限码 | ✅ **完成** | 114 backend tests；真实接口端到端通过；ADMIN 6 / USER 2 条授权 |
+| 3 | 计划 `approval_required` + 批准 API + 内核审批生效 + 编排器识别挂起 | ⏳ 下一步 | 未批准时工具**不得**执行（含"挂起时不喂回 LLM"） |
 | 4 | 凭据保险箱接线（`cred_ref` 间接引用） | ⏳ | 明文不入 prompt/日志/证据 |
 | 5 | 无题解 guard 三层拦截 + 审计 | ⏳ | B10 基准 12 条用例通过 |
 | 6 | 审计补 `task_id` / `decision`；`operation_log` 扩展 | ⏳ | 每个决策可追溯到人/任务/模型 |
@@ -172,10 +172,24 @@ scripts\gen_catalog_seed.py      ← 本轮新增：谓词/原语种子生成
 
 ---
 
-## 5. 下一步（Step 2）
+## 5. 下一步（Step 3）
 
-1. backend：`Engagement` / `ApprovalRequest` / `Credential` 的 entity + mapper + service + controller；
-2. API：创建/查询/关闭交战、提交/批准/拒绝审批、凭据 CRUD（明文永不回显）；
-3. AI：`app/engagement/` 客户端 + 把 `ScopePolicy` 从内核接到真实数据；
-4. 验收：`mvn -o test` 全绿（当前 83）、新增控制器测试、未授权时默认拒跑（可配置）；
-5. 审计 + 一键部署同步（迁移已就绪，本次不需要新增 DDL）。
+1. AI 侧：`app/engagement/` 客户端（查范围 + 提交/轮询审批）；
+2. 内核：`ScopePolicy` 接到 `isTargetAllowed`；`ApprovalPolicy` 打开后挂起；
+3. 编排器：识别 `pending_approval`，**暂停分支**并发 `approval_required` 事件，而不是把它当观测喂回 LLM；
+4. 前端：待批面板（批准/拒绝 + 原因）；
+5. 验收：未批准时 `execute_code` 必然阻塞（测试 + 端到端）；
+6. 审计 + 部署同步。
+
+---
+
+## 6. Step 2 做了什么（已完成）
+
+| 层 | 内容 |
+|---|---|
+| 实体 | `Engagement`（ROE/范围/排除/窗口/风险画像/数据策略）、`ApprovalRequest`（pending→approved/rejected/expired，超时自动过期） |
+| 服务 | `EngagementServiceImpl`：CRUD + 关闭 + **`isTargetAllowed` 范围判定**（排除项、非 active 拒绝、子域匹配）；`ApprovalServiceImpl`：一次性状态迁移、拒绝须写原因、过期视同拒绝、非本人不可决策 |
+| API | `/api/engagements`（分页/我的/详情/创建/更新/关闭）、`/api/approvals`（待批/按任务/详情/决策） |
+| 内部 API | `/api/internal/approvals`（AI 提交、轮询、决策）、`/api/internal/engagements/{id}/allow`（内核范围查询） |
+| 权限 | `V11__p1_permissions.sql`：6 个权限码 + ADMIN 全授 / USER 只读；因 `@RequirePermission` 是精确匹配（无 admin 旁路），**不种就全员 403** |
+| 测试 | backend **114 passed**（83 + 29 新增 + 2 状态机修复）；真实接口端到端通过 |
