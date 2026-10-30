@@ -69,7 +69,9 @@
                 :show-text="false"
                 :status="q.ok ? (q.messages > 0 ? 'warning' : 'success') : 'exception'"
               />
-              <div class="qm-queue__hint">{{ q.ok ? '可观测' : 'RabbitMQ 不可达' }}</div>
+              <div class="qm-queue__hint">
+                {{ q.ok ? ('消费者 ' + (q.consumers ?? '--')) : 'RabbitMQ 不可达' }}
+              </div>
             </div>
           </div>
         </el-card>
@@ -104,6 +106,21 @@
           </template>
         </el-table-column>
         <el-table-column prop="updateTime" label="更新时间" width="180" />
+      </el-table>
+    </el-card>
+
+    <el-card v-if="(data?.recentFailed || []).length" shadow="never" class="qm-panel">
+      <template #header>
+        <div class="qm-panel__head">
+          <span>最近失败任务</span>
+          <span class="qm-panel__sub">最近 5 条，建议排查后重跑</span>
+        </div>
+      </template>
+      <el-table :data="data.recentFailed" size="small">
+        <el-table-column prop="id" label="ID" width="80" />
+        <el-table-column prop="taskName" label="任务名称" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="target" label="目标" min-width="240" show-overflow-tooltip />
+        <el-table-column prop="updateTime" label="失败时间" width="180" />
       </el-table>
     </el-card>
   </div>

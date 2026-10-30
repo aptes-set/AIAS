@@ -34,3 +34,10 @@ def test_strategy_api():
     body = r.json()
     assert body["code"] == 200
     assert body["data"]["families"][0]["name"] == "idor"
+
+
+def test_families_stay_in_sync_with_planners():
+    from app.agents.authz import planner as authz
+    from app.agents.web import planner as web
+    names = {f["name"] for f in build_strategy()["families"]}
+    assert names == set(authz.FAMILIES) | set(web.FAMILIES) | {"business"}

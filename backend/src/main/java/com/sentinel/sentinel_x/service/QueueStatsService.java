@@ -35,13 +35,16 @@ public class QueueStatsService {
             Map<String, Object> q = new LinkedHashMap<>();
             q.put("name", name);
             Long depth = null;
+            Long consumers = null;
             try {
                 depth = rabbitTemplate.execute(channel -> (long) channel.messageCount(name));
+                consumers = rabbitTemplate.execute(channel -> (long) channel.consumerCount(name));
                 available = true;
             } catch (Exception ignored) {
                 // RabbitMQ 不可用：保持 null，前端显示未知
             }
             q.put("messages", depth);
+            q.put("consumers", consumers);
             q.put("ok", depth != null);
             queues.add(q);
         }
@@ -81,6 +84,24 @@ public class QueueStatsService {
             // 表结构差异时降级为空列表
         }
         out.put("running", running);
+
+        // 最近失败任务（最多 5 条，便于直接定位）
+        List<Map<String, Object>> failed = new ArrayList<>();
+        try {
+            List<ScanTask> tasks = scanTaskMapper.selectList(
+                    new QueryWrapper<ScanTask>().eq("status", "FAILED")
+                            .orderByDesc("update_time").last("LIMIT 5"));
+            for (ScanTask t : tasks) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", t.getId());
+                row.put("taskName", t.getTaskName());
+                row.put("target", t.getTarget());
+                row.put("updateTime", t.getUpdateTime());
+                failed.add(row);
+            }
+        } catch (Exception ignored) {
+        }
+        out.put("recentFailed", failed);
         out.put("timestamp", System.currentTimeMillis());
         return out;
     }

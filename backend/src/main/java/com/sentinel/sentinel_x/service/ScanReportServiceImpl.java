@@ -9,8 +9,10 @@ import com.sentinel.sentinel_x.common.BusinessException;
 import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.dto.ScanReportDTO;
 import com.sentinel.sentinel_x.dto.ScanReportQueryDTO;
+import com.sentinel.sentinel_x.entity.Finding;
 import com.sentinel.sentinel_x.entity.ScanReport;
 import com.sentinel.sentinel_x.entity.ScanTask;
+import com.sentinel.sentinel_x.mapper.FindingMapper;
 import com.sentinel.sentinel_x.mapper.ScanReportMapper;
 import com.sentinel.sentinel_x.mapper.ScanTaskMapper;
 import com.sentinel.sentinel_x.service.ScanReportService;
@@ -20,6 +22,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class ScanReportServiceImpl implements ScanReportService {
@@ -50,6 +58,7 @@ public class ScanReportServiceImpl implements ScanReportService {
     private final ScanTaskMapper scanTaskMapper;
     private final ObjectMapper objectMapper;
     private final ReportTemplateService reportTemplateService;
+    private final FindingMapper findingMapper;
     private final ThreadPoolTaskExecutor reportExecutor = createReportExecutor();
 
     private static ThreadPoolTaskExecutor createReportExecutor() {
@@ -63,11 +72,13 @@ public class ScanReportServiceImpl implements ScanReportService {
     }
 
     public ScanReportServiceImpl(ScanReportMapper scanReportMapper, ScanTaskMapper scanTaskMapper,
-                                 ObjectMapper objectMapper, ReportTemplateService reportTemplateService) {
+                                 ObjectMapper objectMapper, ReportTemplateService reportTemplateService,
+                                 FindingMapper findingMapper) {
         this.scanReportMapper = scanReportMapper;
         this.scanTaskMapper = scanTaskMapper;
         this.objectMapper = objectMapper;
         this.reportTemplateService = reportTemplateService;
+        this.findingMapper = findingMapper;
     }
 
     @Override
@@ -114,10 +125,16 @@ public class ScanReportServiceImpl implements ScanReportService {
             return existing.getId();
         }
 
-        // 3. 获取结果 JSON
+        // 3. 获取结果 JSON；AI 渗透任务可能只有 Finding 没有 result_json，
+        //    此时仍允许出报告（只渲染 Finding 章节），避免“有发现却导不出报告”。
         String resultJson = task.getResultJson();
         if (resultJson == null || resultJson.isBlank()) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR, "任务无结果，无法生成报告");
+            Long findingCount = findingMapper.selectCount(new QueryWrapper<Finding>()
+                    .eq("task_id", taskId).eq("user_id", userId));
+            if (findingCount == null || findingCount == 0) {
+                throw new BusinessException(ErrorCode.PARAM_ERROR, "任务无结果，无法生成报告");
+            }
+            resultJson = null;
         }
 
         // 4. 构建 HTML 报告（套用默认报告模板的 CSS，无模板时使用内置样式）
@@ -225,6 +242,10 @@ public class ScanReportServiceImpl implements ScanReportService {
         sb.append("<p class='info'><strong>创建时间:</strong> ").append(esc(String.valueOf(task.getCreateTime()))).append("</p>");
 
         try {
+            if (resultJson == null || resultJson.isBlank()) {
+                sb.append("<p class='info'>该任务为 Agent 渗透任务，无原始扫描结果 JSON，以下为发现汇总。</p>");
+                throw new IllegalStateException("__SKIP_RESULT__");
+            }
             JsonNode root = objectMapper.readTree(resultJson);
             switch (task.getScanType()) {
                 case "port_scan":
@@ -281,11 +302,145 @@ public class ScanReportServiceImpl implements ScanReportService {
                     sb.append("<pre>").append(esc(resultJson)).append("</pre>");
             }
         } catch (Exception e) {
-            sb.append("<p style='color:red;'>报告解析失败: ").append(esc(e.getMessage())).append("</p>");
+            if (!"__SKIP_RESULT__".equals(e.getMessage())) {
+                sb.append("<p style='color:red;'>报告解析失败: ").append(esc(e.getMessage())).append("</p>");
+            }
         }
+        appendFindingSections(sb, task);
         sb.append("<p class='report-footer'>Sentinel-X 安全运营平台 自动生成</p>");
         sb.append("</body></html>");
         return sb.toString();
+    }
+
+
+    // ==================== CP-9.4：攻击链 / 修复建议 / 证据引用 ====================
+
+    private void appendFindingSections(StringBuilder sb, ScanTask task) {
+        try {
+            List<Finding> findings = findingMapper.selectList(new QueryWrapper<Finding>()
+                    .eq("task_id", task.getId())
+                    .eq("user_id", task.getUserId())
+                    .orderByDesc("confidence")
+                    .last("LIMIT 50"));
+            if (findings == null || findings.isEmpty()) {
+                return;
+            }
+            appendAttackChains(sb, findings);
+            appendRemediations(sb, findings);
+            appendEvidenceRefs(sb, findings);
+        } catch (Exception e) {
+            sb.append("<p class='info'>Finding 关联章节跳过：").append(esc(e.getMessage())).append("</p>");
+        }
+    }
+
+    private void appendAttackChains(StringBuilder sb, List<Finding> findings) {
+        sb.append("<div class='section'><h3>攻击链</h3>");
+        int idx = 1;
+        boolean any = false;
+        for (Finding f : findings) {
+            Object chain = f.getAttackChain();
+            if (chain == null) {
+                continue;
+            }
+            any = true;
+            sb.append("<h4>").append(idx++).append(". ").append(esc(f.getTitle())).append("</h4>");
+            sb.append("<p class='info'><span class='tag'>").append(esc(f.getSeverity()))
+                    .append("</span> <span class='tag'>").append(esc(f.getVulnType())).append("</span></p>");
+            renderChain(sb, chain);
+        }
+        if (!any) {
+            sb.append("<p class='info'>暂无攻击链数据</p>");
+        }
+        sb.append("</div>");
+    }
+
+    @SuppressWarnings("unchecked")
+    private void renderChain(StringBuilder sb, Object chain) {
+        if (chain instanceof List) {
+            sb.append("<ol>");
+            for (Object step : (List<Object>) chain) {
+                if (step instanceof Map) {
+                    Map<String, Object> m = (Map<String, Object>) step;
+                    Object desc = m.get("description");
+                    if (desc == null) desc = m.get("action");
+                    if (desc == null) desc = m.get("step");
+                    if (desc == null) desc = m;
+                    sb.append("<li>").append(esc(String.valueOf(desc))).append("</li>");
+                } else {
+                    sb.append("<li>").append(esc(String.valueOf(step))).append("</li>");
+                }
+            }
+            sb.append("</ol>");
+        } else if (chain instanceof Map) {
+            sb.append("<table>");
+            for (Map.Entry<String, Object> e : ((Map<String, Object>) chain).entrySet()) {
+                sb.append("<tr><th>").append(esc(e.getKey())).append("</th><td>")
+                        .append(esc(String.valueOf(e.getValue()))).append("</td></tr>");
+            }
+            sb.append("</table>");
+        } else {
+            sb.append("<pre>").append(esc(String.valueOf(chain))).append("</pre>");
+        }
+    }
+
+    private void appendRemediations(StringBuilder sb, List<Finding> findings) {
+        Map<String, String> seen = new LinkedHashMap<>();
+        for (Finding f : findings) {
+            String fix = f.getFixSuggestion();
+            if (fix == null || fix.isBlank()) {
+                continue;
+            }
+            String key = (f.getVulnType() == null ? "" : f.getVulnType()) + "|" + (f.getTitle() == null ? "" : f.getTitle());
+            seen.putIfAbsent(key, fix);
+        }
+        sb.append("<div class='section'><h3>修复建议</h3>");
+        if (seen.isEmpty()) {
+            sb.append("<p class='info'>暂无修复建议</p>");
+        } else {
+            sb.append("<table><tr><th>漏洞</th><th>建议</th></tr>");
+            for (Map.Entry<String, String> e : seen.entrySet()) {
+                String title = e.getKey().contains("|") ? e.getKey().substring(e.getKey().indexOf('|') + 1) : e.getKey();
+                sb.append("<tr><td>").append(esc(title)).append("</td><td>")
+                        .append(esc(e.getValue())).append("</td></tr>");
+            }
+            sb.append("</table>");
+        }
+        sb.append("</div>");
+    }
+
+    private void appendEvidenceRefs(StringBuilder sb, List<Finding> findings) {
+        List<Finding> withEvidence = new ArrayList<>();
+        for (Finding f : findings) {
+            if (f.getEvidenceIds() != null || (f.getPocCurl() != null && !f.getPocCurl().isBlank())) {
+                withEvidence.add(f);
+            }
+        }
+        if (withEvidence.isEmpty()) {
+            return;
+        }
+        sb.append("<div class='section'><h3>证据引用</h3>");
+        for (Finding f : withEvidence) {
+            sb.append("<h4>").append(esc(f.getTitle())).append("</h4>");
+            if (f.getLocationUrl() != null) {
+                sb.append("<p class='info'><strong>位置：</strong>")
+                        .append(esc(f.getLocationMethod())).append(" ").append(esc(f.getLocationUrl()));
+                if (f.getLocationParam() != null) {
+                    sb.append("（参数：").append(esc(f.getLocationParam())).append("）");
+                }
+                sb.append("</p>");
+            }
+            if (f.getEvidenceIds() != null) {
+                String ev = String.valueOf(f.getEvidenceIds());
+                if (ev.length() > 800) ev = ev.substring(0, 800) + "...";
+                sb.append("<p class='info'><strong>证据 ID：</strong>").append(esc(ev)).append("</p>");
+            }
+            if (f.getPocCurl() != null && !f.getPocCurl().isBlank()) {
+                String poc = f.getPocCurl();
+                if (poc.length() > 600) poc = poc.substring(0, 600) + "...";
+                sb.append("<pre>").append(esc(poc)).append("</pre>");
+            }
+        }
+        sb.append("</div>");
     }
 
     private void appendPortScanResult(StringBuilder sb, JsonNode root) {

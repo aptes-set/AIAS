@@ -42,6 +42,7 @@
           <template #default="{ row }">
             <el-button link type="primary" @click="viewReport(row)">查看</el-button>
             <el-button link type="success" @click="downloadReport(row)">下载PDF</el-button>
+              <el-button link type="primary" @click="downloadHtml(row)">下载HTML</el-button>
             <el-button link type="warning" @click="aiSummarizeReport(row)">AI 归纳</el-button>
             <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
           </template>
@@ -297,6 +298,22 @@ async function viewReport(row) {
   }
 }
 
+
+async function downloadHtml(row) {
+  try {
+    const res = await request.get(`/reports/${row.id}/download`, { responseType: 'blob', timeout: 30000 })
+    const blob = res instanceof Blob ? res : new Blob([res], { type: 'text/html' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.setAttribute('download', `${row.reportName || 'report'}.html`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(link.href)
+  } catch (e) {
+    ElMessage.error(e?.message || '下载失败')
+  }
+}
 async function downloadReport(row) {
   try {
     // PDF 渲染可能较慢，放宽默认 15s 超时
