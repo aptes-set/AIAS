@@ -404,6 +404,8 @@ class PentestStartRequest(BaseModel):
 @router.post("/api/v1/agent/users/{user_id}/pentest/start")
 async def start_pentest(user_id: int, req: PentestStartRequest, request: Request):
     """创建 backend 任务 + 启动四 Agent 闭环（异步，立即返回 task_id）。"""
+    if req.assetType == "real" and not (req.authorizationRef or "").strip():
+        return {"code": 400, "message": "真实资产必须提供 authorizationRef", "data": None}
     creds = _extract_user_creds(request)
     if not creds.api_key:
         return {"code": 400, "message": "未配置 API Key（BYOK）", "data": None}
