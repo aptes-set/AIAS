@@ -17,7 +17,7 @@ from app.security.egress import clear_task_targets, set_task_targets
 BASE = "http://sx-lab-web:8080"
 TASK = "manual-realizers"
 
-CASES = ("ssrf.fetch", "ssti.eval", "deser.php", "deser.java")
+CASES = ("ssrf.fetch", "ssti.eval", "deser.php", "deser.java", "pivot.blackbox")
 
 
 async def call(name: str, args: dict) -> dict:

@@ -44,7 +44,7 @@ docker run --rm --user 0:0 -v D:\projects\sentinel\artifacts:/artifacts `
 | `wordlists/SecLists.zip` | 679.5 MB | Web 字典（完整仓库） |
 | `wordlists/rockyou.txt` | 133.4 MB | 口令字典 |
 | `wordlists/PayloadsAllTheThings.zip` | 7.6 MB | Payload 合集 |
-| `wheels/`（401 个） | 616.9 MB | Python 离线轮子（见下） |
+| `wheels/`（402 个） | 617.2 MB | Python 离线轮子（见下）；含 `qdrant_client-1.12.2`（与 server 1.12.4 对齐） |
 | `docker/*.tar`（3 个） | 110.0 MB | 基础镜像（kali-rolling / debian bookworm-slim / ubuntu 24.04） |
 
 Python 轮子覆盖：pwntools、angr、z3、capstone/keystone/unicorn、ropper/RopGadget、

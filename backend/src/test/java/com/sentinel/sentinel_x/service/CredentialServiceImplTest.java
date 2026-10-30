@@ -166,4 +166,18 @@ class CredentialServiceImplTest {
         Credential saved = service.create(d, 1L);
         assertThat(saved.getExpiresAt()).isNull();
     }
+
+    @Test
+    void resolveByLabelOnlyForOwnerAndDecrypts() {
+        CredentialDTO d = dto("basic", Map.of("username", "alice", "password", "P@ss"));
+        Credential saved = service.create(d, 7L);
+        saved.setId(21L);
+        when(mapper.selectOne(any())).thenReturn(saved);
+        when(mapper.selectById(21L)).thenReturn(saved);
+
+        Map<String, Object> fields = service.resolveByLabel(d.getLabel(), "basic", 7L);
+        assertThat(fields).containsEntry("username", "alice").containsEntry("password", "P@ss");
+        assertThat(service.resolveByLabel(d.getLabel(), "basic", 8L)).isNull();
+        assertThat(service.resolveByLabel("", "basic", 7L)).isNull();
+    }
 }

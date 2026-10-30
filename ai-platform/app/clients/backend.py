@@ -230,3 +230,18 @@ async def report_token_usage(task_id: int, delta: int) -> dict:
             return _unwrap(r.json())
     except Exception as e:
         return {"error": f"report_token_usage failed: {type(e).__name__}: {e}"}
+async def resolve_credential_by_label(user_id: int, label: str, kind: str = "") -> dict:
+    """凭据经纪：按 principal(label)/kind 解析明文；只给工具层用，不落日志。"""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.get(
+                f"{BACKEND_URL}/api/internal/credentials/resolve-by-label",
+                params={"label": label, "kind": kind},
+                headers=_headers(user_id),
+            )
+            r.raise_for_status()
+            data = _unwrap(r.json())
+            fields = data.get("fields") if isinstance(data, dict) else None
+            return fields if isinstance(fields, dict) else {}
+    except Exception as e:
+        return {"error": f"resolve_credential failed: {type(e).__name__}: {e}"}

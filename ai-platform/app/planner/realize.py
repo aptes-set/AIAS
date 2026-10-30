@@ -290,6 +290,41 @@ def _deser_java(facts: list[Fact], base_url: str) -> Realization:
     )
 
 
+def _pivot_blackbox(facts: list[Fact], base_url: str) -> Realization:
+    """黑盒 pivot（应用层）：借靶场服务端取数，证明能从目标侧到达内网地址。
+
+    这是**应用层 relay**，不是 raw socket 隧道；P5 的 chisel/ligolo 类隧道仍待补。
+    """
+    base = _base_of(facts, base_url)
+    canary = "http://127.0.0.1:8080/healthz"
+    return Realization(
+        primitive="pivot.blackbox",
+        tool="http_request",
+        args={"method": "GET", "url": f"{base}/api/fetch?url={quote(canary, safe='')}"},
+        control_args={"method": "GET",
+                      "url": f"{base}/api/fetch?url=" + quote("http://127.0.0.1:9/nope", safe="")},
+        signal={"kind": "body_regex", "pattern": r'"ok":\s*true'},
+        bind={"host": "127.0.0.1", "port": "8080", "network": "loopback"},
+    )
+
+
+def _credential_use(facts: list[Fact], base_url: str) -> Realization:
+    """凭据经纪：principal(label) → 保险箱取明文 → 代理登录，会话落 session store。"""
+    base = _base_of(facts, base_url)
+    login_url = f"{base}/login"
+    payload = {"username": "{{username}}", "password": "{{password}}"}
+    return Realization(
+        primitive="credential.use",
+        tool="credential_use",
+        args={"principal": "alice", "kind": "basic", "loginUrl": login_url,
+              "loginPayload": payload, "roleTag": "user"},
+        control_args={"principal": "sx-no-such-credential", "kind": "basic",
+                      "loginUrl": login_url, "loginPayload": payload, "roleTag": "user"},
+        signal={"kind": "body_regex", "pattern": r'"ok":\s*true'},
+        bind={"user": "alice", "role": "user", "level": "user"},
+    )
+
+
 #: 原语 → 实现器。没有条目的原语走"提示 LLM"降级路径。
 REALIZERS: dict[str, Callable[[list[Fact], str], Realization]] = {
     "http.read_file": _read_file,
@@ -303,6 +338,8 @@ REALIZERS: dict[str, Callable[[list[Fact], str], Realization]] = {
     "ssti.eval": _ssti_eval,
     "deser.php": _deser_php,
     "deser.java": _deser_java,
+    "credential.use": _credential_use,
+    "pivot.blackbox": _pivot_blackbox,
 }
 
 

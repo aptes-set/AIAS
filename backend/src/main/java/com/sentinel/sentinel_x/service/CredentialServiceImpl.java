@@ -135,6 +135,22 @@ public class CredentialServiceImpl implements CredentialService {
         }
     }
 
+    @Override
+    public Map<String, Object> resolveByLabel(String label, String kind, Long userId) {
+        if (label == null || label.isBlank() || userId == null) {
+            return null;
+        }
+        QueryWrapper<Credential> wrapper = new QueryWrapper<>();
+        wrapper.eq("user_id", userId)
+                .eq("label", label.trim());
+        if (kind != null && !kind.isBlank()) {
+            wrapper.eq("kind", kind.trim());
+        }
+        wrapper.orderByDesc("create_time").last("LIMIT 1");
+        Credential entity = mapper.selectOne(wrapper);
+        return entity == null ? null : resolve(entity.getId(), userId);
+    }
+
     // ---------------------------------------------------------------- 内部
 
     static String fingerprint(String label, String kind, String plain) {

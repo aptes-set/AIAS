@@ -151,8 +151,11 @@ async def test_missing_goal_stops_cleanly():
 
 
 @pytest.mark.asyncio
-async def test_no_realizer_degrades_to_llm_hint():
-    # pivot.blackbox 没有实现器：应停在 no_realizer，交给 LLM
+async def test_no_realizer_degrades_to_llm_hint(monkeypatch):
+    # 12 个原语现在都有实现器；用 monkeypatch 模拟"实现器缺失"分支仍要降级为 LLM 提示
+    import app.planner.autoplan as autoplan_mod
+
+    monkeypatch.setattr(autoplan_mod, "realize", lambda *a, **k: None)
     advisor = LoopAdvisor({"predicate": "has_pivot", "args": {"network": "*"}})
     advisor.add_fact("can_exec_cmd", {"user": "www-data"})
 
@@ -176,9 +179,19 @@ def test_realizers_cover_expected_primitives():
     assert has_realizer("ssti.eval")
     assert has_realizer("deser.php")
     assert has_realizer("deser.java")
-    # 仍需 P5 能力：凭据经纪 / 通用 pivot
-    assert not has_realizer("credential.use")
-    assert not has_realizer("pivot.blackbox")
+    # 凭据经纪（工具层解析，明文不出平台）
+    assert has_realizer("credential.use")
+    # 黑盒 pivot（应用层 relay；raw 隧道仍属 P5）
+    assert has_realizer("pivot.blackbox")
+
+
+def test_all_primitives_have_realizers():
+    """A7-5 收口：12 个原语全部有实现器（不再依赖 LLM 提示兜底）。"""
+    from app.catalog import PRIMITIVE_IDS
+    from app.planner.realize import REALIZERS
+
+    assert set(PRIMITIVE_IDS) <= set(REALIZERS)
+    assert "python.pickle" in REALIZERS  # gadget 节点也走实现器
 
 
 def test_new_realizers_have_control_and_signal():

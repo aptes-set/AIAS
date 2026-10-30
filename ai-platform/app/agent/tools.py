@@ -333,6 +333,31 @@ TOOL_SESSION_CREATE = {
     }
 }
 
+TOOL_CREDENTIAL_USE = {
+    "type": "function",
+    "function": {
+        "name": "credential_use",
+        "description": (
+            "Resolve a stored credential by principal(label)/kind inside the platform "
+            "(plaintext never returned to the model or sandbox) and log in to the target. "
+            "Creates a named session so later http_request calls reuse the cookies."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "principal": {"type": "string", "description": "credential label, e.g. alice"},
+                "kind": {"type": "string",
+                         "enum": ["basic", "bearer", "cookie", "ssh", "aws_key", "api_key"]},
+                "loginUrl": {"type": "string"},
+                "loginPayload": {"type": "object"},
+                "sessionId": {"type": "string"},
+                "roleTag": {"type": "string", "enum": ["anonymous", "user", "admin", "custom"]}
+            },
+            "required": ["principal", "loginUrl"]
+        }
+    }
+}
+
 TOOL_SESSION_SWITCH = {
     "type": "function",
     "function": {
@@ -743,6 +768,7 @@ ALL_TOOLS = [
     TOOL_SEARCH_KNOWLEDGE,
     TOOL_HTTP_REQUEST,
     TOOL_SESSION_CREATE,
+    TOOL_CREDENTIAL_USE,
     TOOL_SESSION_SWITCH,
     TOOL_EVIDENCE_GET,
     TOOL_BROWSER_CAPTURE,

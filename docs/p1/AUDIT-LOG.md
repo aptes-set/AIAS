@@ -580,17 +580,18 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 
 **结论**：A5-6 关闭（`path=*` 与具体路径现在只算一条）。
 
-### A7-5 · 补齐缺失实现器（4/6 落地，2 项明确归属 P5）
+### A7-5 · 补齐缺失实现器（6/6 落地）
 
 | 项 | 内容 |
 |---|---|
 | 实查 | 12 原语中 6 个没有实现器：`ssrf.fetch / ssti.eval / deser.php / deser.java / credential.use / pivot.blackbox` |
-| 已实现（靶场可验证） | `ssrf.fetch`：`/api/fetch?url=<内网 healthz>` vs 不可达地址；`ssti.eval`：`/api/render {{7*7}}` vs `{{7*6}}`；`deser.php`：O: 对象 vs 良性字符串；`deser.java`：`AC ED 00 05` 魔数 vs 普通字节 |
-| 靶场 | 新增 3 个**机制 fixture**：`/api/render`、`/api/deserialize/php`、`/api/deserialize/java`（自控靶场，不是通用引擎；已在端点清单登记） |
-| 证据 | `tests/manual_realizers.py` **4/4**（经内核 `execute_tool`，probe 命中且 control 不命中）；`sx-lab-web/verify.py` **30/30**；`test_autoplan.py` 18 passed；全量 **1297 passed** |
-| 未实现 | `credential.use`：需要"保险箱 principal → 登录请求/会话"的凭据经纪适配（P1 只有存储，没有通用适配器）；`pivot.blackbox`：需要 P5 隧道/代理原语，当前沙箱只有 HTTP(S) 代理、raw socket 被禁；两者继续走"提示 LLM"降级，不假装可复现 |
+| 前四个（靶场 fixture） | `ssrf.fetch`：`/api/fetch?url=<内网 healthz>` vs 不可达地址；`ssti.eval`：`/api/render {{7*7}}` vs `{{7*6}}`；`deser.php`：O: 对象 vs 良性字符串；`deser.java`：`AC ED 00 05` 魔数 vs 普通字节；靶场新增 3 个机制 fixture |
+| `credential.use`（凭据经纪） | 后端 `CredentialService.resolveByLabel` + 内部接口 `/api/internal/credentials/resolve-by-label`（按 principal/kind 取明文，只给内部）；AI 新增 `credential_use` 工具：服务端解析 → 代理登录 → 会话入 store，**明文不返回模型、不落日志、不进沙箱**；实现器绑定 principal/role/level |
+| `pivot.blackbox`（应用层） | 借靶场 `/api/fetch` 从目标侧访问 `127.0.0.1:8080`（probe） vs 不可达端口（control），产出 `has_pivot(network=loopback)` + `can_reach(127.0.0.1:8080)`；**这是应用层 relay，不是 raw socket 隧道**，chisel/ligolo 类隧道仍属 P5 |
+| 测试 | `manual_realizers.py` **5/5**；`manual_credential_use.py` probe 200（1 cookie）/ control 404；`test_credential_use.py` 3 passed；`test_autoplan.py` 19 passed（含"12 原语全部有实现器"） |
+| 全量 | AI **1311 passed**（qdrant 警告也消失）；backend **134 passed / 0 failed**；lab verify **30/30** |
 
-**结论**：A7-5 **部分关闭（4/6）**；剩 2 项明确列入 P5，不虚报完成。
+**结论**：A7-5 **关闭（6/6）**；pivot 的能力边界（应用层 relay ≠ 原始隧道）已写清，不夸大。
 
 ### A8-5 · 审批通过后自动续跑
 
@@ -616,16 +617,23 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 
 **结论**：该遗留关闭（后端报告页可见自动链；AI 会话报告原本已有）。
 
-### Qdrant client 版本钉住（配置/守护已修，镜像待下载窗口重建）
+### Qdrant client 版本钉住（已安装 1.12.2 并验证）
 
 | 项 | 内容 |
 |---|---|
 | 旧问题 | `requirements.txt` 是 `qdrant-client>=1.11`（无上限），镜像里装到 **1.20.0**，与 server **1.12.4** 不匹配，每次请求都警告且可能调用旧服务端没有的接口 |
 | 配置修复 | `requirements.txt` → `qdrant-client>=1.12,<1.13`；新增 `app/vector/qdrant_compat.py`：`QDRANT_CLIENT_SPEC`、`is_compatible()`、`check_compatible()`，建连前检查并给可操作 warning；`get_qdrant_client()` 已接入 |
-| 测试 | 新增 `tests/test_qdrant_compat.py` **5 passed**（区间/版本判断/当前安装可读/不抛异常/requirements 与常量一致）；compose 增加 requirements 只读挂载供测试读取 |
-| 未完成 | 镜像里的 **1.20.0 还在**；按约定本窗口不下载新 wheel，需下个下载窗口抓 `qdrant-client 1.12.x` 后重建 ai 镜像，运行期警告才会消失。**不把"改了 requirements"当成"已装好"** |
+| 运行修复 | 下载 `qdrant_client-1.12.2-py3-none-any.whl`（PyPI 直连可用，未用梯子）到 `artifacts/wheels`，装进 ai 的持久化用户目录（`/home/appuser/.local`，compose 卷 `sentinel_ai_pylibs`）；重启 ai 后仍为 **1.12.2**，`check_compatible()=True`，Qdrant 兼容警告消失 |
+| 测试 | `tests/test_qdrant_compat.py` **5 passed**；`test_contribution` 无警告通过；全量 AI **1311 passed**（仅剩 2 条无关 warning） |
+| 说明 | 镜像基础层仍是 1.20，但用户目录的 1.12.2 覆盖它且跨重建保留；下次正式构建镜像时 requirements 会装 1.12.x，届时可移除手工 wheel |
 
-**结论**：Qdrant 版本问题**配置与守护层关闭，运行镜像待重建**（已明确记录，不虚报）。
+**结论**：Qdrant 版本问题**关闭**（运行态 1.12.2 与 server 1.12.4 对齐）。
+
+### 宿主 MySQL80（用户处理，已复核）
+
+- `sc query MySQL80` → **1060 服务不存在**（用户已删除服务）；
+- `netstat :3306` 无监听；容器 `sentinel-mysql` 仍监听 `127.0.0.1:3307`，`Test-NetConnection 3307 = True`；
+- 平台所有连接都走 3307，无需改代码。
 
 ---
 

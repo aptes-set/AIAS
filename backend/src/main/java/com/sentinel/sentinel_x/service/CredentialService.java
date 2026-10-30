@@ -28,4 +28,10 @@ public interface CredentialService {
      * @return 明文字段；不存在/不属于该用户返回 null
      */
     Map<String, Object> resolve(Long id, Long userId);
+
+    /**
+     * 按 label（+ 可选 kind）解析明文——凭据经纪用：任务里只有 principal 标签，
+     * 没有 credential id；找不到/不属于该用户返回 null。
+     */
+    Map<String, Object> resolveByLabel(String label, String kind, Long userId);
 }

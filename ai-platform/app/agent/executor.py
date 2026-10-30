@@ -9,8 +9,10 @@ Agent Tool 执行器：根据 tool 名分发到本地 service 或 backend HTTP�
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import traceback
+import uuid
 
 import httpx
 
@@ -302,6 +304,57 @@ async def _dispatch_session_create(args: dict, user_id: int) -> dict:
         auto_login=bool(args.get("autoLogin")),
     )
     return await get_store().create(spec, user_id=user_id)
+
+
+async def _dispatch_credential_use(args: dict, user_id: int) -> dict:
+    """凭据经纪：按 principal(label)/kind 从保险箱取明文，只在工具层用于登录。
+
+    明文不返回给模型、不写日志、不进沙箱；登录成功后会话存进 session store。
+    """
+    from app.clients import backend as backend_client
+
+    principal = str(args.get("principal") or "").strip()
+    if not principal:
+        return {"status": 400, "body": json.dumps({"ok": False, "error": "principal required"})}
+    kind = str(args.get("kind") or "basic").strip()
+    fields = await backend_client.resolve_credential_by_label(user_id, principal, kind)
+    if not fields or fields.get("error"):
+        return {"status": 404, "body": json.dumps({"ok": False, "error": "credential_not_found"})}
+    login_payload = args.get("loginPayload") or {"username": "{{username}}", "password": "{{password}}"}
+    if isinstance(login_payload, dict):
+        login_payload = {
+            k: _substitute_secret(v, fields) if isinstance(v, str) else v
+            for k, v in login_payload.items()
+        }
+    session_id = str(args.get("sessionId") or f"cred-{uuid.uuid4().hex[:8]}")
+    result = await _dispatch_session_create({
+        "sessionId": session_id,
+        "label": principal,
+        "roleTag": args.get("roleTag") or "user",
+        "username": fields.get("username") or fields.get("user") or "",
+        "password": fields.get("password") or fields.get("secret") or "",
+        "loginUrl": args.get("loginUrl"),
+        "loginPayload": login_payload,
+        "autoLogin": True,
+    }, user_id)
+    if result.get("error"):
+        return {"status": 401, "body": json.dumps({"ok": False, "error": result["error"]})}
+    return {
+        "status": 200,
+        "sessionId": session_id,
+        "body": json.dumps({
+            "ok": True,
+            "roleTag": result.get("roleTag"),
+            "cookiesCount": result.get("cookiesCount"),
+        }, ensure_ascii=False),
+    }
+
+
+def _substitute_secret(value: str, fields: dict) -> str:
+    for key in ("username", "password", "token", "user", "secret"):
+        if key in fields:
+            value = value.replace("{{" + key + "}}", str(fields[key]))
+    return value
 
 
 async def _dispatch_session_switch(args: dict, user_id: int = 0) -> dict:
@@ -1036,6 +1089,9 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec("session_create", _dispatch_session_create, extra=("user_id",),
              primitives=("has_session",), side_effects="write", risk="low",
              domains=("auth",), description="创建/登录会话"),
+    ToolSpec("credential_use", _dispatch_credential_use, extra=("user_id",),
+             primitives=("has_session", "is_privileged"), side_effects="write", risk="medium",
+             domains=("auth",), description="凭据经纪：按 principal 解析并登录（明文不出工具层）"),
     ToolSpec("session_switch", _dispatch_session_switch, extra=("user_id",),
              primitives=("has_session",), domains=("auth",), description="切换会话"),
     ToolSpec("evidence_get", _dispatch_evidence_get, extra=("user_id",),
