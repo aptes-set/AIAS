@@ -533,6 +533,17 @@ preflight：33/33 ALL GREEN
 **结论**：A2-8 关闭。镜像与代码同源、可 `force-recreate`，不再依赖容器内手工 cp；
 Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一致。
 
+### A1-7 · SQL 注释双重编码乱码
+
+| 步骤 | 实测 |
+|---|---|
+| 范围确认 | `sentinel-docker/mysql/init.sql` 已无乱码（0 命中）；只有 `migration/V8__attack_engine.sql` 的 **35 处 COMMENT** 是 cp1252 乱码（如 `å…³è”`） |
+| 修法 | 新增 `scripts/fix_sql_comment_mojibake.py`：把乱码按 cp1252 编回字节再按 UTF-8 解码（可逆），只替换 `COMMENT '...'` 字符串，其余字节不动 |
+| 结果 | `comments_fixed=35`，残留乱码 0；`git diff` 只有 35 条注释行变化 |
+| 验证 | 空库演练：`init.sql` → `V8` 在临时 `mysql:8.0` 上 `rc=0`，38 张表 |
+
+**结论**：A1-7 关闭（保留脚本供以后复用；这类乱码可用同一工具检测/修复）。
+
 ---
 
 ## 审计方法（可复用）

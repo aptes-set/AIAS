@@ -9,38 +9,38 @@
 -- target_profile
 CREATE TABLE IF NOT EXISTS `target_profile` (
   `id` bigint NOT NULL AUTO_INCREMENT,
-  `task_id` bigint NOT NULL COMMENT 'å…³è” scan_task.id',
-  `user_id` bigint NOT NULL COMMENT 'å½’å±žç”¨æˆ·',
-  `target_url` varchar(2048) NOT NULL COMMENT 'ç›®æ ‡æ ¹ URL',
-  `target_hash` char(64) NOT NULL COMMENT 'sha256(è§„èŒƒåŒ–URL) è£¸ hexï¼Œä¸å« sha256: å‰ç¼€',
+  `task_id` bigint NOT NULL COMMENT '关联 scan_task.id',
+  `user_id` bigint NOT NULL COMMENT '归属用户',
+  `target_url` varchar(2048) NOT NULL COMMENT '目标根 URL',
+  `target_hash` char(64) NOT NULL COMMENT 'sha256(规范化URL) 裸 hex，不含 sha256: 前缀',
   `tech_stack` json DEFAULT NULL,
   `versions` json DEFAULT NULL,
   `endpoints` json DEFAULT NULL,
   `auth_flow` json DEFAULT NULL,
-  `business_flows` json DEFAULT NULL COMMENT 'é˜¶æ®µ 0 æ’ä¸ºç©ºæ•°ç»„ï¼Œé˜¶æ®µ 3 ç”± state_machine_extract å›žå¡«',
+  `business_flows` json DEFAULT NULL COMMENT '阶段 0 恒为空数组，阶段 3 由 state_machine_extract 回填',
   `waf_fingerprint` json DEFAULT NULL,
   `middleware` json DEFAULT NULL,
   `data_flow` json DEFAULT NULL,
-  `findings_summary` json DEFAULT NULL COMMENT 'æ´¾ç”Ÿç¼“å­˜ï¼ŒçœŸå€¼åœ¨ finding è¡¨',
+  `findings_summary` json DEFAULT NULL COMMENT '派生缓存，真值在 finding 表',
   `recon_rounds` int NOT NULL DEFAULT '0',
-  `version` int NOT NULL DEFAULT '0' COMMENT 'ä¹è§‚é”ï¼Œå†²çªè¿”å›ž 409',
+  `version` int NOT NULL DEFAULT '0' COMMENT '乐观锁，冲突返回 409',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_target_task` (`task_id`),
   KEY `idx_target_hash` (`target_hash`),
   KEY `idx_target_user` (`user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 ç›®æ ‡ç”»åƒï¼›JSON å¤§å­—æ®µæ•´è¡Œè¦†ç›–å¿…é¡»èµ° version ä¹è§‚é”';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 目标画像；JSON 大字段整行覆盖必须走 version 乐观锁';
 
 -- attack_state
 CREATE TABLE IF NOT EXISTS `attack_state` (
   `id` bigint NOT NULL AUTO_INCREMENT,
-  `task_id` bigint NOT NULL COMMENT 'å…³è” scan_task.id',
+  `task_id` bigint NOT NULL COMMENT '关联 scan_task.id',
   `node_type` varchar(16) NOT NULL COMMENT 'fact | intent',
-  `node_id` varchar(64) NOT NULL COMMENT 'fact-a1b2 / intent-x1y2ï¼Œä»»åŠ¡å†…å”¯ä¸€',
-  `parent_ids` json DEFAULT NULL COMMENT 'ä¸Šæ¸¸èŠ‚ç‚¹ id æ•°ç»„ï¼›å•å‘è¾¹',
-  `content` text COMMENT 'fact æè¿° / intent å‡è®¾',
-  `fact_type` varchar(24) DEFAULT NULL COMMENT 'observation | confirmed_vuln | negativeï¼ˆnode_type=fact æ—¶å¿…å¡«ï¼‰',
+  `node_id` varchar(64) NOT NULL COMMENT 'fact-a1b2 / intent-x1y2，任务内唯一',
+  `parent_ids` json DEFAULT NULL COMMENT '上游节点 id 数组；单向边',
+  `content` text COMMENT 'fact 描述 / intent 假设',
+  `fact_type` varchar(24) DEFAULT NULL COMMENT 'observation | confirmed_vuln | negative（node_type=fact 时必填）',
   `source` varchar(16) DEFAULT NULL COMMENT 'recon | planner | exploit | review',
   `attack_pattern_id` varchar(64) DEFAULT NULL,
   `verification_plan` json DEFAULT NULL,
@@ -48,11 +48,11 @@ CREATE TABLE IF NOT EXISTS `attack_state` (
   `attempts` int NOT NULL DEFAULT '0',
   `max_attempts` int NOT NULL DEFAULT '20',
   `confidence` float DEFAULT NULL,
-  `evidence_ids` json DEFAULT NULL COMMENT 'å…³è” http_exchange.id',
-  `finding_ids` json DEFAULT NULL COMMENT 'æ´¾ç”Ÿç¼“å­˜ï¼ŒçœŸå€¼åœ¨ finding.intent_id',
-  `token_spent` int NOT NULL DEFAULT '0' COMMENT 'æœ¬ intent ç´¯è®¡ tokenï¼ˆSP-03ï¼‰',
+  `evidence_ids` json DEFAULT NULL COMMENT '关联 http_exchange.id',
+  `finding_ids` json DEFAULT NULL COMMENT '派生缓存，真值在 finding.intent_id',
+  `token_spent` int NOT NULL DEFAULT '0' COMMENT '本 intent 累计 token（SP-03）',
   `elapsed_ms` int NOT NULL DEFAULT '0',
-  `version` int NOT NULL DEFAULT '0' COMMENT 'claim çš„ CAS ç‰ˆæœ¬å·',
+  `version` int NOT NULL DEFAULT '0' COMMENT 'claim 的 CAS 版本号',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -65,18 +65,18 @@ CREATE TABLE IF NOT EXISTS `attack_state` (
   CONSTRAINT `ck_state_fact` CHECK (((`node_type` <> _latin1'fact') or (`fact_type` is not null))),
   CONSTRAINT `ck_state_node_type` CHECK ((`node_type` in (_latin1'fact',_latin1'intent'))),
   CONSTRAINT `ck_state_status` CHECK ((`status` in (_latin1'pending',_latin1'verifying',_latin1'confirmed',_latin1'rejected',_latin1'needs_human')))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 Fact-Intent DAG èŠ‚ç‚¹ï¼›äº‹å®žä¸Žæ„å›¾åŒè¡¨';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 Fact-Intent DAG 节点；事实与意图同表';
 
 -- finding
 CREATE TABLE IF NOT EXISTS `finding` (
   `id` bigint NOT NULL AUTO_INCREMENT,
-  `task_id` bigint NOT NULL COMMENT 'å…³è” scan_task.id',
+  `task_id` bigint NOT NULL COMMENT '关联 scan_task.id',
   `user_id` bigint NOT NULL,
-  `intent_id` varchar(64) DEFAULT NULL COMMENT 'äº§å‡ºè¯¥ finding çš„ attack_state.node_id',
-  `report_id` bigint DEFAULT NULL COMMENT 'å®šç¨¿å½’å…¥çš„ scan_report.id',
+  `intent_id` varchar(64) DEFAULT NULL COMMENT '产出该 finding 的 attack_state.node_id',
+  `report_id` bigint DEFAULT NULL COMMENT '定稿归入的 scan_report.id',
   `vuln_type` varchar(64) NOT NULL,
   `severity` varchar(16) NOT NULL,
-  `confidence` float DEFAULT NULL COMMENT 'Review ç ”åˆ¤å‰å…è®¸ä¸ºç©º',
+  `confidence` float DEFAULT NULL COMMENT 'Review 研判前允许为空',
   `location_url` varchar(2048) NOT NULL,
   `location_method` varchar(16) NOT NULL,
   `location_param` varchar(128) DEFAULT NULL,
@@ -84,11 +84,11 @@ CREATE TABLE IF NOT EXISTS `finding` (
   `title` varchar(255) NOT NULL,
   `description` text NOT NULL,
   `attack_chain` json DEFAULT NULL,
-  `evidence_ids` json DEFAULT NULL COMMENT 'å¯ç©ºï¼šçº¯ Nuclei å‘½ä¸­å¯èƒ½æ— å¼•æ“Žè¯æ®',
-  `poc_curl` text COMMENT 'è½åº“å‰å¿…é¡»è„±æ•ï¼ˆSP-04ï¼‰',
+  `evidence_ids` json DEFAULT NULL COMMENT '可空：纯 Nuclei 命中可能无引擎证据',
+  `poc_curl` text COMMENT '落库前必须脱敏（SP-04）',
   `fix_suggestion` text,
-  `reference_urls` json DEFAULT NULL COMMENT 'åŽŸå references æ˜¯ MySQL ä¿ç•™å­—',
-  `fingerprint` char(64) NOT NULL COMMENT 'sha256(task_id|vuln_type|url|param)ï¼ŒåŽ»é‡é”®',
+  `reference_urls` json DEFAULT NULL COMMENT '原名 references 是 MySQL 保留字',
+  `fingerprint` char(64) NOT NULL COMMENT 'sha256(task_id|vuln_type|url|param)，去重键',
   `status` varchar(16) NOT NULL DEFAULT 'candidate',
   `verified_by` varchar(16) NOT NULL DEFAULT 'auto',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
@@ -105,18 +105,18 @@ CREATE TABLE IF NOT EXISTS `finding` (
   CONSTRAINT `ck_finding_severity` CHECK ((`severity` in (_latin1'critical',_latin1'high',_latin1'medium',_latin1'low',_latin1'info'))),
   CONSTRAINT `ck_finding_status` CHECK ((`status` in (_latin1'candidate',_latin1'confirmed',_latin1'needs_human',_latin1'false_positive'))),
   CONSTRAINT `ck_finding_verified` CHECK ((`verified_by` in (_latin1'auto',_latin1'human')))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 å‘çŽ°ï¼›candidate ç”± Review æŽ¨è¿›ï¼Œé»˜è®¤ä¸å‡ºçŽ°åœ¨å‰ç«¯åˆ—è¡¨';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 发现；candidate 由 Review 推进，默认不出现在前端列表';
 
 -- attack_experience
 CREATE TABLE IF NOT EXISTS `attack_experience` (
   `id` bigint NOT NULL AUTO_INCREMENT,
-  `target_hash` char(64) NOT NULL COMMENT 'sha256(è§„èŒƒåŒ–URL)',
-  `tech_fingerprint` char(64) DEFAULT NULL COMMENT 'sha256(æŽ’åºåŽ tech_stack+versions)ï¼Œè·¨ç›®æ ‡å¤ç”¨çš„æ£€ç´¢ä¸»é”®',
+  `target_hash` char(64) NOT NULL COMMENT 'sha256(规范化URL)',
+  `tech_fingerprint` char(64) DEFAULT NULL COMMENT 'sha256(排序后 tech_stack+versions)，跨目标复用的检索主键',
   `attack_pattern_id` varchar(64) NOT NULL,
   `tech_stack_snapshot` json DEFAULT NULL,
   `attempt_plan` json DEFAULT NULL,
   `result` varchar(16) NOT NULL,
-  `effective_payloads` json DEFAULT NULL COMMENT 'è½åº“å‰è„±æ•ï¼Œç¦æ­¢å­˜ Cookie/Token åŽŸæ–‡',
+  `effective_payloads` json DEFAULT NULL COMMENT '落库前脱敏，禁止存 Cookie/Token 原文',
   `failure_reason` varchar(512) DEFAULT NULL,
   `elapsed_ms` int DEFAULT NULL,
   `token_spent` int NOT NULL DEFAULT '0',
@@ -127,21 +127,21 @@ CREATE TABLE IF NOT EXISTS `attack_experience` (
   KEY `idx_exp_pattern` (`attack_pattern_id`),
   KEY `idx_exp_result` (`result`),
   CONSTRAINT `ck_exp_result` CHECK ((`result` in (_latin1'success',_latin1'failed',_latin1'partial')))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 æ”»å‡»ç»éªŒï¼›æ£€ç´¢ä¼˜å…ˆ tech_fingerprintï¼Œtarget_hash ä»…åŠ æƒ';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 攻击经验；检索优先 tech_fingerprint，target_hash 仅加权';
 
 -- http_exchange_archive
 CREATE TABLE IF NOT EXISTS `http_exchange_archive` (
   `id` bigint NOT NULL AUTO_INCREMENT,
-  `orig_id` bigint NOT NULL COMMENT 'æºè¡¨ http_exchange.id',
-  `task_id` bigint DEFAULT NULL COMMENT 'å†—ä½™è‡ªå¿«ç…§ï¼Œä¾¿äºŽæŒ‰ä»»åŠ¡æ¸…ç†',
+  `orig_id` bigint NOT NULL COMMENT '源表 http_exchange.id',
+  `task_id` bigint DEFAULT NULL COMMENT '冗余自快照，便于按任务清理',
   `body_sha256` char(64) DEFAULT NULL,
-  `payload` longblob NOT NULL COMMENT 'zlib(JSON æ•´è¡Œå¿«ç…§)',
+  `payload` longblob NOT NULL COMMENT 'zlib(JSON 整行快照)',
   `archived_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_arch_orig` (`orig_id`),
   KEY `idx_arch_task` (`task_id`),
   KEY `idx_arch_time` (`archived_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 è¯æ®å½’æ¡£ï¼šæ•´è¡Œå¿«ç…§ + zlibï¼Œä¸Žæºè¡¨ç»“æž„è§£è€¦';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='6.0 证据归档：整行快照 + zlib，与源表结构解耦';
 
 -- ---------- 2. scan_task 新列 ----------
 DROP PROCEDURE IF EXISTS __v8_add_task_cols;
