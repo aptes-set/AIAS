@@ -32,13 +32,14 @@ PROFILES: dict[str, SandboxProfile] = {
     # 日常脚本/编码转换：断网、2 分钟
     "standard": SandboxProfile(name="standard"),
     # 深度分析：允许更长时间与更大磁盘（装包/编译）
+    # 内存 4G：hashcat/pocl 这类会按 CPU 核数起线程，2G 地址空间会 pthread_create EAGAIN（实测）
     "deep": SandboxProfile(
-        name="deep", cpu_seconds=600, memory_mb=2048, pids=512,
+        name="deep", cpu_seconds=600, memory_mb=4096, pids=512,
         disk_mb=8192, timeout_s=600, network=True,
     ),
-    # 攻击性任务：最长 10 分钟、4G、16G 盘（仍需审批，见 ApprovalPolicy）
+    # 攻击性任务：最长 20 分钟、8G 地址空间、16G 盘（仍需审批，见 ApprovalPolicy）
     "aggressive": SandboxProfile(
-        name="aggressive", cpu_seconds=1200, memory_mb=4096, pids=1024,
+        name="aggressive", cpu_seconds=1200, memory_mb=8192, pids=1024,
         disk_mb=16384, timeout_s=1200, network=True,
     ),
     # 自定义：字段由调用方覆盖，未覆盖的取 standard

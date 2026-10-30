@@ -176,18 +176,64 @@ class TaskSandboxManager:
             self._version = bwrap_version(self.bwrap)
         return self._version
 
-    def _limits(self, timeout: int):
+    def _limits(self, profile) -> callable:
+        """把 profile 翻译成 rlimit（P4-5）。
+
+        为什么不用 cgroup：本机 runner 的 cgroup v2 根里已有进程，
+        `cgroup.subtree_control` 写 memory/pids 返回 EBUSY（实测），无法给子 cgroup
+        开控制器。rlimit 是当前环境下**能真正生效**的硬限制：
+        CPU 用 RLIMIT_CPU（超限 SIGKILL）、内存用 RLIMIT_AS（超限 MemoryError）、
+        单文件用 RLIMIT_FSIZE。磁盘总量用"执行前后 du 对比 + 超限拒绝"软配额。
+        """
+        values = self.limit_values(profile)
+
         def _apply() -> None:
             if resource is None:
                 return
             try:
-                resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout + 5))
-                resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_SIZE_LIMIT_BYTES, FILE_SIZE_LIMIT_BYTES))
+                resource.setrlimit(resource.RLIMIT_CPU,
+                                   (values["cpu_seconds"], values["cpu_seconds"] + 5))
+                resource.setrlimit(resource.RLIMIT_AS,
+                                   (values["memory_bytes"], values["memory_bytes"]))
+                resource.setrlimit(resource.RLIMIT_FSIZE,
+                                   (values["fsize_bytes"], values["fsize_bytes"]))
                 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-            except Exception:  # noqa: BLE001  rlimit 失败不阻断执行（P4-5 会用 cgroup 补）
+            except Exception:  # noqa: BLE001  rlimit 失败不阻断执行（但会记在 limits 里）
                 pass
 
         return _apply
+
+    @staticmethod
+    def limit_values(profile) -> dict:
+        return {
+            "cpu_seconds": max(1, int(profile.cpu_seconds)),
+            "memory_bytes": max(64, int(profile.memory_mb)) * 1024 * 1024,
+            "fsize_bytes": min(FILE_SIZE_LIMIT_BYTES,
+                               max(1, int(profile.disk_mb)) * 1024 * 1024),
+            "core_bytes": 0,
+        }
+
+    @staticmethod
+    def quota_status(profile, used_bytes: int) -> dict | None:
+        """磁盘软配额：超了返回可解释的结构，否则 None。"""
+        limit = max(1, int(profile.disk_mb)) * 1024 * 1024
+        if used_bytes <= limit:
+            return None
+        return {
+            "resource": "disk",
+            "used_mb": round(used_bytes / 1024 / 1024, 1),
+            "limit_mb": int(profile.disk_mb),
+        }
+
+    @staticmethod
+    def classify_failure(exit_code, stderr: str) -> str | None:
+        """把"被资源限制杀掉"从普通失败里分出来（超限可解释）。"""
+        if exit_code in (-9, 137):
+            return "cpu"  # RLIMIT_CPU 超限 → SIGKILL
+        text = (stderr or "").lower()
+        if "memoryerror" in text or "cannot allocate memory" in text or "out of memory" in text:
+            return "memory"
+        return None
 
     @staticmethod
     def _kill(proc: asyncio.subprocess.Process) -> None:
@@ -635,6 +681,15 @@ class TaskSandboxManager:
                         )
                     state.running = True
                     try:
+                        # P4-5：磁盘软配额（执行前就超了 → 直接拒绝；执行后超了 → 结果标 quota_exceeded）
+                        used_before = await asyncio.to_thread(self._usage_bytes, state)
+                        quota = self.quota_status(prof, used_before)
+                        if quota:
+                            return _error(
+                                f"磁盘配额超限（profile={prof.name}）：已用 {quota['used_mb']}MB "
+                                f"> 上限 {quota['limit_mb']}MB",
+                                task_id=logical_id, resource_exceeded="disk", quota=quota,
+                            )
                         # P4-2：破坏性动作前的回滚点。快照失败就拒绝执行（fail-closed），
                         # 否则"可回滚"就是一句空话。
                         effective_snapshot = (
@@ -680,6 +735,7 @@ class TaskSandboxManager:
                             state=state, language=language, code=code,
                             timeout=timeout, stdin=stdin, network=network,
                             profile=prof.name, started=started,
+                            prof=prof,
                             snapshot_id=snapshot_id, snapshot_before=effective_snapshot,
                             extra_env=egress_env, egress=egress_info,
                         )
@@ -699,6 +755,12 @@ class TaskSandboxManager:
                 except Exception:  # noqa: BLE001
                     logger.exception("sandbox cleanup failed task=%s", logical_id)
 
+    @staticmethod
+    def _usage_bytes(state: _TaskState) -> int:
+        """任务实际占用的磁盘（upper + workdir，不含快照/审计）。"""
+        return (TaskSandboxManager._disk_bytes(state.overlay.upper)
+                + TaskSandboxManager._disk_bytes(state.workdir))
+
     async def _run_in_state(
         self,
         *,
@@ -710,6 +772,7 @@ class TaskSandboxManager:
         network: bool,
         profile: str,
         started: float,
+        prof=None,
         snapshot_id: str | None = None,
         snapshot_before: str = "none",
         extra_env: dict | None = None,
@@ -745,7 +808,7 @@ class TaskSandboxManager:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
-            preexec_fn=self._limits(timeout),
+            preexec_fn=self._limits(prof),
         )
         try:
             stdout_b, stderr_b = await asyncio.wait_for(
@@ -755,10 +818,18 @@ class TaskSandboxManager:
         except asyncio.TimeoutError:
             self._kill(proc)
             await proc.wait()
-            return _error(
-                f"timeout after {timeout}s", exit_code=-1, task_id=state.task_id,
-                language=language, network=network, timeout=True,
-            )
+            limits = self.limit_values(prof) if prof is not None else {}
+            return {
+                **_error(f"timeout after {timeout}s", exit_code=-1, task_id=state.task_id,
+                         language=language, network=network, timeout=True),
+                "resource_exceeded": "timeout",
+                "limits": {
+                    "cpu_seconds": limits.get("cpu_seconds"),
+                    "memory_mb": (limits.get("memory_bytes") or 0) // (1024 * 1024),
+                    "disk_mb": getattr(prof, "disk_mb", None),
+                    "timeout_s": timeout,
+                },
+            }
         except asyncio.CancelledError:
             self._kill(proc)
             try:
@@ -769,7 +840,9 @@ class TaskSandboxManager:
 
         stdout, trunc_out = _truncate_middle(stdout_b.decode("utf-8", "replace"), self.output_chars)
         stderr, trunc_err = _truncate_middle(stderr_b.decode("utf-8", "replace"), self.output_chars)
-        return {
+        usage_bytes = await asyncio.to_thread(self._usage_bytes, state)
+        limits = self.limit_values(prof) if prof is not None else {}
+        result = {
             "exit_code": proc.returncode,
             "stdout": stdout,
             "stderr": stderr,
@@ -782,12 +855,31 @@ class TaskSandboxManager:
             "task_id": state.task_id,
             "workspace": "/work",
             "profile": profile,
+            "limits": {
+                "cpu_seconds": limits.get("cpu_seconds"),
+                "memory_mb": (limits.get("memory_bytes") or 0) // (1024 * 1024),
+                "disk_mb": getattr(prof, "disk_mb", None),
+                "timeout_s": timeout,
+            },
+            "usage": {"disk_mb": round(usage_bytes / 1024 / 1024, 1)},
             "snapshot_before": snapshot_before,
             "snapshot_id": snapshot_id,
             "egress": egress,
             "duration_s": round(time.time() - started, 3),
             "runs": state.runs + 1,
         }
+        kind = self.classify_failure(proc.returncode, stderr)
+        if kind:
+            result["resource_exceeded"] = kind
+            result["resource_detail"] = (
+                f"profile={profile} 触发 {kind} 限制"
+                f"（cpu={result['limits'].get('cpu_seconds')}s, "
+                f"memory={result['limits'].get('memory_mb')}MB）"
+            )
+        quota = self.quota_status(prof, usage_bytes) if prof is not None else None
+        if quota:
+            result["quota_exceeded"] = quota
+        return result
 
     # ---------- 生命周期 ----------
 
@@ -820,7 +912,7 @@ class TaskSandboxManager:
         state = await self._ensure_state_if_exists(task_id)
         if state is None:
             return {"exists": False, "task_id": task_id}
-        size = await asyncio.to_thread(self._disk_bytes, state.task_dir)
+        size = await asyncio.to_thread(self._usage_bytes, state)
         snaps = await asyncio.to_thread(self._store(state).list)
         egress_log = state.task_dir / "egress.jsonl"
         egress_count = 0

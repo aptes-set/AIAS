@@ -12,6 +12,8 @@
 - ``--install``：在任务里 apt 装 hashcat 并真跑一次破解，再断网复跑
 - ``--snapshot``：执行前快照 + 破坏性动作后回滚（work 与 root 两层）
 - ``--egress``：唯一出口（每任务代理 + 白名单 + 审计）
+- ``--forge``：ToolForge（回归门禁 → 注册 → 经内核在沙箱里执行）
+- ``--quota``：profile 资源配额（内存超限可解释、deep 档可放行）
 - ``--re``：装 binwalk/gdb/headless JRE 并跑（Ghidra 的替代证据，网络受限时用）
 - ``--ghidra``：解压 Ghidra（GitHub release）到任务工作区并跑 ``analyzeHeadless``（重，约 400MB）
 
@@ -250,6 +252,80 @@ async def scenario_snapshot(client: httpx.AsyncClient) -> None:
     await call(client, "DELETE", "/v1/tasks/manual-snap")
 
 
+async def scenario_forge() -> None:
+    """P4-4 ToolForge：脚本必须过回归才注册；注册后经内核在任务沙箱里执行。"""
+    from app.agent.executor import execute_tool
+    from app.forge import get_forge
+    from app.sandbox.client import get_runner_client
+
+    forge = get_forge()
+    await forge.ensure_loaded()
+    code = "import json, sys\nd = json.load(sys.stdin)\nprint(d['n'] * 2)\n"
+
+    proposed = await execute_tool("forge_tool", {
+        "name": "forge_manual_double",
+        "description": "double n",
+        "language": "python",
+        "code": code,
+        "cases": [
+            {"name": "c21", "stdin": '{"n": 21}', "expect_stdout_contains": "42"},
+            {"name": "c0", "stdin": '{"n": 0}', "expect_stdout_contains": "0"},
+        ],
+    }, user_id=1, task_id="manual-forge")
+    check("forge_registered", bool(proposed.get("registered")),
+          proposed.get("error") or proposed.get("failed") or proposed.get("cases"))
+
+    called = await execute_tool("forge_manual_double", {"n": 21}, user_id=1, task_id="manual-forge")
+    check("forge_tool_runs_in_sandbox", (called.get("stdout") or "").strip() == "42",
+          called.get("error") or called.get("stdout") or called.get("stderr"))
+
+    rejected = await execute_tool("forge_tool", {
+        "name": "forge_manual_bad",
+        "description": "should fail regression",
+        "language": "python",
+        "code": "print('nope')\n",
+        "cases": [{"name": "c", "stdin": "", "expect_stdout_contains": "9999"}],
+    }, user_id=1, task_id="manual-forge")
+    check("forge_regression_blocks",
+          rejected.get("registered") is False and bool(rejected.get("failed")),
+          rejected.get("failed") or rejected.get("error"))
+
+    audit_path = None
+    try:
+        from pathlib import Path
+        paths = sorted(Path("data/audit").glob("audit-*.jsonl"))
+        audit_path = paths[-1] if paths else None
+        text = audit_path.read_text(encoding="utf-8") if audit_path else ""
+    except OSError:
+        text = ""
+    check("forge_audit", "forge.register" in text and "forge.reject" in text,
+          str(audit_path))
+
+    await forge.remove("forge_manual_double", reason="manual-cleanup")
+    await forge.remove("forge_manual_bad", reason="manual-cleanup")
+    await get_runner_client().destroy("manual-forge")
+
+
+async def scenario_quota(client: httpx.AsyncClient) -> None:
+    """P4-5：profile 的 CPU/内存/磁盘/时长限制，超限要能说清是哪个资源。"""
+    alloc = "b = bytearray(1300 * 1024 * 1024)\nprint('ALLOC_OK', len(b))\n"
+
+    std = await exec_code(client, task="manual-quota", profile="standard", timeout=120, code=alloc)
+    check("quota_standard_memory_blocked",
+          std.get("resource_exceeded") == "memory" and "MemoryError" in (std.get("stderr") or ""),
+          f"resource={std.get('resource_exceeded')} limits={std.get('limits')} stderr={(std.get('stderr') or '')[-200:]}")
+
+    deep = await exec_code(client, task="manual-quota", profile="deep", timeout=180, code=alloc)
+    check("quota_deep_memory_ok",
+          (deep.get("stdout") or "").startswith("ALLOC_OK") and (deep.get("limits") or {}).get("memory_mb") == 4096,
+          f"limits={deep.get('limits')} err={deep.get('error') or (deep.get('stderr') or '')[-200:]}")
+
+    usage = await call(client, "GET", "/v1/tasks/manual-quota", timeout=30)
+    check("quota_usage_reported", "disk_mb" in (deep.get("usage") or {}) and usage.get("exists"),
+          f"usage={deep.get('usage')} bytes={usage.get('bytes')}")
+    await call(client, "DELETE", "/v1/tasks/manual-quota")
+
+
 async def scenario_re(client: httpx.AsyncClient) -> None:
     """装逆向/取证工具链（binwalk + gdb + headless JRE）。
 
@@ -330,6 +406,8 @@ async def main() -> int:
     parser.add_argument("--install", action="store_true", help="验证 apt 装 hashcat")
     parser.add_argument("--snapshot", action="store_true", help="验证快照/回滚（P4-2）")
     parser.add_argument("--egress", action="store_true", help="验证唯一出口/白名单/审计（P4-3）")
+    parser.add_argument("--forge", action="store_true", help="验证 ToolForge 回归门禁/注册/执行（P4-4）")
+    parser.add_argument("--quota", action="store_true", help="验证 profile 资源配额（P4-5）")
     parser.add_argument("--re", action="store_true", help="验证 radare2/JDK 工具链")
     parser.add_argument("--ghidra", action="store_true", help="验证 Ghidra headless（需 GitHub 可达）")
     args = parser.parse_args()
@@ -346,6 +424,10 @@ async def main() -> int:
             await scenario_snapshot(client)
         if args.egress:
             await scenario_egress(client)
+        if args.forge:
+            await scenario_forge()
+        if args.quota:
+            await scenario_quota(client)
         if args.re:
             await scenario_re(client)
         if args.ghidra:

@@ -133,6 +133,23 @@ async def _dispatch_execute_code(args: dict, task_id: str = "") -> dict:
     )
 
 
+async def _dispatch_forge_tool(args: dict, task_id: str = "") -> dict:
+    """P4-4 ToolForge：脚本必须先过回归，才注册成临时工具。"""
+    from app.forge import get_forge
+
+    forge = get_forge()
+    await forge.ensure_loaded()
+    return await forge.forge(
+        name=str(args.get("name") or ""),
+        description=str(args.get("description") or ""),
+        language=str(args.get("language") or "python"),
+        code=str(args.get("code") or ""),
+        cases=args.get("cases") or [],
+        timeout=int(args.get("timeout") or 60),
+        task_id=task_id or "",
+    )
+
+
 async def _http_post(path: str, body: dict) -> dict:
     url = BACKEND_URL.rstrip("/") + path
     try:
@@ -1030,6 +1047,11 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
              description="从 JS 提取 API 端点"),
     ToolSpec("infer_state_machine", _dispatch_infer_state_machine,
              domains=("business",), description="推断业务状态机"),
+    ToolSpec("forge_tool", _dispatch_forge_tool,
+             extra=("task_id",),
+             risk="high", side_effects="exec", requires_approval=True,
+             domains=("forge",),
+             description="把脚本注册成临时工具（必须过回归，ADR-007 P4-4）"),
     ToolSpec("execute_code", _dispatch_execute_code,
              extra=("task_id",),
              side_effects="exec", risk="high", requires_approval=True,

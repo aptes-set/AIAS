@@ -11,8 +11,8 @@
 | 1 | 任务级容器/命名空间（可装工具、任务结束销毁） | ✅ **完成**（P4-1） | 见 §2 |
 | 2 | 快照/回滚（工作区 + 可写根，破坏性动作后可恢复） | ✅ **完成**（P4-2） | 见 §2.4 |
 | 3 | egress 强制（唯一出口 + 白名单 + 记录） | ✅ **完成**（P4-3） | 见 §2.5 |
-| 4 | ToolForge（生成/回归/注册临时工具） | 🟥 | 过回归才注册，注册进审计 |
-| 5 | 资源配额（standard/deep/aggressive/custom） | 🟨 profile 已定义，未落到 cgroup/磁盘配额 | 超限可解释 |
+| 4 | ToolForge（生成/回归/注册临时工具） | ✅ **完成**（P4-4） | 见 §2.6 |
+| 5 | 资源配额（CPU/内存/磁盘/时长，按 profile） | ✅ **完成**（P4-5） | 见 §2.7 |
 | 6 | 实现器改在任务沙箱里跑 | 🟥 | 三条链容器化后仍闭环 |
 
 ## 1. 架构（P4-1 落地后）
@@ -43,7 +43,8 @@ ai-platform/app/sandbox/
   manager.py       生命周期、并发锁、超时、快照、egress、TTL sweep、health
   runner_api.py    /v1/health /v1/exec /v1/tasks/{id}[/snapshots|/restore|/egress]（token 鉴权）
   client.py        ai 侧 RunnerClient；execute_code 按 SANDBOX_BACKEND 选后端
-app/security/audit.py  AI 侧出站审计（JSONL，含 allow/deny）
+app/security/audit.py  AI 侧出站/工具审计（JSONL，含 allow/deny/forge 事件）
+app/forge/          ToolForge（生成 → 回归 → 注册临时工具，落盘 + 哈希校验）
 ai-platform/docker/Dockerfile.runner     runner 镜像（FROM ai 镜像 + fixed deb）
 ai-platform/docker/install_bwrap.py      固定 URL + sha256 安装 bubblewrap
 ai-platform/tests/test_task_sandbox.py   22 个单测（不依赖特权内核）
@@ -111,7 +112,7 @@ root 层回滚前会先卸载 overlay，确认 `/proc/self/mountinfo` 里没了�
 两层一起生效：
 
 - **内核**：`EgressPolicy` 对带 `url`/`host` 的工具调用先校验（`check_url`/`check_egress`），拒绝返回
-  `{"blocked": true, "rule": "egress.blocked"}`；放行/拒绝都写 `data/audit/egress-*.jsonl`。
+  `{"blocked": true, "rule": "egress.blocked"}`；放行/拒绝都写 `data/audit/audit-*.jsonl`。
 - **沙箱**：runner 用 iptables 把 OUTPUT 收成"只放行代理 uid(1500) + 已建立连接 + lo 上的
   8101/8900-8999"，其余 REJECT；每个 `network=true` 的任务起一个**自己的**代理（token 鉴权、按
   allowlist 放行、写 `<task>/egress.jsonl`）。
@@ -128,6 +129,46 @@ root 层回滚前会先卸载 overlay，确认 `/proc/self/mountinfo` 里没了�
 跨任务隔离：每任务代理有独立端口与 `Proxy-Authorization` token；不知道 token 用不了别人的白名单。
 没有白名单时 `network=true` 直接拒绝（fail-closed）。
 
+### 2.6 ToolForge（P4-4，12/12 含隔离 8）
+
+规则：**脚本必须过回归才注册**；注册只发生在任务沙箱执行过的代码上，且全程审计。
+
+| 步骤 | 实测 |
+|---|---|
+| 提交脚本 + 2 个用例 | `forge_manual_double`（入参 JSON 从 stdin 进，`n*2` 出 stdout） |
+| 回归 | 两个用例各 0.07s：`{"n":21}` → `42`、`{"n":0}` → `0`；全过 → 注册 |
+| 注册后调用 | 经内核 `execute_tool("forge_manual_double", {"n":21})` → 沙箱返回 `42` |
+| 反例 | 期望 `9999`、实际 `nope` → `registered=false, failed=['c']`，**没有注册** |
+| 审计 | `data/audit/audit-*.jsonl` 里同时有 `forge.register` 与 `forge.reject` |
+| 落盘 | `data/forge/registry.json` 存代码 + sha256；重启按哈希校验恢复（篡改则拒绝加载） |
+
+动态工具同时挂到 `ALL_TOOLS`/`TOOL_NAMES`（LLM 当轮可见）与内核注册表；名字必须以 `forge_` 开头，
+不能覆盖内置工具。执行仍走 `execute_code`（任务沙箱、默认断网），并写 `forge.execute` 审计。
+
+### 2.7 资源配额（P4-5，11/11 含隔离 8）
+
+按 profile 下发 rlimit（本机 cgroup v2 无法给子 cgroup 开控制器，`subtree_control` 写入 EBUSY，实测）：
+
+| profile | CPU | 内存(AS) | 磁盘(软配额) | 墙钟超时 |
+|---|---|---|---|---|
+| standard | 120s | 1024MB | 4096MB | 120s |
+| deep | 600s | 4096MB | 8192MB | 600s |
+| aggressive | 1200s | 8192MB | 16384MB | 1200s |
+
+| 步骤 | 实测 |
+|---|---|
+| standard 申请 1.3GB | `MemoryError`，返回 `resource_exceeded=memory`，`limits.memory_mb=1024` |
+| deep 申请 1.3GB | `ALLOC_OK`，`limits.memory_mb=4096` |
+| 磁盘用量 | 执行前检查 upper+workdir；超限直接拒绝（错误带 used/limit/profile） |
+| 超时 | `resource_exceeded=timeout` + limits（不再是裸 `timeout`） |
+| 真实工具 | deep 4G 下 hashcat 装完断网真爆破仍成功（21s） |
+
+`resource_exceeded` 取值：`timeout / cpu / memory / disk`；`resource_detail` 写明 profile 与限值。
+
+### 2.8 还剩什么
+
+P4-6（实现器搬进任务沙箱并回归三条链）未做，见 §1 表。
+
 ## 3. 怎么用
 
 ```powershell
@@ -142,6 +183,7 @@ docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --install
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --snapshot
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --egress
+docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --forge
 docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --re
 ```
 
@@ -170,14 +212,16 @@ Invoke-RestMethod -Method Post -Uri http://sandbox-runner:8101/v1/tasks/<id>/res
 | `SANDBOX_EGRESS_PORT_BASE` | 8900 | 每任务代理端口起点（跨度 100） |
 | `SANDBOX_EGRESS_ALLOW` | `mirrors.aliyun.com,deb.debian.org,security.debian.org` | 全局出站白名单（装包镜像源） |
 | `KERNEL_EGRESS_ENABLED` | 1 | 内核 EgressPolicy（工具调用统一检查 + 审计） |
-| `AUDIT_LOG_DIR` | `data/audit` | 内核查/拒审计 JSONL 目录 |
+| `AUDIT_LOG_DIR` | `data/audit` | 内核查/拒/forge 审计 JSONL 目录 |
+| `FORGE_DIR` | `data/forge` | ToolForge 注册表（registry.json） |
 
-## 4. 已知边界（P4-1 / P4-2 收口时明确）
+## 4. 已知边界（P4-1 ~ P4-5 收口时明确）
 
 1. 这是**命名空间隔离**，不是微虚机；内核 0day 面前不是强隔离。
 2. 沙箱内是 userns root：apt 的 `_apt` 降权不可用 → 用 `APT_CONFIG` 关掉（`APT::Sandbox::User root`）；
    镜像里 `_apt` 私有的 `/var/cache/apt/archives/partial` 会在任务 upper 里用 root 重建。
-3. `network=true` 时沙箱与 runner 共享 `sx-sandbox-net`，能访问 ai 的 8100；P4-3 用代理 + 白名单收敛。
+3. `network=true` 时沙箱在 runner 的 netns 里，但 iptables 只放行代理 uid 与代理端口；
+   ai:8100 与公网都直连不了（代理按白名单放行）。
 4. 任务环境跨 runner 重启**保留**（shutdown 只卸载不删）；跨容器重建（`docker compose up --force-recreate`）
    时卷仍在，但 overlay 需重新挂载（自动）；只有显式 `DELETE` / TTL sweep 才真正删数据。
 5. 当前 overlay 的 upper 直接放在 Docker 卷（ext3/ext4），磁盘配额（P4-5）尚未强制，
@@ -187,3 +231,8 @@ Invoke-RestMethod -Method Post -Uri http://sandbox-runner:8101/v1/tasks/<id>/res
 7. `network=true` 只有 **HTTP(S) 代理**通道：raw socket（nmap 原始包等）会被 iptables REJECT。
    需要原始套接字时应在 P5 给"显式例外 + 审计"，而不是放开整条链路。
 8. 代理审计落任务目录 `egress.jsonl`（`GET /v1/tasks/{id}/egress` 可查），暂未写 `operation_log`。
+9. ToolForge 的临时工具跨重启**只校验代码哈希**（不重跑回归）；生产环境应把
+   `data/forge/registry.json` 当受信配置管理，修改需走发布流程（否则等于绕过回归门禁）。
+10. 配额用 rlimit 而不是 cgroup：本机 cgroup v2 根已有进程，`subtree_control` 写入 EBUSY（实测）。
+   磁盘是软配额（执行前检查 + 下次拒绝），单文件有 512MB 兜底；`profile.pids` 暂未强制。
+   真实工具的地址空间需求不小（hashcat/pocl 在 2G 下起线程失败），所以 deep/aggressive 定为 4G/8G。

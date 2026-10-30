@@ -371,6 +371,43 @@ def test_manager_snapshot_missing_task(tmp_path):
     assert info["exists"] is False
 
 
+# --------------------------------------------------------------------------- 资源配额（P4-5）
+
+
+def test_profile_limit_values():
+    from app.sandbox import profiles
+
+    std = profiles.PROFILES["standard"]
+    values = TaskSandboxManager.limit_values(std)
+    assert values["cpu_seconds"] == std.cpu_seconds
+    assert values["memory_bytes"] == std.memory_mb * 1024 * 1024
+    assert values["core_bytes"] == 0
+    deep = profiles.PROFILES["deep"]
+    assert TaskSandboxManager.limit_values(deep)["memory_bytes"] > values["memory_bytes"]
+
+
+def test_quota_status():
+    from app.sandbox import profiles
+
+    std = profiles.PROFILES["standard"]
+    limit = std.disk_mb * 1024 * 1024
+    assert TaskSandboxManager.quota_status(std, limit) is None
+    over = TaskSandboxManager.quota_status(std, limit + 10 * 1024 * 1024)
+    assert over is not None
+    assert over["resource"] == "disk"
+    assert over["limit_mb"] == std.disk_mb
+    assert over["used_mb"] > std.disk_mb
+
+
+def test_classify_failure():
+    assert TaskSandboxManager.classify_failure(-9, "") == "cpu"
+    assert TaskSandboxManager.classify_failure(137, "") == "cpu"
+    assert TaskSandboxManager.classify_failure(1, "MemoryError: boom") == "memory"
+    assert TaskSandboxManager.classify_failure(1, "Cannot allocate memory") == "memory"
+    assert TaskSandboxManager.classify_failure(1, "syntax error") is None
+    assert TaskSandboxManager.classify_failure(0, "") is None
+
+
 def test_execute_code_runner_backend(monkeypatch):
     class _Stub(RunnerClient):
         async def exec(self, **kwargs):

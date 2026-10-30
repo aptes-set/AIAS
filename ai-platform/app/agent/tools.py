@@ -666,8 +666,49 @@ TOOL_RAW_HTTP = {
 }
 
 
+TOOL_FORGE = {
+    "type": "function",
+    "function": {
+        "name": "forge_tool",
+        "description": (
+            "【P4-4 ToolForge】把一个临时脚本注册成新工具。脚本文本通过 stdin 接收 JSON 入参，"
+            "把结果写 stdout。必须提供至少 1 个回归用例（stdin + 期望输出），"
+            "**全部通过才会注册**；注册后本任务内可直接调用该工具。\n"
+            "名字必须以 forge_ 开头（如 forge_sum）。脚本在任务沙箱里执行，默认断网。"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "工具名，^forge_[a-z][a-z0-9_]{2,40}$"},
+                "description": {"type": "string", "description": "给 LLM 看的一句话说明"},
+                "language": {"type": "string", "enum": ["python", "bash"], "default": "python"},
+                "code": {"type": "string", "description": "完整脚本（读 stdin JSON、写 stdout）"},
+                "timeout": {"type": "integer", "default": 60},
+                "cases": {
+                    "type": "array",
+                    "description": "回归用例（≥1）",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "stdin": {"type": "string"},
+                            "expect_exit": {"type": "integer", "default": 0},
+                            "expect_stdout_contains": {"type": "string"},
+                            "expect_stdout_regex": {"type": "string"},
+                        },
+                        "required": ["stdin", "expect_stdout_contains"],
+                    },
+                },
+            },
+            "required": ["name", "code", "cases"],
+        },
+    },
+}
+
+
 ALL_TOOLS = [
     TOOL_EXECUTE_CODE,  # P0: 强制计算走代码
+    TOOL_FORGE,
     TOOL_CRAWL_WEBSITE,
     TOOL_FETCH_JS,
     TOOL_ANALYZE_JS,

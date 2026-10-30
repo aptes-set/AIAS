@@ -54,6 +54,14 @@ async def _init_ai_components():
     except Exception:
         logger.exception("Agent 任务注册表初始化失败")
 
+    # P4-4：ToolForge 注册表（按代码哈希校验后恢复临时工具）
+    try:
+        from app.forge import get_forge
+        loaded = await get_forge().load()
+        logger.info("ToolForge 注册表已加载 loaded=%s", loaded.get("loaded", 0))
+    except Exception:
+        logger.exception("ToolForge 初始化失败")
+
     # Qdrant
     if settings.qdrant_url:
 

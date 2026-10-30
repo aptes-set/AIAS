@@ -21,6 +21,7 @@ from app.kernel.registry import (
     get_spec,
     register,
     registered_names,
+    unregister,
 )
 from app.kernel.invoke import invoke_tool
 from app.kernel.policy import build_policy_chain
@@ -34,6 +35,7 @@ __all__ = [
     "get_spec",
     "register",
     "registered_names",
+    "unregister",
     "invoke_tool",
     "build_policy_chain",
 ]

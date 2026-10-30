@@ -98,7 +98,7 @@ bwrap --die-with-parent --new-session --unshare-pid --unshare-uts --unshare-ipc
 
 | 层 | 机制 | 管什么 |
 |---|---|---|
-| 内核 | `EgressPolicy`（`app/security/egress.py`） | **工具调用**：带 `url`/`host` 的调用先查，拒绝返回 `blocked`；放行/拒绝写 `data/audit/egress-*.jsonl` |
+| 内核 | `EgressPolicy`（`app/security/egress.py`） | **工具调用**：带 `url`/`host` 的调用先查，拒绝返回 `blocked`；放行/拒绝写 `data/audit/audit-*.jsonl` |
 | 沙箱 | runner 的 iptables 链 `SX_EGRESS` + 每任务代理 | **进程出网**：除代理 uid(1500) 外一律 REJECT；`network=true` 的进程只能连 `127.0.0.1:<代理端口>` |
 
 - iptables 规则顺序：`ESTABLISHED,RELATED` → 代理 uid → lo 的 8101 与 8900-8999 → lo 其余 REJECT → 其余 REJECT。
@@ -107,6 +107,36 @@ bwrap --die-with-parent --new-session --unshare-pid --unshare-uts --unshare-ipc
 - 每任务一个代理端口 + `Proxy-Authorization` token：任务 A 即使连到任务 B 的代理端口，也不知道 token。
 - 代理只做 HTTP(S)（`CONNECT` 隧道 + 绝对 URI 转发）；**raw socket 不走代理**，在 `network=true` 下会被 REJECT——
   需要原始套接字时应在 P5 域包里显式开例外并留审计。
+
+### 7.6 ToolForge（P4-4 落地）
+
+流水线：**propose → 回归（在任务沙箱里跑）→ 注册 → 调用 → 可移除**。
+
+- 门禁：至少 1 个用例，`exit_code` 与 `stdout`（包含/正则）全部符合才注册；任一失败不注册并返回失败用例。
+- 命名：`^forge_[a-z][a-z0-9_]{2,40}$`，不得与既有工具重名（防止覆盖内置工具）。
+- 注册同时改两处：内核 `registry`（能执行）与 `ALL_TOOLS`/`TOOL_NAMES`（LLM 能看见）。
+  **必须原地修改列表/集合**（`list[:] = ...` / `set.add`），否则 planner 持有的引用会看不到新工具。
+- 持久化：`data/forge/registry.json` 存代码 + sha256；重启按哈希校验恢复，篡改的条目拒绝加载并审计。
+- 审计事件：`forge.propose / forge.regression / forge.register / forge.reject / forge.execute / forge.remove`。
+- 边界：工具代码只在任务沙箱执行（`execute_code`，默认断网、`forge.tool` 不拿 host 权限）；
+  重启恢复**只校验哈希、不重跑回归**——注册表要按受信配置管理。
+
+### 7.7 资源配额（P4-5 落地）
+
+按 profile 下发 rlimit（本机 cgroup v2 不可委派：根 cgroup 里已有进程，`subtree_control` 写入 EBUSY）：
+
+| 资源 | 机制 | 超限表现 |
+|---|---|---|
+| CPU | `RLIMIT_CPU` | SIGKILL（exit -9）→ `resource_exceeded=cpu` |
+| 内存 | `RLIMIT_AS` | `MemoryError` → `resource_exceeded=memory` |
+| 单文件 | `RLIMIT_FSIZE` | 写入失败；`RLIMIT_CORE=0` |
+| 时长 | 墙钟 `wait_for` | `resource_exceeded=timeout` |
+| 磁盘总量 | 执行前 du（upper+workdir）软配额 | 下次执行被拒（`resource_exceeded=disk`） |
+
+- profile：standard 120s/1G/4G；deep 600s/4G/8G；aggressive 1200s/8G/16G。
+  （deep/aggressive 内存偏大是实测需要：hashcat/pocl 在 2G 地址空间下 `pthread_create` EAGAIN。）
+- 所有失败都带 `limits` 与 `resource_exceeded`（"超限可解释"）；普通失败不带该字段。
+- 已知：磁盘是软配额（不硬拦写入）、`profile.pids` 暂未强制（RLIMIT_NPROC 对 root 无效）。
 
 ## 后果
 

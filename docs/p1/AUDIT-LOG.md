@@ -401,6 +401,82 @@ preflight：33/33 ALL GREEN（新增 sandbox_egress_ready）
 
 ---
 
+## P4-4 · ToolForge（2026-10-31）
+
+> 目标：生成 → **回归** → 注册临时工具（交接文档 §7 第 4 项）。实现：`app/forge/toolforge.py`、`agent/tools.py::TOOL_FORGE`。
+
+### 已修 / 已设计进去的边界
+
+| # | 发现 | 影响 | 处理 |
+|---|---|---|---|
+| A11-1 | 回归用例只判 `stdout_contains`，而 `"not-999"` 里包含 `"999"` | "用例通过"是假的（自测时确实踩到） | 用例语义保持"子串匹配"（LLM 更好写），但手工验证改用不同字面量；文档写明匹配规则 |
+| A11-2 | 动态工具把 Schema 用 `ALL_TOOLS = [...]` 重新赋值 | `planner.py` 在 import 时持有的是旧 list 引用，**LLM 永远看不到新工具** | 改为原地修改 `ALL_TOOLS[:]` / `TOOL_NAMES.add()`；有单测断言新工具在列表里 |
+| A11-3 | 重启加载时"同名已注册就跳过" | 注册表里有、返回 `loaded=0`，看起来像丢数据 | 落盘注册表是唯一真值源：同名覆盖注册（`register` 默认 replace） |
+| A11-4 | 审计文件名固定 `egress-*.jsonl`，但 forge 事件也写进去 | 名字与内容不符，排查误导 | 统一为 `audit-YYYYMMDD.jsonl`（事件用 `event` 字段区分） |
+| A11-5 | 沙箱故障时回归用例可能"看起来通过" | 注册了坏工具 | 沙箱 `error` 直接判用例失败；注册必须全过 |
+| A11-6 | 注册表被手工改代码可绕过回归门禁 | 持久化工具不可信 | 每条存 `code_sha256`，加载时校验；不匹配拒绝并写 `forge.load_reject` |
+| A11-7 | 动态工具执行绕过沙箱？ | 越权 | handler 只调 `execute_code`（任务沙箱、默认断网、无 host 权限），并写 `forge.execute` 审计 |
+
+### 待修 / 已知限制
+
+| # | 项 | 说明 |
+|---|---|---|
+| A11-8 | 重启恢复只校验哈希、**不重跑回归** | `data/forge/registry.json` 需按受信配置管理（P6 可加签名/审核流） |
+| A11-9 | 临时工具没有独立审批门禁 | `forge_tool` 本身 risk=high/requires_approval=True；动态工具执行 risk=medium |
+
+### 实测
+
+```text
+单测：6 passed（tests/test_forge.py）
+集成（manual_task_sandbox.py --forge）：12/12（隔离 8 + forge 4）
+  forge_registered：2 个用例各 0.07s，全过后注册
+  forge_tool_runs_in_sandbox：经内核调用 → 沙箱 stdout=42
+  forge_regression_blocks：期望 9999/实际 nope → registered=false, failed=['c']
+  forge_audit：forge.register 与 forge.reject 都在 audit-*.jsonl
+全量：1274 passed
+preflight：33/33 ALL GREEN
+```
+
+---
+
+## P4-5 · 资源配额（2026-10-31）
+
+> 目标：按 profile（standard/deep/aggressive/custom）限制 CPU/内存/磁盘/时长，超限**可解释**（哪个资源、哪一步）。
+
+### 已修 / 已设计进去的边界
+
+| # | 发现 | 影响 | 处理 |
+|---|---|---|---|
+| A12-1 | 想用 cgroup v2 做 memory/pids 配额：runner 的 cgroup 根里已有进程，`cgroup.subtree_control` 写入返回 **EBUSY**（实测 "Device or resource busy"），子 cgroup 里没有 memory.max | 硬配额做不了 | 改用 rlimit：RLIMIT_CPU（超限 SIGKILL）、RLIMIT_AS（超限 MemoryError）、RLIMIT_FSIZE（单文件）；磁盘总量用 du 软配额 |
+| A12-2 | deep 档内存先定 2G，hashcat/pocl 起线程时 `pthread_create: Resource temporarily unavailable` | 真实工具跑不起来，配额把功能卡死 | deep 提到 4G、aggressive 提到 8G；重装 hashcat 后真爆破恢复（21s） |
+| A12-3 | `info.bytes` 原来 `du` 整个任务目录（含 overlay 的 merged，等于把整镜像算进去，1.6GB） | 配额/展示数字全错 | 改为 `usage = upper + workdir`；任务真实占用 646MB（hashcat 装完）而不是 2.9GB |
+| A12-4 | 磁盘超限只在跑完后发现 | 下一次还会继续写 | 执行**前**检查，超限直接拒绝（fail-closed），错误里带 used/limit/profile |
+| A12-5 | 超时只返回 `timeout=true`，没说是哪个资源 | "超限可解释"不达标 | 统一 `resource_exceeded` 字段：`timeout/cpu/memory/disk`，并带 `limits` |
+| A12-6 | SIGKILL 一律当 cpu 超限有误伤风险（也可能是 OOM killer） | 归因可能不准 | 记 `resource_detail` 说明是"按 rlimit 推断"；真正的 OOM 由容器层另记 |
+
+### 待修 / 已知限制
+
+| # | 项 | 说明 |
+|---|---|---|
+| A12-7 | 磁盘是**软配额**：写入过程中不会硬拦，只有"下次执行前拒绝" | 单文件有 512MB 兜底；硬配额要等能拿到可写 cgroup 或卷 quota |
+| A12-8 | RLIMIT_AS 限制的是地址空间，不是 RSS | 对 mmap 大户偏严；对 Python/apt 足够 |
+| A12-9 | pids 档位字段（profile.pids）尚未强制（cgroup pids 不可用、RLIMIT_NPROC 对 root 无效） | 记录在案，等宿主 cgroup 可委派再补 |
+
+### 实测
+
+```text
+单测：34 passed（tests/test_task_sandbox.py，含 limit_values/quota_status/classify_failure）
+集成（manual_task_sandbox.py --quota）：11/11（隔离 8 + 配额 3）
+  standard 申请 1.3G → MemoryError，resource_exceeded=memory，limits.memory_mb=1024
+  deep 申请 1.3G → ALLOC_OK，limits.memory_mb=4096
+  usage 上报：disk_mb + 任务真实占用 646MB（hashcat 装完）
+装包回归：--install 13/13（deep 4G 下 hashcat 断网真爆破 21s）
+全量：1277 passed
+preflight：33/33 ALL GREEN
+```
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；

@@ -35,7 +35,7 @@ def audit_dir() -> Path:
 
 def audit_path(when: float | None = None) -> Path:
     ts = time.localtime(when if when is not None else time.time())
-    return audit_dir() / f"egress-{time.strftime('%Y%m%d', ts)}.jsonl"
+    return audit_dir() / f"audit-{time.strftime('%Y%m%d', ts)}.jsonl"
 
 
 def record(event: str, **fields) -> None:
