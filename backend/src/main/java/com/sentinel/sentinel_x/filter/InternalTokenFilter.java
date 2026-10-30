@@ -10,53 +10,61 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
 /**
  * 内部服务认证过滤器。
  *
- * 对 /api/crawler/sync-crawl 和 /api/crawler/fetch-js 两个接口，
- * 校验请求头 X-Internal-Token 是否等于配置的 INTERNAL_API_TOKEN。
- *
- * 这两个接口在 SecurityConfig 中 permitAll（免 JWT），由本过滤器做内部认证。
- * 其它接口不受影响（走 JwtAuthenticationFilter）。
- *
- * 使用 constant-time 比较防止 timing attack。
+ * 对所有 /api/internal/** 以及两个 crawler 内部接口强制校验 X-Internal-Token。
+ * 采用 **default-deny**：新增 /api/internal/* 路径无需再维护白名单，避免
+ * “忘记加白名单 = 零鉴权暴露”。路径先解码/去矩阵参数/归一化再判断，
+ * 防止 %2F、;param、.. 等变体绕过。
  */
 @Slf4j
 @Component
 public class InternalTokenFilter extends OncePerRequestFilter {
 
     private static final String HEADER = "X-Internal-Token";
-    private static final String[] PROTECTED_PATHS = {
+    private static final String[] EXTRA_PROTECTED = {
             "/api/crawler/sync-crawl",
             "/api/crawler/fetch-js",
-            "/api/internal/evidence",
-            "/api/internal/ai-session",
-            // 6.0 新增：AI 任务分配。**新增 /api/internal/* 路径必须加到这里**，
-            // 否则 SecurityConfig 的 permitAll 会让它无鉴权暴露。
-            "/api/internal/scan-task",
-                "/api/internal/target-profile",
-                "/api/internal/attack-state",
-                "/api/internal/finding",
-                "/api/internal/archive",
-                "/api/internal/attack-experience",
     };
 
     @Value("${ai.service.internal-token:}")
     private String expectedToken;
 
+    private static String normalizePath(String requestUri) {
+        String path = requestUri == null ? "" : requestUri;
+        try {
+            path = URLDecoder.decode(path, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ignored) {
+            // keep raw path; it will not match the protected prefixes
+        }
+        path = path.replaceAll(";[^/]*", "");
+        path = path.replaceAll("/{2,}", "/");
+        try {
+            path = new URI(path).normalize().getPath();
+        } catch (Exception ignored) {
+            // fall back to the cleaned string
+        }
+        return path == null ? "" : path;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest req,
                                     HttpServletResponse resp,
                                     FilterChain chain) throws ServletException, IOException {
-        String path = req.getRequestURI();
-        boolean isProtected = false;
-        for (String p : PROTECTED_PATHS) {
-            if (path.equals(p) || path.startsWith(p + "/") || path.startsWith(p + "?")) {
-                isProtected = true;
-                break;
+        String path = normalizePath(req.getRequestURI());
+        boolean isProtected = path.equals("/api/internal") || path.startsWith("/api/internal/");
+        if (!isProtected) {
+            for (String p : EXTRA_PROTECTED) {
+                if (path.equals(p) || path.startsWith(p + "/")) {
+                    isProtected = true;
+                    break;
+                }
             }
         }
         if (!isProtected) {

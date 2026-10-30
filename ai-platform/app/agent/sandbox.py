@@ -17,11 +17,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import resource
 import shutil
 import subprocess
+import sys
 import tempfile
 from typing import Optional
+
+try:  # POSIX-only; importing this on Windows breaks the whole module
+    import resource  # type: ignore
+except ImportError:  # pragma: no cover - exercised on Windows
+    resource = None  # type: ignore
+
+try:
+    import signal
+except ImportError:  # pragma: no cover
+    signal = None  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -59,16 +69,37 @@ def _netns_available() -> bool:
 
 def _limits(timeout: int):
     def _apply() -> None:
-        try:
-            resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout + 2))
-            resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT_BYTES, MEMORY_LIMIT_BYTES))
-            resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_SIZE_LIMIT_BYTES, FILE_SIZE_LIMIT_BYTES))
-            resource.setrlimit(resource.RLIMIT_NPROC, (MAX_PROCESSES, MAX_PROCESSES))
-        except Exception:  # noqa: BLE001
-            pass
-        os.setsid()
+        if resource is not None:
+            try:
+                resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout + 2))
+                resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT_BYTES, MEMORY_LIMIT_BYTES))
+                resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_SIZE_LIMIT_BYTES, FILE_SIZE_LIMIT_BYTES))
+                resource.setrlimit(resource.RLIMIT_NPROC, (MAX_PROCESSES, MAX_PROCESSES))
+            except Exception:  # noqa: BLE001
+                pass
+        if os.name == "posix":
+            try:
+                os.setsid()
+            except OSError:
+                pass
 
     return _apply
+
+
+def _kill_process(proc: asyncio.subprocess.Process) -> None:
+    """Kill the whole process group so children do not survive cancellation."""
+    if proc.returncode is not None:
+        return
+    try:
+        if os.name == "posix" and signal is not None:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        else:
+            proc.kill()
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
 
 
 class CodeSandbox:
@@ -97,10 +128,13 @@ class CodeSandbox:
         try:
             if language == "python":
                 script = os.path.join(workdir, "script.py")
-                cmd = ["python3", "-u", script]
+                cmd = [sys.executable or "python3", "-u", script]
             else:
                 script = os.path.join(workdir, "script.sh")
-                cmd = ["bash", script]
+                bash = shutil.which("bash")
+                if not bash:
+                    return {"error": "bash not available on this host", "language": language}
+                cmd = [bash, script]
 
             with open(script, "w", encoding="utf-8", newline="\n") as f:
                 f.write(code)
@@ -128,13 +162,18 @@ class CodeSandbox:
                     timeout=timeout,
                 )
             except asyncio.TimeoutError:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
+                _kill_process(proc)
                 await proc.wait()
                 return {"error": f"timeout after {timeout}s", "exit_code": -1,
                         "language": language, "network_isolated": isolated}
+            except asyncio.CancelledError:
+                # task cancellation must not leave the child alive
+                _kill_process(proc)
+                try:
+                    await asyncio.shield(proc.wait())
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
 
             stdout = stdout_b.decode("utf-8", errors="replace")
             stderr = stderr_b.decode("utf-8", errors="replace")
@@ -158,6 +197,23 @@ class CodeSandbox:
             shutil.rmtree(workdir, ignore_errors=True)
 
     def _minimal_env(self) -> dict:
+        if os.name == "nt":
+            # Windows Python needs SYSTEMROOT for os.urandom/ssl initialization;
+            # still no secrets (no API keys, DB passwords, tokens).
+            return {
+                "SYSTEMROOT": os.environ.get("SYSTEMROOT", r"C:\Windows"),
+                "WINDIR": os.environ.get("WINDIR", r"C:\Windows"),
+                "PATH": os.environ.get("PATH", r"C:\Windows\System32"),
+                "TEMP": os.environ.get("TEMP", tempfile.gettempdir()),
+                "TMP": os.environ.get("TMP", tempfile.gettempdir()),
+                "PYTHONIOENCODING": "utf-8",
+                "PYTHONUNBUFFERED": "1",
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "PYTHONPATH": "",
+                "HTTP_PROXY": "http://127.0.0.1:9",
+                "HTTPS_PROXY": "http://127.0.0.1:9",
+                "NO_PROXY": "",
+            }
         return {
             "PATH": "/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/sbin",
             "HOME": "/tmp",

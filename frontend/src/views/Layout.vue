@@ -168,6 +168,7 @@ const ROUTE_CRUMBS = {
   '/tasks': { group: '安全运营', title: '扫描任务' },
   '/findings': { group: '安全运营', title: 'Finding 管理' },
   '/ai-pentest': { group: '安全运营', title: 'AI 一键测试' },
+  '/research': { group: '安全运营', title: '漏洞研究台' },
   '/reports': { group: '安全运营', title: '扫描报告' },
   '/assets': { group: '专家工具', title: '资产管理' },
   '/report-templates': { group: '专家工具', title: '报告模板' },
@@ -206,6 +207,7 @@ const menuGroups = computed(() => {
         { path: '/tasks', label: '扫描任务', icon: Aim },
         { path: '/findings', label: 'Finding 管理', icon: Warning },
         { path: '/ai-pentest', label: 'AI 一键测试', icon: MagicStick },
+        { path: '/research', label: '漏洞研究台', icon: MagicStick },
         { path: '/reports', label: '扫描报告', icon: Document }
       ]
     }

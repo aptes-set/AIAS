@@ -96,13 +96,10 @@ async def execute_tool(name: str, args: dict, user_id: int = 0, task_id: str = "
             return await _dispatch_session_create(args, user_id)
 
         if name == "session_switch":
-            return await _dispatch_session_switch(args)
+            return await _dispatch_session_switch(args, user_id)
 
         if name == "evidence_get":
             return await _dispatch_evidence_get(args, user_id)
-
-        if name == "captcha_submit":
-            return await _dispatch_captcha_submit(args, user_id, task_id)
 
         if name == "browser_capture":
             return await _dispatch_browser_capture(args, user_id, task_id)
@@ -198,9 +195,9 @@ async def _dispatch_http_request(args: dict, user_id: int, task_id: str) -> dict
             pass
 
     store = get_store()
-    cur = store.current()
+    cur = store.current(user_id)
     sid = args.get("sessionId") or (cur.session_id if cur else None)
-    sess = store.get(sid) if sid else None
+    sess = store.get(sid, user_id) if sid else None
 
     headers = dict(args.get("headers") or {})
     cookies = dict(args.get("cookies") or {})
@@ -276,9 +273,9 @@ async def _dispatch_session_create(args: dict, user_id: int) -> dict:
     return await get_store().create(spec, user_id=user_id)
 
 
-async def _dispatch_session_switch(args: dict) -> dict:
+async def _dispatch_session_switch(args: dict, user_id: int = 0) -> dict:
     from app.collector.session import get_store
-    return await get_store().switch(args.get("sessionId") or "")
+    return await get_store().switch(args.get("sessionId") or "", user_id=user_id)
 
 
 async def _dispatch_evidence_get(args: dict, user_id: int) -> dict:
@@ -296,7 +293,7 @@ async def _dispatch_browser_capture(args: dict, user_id: int, task_id: str) -> d
 
     store = get_store()
     sid = args.get("sessionId")
-    sess = store.get(sid) if sid else store.current()
+    sess = store.get(sid, user_id) if sid else store.current(user_id)
     cookies = dict(sess.cookies) if sess else {}
     headers = dict(sess.headers) if sess else {}
 
@@ -340,7 +337,7 @@ async def _dispatch_mutate_compare(args: dict, user_id: int, task_id: str) -> di
 
     store = get_store()
     sid = args.get("sessionId")
-    sess = store.get(sid) if sid else store.current()
+    sess = store.get(sid, user_id) if sid else store.current(user_id)
 
     baseline_spec = RequestSpec.from_dict(base_raw)
     if sess:

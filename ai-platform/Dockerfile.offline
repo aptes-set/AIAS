@@ -1,0 +1,11 @@
+# =============================================================
+# 离线增量 AI 中台镜像（无网络环境）
+#
+# 前置：ai-platform/app 已同步为最新代码
+# 用法：docker build -f ai-platform/Dockerfile.offline -t sentinel-x/ai-platform:4.0 ai-platform
+#
+# 说明：复用现有运行镜像的 Python 依赖/Playwright/CVE 数据，仅替换 app 代码，
+#       不执行 pip install，不联网。
+# =============================================================
+FROM sentinel-x/ai-platform:4.0
+COPY app /app/app

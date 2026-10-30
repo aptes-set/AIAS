@@ -1,5 +1,6 @@
 package com.sentinel.sentinel_x.controller;
 
+import com.sentinel.sentinel_x.annotation.RequirePermission;
 import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.dto.FindingTransitionDTO;
 import com.sentinel.sentinel_x.entity.Finding;
@@ -20,24 +21,27 @@ public class FindingController {
     private final UserAccountService userAccountService;
 
     @GetMapping("/{taskId}")
+    @RequirePermission("vuln:read")
     public Result<List<Finding>> list(@PathVariable Long taskId,
                                        @RequestParam(required = false) String severity,
                                        @RequestParam(required = false) String status,
                                        @RequestParam(required = false) String vulnType) {
-        return Result.success(findingService.list(taskId, severity, status, vulnType));
+        return Result.success(findingService.list(taskId, uid(), severity, status, vulnType));
     }
 
     @GetMapping("/{taskId}/{id}")
+    @RequirePermission("vuln:read")
     public Result<Finding> get(@PathVariable Long taskId, @PathVariable Long id) {
-        return Result.success(findingService.get(taskId, id));
+        return Result.success(findingService.get(taskId, id, uid()));
     }
 
     @PostMapping("/{taskId}/{id}/transition")
+    @RequirePermission("vuln:write")
     public Result<Finding> transition(@PathVariable Long taskId,
                                        @PathVariable Long id,
                                        @RequestBody FindingTransitionDTO dto) {
         if (dto.getVerifiedBy() == null) dto.setVerifiedBy("human");
-        return Result.success(findingService.transition(taskId, id, dto));
+        return Result.success(findingService.transition(taskId, id, dto, uid()));
     }
 
     private Long uid() {

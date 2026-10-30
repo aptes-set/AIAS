@@ -113,6 +113,16 @@ class LocalTTLCache:
 
             )
 
+            # 进程内缓存必须有界：旧实现只写不删，实测 999/1000 长期驻留
+            if len(self.store) > 2000:
+                now = time.time()
+                for k in [k for k, (_v, exp) in self.store.items() if exp < now]:
+                    self.store.pop(k, None)
+                overflow = len(self.store) - 2000
+                if overflow > 0:
+                    for k, _ in sorted(self.store.items(), key=lambda kv: kv[1][1])[:overflow]:
+                        self.store.pop(k, None)
+
 
 
     async def delete(

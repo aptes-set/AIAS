@@ -65,6 +65,8 @@ public class ScanTaskConsumer {
         executor.setMaxPoolSize(4);
         executor.setQueueCapacity(100);
         executor.setThreadNamePrefix("report-gen-");
+        // 拒绝策略改为 CallerRuns：队列满时由消费线程执行，避免报告任务被静默丢弃
+        executor.setRejectedExecutionHandler(new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
         executor.initialize();
         return executor;
     }
@@ -92,8 +94,11 @@ public class ScanTaskConsumer {
             }
             channel.basicAck(deliveryTag, false);
         } catch (Exception e) {
-            log.error("处理结果消息失败", e);
-            channel.basicNack(deliveryTag, false, false);
+            // 解析类错误直接丢弃；处理类错误最多重投一次，避免 DB 抖动丢结果，
+            // 同时避免 poison message 无限循环（无 DLX 时的折中）。
+            boolean redelivered = message.getMessageProperties().isRedelivered();
+            log.error("处理结果消息失败 redelivered={} -> {}", redelivered, redelivered ? "drop" : "requeue", e);
+            channel.basicNack(deliveryTag, false, !redelivered);
         }
     }
 
@@ -142,14 +147,16 @@ public class ScanTaskConsumer {
         String s = status == null ? "" : status.trim().toUpperCase();
         switch (s) {
             case "SUCCESS", "COMPLETED" -> {
-                scanTaskService.updateTaskStatusAndResult(taskId, TaskStatus.FINISHED.getCode(), null, resultJson);
+                // 先落派生数据（findings/report/asset），全部成功后再置 FINISHED；
+                // 任一步抛异常会触发消息重投，避免“100% 完成但零漏洞零报告”。
                 handleScanSuccess(taskId, resultJson);
+                scanTaskService.updateTaskStatusAndResult(taskId, TaskStatus.FINISHED.getCode(), null, resultJson);
             }
             case "PARTIAL" -> {
+                handleScanSuccess(taskId, resultJson);
                 // 部分完成：已扫描到的结果完整有效，正常入库并标记完成
                 scanTaskService.updateTaskStatusAndResult(taskId, TaskStatus.FINISHED.getCode(),
                         "部分目标未完成扫描，结果可能不完整", resultJson);
-                handleScanSuccess(taskId, resultJson);
             }
             case "STOPPED" -> {
                 scanTaskService.updateTaskStatus(taskId, TaskStatus.STOPPED.getCode(),

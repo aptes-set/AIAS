@@ -134,14 +134,15 @@ async function handleLogin() {
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  overflow: auto;
+  padding: 16px;
   background: #0b0f1a;
 }
 /* 毛玻璃卡片（不支持 backdrop-filter 时 theme.css 会降级为纯色） */
 .login-card {
   position: relative;
   z-index: 1;
-  width: 400px;
+  width: min(400px, calc(100vw - 32px));
   padding: 28px;
   background: rgba(255, 255, 255, 0.04);
   backdrop-filter: blur(10px);

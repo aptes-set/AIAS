@@ -29,6 +29,9 @@ from app.cache import init_cache
 
 logger = logging.getLogger(__name__)
 
+# strong reference: a bare create_task() can be garbage-collected
+_cleanup_task = None
+
 
 async def _init_ai_components():
     """
@@ -45,7 +48,8 @@ async def _init_ai_components():
         from app.agent.task_registry import init_registry, get_registry
         from app.config import settings as _settings
         await init_registry(_settings.agent_data_dir)
-        asyncio.create_task(get_registry().cleanup_loop())
+        global _cleanup_task
+        _cleanup_task = asyncio.create_task(get_registry().cleanup_loop())
         logger.info("Agent 任务注册表已初始化")
     except Exception:
         logger.exception("Agent 任务注册表初始化失败")
@@ -303,7 +307,9 @@ def _register_routers(app: FastAPI):
         models,
         agent,
         cve,
-        ai_security
+        ai_security,
+        intent,
+        research,
 
     )
 
@@ -335,7 +341,10 @@ def _register_routers(app: FastAPI):
         models,
         agent,
         cve,
-        ai_security
+        ai_security,
+        intent,
+        research,
+
     ]
 
 

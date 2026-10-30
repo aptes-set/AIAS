@@ -101,3 +101,12 @@ _stage_ai_app/
 # CP-7 build inputs: trivy/kube-bench/kubectl binaries + offline DB (release assets, not in git)
 engine/bin/
 engine/trivy-cache/
+
+# audit/build artifacts
+_stage/
+reports/audit/*.png
+reports/audit/*.json
+reports/audit/tmp/
+reports/audit/*.py
+
+reports/

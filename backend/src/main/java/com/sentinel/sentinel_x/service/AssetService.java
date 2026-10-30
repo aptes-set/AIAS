@@ -22,6 +22,11 @@ public interface AssetService {
      */
     int batchUpdateGroup(List<Long> assetIds, Long groupId, Long userId);
     /**
+     * 目标是否登记在当前用户资产台账中（按 host 归一化比较）。
+     * 用于 AI 渗透入口的归属校验，防止任意用户驱动平台打第三方主机。
+     */
+    boolean isTargetOwned(Long userId, String target);
+    /**
      * 批量导入资产，返回新增数量
      */
     int importAssets(AssetImportDTO dto, Long userId);

@@ -193,6 +193,7 @@ public class ScanTaskServiceImpl implements ScanTaskService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updateTaskStatusAndResult(Long taskId, String status, String errorMsg, String resultJson) {
         ScanTask task = scanTaskMapper.selectById(taskId);
         if (task == null) {

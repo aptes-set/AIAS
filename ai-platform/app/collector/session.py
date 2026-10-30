@@ -72,14 +72,33 @@ class SessionSpec:
 
 
 class SessionStore:
+    """Per-user session partition.
+
+    The store used to be a process-global singleton with a single ``_current``.
+    Under concurrent tasks that let user A's requests inherit user B's cookies
+    (including an admin session).  Sessions and the active pointer are now keyed
+    by ``user_id``; every accessor is scoped.
+    """
+
     def __init__(self):
-        self._active: dict[str, SessionSpec] = {}
-        self._current: Optional[str] = None
+        self._active: dict[int, dict[str, SessionSpec]] = {}
+        self._current: dict[int, Optional[str]] = {}
+
+    @staticmethod
+    def _uid(user_id: int | None) -> int:
+        try:
+            return int(user_id or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def _bucket(self, user_id: int | None) -> dict[str, SessionSpec]:
+        return self._active.setdefault(self._uid(user_id), {})
 
     async def create(self, spec: SessionSpec, user_id: int) -> dict:
         if not spec.session_id or not spec.label:
             return {"error": "session_id 和 label 必填"}
-        if spec.session_id in self._active:
+        bucket = self._bucket(user_id)
+        if spec.session_id in bucket:
             return {"error": f"会话已存在: {spec.session_id}"}
 
         # 自动登录：先登录拿 cookies，再持久化
@@ -93,8 +112,8 @@ class SessionStore:
         if isinstance(res, dict) and "error" in res:
             logger.warning("后端持久化失败（内存仍可用）: %s", res.get("error"))
 
-        self._active[spec.session_id] = spec
-        self._current = spec.session_id
+        bucket[spec.session_id] = spec
+        self._current[self._uid(user_id)] = spec.session_id
         logger.info("会话创建: session_id=%s label=%s role=%s cookies=%d",
                     spec.session_id, spec.label, spec.role_tag, len(spec.cookies))
         return {
@@ -106,10 +125,11 @@ class SessionStore:
             "isCurrent": True,
         }
 
-    def get(self, session_id: str) -> Optional[SessionSpec]:
-        return self._active.get(session_id)
+    def get(self, session_id: str, user_id: int = 0) -> Optional[SessionSpec]:
+        return self._bucket(user_id).get(session_id)
 
-    def list(self) -> list[dict]:
+    def list(self, user_id: int = 0) -> list[dict]:
+        current = self._current.get(self._uid(user_id))
         return [
             {
                 "sessionId": s.session_id,
@@ -117,28 +137,30 @@ class SessionStore:
                 "roleTag": s.role_tag,
                 "status": s.status,
                 "cookiesCount": len(s.cookies),
-                "isCurrent": s.session_id == self._current,
+                "isCurrent": s.session_id == current,
             }
-            for s in self._active.values()
+            for s in self._bucket(user_id).values()
         ]
 
-    async def switch(self, session_id: str) -> dict:
+    async def switch(self, session_id: str, user_id: int = 0) -> dict:
+        uid = self._uid(user_id)
         if not session_id:
-            self._current = None
+            self._current[uid] = None
             return {"current": None, "roleTag": "anonymous"}
-        spec = self._active.get(session_id)
+        spec = self._bucket(user_id).get(session_id)
         if spec is None:
             return {"error": f"会话不存在: {session_id}"}
-        self._current = session_id
+        self._current[uid] = session_id
         return {"current": session_id, "label": spec.label, "roleTag": spec.role_tag}
 
-    def current(self) -> Optional[SessionSpec]:
-        if self._current is None:
+    def current(self, user_id: int = 0) -> Optional[SessionSpec]:
+        sid = self._current.get(self._uid(user_id))
+        if sid is None:
             return None
-        return self._active.get(self._current)
+        return self._bucket(user_id).get(sid)
 
     async def update_cookies(self, session_id: str, cookies: dict, user_id: int) -> dict:
-        spec = self._active.get(session_id)
+        spec = self._bucket(user_id).get(session_id)
         if spec is None:
             return {"error": f"会话不存在: {session_id}"}
         spec.cookies.update(cookies or {})
@@ -147,11 +169,13 @@ class SessionStore:
             logger.warning("后端更新失败（内存已更新）: %s", res.get("error"))
         return {"sessionId": session_id, "cookiesCount": len(spec.cookies)}
 
-    async def delete(self, session_id: str) -> dict:
-        if session_id in self._active:
-            del self._active[session_id]
-        if self._current == session_id:
-            self._current = None
+    async def delete(self, session_id: str, user_id: int = 0) -> dict:
+        bucket = self._bucket(user_id)
+        if session_id in bucket:
+            del bucket[session_id]
+        uid = self._uid(user_id)
+        if self._current.get(uid) == session_id:
+            self._current[uid] = None
         return {"deleted": session_id}
 
     # ---------- 自动登录 ----------

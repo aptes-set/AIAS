@@ -149,13 +149,14 @@ async function handleRegister() {
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  overflow: auto;
+  padding: 16px;
   background: #0b0f1a; /* 与登录页背景一致 */
 }
 .register-card {
   position: relative;
   z-index: 1;
-  width: 420px;
+  width: min(420px, calc(100vw - 32px));
   padding: 28px;
   background: rgba(255, 255, 255, 0.04);
   backdrop-filter: blur(10px);

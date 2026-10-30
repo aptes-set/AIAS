@@ -56,6 +56,30 @@ public class AiServiceClient {
         return postForJson(path, body, null);
     }
 
+    /** 读取型内部接口（如能力清单），同样带内网 token。 */
+    public JsonNode getForJson(String path) {
+        try {
+            var spec = restClient.get().uri(path);
+            if (!internalToken.isBlank()) {
+                spec = spec.header("X-Internal-Token", internalToken);
+            }
+            String raw = spec.retrieve().body(String.class);
+            JsonNode node = objectMapper.readTree(raw == null ? "" : raw);
+            if (node == null) {
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 服务返回格式异常");
+            }
+            return node;
+        } catch (RestClientException e) {
+            log.warn("AI 服务读取失败：path={}, err={}", path, e.getMessage());
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 服务暂不可用，请稍后重试");
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("AI 服务响应解析失败：path={}, err={}", path, e.getMessage());
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 服务返回格式异常");
+        }
+    }
+
     /**
      * BYOK 主入口：带用户 AI 配置。
      * 注意：userCfg.getApiKeyEnc() 此处约定为「已解密的明文 key」，

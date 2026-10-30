@@ -68,7 +68,7 @@ async def test_create_anonymous(store):
     res = await store.create(_spec("s1", "匿名"), user_id=1)
     assert res["sessionId"] == "s1"
     assert res["isCurrent"] is True
-    assert store.current().session_id == "s1"
+    assert store.current(1).session_id == "s1"
 
 
 @pytest.mark.asyncio
@@ -91,9 +91,9 @@ async def test_create_missing_fields(store):
 async def test_get_and_list(store):
     await store.create(_spec("s1", "A", role_tag="user"), user_id=1)
     await store.create(_spec("s2", "B", role_tag="admin"), user_id=1)
-    assert store.get("s1").label == "A"
-    assert store.get("nope") is None
-    items = store.list()
+    assert store.get("s1", 1).label == "A"
+    assert store.get("nope", 1) is None
+    items = store.list(1)
     assert len(items) == 2
     sids = {i["sessionId"] for i in items}
     assert sids == {"s1", "s2"}
@@ -106,22 +106,22 @@ async def test_get_and_list(store):
 async def test_switch(store):
     await store.create(_spec("s1", "A"), user_id=1)
     await store.create(_spec("s2", "B"), user_id=1)
-    res = await store.switch("s1")
+    res = await store.switch("s1", user_id=1)
     assert res["current"] == "s1"
-    assert store.current().session_id == "s1"
+    assert store.current(1).session_id == "s1"
 
 
 @pytest.mark.asyncio
 async def test_switch_empty_back_to_anonymous(store):
     await store.create(_spec("s1", "A"), user_id=1)
-    res = await store.switch("")
+    res = await store.switch("", user_id=1)
     assert res["current"] is None
-    assert store.current() is None
+    assert store.current(1) is None
 
 
 @pytest.mark.asyncio
 async def test_switch_nonexistent(store):
-    res = await store.switch("not_exist")
+    res = await store.switch("not_exist", user_id=1)
     assert "error" in res
 
 
@@ -130,7 +130,7 @@ async def test_update_cookies(store):
     await store.create(_spec("s1", "A", cookies={"old": "1"}), user_id=1)
     res = await store.update_cookies("s1", {"new": "2"}, user_id=1)
     assert res["cookiesCount"] == 2
-    assert store.get("s1").cookies == {"old": "1", "new": "2"}
+    assert store.get("s1", 1).cookies == {"old": "1", "new": "2"}
 
 
 @pytest.mark.asyncio
@@ -142,11 +142,11 @@ async def test_update_cookies_nonexistent(store):
 @pytest.mark.asyncio
 async def test_delete(store):
     await store.create(_spec("s1", "A"), user_id=1)
-    assert store.current().session_id == "s1"
-    res = await store.delete("s1")
+    assert store.current(1).session_id == "s1"
+    res = await store.delete("s1", user_id=1)
     assert res["deleted"] == "s1"
-    assert store.get("s1") is None
-    assert store.current() is None
+    assert store.get("s1", 1) is None
+    assert store.current(1) is None
 
 
 # ---------- 自动登录 ----------
@@ -164,7 +164,7 @@ async def test_auto_login_success(store, monkeypatch):
     )
     res = await store.create(spec, user_id=1)
     assert res["sessionId"] == "s1"
-    assert store.get("s1").cookies == {"sid": "abc", "role": "user"}
+    assert store.get("s1", 1).cookies == {"sid": "abc", "role": "user"}
 
 
 @pytest.mark.asyncio
@@ -179,7 +179,7 @@ async def test_auto_login_http_401(store, monkeypatch):
     res = await store.create(spec, user_id=1)
     assert "error" in res
     assert "401" in res["error"]
-    assert store.get("s1") is None  # 登录失败不落库
+    assert store.get("s1", 1) is None  # 登录失败不落库
 
 
 @pytest.mark.asyncio
@@ -194,4 +194,4 @@ async def test_auto_login_network_error(store, monkeypatch):
     res = await store.create(spec, user_id=1)
     assert "error" in res
     assert "timeout" in res["error"]
-    assert store.get("s1") is None
+    assert store.get("s1", 1) is None

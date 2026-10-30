@@ -54,6 +54,11 @@ public class InsecureConfigWarner implements ApplicationRunner {
             violations.add("JWT_SECRET 仍为代码内置默认值（公网可伪造任意用户 token）。"
                     + "修复：启动环境变量注入 openssl rand -base64 64 生成的随机值，"
                     + "或 .env 中设置 JWT_SECRET（compose 部署已自动注入）。");
+        } else if (jwtSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32) {
+            // jjwt 0.12 对 HS256 要求 >= 256-bit key；短密钥会在签发/解析时抛
+            // WeakKeyException 导致全站登录 500，必须在启动期显式拒绝/告警。
+            violations.add("JWT_SECRET 长度不足 32 字节，HS256 会抛 WeakKeyException 导致认证 500。"
+                    + "修复：使用 openssl rand -base64 64 生成至少 32 字节的密钥。");
         }
         if (WEAK_DB_PASSWORDS.contains(dbPassword == null ? "" : dbPassword.trim())) {
             violations.add("数据库口令为弱口令/空。修复：设置环境变量 MYSQL_PASSWORD（或 .env），"

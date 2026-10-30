@@ -16,8 +16,8 @@ class FakeEngine:
 
 
 class FakeStore:
-    def current(self): return None
-    def get(self, sid): return None
+    def current(self, user_id=0): return None
+    def get(self, sid, user_id=0): return None
 
 
 @pytest.mark.asyncio

@@ -13,11 +13,20 @@ public interface FindingService {
 
     Finding get(Long taskId, Long id);
 
+    /** 用户维度的读取（userId 非空时强制 user_id 过滤，修复跨租户 IDOR）。 */
+    Finding get(Long taskId, Long id, Long userId);
+
     Finding getByFingerprint(Long taskId, String fingerprint);
 
     List<Finding> list(Long taskId, String severity, String status, String vulnType);
 
+    List<Finding> list(Long taskId, Long userId, String severity, String status, String vulnType);
+
     Finding patch(Long taskId, Long id, FindingPatchDTO dto);
 
+    Finding patch(Long taskId, Long id, FindingPatchDTO dto, Long userId);
+
     Finding transition(Long taskId, Long id, FindingTransitionDTO dto);
+
+    Finding transition(Long taskId, Long id, FindingTransitionDTO dto, Long userId);
 }

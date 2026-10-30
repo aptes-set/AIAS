@@ -21,20 +21,7 @@ request.interceptors.request.use(
 )
 
 // 响应拦截器：统一处理返回结果和错误，并实现自动刷新
-let isRefreshing = false
-let pendingRequests = [] // 等待刷新的请求队列
-
-// 执行队列中的请求
-function flushPendingRequests(error = null) {
-    pendingRequests.forEach(({ resolve, reject }) => {
-        if (error) {
-            reject(error)
-        } else {
-            resolve()
-        }
-    })
-    pendingRequests = []
-}
+let refreshPromise = null
 
 // 跳转登录页并清理状态
 function redirectToLogin() {
@@ -52,21 +39,18 @@ async function refreshAccessToken() {
     if (!refreshToken) {
         throw new Error('No refresh token')
     }
-    try {
-        const response = await axios.post('/api/auth/refresh', { refreshToken }, {
-            headers: { 'Content-Type': 'application/json' }
-        })
-        if (response.data?.code === 200) {
-            const { accessToken, refreshToken: newRefreshToken } = response.data.data
-            sessionStorage.setItem('access_token', accessToken)
-            sessionStorage.setItem('refresh_token', newRefreshToken)
-            return accessToken
-        } else {
-            throw new Error(response.data?.message || '刷新失败')
-        }
-    } catch (error) {
-        throw error
+    // 必须带超时：刷新挂起会让所有 401 队列永久 await
+    const response = await axios.post('/api/auth/refresh', { refreshToken }, {
+        headers: { 'Content-Type': 'application/json' },
+        timeout: 10000
+    })
+    if (response.data?.code === 200) {
+        const { accessToken, refreshToken: newRefreshToken } = response.data.data
+        sessionStorage.setItem('access_token', accessToken)
+        sessionStorage.setItem('refresh_token', newRefreshToken)
+        return accessToken
     }
+    throw new Error(response.data?.message || '刷新失败')
 }
 
 request.interceptors.response.use(
@@ -91,32 +75,21 @@ request.interceptors.response.use(
 
         // 如果是 401 且不是刷新接口本身，尝试刷新 token
         if (error.response && error.response.status === 401 && !originalRequest._retry) {
-            if (isRefreshing) {
-                return new Promise((resolve, reject) => {
-                    pendingRequests.push({ resolve, reject });
-                }).then(() => {
-                    originalRequest._retry = true;
-                    return request(originalRequest);
-                }).catch(err => Promise.reject(err));
-            }
-
             originalRequest._retry = true
-            isRefreshing = true
-
+            // 单例 refreshPromise：并发 401 共享同一次刷新，避免轮换 token 互相失效
+            if (!refreshPromise) {
+                refreshPromise = refreshAccessToken().finally(() => {
+                    refreshPromise = null
+                })
+            }
             try {
-                const newToken = await refreshAccessToken()
-                // 刷新成功，更新原请求的 Authorization 头
+                const newToken = await refreshPromise
+                originalRequest.headers = originalRequest.headers || {}
                 originalRequest.headers.Authorization = `Bearer ${newToken}`
-                // 处理队列中的请求
-                flushPendingRequests()
                 return request(originalRequest)
             } catch (refreshError) {
-                // 刷新失败，清除状态并跳转登录
-                flushPendingRequests(refreshError)
                 redirectToLogin()
                 return Promise.reject(refreshError)
-            } finally {
-                isRefreshing = false
             }
         }
 

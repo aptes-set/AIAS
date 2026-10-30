@@ -49,10 +49,10 @@ class FakeStore:
         self._sessions = sessions or {}
         self._current = None
 
-    def current(self):
+    def current(self, user_id=0):
         return self._sessions.get(self._current) if self._current else None
 
-    def get(self, sid):
+    def get(self, sid, user_id=0):
         return self._sessions.get(sid)
 
     async def update_cookies(self, sid, cookies, user_id):
@@ -63,7 +63,7 @@ class FakeStore:
         self._current = spec.session_id
         return {"sessionId": spec.session_id, "label": spec.label, "isCurrent": True}
 
-    async def switch(self, sid):
+    async def switch(self, sid, user_id=0):
         if sid and sid not in self._sessions:
             return {"error": f"会话不存在: {sid}"}
         self._current = sid or None

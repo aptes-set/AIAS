@@ -249,7 +249,7 @@
     </el-card>
 
     <!-- 任务详情抽屉 -->
-    <el-drawer v-model="detailDrawer" title="任务详情" size="900px">
+    <el-drawer v-model="detailDrawer" title="任务详情" size="min(900px, 100vw)" @closed="stopPolling">
       <div v-loading="detailLoading" class="detail-content">
         <template v-if="currentTask">
           <el-descriptions :column="2" border>

@@ -93,8 +93,16 @@ public class FindingServiceImpl implements FindingService {
 
     @Override
     public Finding get(Long taskId, Long id) {
+        return get(taskId, id, null);
+    }
+
+    @Override
+    public Finding get(Long taskId, Long id, Long userId) {
         QueryWrapper<Finding> w = new QueryWrapper<>();
         w.eq("task_id", taskId).eq("id", id);
+        if (userId != null) {
+            w.eq("user_id", userId);
+        }
         return mapper.selectOne(w);
     }
 
@@ -107,8 +115,16 @@ public class FindingServiceImpl implements FindingService {
 
     @Override
     public List<Finding> list(Long taskId, String severity, String status, String vulnType) {
+        return list(taskId, null, severity, status, vulnType);
+    }
+
+    @Override
+    public List<Finding> list(Long taskId, Long userId, String severity, String status, String vulnType) {
         QueryWrapper<Finding> w = new QueryWrapper<>();
         w.eq("task_id", taskId);
+        if (userId != null) {
+            w.eq("user_id", userId);
+        }
         if (severity != null && !severity.isBlank()) w.eq("severity", severity);
         if (status != null && !status.isBlank()) w.eq("status", status);
         if (vulnType != null && !vulnType.isBlank()) w.eq("vuln_type", vulnType);
@@ -118,7 +134,12 @@ public class FindingServiceImpl implements FindingService {
 
     @Override
     public Finding patch(Long taskId, Long id, FindingPatchDTO dto) {
-        Finding cur = get(taskId, id);
+        return patch(taskId, id, dto, null);
+    }
+
+    @Override
+    public Finding patch(Long taskId, Long id, FindingPatchDTO dto, Long userId) {
+        Finding cur = get(taskId, id, userId);
         if (cur == null) throw new BusinessException(404, "finding 不存在");
         if (dto.getSeverity() != null && !VALID_SEVERITY.contains(dto.getSeverity()))
             throw new BusinessException(400, "severity 非法");
@@ -127,6 +148,7 @@ public class FindingServiceImpl implements FindingService {
 
         UpdateWrapper<Finding> u = new UpdateWrapper<>();
         u.eq("task_id", taskId).eq("id", id).eq("status", cur.getStatus());
+        if (userId != null) u.eq("user_id", userId);
         u.set("update_time", LocalDateTime.now());
         if (dto.getSeverity() != null) u.set("severity", dto.getSeverity());
         if (dto.getConfidence() != null) u.set("confidence", dto.getConfidence());
@@ -141,18 +163,23 @@ public class FindingServiceImpl implements FindingService {
 
         int rows = mapper.update(null, u);
         if (rows == 0) throw new BusinessException(409, "并发冲突，请重试");
-        return get(taskId, id);
+        return get(taskId, id, userId);
     }
 
     @Override
     public Finding transition(Long taskId, Long id, FindingTransitionDTO dto) {
+        return transition(taskId, id, dto, null);
+    }
+
+    @Override
+    public Finding transition(Long taskId, Long id, FindingTransitionDTO dto, Long userId) {
         requireNonBlank(dto.getToStatus(), "toStatus");
         if (!VALID_STATUS.contains(dto.getToStatus()))
             throw new BusinessException(400, "toStatus 非法");
         if (dto.getVerifiedBy() != null && !VALID_VERIFIED.contains(dto.getVerifiedBy()))
             throw new BusinessException(400, "verifiedBy 非法");
 
-        Finding cur = get(taskId, id);
+        Finding cur = get(taskId, id, userId);
         if (cur == null) throw new BusinessException(404, "finding 不存在");
         String from = dto.getFromStatus() != null ? dto.getFromStatus() : cur.getStatus();
         if (!from.equals(cur.getStatus()))
@@ -163,13 +190,14 @@ public class FindingServiceImpl implements FindingService {
 
         UpdateWrapper<Finding> u = new UpdateWrapper<>();
         u.eq("task_id", taskId).eq("id", id).eq("status", from);
+        if (userId != null) u.eq("user_id", userId);
         u.set("status", dto.getToStatus());
         u.set("update_time", LocalDateTime.now());
         if (dto.getVerifiedBy() != null) u.set("verified_by", dto.getVerifiedBy());
 
         int rows = mapper.update(null, u);
         if (rows == 0) throw new BusinessException(409, "并发冲突：状态已被其他请求修改");
-        return get(taskId, id);
+        return get(taskId, id, userId);
     }
 
     private static void requireNonBlank(String v, String name) {

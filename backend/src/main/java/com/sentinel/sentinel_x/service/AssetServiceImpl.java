@@ -49,6 +49,39 @@ public class AssetServiceImpl implements AssetService {
     }
 
     @Override
+    public boolean isTargetOwned(Long userId, String target) {
+        String host = hostOf(target);
+        if (host == null || userId == null) {
+            return false;
+        }
+        List<Asset> assets = assetMapper.selectList(
+                new QueryWrapper<Asset>().eq("user_id", userId));
+        for (Asset asset : assets) {
+            if (host.equals(hostOf(asset.getTarget()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String hostOf(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            String s = raw.trim();
+            if (!s.contains("://")) {
+                s = "http://" + s;
+            }
+            java.net.URI uri = new java.net.URI(s);
+            String host = uri.getHost();
+            return host == null ? null : host.toLowerCase(java.util.Locale.ROOT);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @Override
     public void addAsset(AssetDTO dto, Long userId) {
         Asset asset = new Asset();
         asset.setAssetName(dto.getAssetName());

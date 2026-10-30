@@ -1,5 +1,5 @@
 <template>
-  <div class="queue-monitor" v-loading="loading">
+  <div class="queue-monitor" v-loading="loading && !data">
     <el-card shadow="never" class="qm-header">
       <div class="qm-header__row">
         <div>
@@ -182,14 +182,24 @@ function renderChart() {
     { name: '已停止', value: t.STOPPED || 0, color: '#fbbf24' }
   ]
   chart.setOption({
-    tooltip: { trigger: 'item' },
-    legend: { bottom: 0, textStyle: { fontSize: 12 } },
+    backgroundColor: 'transparent',
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: 'rgba(15,22,35,.96)',
+      borderColor: 'rgba(148,163,184,.24)',
+      textStyle: { color: '#e7edf7', fontSize: 12 }
+    },
+    legend: {
+      bottom: 0,
+      textStyle: { fontSize: 12, color: '#cbd5e1' },
+      inactiveColor: '#64748b'
+    },
     series: [{
       type: 'pie',
       radius: ['52%', '74%'],
       center: ['50%', '44%'],
       avoidLabelOverlap: true,
-      itemStyle: { borderColor: '#fff', borderWidth: 2 },
+      itemStyle: { borderColor: '#0f1623', borderWidth: 2 },
       label: { show: false },
       data: items.map((i) => ({ name: i.name, value: i.value, itemStyle: { color: i.color } }))
     }]

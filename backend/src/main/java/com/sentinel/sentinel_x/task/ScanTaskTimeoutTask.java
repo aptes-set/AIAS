@@ -1,6 +1,7 @@
 package com.sentinel.sentinel_x.task;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.sentinel.sentinel_x.common.TaskStatus;
 import com.sentinel.sentinel_x.entity.ScanTask;
 import com.sentinel.sentinel_x.mapper.ScanTaskMapper;
@@ -32,11 +33,19 @@ public class ScanTaskTimeoutTask {
                 .lt("update_time", threshold);
         List<ScanTask> tasks = scanTaskMapper.selectList(wrapper);
         for (ScanTask task : tasks) {
-            task.setStatus(TaskStatus.FAILED.getCode());
-            task.setErrorMsg("任务长时间无进展，已被系统停止（引擎可能已离线）");
-            task.setUpdateTime(LocalDateTime.now());
-            scanTaskMapper.updateById(task);
-            log.warn("任务 {} 超过 30 分钟无进展，已标记为失败", task.getId());
+            // 条件更新：仅当仍为 RUNNING 且 update_time 未变时才置 FAILED，
+            // 避免把并发完成（FINISHED）的任务覆盖为 FAILED 并清空 result_json。
+            UpdateWrapper<ScanTask> guard = new UpdateWrapper<>();
+            guard.eq("id", task.getId())
+                    .eq("status", TaskStatus.RUNNING.getCode())
+                    .lt("update_time", threshold)
+                    .set("status", TaskStatus.FAILED.getCode())
+                    .set("error_msg", "任务长时间无进展，已被系统停止（引擎可能已离线）")
+                    .set("update_time", LocalDateTime.now());
+            int rows = scanTaskMapper.update(null, guard);
+            if (rows > 0) {
+                log.warn("任务 {} 超过 30 分钟无进展，已标记为失败", task.getId());
+            }
         }
     }
 }

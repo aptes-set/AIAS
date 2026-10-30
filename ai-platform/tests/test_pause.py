@@ -102,10 +102,10 @@ class FakeEngineCaptcha:
 
 
 class FakeStore:
-    def current(self):
+    def current(self, user_id=0):
         return None
 
-    def get(self, sid):
+    def get(self, sid, user_id=0):
         return None
 
 

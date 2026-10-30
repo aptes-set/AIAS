@@ -1,0 +1,12 @@
+# =============================================================
+# 离线增量前端镜像（无网络环境）
+#
+# 用法（推荐用 scripts/build-offline-images.ps1 自动暂存）：
+#   1) 宿主机 npx vite build
+#   2) 把 frontend/dist 复制到 staging/dist
+#   3) docker build -f Dockerfile.offline -t sentinel-x/frontend:4.0 staging
+#
+# 说明：复用现有 nginx 运行时与 entrypoint（自签证书/配置），仅替换静态产物。
+# =============================================================
+FROM sentinel-x/frontend:4.0
+COPY dist /usr/share/nginx/html

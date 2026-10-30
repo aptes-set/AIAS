@@ -136,15 +136,16 @@ watch(() => props.taskId, () => { if (visible.value) reload() })
 .filters { display: flex; gap: 10px; margin-bottom: 12px; }
 .pager { margin-top: 12px; text-align: right; }
 .pre {
-  background: #f5f7fa;
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
+  background: rgba(5, 9, 16, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
   padding: 10px;
   max-height: 360px;
   overflow: auto;
   font-size: 12px;
+  color: #cbd5e1;
   white-space: pre-wrap;
   word-break: break-all;
 }
-.lbl { margin: 8px 0 4px; font-weight: 600; color: #606266; }
+.lbl { margin: 8px 0 4px; font-weight: 600; color: #9aa8bd; }
 </style>

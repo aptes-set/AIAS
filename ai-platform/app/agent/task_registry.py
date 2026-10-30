@@ -30,8 +30,45 @@ logger = logging.getLogger(__name__)
 # =====================================================
 
 MEMORY_TTL_SECONDS = 1800       # 内存保留 30 分钟
-FLUSH_EVERY_N_EVENTS = 10       # 每 10 个新事件落盘一次
+FLUSH_EVERY_N_EVENTS = 25       # 每 25 个新事件落盘一次（降低全量 JSON 重写频率）
 CLEANUP_INTERVAL_SECONDS = 300  # 清理协程每 5 分钟跑一次
+MAX_EVENTS = 1500               # 单任务事件环形上限
+MAX_EVENT_CHARS = 16000         # 单事件序列化上限（防止 500KB 工具结果反复落盘）
+MAX_PLAYBOOK_STEPS = 200
+MAX_HYPOTHESES = 200
+RUNNING_STALE_SECONDS = 2700    # 45 分钟无事件 → 判定卡死
+
+
+def _shrink_event(event: dict) -> dict:
+    """Bound one event's size before it enters the in-memory ring.
+
+    Tool results (HAR, JS bundle, full HTML) used to be stored verbatim and then
+    re-serialized on every flush.  Keep the first 2 KB of oversized fields and
+    mark the event truncated; the full evidence still lives in http_exchange.
+    """
+    try:
+        if len(json.dumps(event, ensure_ascii=False, default=str)) <= MAX_EVENT_CHARS:
+            return event
+    except Exception:  # noqa: BLE001
+        return {"type": event.get("type"), "truncated": True,
+                "timestamp": event.get("timestamp")}
+    out = dict(event)
+    result = out.get("result")
+    if isinstance(result, dict):
+        small = {}
+        for k, v in result.items():
+            if isinstance(v, str) and len(v) > 2000:
+                small[k] = v[:2000] + f"...[truncated {len(v) - 2000} chars]"
+            elif isinstance(v, (dict, list)):
+                s = json.dumps(v, ensure_ascii=False, default=str)
+                small[k] = s[:2000] + ("..." if len(s) > 2000 else "")
+            else:
+                small[k] = v
+        out["result"] = small
+    if len(json.dumps(out, ensure_ascii=False, default=str)) > MAX_EVENT_CHARS:
+        out = {"type": out.get("type"), "content": str(out.get("content", ""))[:1000],
+               "truncated": True, "timestamp": out.get("timestamp")}
+    return out
 
 
 # =====================================================
@@ -155,6 +192,15 @@ class TaskRegistry:
             for tid, task in self._tasks.items():
                 if task.state != "running" and (now - task.updated_at) > MEMORY_TTL_SECONDS:
                     to_remove.append(tid)
+                elif task.state == "running" and (now - task.updated_at) > RUNNING_STALE_SECONDS:
+                    # 卡死回收：长时间没有事件的任务不应永远 running
+                    task.state = "failed"
+                    task.error = "任务心跳超时（超过 45 分钟无事件，已自动标记失败）"
+                    task.updated_at = now
+                    try:
+                        self._write_json(task)
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning("卡死任务落盘失败 task_id=%s err=%s", tid, e)
             for tid in to_remove:
                 self._tasks.pop(tid, None)
             if to_remove:
@@ -193,8 +239,13 @@ class TaskRegistry:
             return
         event = dict(event)
         event.setdefault('timestamp', time.time())
+        event = _shrink_event(event)
         task.events.append(event)
         task.updated_at = time.time()
+        if len(task.events) > MAX_EVENTS:
+            dropped = len(task.events) - MAX_EVENTS
+            task.events = task.events[-MAX_EVENTS:]
+            task.events_flushed = max(0, task.events_flushed - dropped)
 
         # M9: 从 tool_result.label 收集剧本步骤
         if event.get("type") == "tool_result":
@@ -259,6 +310,11 @@ class TaskRegistry:
                     "status": r.get("status", "pending"),
                     "evidence_ids": r.get("evidence_ids", []),
                 })
+        if len(task.playbook) > MAX_PLAYBOOK_STEPS:
+            task.playbook = task.playbook[-MAX_PLAYBOOK_STEPS:]
+            task.playbook_cursor = min(task.playbook_cursor, len(task.playbook))
+        if len(task.hypotheses) > MAX_HYPOTHESES:
+            task.hypotheses = task.hypotheses[-MAX_HYPOTHESES:]
         # 每 N 个事件增量落盘
         if len(task.events) - task.events_flushed >= FLUSH_EVERY_N_EVENTS:
             self._write_json(task)
@@ -316,6 +372,12 @@ class TaskRegistry:
         task = self._tasks.pop(task_id, None)
         if task is None:
             return False
+        # 删除必须同时取消后台任务，否则会继续消耗用户 BYOK 额度且无法再停止
+        try:
+            if task.asyncio_task is not None and not task.asyncio_task.done():
+                task.asyncio_task.cancel()
+        except Exception as e:  # noqa: BLE001
+            logger.warning("删除任务时取消失败 task_id=%s err=%s", task_id, e)
         try:
             path = self.data_dir / f"{task_id}.json"
             if path.exists():

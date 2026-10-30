@@ -38,8 +38,10 @@ export const useUserStore = defineStore('user', {
                 this.permissionsFetchedAt = Date.now()
                 sessionStorage.setItem('permissions', JSON.stringify(this.permissions))
                 sessionStorage.setItem('permissions_fetched_at', String(this.permissionsFetchedAt))
+                return true
             } catch (e) {
-                // 静默失败，保留旧权限
+                // 静默失败，保留旧权限；调用方据返回值决定提示
+                return false
             }
         },
         setViewMode(mode) {

@@ -265,7 +265,11 @@ function buildTree(list) {
 }
 
 async function submitAssignPermission() {
-  const checkedKeys = permTreeRef.value.getCheckedKeys()
+  // 父节点半选也必须提交，否则只勾子权限时菜单父级会丢失（保存后权限“缩水”）
+  const checkedKeys = [...new Set([
+    ...permTreeRef.value.getCheckedKeys(),
+    ...permTreeRef.value.getHalfCheckedKeys()
+  ])]
   if (checkedKeys.length === 0) {
     ElMessage.warning('请至少选择一个权限')
     return
