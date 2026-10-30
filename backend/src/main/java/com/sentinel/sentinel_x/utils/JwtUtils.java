@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.UUID;
 
 @Component
 public class JwtUtils {
@@ -33,6 +34,7 @@ public class JwtUtils {
         Date expireDate = new Date(now.getTime() + accessTokenExpireTime);
         JwtBuilder jwtBuilder = Jwts.builder();
         jwtBuilder
+                .id(UUID.randomUUID().toString())  // jti：保证每次签发唯一（轮换/撤销依赖）
                 .subject(username)
                 .claim("type", "access")
                 .issuedAt(now)  // 添加签发时间
@@ -46,6 +48,7 @@ public class JwtUtils {
         Date expireDate = new Date(now.getTime() + refreshTokenExpireTime);
         JwtBuilder jwtBuilder = Jwts.builder();
         jwtBuilder
+                .id(UUID.randomUUID().toString())  // jti：否则同一秒内轮换会生成相同 token
                 .subject(username)
                 .claim("type", "refresh")
                 .issuedAt(now)  // 添加签发时间
