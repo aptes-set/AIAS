@@ -1,0 +1,138 @@
+"""sandbox-runner 的 HTTP 接口（P4-1，ADR-007）。
+
+只暴露 4 个动作：执行 / 查询 / 重置 / 销毁。**没有**任意文件读写、没有"起容器"、
+没有 host 路径参数——任务目录由 runner 自己按 task_id 派生，调用方改不了。
+
+鉴权与 ai↔backend 内部接口同一套：``X-Internal-Token`` == ``INTERNAL_API_TOKEN``。
+runner 只加入 ``sx-sandbox-net``，不在 ``sentinel-net`` 上，因此 backend/engine 摸不到它。
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hmac
+import logging
+import os
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from app.sandbox.manager import DEFAULT_ROOT, MAX_CODE_BYTES, MAX_TIMEOUT, TaskSandboxManager
+
+logger = logging.getLogger(__name__)
+
+SWEEP_INTERVAL_SECONDS = 600
+
+
+def _expected_token() -> str:
+    return os.getenv("SANDBOX_RUNNER_TOKEN") or os.getenv("INTERNAL_API_TOKEN") or ""
+
+
+def require_token(x_internal_token: str = Header(default="")) -> None:
+    expected = _expected_token()
+    if not expected:
+        # fail-closed：没配置 token 就不对外提供服务
+        raise HTTPException(status_code=503, detail="SANDBOX_RUNNER_TOKEN_NOT_CONFIGURED")
+    if not hmac.compare_digest(x_internal_token.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+
+class ExecRequest(BaseModel):
+    task_id: str = ""
+    language: str = "python"
+    code: str = Field(..., max_length=MAX_CODE_BYTES)
+    timeout: int = Field(default=60, ge=1, le=MAX_TIMEOUT)
+    stdin: str = ""
+    network: bool = False
+    profile: str | None = None
+
+
+def _manager_from_env() -> TaskSandboxManager:
+    return TaskSandboxManager(
+        root=os.getenv("SANDBOX_ROOT", DEFAULT_ROOT),
+        max_tasks=int(os.getenv("SANDBOX_MAX_TASKS", "8")),
+        ttl_seconds=int(os.getenv("SANDBOX_TTL_SECONDS", str(24 * 3600))),
+        max_timeout=int(os.getenv("SANDBOX_MAX_TIMEOUT", str(MAX_TIMEOUT))),
+    )
+
+
+def create_app(manager: TaskSandboxManager | None = None) -> FastAPI:
+    mgr = manager or _manager_from_env()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            mgr.ensure_root()
+            removed = await mgr.sweep()
+            if removed:
+                logger.info("sandbox runner startup sweep removed %d task(s)", removed)
+        except Exception:  # noqa: BLE001  启动失败不阻止服务（health 会报 ok=false）
+            logger.exception("sandbox runner startup failed")
+
+        async def _sweep_loop() -> None:
+            while True:
+                await asyncio.sleep(SWEEP_INTERVAL_SECONDS)
+                try:
+                    removed = await mgr.sweep()
+                    if removed:
+                        logger.info("sandbox runner sweep removed %d task(s)", removed)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    logger.exception("sandbox sweep failed")
+
+        sweeper = asyncio.create_task(_sweep_loop())
+        try:
+            yield
+        finally:
+            sweeper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sweeper
+            await mgr.shutdown()
+
+    app = FastAPI(
+        title="Sentinel-X Sandbox Runner",
+        version="1.0.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    app.state.manager = mgr
+
+    @app.get("/v1/health", dependencies=[Depends(require_token)])
+    async def health() -> dict:
+        return mgr.health()
+
+    @app.post("/v1/exec", dependencies=[Depends(require_token)])
+    async def exec_code(body: ExecRequest) -> dict:
+        return await mgr.exec(
+            task_id=body.task_id,
+            language=body.language,
+            code=body.code,
+            timeout=body.timeout,
+            stdin=body.stdin,
+            network=body.network,
+            profile=body.profile,
+        )
+
+    @app.get("/v1/tasks", dependencies=[Depends(require_token)])
+    async def list_tasks() -> dict:
+        return {"tasks": await mgr.list_tasks(), "count": mgr.count}
+
+    @app.get("/v1/tasks/{task_id}", dependencies=[Depends(require_token)])
+    async def task_info(task_id: str) -> dict:
+        return await mgr.info(task_id)
+
+    @app.post("/v1/tasks/{task_id}/reset", dependencies=[Depends(require_token)])
+    async def reset_task(task_id: str) -> dict:
+        return await mgr.reset(task_id)
+
+    @app.delete("/v1/tasks/{task_id}", dependencies=[Depends(require_token)])
+    async def destroy_task(task_id: str) -> dict:
+        return await mgr.destroy(task_id)
+
+    return app
+
+
+app = create_app()

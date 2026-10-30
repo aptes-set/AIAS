@@ -1,0 +1,30 @@
+# Sentinel-X 任务级沙箱执行者（P4-1，ADR-007）
+#
+# 为什么单独一个镜像：它必须以 root + privileged 运行（创建命名空间、挂 overlayfs），
+# 而 ai 服务必须保持 appuser + 无特权。两者代码同源，权限不同。
+#
+# 基础镜像来自本地（Docker Hub 不可达）：先构建 sentinel-x/ai-platform:4.0，再构建本镜像。
+FROM sentinel-x/ai-platform:4.0
+
+USER root
+WORKDIR /app
+
+# 代码随镜像走（生产没有 bind mount；开发 compose 会覆盖挂载）
+COPY app ./app
+COPY docker/install_bwrap.py /tmp/install_bwrap.py
+
+# bubblewrap：固定 deb + sha256 校验（见 docker/install_bwrap.py）
+RUN python /tmp/install_bwrap.py && rm -f /tmp/install_bwrap.py
+
+# 任务卷挂载点（overlay upperdir 必须落在卷上，见 ADR-007）
+ENV SANDBOX_ROOT=/var/lib/sentinel/tasks \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+RUN mkdir -p /var/lib/sentinel/tasks
+
+EXPOSE 8101
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import os,sys,urllib.request; t=os.environ.get('INTERNAL_API_TOKEN',''); r=urllib.request.Request('http://127.0.0.1:8101/v1/health', headers={'X-Internal-Token': t}); sys.exit(0 if urllib.request.urlopen(r, timeout=3).status == 200 else 1)"
+
+CMD ["uvicorn", "app.sandbox.runner_api:app", "--host", "0.0.0.0", "--port", "8101"]

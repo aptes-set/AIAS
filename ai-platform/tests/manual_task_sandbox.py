@@ -1,0 +1,236 @@
+"""P4-1 任务级沙箱集成验证（对运行中的 sandbox-runner）。
+
+不是单测：它要求 runner 容器已启动（privileged + bwrap），在 ai 容器内执行：
+
+    docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py
+    docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --install
+    docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --re
+    docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --ghidra
+
+- 默认：健康检查、任务隔离、断网、销毁幂等（秒级）
+- ``--install``：在任务里 apt 装 hashcat 并真跑一次破解，再断网复跑
+- ``--re``：装 radare2 + headless JRE 并跑（Ghidra 的替代证据，网络受限时用）
+- ``--ghidra``：解压 Ghidra（GitHub release）到任务工作区并跑 ``analyzeHeadless``（重，约 400MB）
+
+全部断言失败会 exit 1，成功 exit 0；输出是 JSON 行，便于粘贴进审计日志。
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+
+import httpx
+
+BASE = (os.getenv("SANDBOX_RUNNER_URL") or "http://sandbox-runner:8101").rstrip("/")
+TOKEN = os.getenv("SANDBOX_RUNNER_TOKEN") or os.getenv("INTERNAL_API_TOKEN") or ""
+HEADERS = {"X-Internal-Token": TOKEN}
+FAILURES: list[str] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    print(json.dumps({"check": name, "ok": bool(ok), "detail": str(detail)[:400]}, ensure_ascii=False))
+    if not ok:
+        FAILURES.append(name)
+
+
+async def call(client: httpx.AsyncClient, method: str, path: str,
+               body: dict | None = None, timeout: float = 120.0) -> dict:
+    try:
+        resp = await client.request(method, BASE + path, json=body, headers=HEADERS, timeout=timeout)
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}", "unavailable": True}
+    if resp.status_code >= 400:
+        return {"error": f"HTTP {resp.status_code}: {resp.text[:300]}", "status": resp.status_code}
+    return resp.json()
+
+
+async def exec_code(client: httpx.AsyncClient, *, task: str, code: str, language: str = "python",
+                    network: bool = False, timeout: int = 60, profile: str | None = None) -> dict:
+    body = {"task_id": task, "language": language, "code": code,
+            "network": network, "timeout": timeout}
+    if profile:
+        body["profile"] = profile
+    return await call(client, "POST", "/v1/exec", body, timeout=timeout + 60)
+
+
+async def scenario_isolation(client: httpx.AsyncClient) -> None:
+    health = await call(client, "GET", "/v1/health", timeout=15)
+    check("health_ok", bool(health.get("ok")) and not health.get("error"), health.get("bwrap_version"))
+
+    r1 = await exec_code(client, task="manual-iso-a",
+                         code="open('/work/a.txt','w').write('A')\nprint('wrote')")
+    check("exec_a", r1.get("exit_code") == 0 and "wrote" in r1.get("stdout", ""), r1.get("error") or r1.get("stderr"))
+
+    r2 = await exec_code(client, task="manual-iso-a", code="print(open('/work/a.txt').read())")
+    check("same_task_sees_file", r2.get("stdout", "").strip() == "A", r2.get("error") or r2.get("stderr"))
+
+    r3 = await exec_code(client, task="manual-iso-b",
+                         code="import os\nprint('a.txt' in os.listdir('/work'))")
+    check("other_task_isolated", r3.get("stdout", "").strip() == "False", r3.get("error") or r3.get("stderr"))
+
+    r4 = await exec_code(client, task="manual-iso-a", network=False, timeout=30, code=(
+        "import socket\n"
+        "try:\n"
+        "    socket.create_connection(('1.1.1.1', 80), timeout=3)\n"
+        "    print('CONNECTED')\n"
+        "except Exception as e:\n"
+        "    print('BLOCKED', type(e).__name__)\n"))
+    check("offline_blocked", r4.get("stdout", "").startswith("BLOCKED"), r4.get("error") or r4.get("stdout"))
+
+    r5 = await exec_code(client, task="manual-iso-a", network=False, timeout=30, code=(
+        "import os\n"
+        "print(os.listdir('/var/lib/sentinel/tasks') if os.path.isdir('/var/lib/sentinel/tasks') else 'hidden')\n"))
+    check("tasks_dir_hidden", r5.get("stdout", "").strip() in ("[]", "hidden"), r5.get("stdout"))
+
+    destroyed = await call(client, "DELETE", "/v1/tasks/manual-iso-a")
+    check("destroy", destroyed.get("destroyed") is True, destroyed.get("reason"))
+    again = await call(client, "DELETE", "/v1/tasks/manual-iso-a")
+    check("destroy_idempotent", again.get("destroyed") is False, again.get("reason"))
+
+
+async def scenario_install(client: httpx.AsyncClient) -> None:
+    """apt 装 hashcat(+OpenCL 加载器) → 断网后同一任务仍能跑（验证装包落在任务 upper）。"""
+    update = await exec_code(
+        client, task="manual-tools", network=True, timeout=600, profile="aggressive",
+        language="bash",
+        code="apt-get update 2>&1 | tail -2; echo UPDATE_RC=${PIPESTATUS[0]}",
+    )
+    check("apt_update", "UPDATE_RC=0" in update.get("stdout", ""),
+          update.get("error") or (update.get("stderr") or "")[-500:])
+
+    install = await exec_code(
+        client, task="manual-tools", network=True, timeout=900, profile="aggressive",
+        language="bash",
+        code="DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "
+             "hashcat ocl-icd-libopencl1 2>&1 | tail -3; "
+             "hashcat --version; echo HASHCAT_INSTALLED",
+    )
+    check("apt_install_hashcat", "HASHCAT_INSTALLED" in install.get("stdout", ""),
+          install.get("error") or (install.get("stderr") or "")[-800:])
+
+    offline = await exec_code(
+        client, task="manual-tools", network=False, timeout=300, profile="deep",
+        language="bash",
+        code=(
+            "hashcat --version; echo VERSION_RC=$?\n"
+            "printf '5f4dcc3b5aa765d61d8327deb882cf99\\n' > /tmp/h.txt\n"
+            "printf 'password\\n' > /tmp/w.txt\n"
+            "hashcat -m 0 -a 0 --potfile-disable --force -o /tmp/out.txt /tmp/h.txt /tmp/w.txt 2>&1 | tail -4\n"
+            "echo '--- out ---'; cat /tmp/out.txt 2>&1; echo CRACK_DONE\n"
+        ),
+    )
+    check("hashcat_offline_version", "VERSION_RC=0" in offline.get("stdout", ""),
+          offline.get("error") or (offline.get("stdout") or "")[:300])
+    check("hashcat_crack_offline", "5f4dcc3b5aa765d61d8327deb882cf99:password" in offline.get("stdout", ""),
+          offline.get("error") or (offline.get("stderr") or "")[-400:] or (offline.get("stdout") or "")[-400:])
+
+    info = await call(client, "GET", "/v1/tasks/manual-tools")
+    check("workspace_size", bool(info.get("exists")) and info.get("bytes", 0) > 100_000_000,
+          f"bytes={info.get('bytes')}")
+    await call(client, "DELETE", "/v1/tasks/manual-tools")
+
+
+async def scenario_re(client: httpx.AsyncClient) -> None:
+    """装逆向/取证工具链（binwalk + gdb + headless JRE）。
+
+    Ghidra 官方只有 GitHub release zip（400MB），本机到 GitHub 下载实测超时；
+    Debian trixie 也没有 radare2/rizin/ghidra 包（实测 apt-cache Candidate: none）。
+    这里用 binwalk + gdb + default-jre-headless 证明"重工具链可装可跑"；
+    Ghidra 的 JDK+zip 路径见 ``--ghidra``（GitHub 可达时再跑）。
+    """
+    update = await exec_code(
+        client, task="manual-re", network=True, timeout=600, profile="aggressive",
+        language="bash",
+        code="apt-get update -qq 2>&1 | tail -2; echo UPDATE_DONE",
+    )
+    check("re_apt_update", "UPDATE_DONE" in update.get("stdout", ""),
+          update.get("error") or (update.get("stderr") or "")[-400:])
+
+    install = await exec_code(
+        client, task="manual-re", network=True, timeout=900, profile="aggressive",
+        language="bash",
+        code="DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "
+             "binwalk gdb default-jre-headless 2>&1 | tail -3; echo RE_INSTALLED",
+    )
+    check("apt_install_re", "RE_INSTALLED" in install.get("stdout", ""),
+          install.get("error") or (install.get("stderr") or "")[-600:])
+
+    run = await exec_code(
+        client, task="manual-re", network=False, timeout=180, profile="deep",
+        language="bash",
+        code="binwalk --help 2>&1 | head -3; gdb --version 2>&1 | head -1; java -version 2>&1 | head -2; "
+             "binwalk /bin/ls 2>&1 | head -4; echo RE_RAN",
+    )
+    check("re_offline_run", "RE_RAN" in run.get("stdout", "") and "gdb" in run.get("stdout", ""),
+          run.get("error") or (run.get("stdout") or "")[-500:] or (run.get("stderr") or "")[-500:])
+    await call(client, "DELETE", "/v1/tasks/manual-re")
+
+
+async def scenario_ghidra(client: httpx.AsyncClient) -> None:
+    """Ghidra：Debian 没有包（实测 packages.debian.org/trixie/ghidra = not found），
+    走官方 GitHub release zip + headless JRE。"""
+    prep = await exec_code(
+        client, task="manual-ghidra", network=True, timeout=900, profile="aggressive",
+        language="bash",
+        code="DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "
+             "default-jre-headless unzip python3 >/dev/null && java -version 2>&1 | head -2 && echo JRE_OK",
+    )
+    check("ghidra_jre", "JRE_OK" in prep.get("stdout", ""), prep.get("error") or prep.get("stderr", "")[-500:])
+
+    download = await exec_code(
+        client, task="manual-ghidra", network=True, timeout=1800, profile="aggressive",
+        language="bash",
+        code="set -e; cd /work; "
+             "python3 - <<'PY'\n"
+             "import urllib.request\n"
+             "url='https://github.com/NationalSecurityAgency/ghidra/releases/download/"
+             "Ghidra_11.1.2_build/ghidra_11.1.2_PUBLIC_20240709.zip'\n"
+             "urllib.request.urlretrieve(url, '/work/ghidra.zip')\n"
+             "print('downloaded')\n"
+             "PY\n"
+             "unzip -q -o ghidra.zip -d /work/tools && ls /work/tools && echo UNZIP_OK",
+    )
+    check("ghidra_download_unzip", "UNZIP_OK" in download.get("stdout", ""),
+          download.get("error") or download.get("stderr", "")[-500:])
+
+    run = await exec_code(
+        client, task="manual-ghidra", network=False, timeout=300, profile="deep",
+        language="bash",
+        code="g=$(ls -d /work/tools/ghidra_* | head -1); "
+             "\"$g/support/analyzeHeadless\" /tmp/ghidra_proj demo -import /bin/ls >/tmp/ghidra.log 2>&1; "
+             "rc=$?; tail -5 /tmp/ghidra.log; echo \"GHIDRA_EXIT=$rc\"",
+    )
+    check("ghidra_headless", "GHIDRA_EXIT=0" in run.get("stdout", ""),
+          run.get("error") or (run.get("stderr") or "")[-500:] or (run.get("stdout") or "")[-500:])
+    await call(client, "DELETE", "/v1/tasks/manual-ghidra")
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--install", action="store_true", help="验证 apt 装 hashcat")
+    parser.add_argument("--re", action="store_true", help="验证 radare2/JDK 工具链")
+    parser.add_argument("--ghidra", action="store_true", help="验证 Ghidra headless（需 GitHub 可达）")
+    args = parser.parse_args()
+
+    if not TOKEN:
+        print("SANDBOX_RUNNER_TOKEN/INTERNAL_API_TOKEN 未设置", file=sys.stderr)
+        return 2
+
+    async with httpx.AsyncClient() as client:
+        await scenario_isolation(client)
+        if args.install:
+            await scenario_install(client)
+        if args.re:
+            await scenario_re(client)
+        if args.ghidra:
+            await scenario_ghidra(client)
+
+    print(json.dumps({"failures": FAILURES, "total": len(FAILURES)}, ensure_ascii=False))
+    return 0 if not FAILURES else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))

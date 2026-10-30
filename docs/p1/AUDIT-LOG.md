@@ -261,6 +261,62 @@ scan_task 63 设置 engagement_id=1 后 -> status.engagementId = 1
 
 ---
 
+## P4-1 · 任务级沙箱（2026-10-31）
+
+> 设计见 `docs/adr/ADR-007-task-sandbox.md`；进度与验收证据见 `docs/p4/README.md`。
+> 本轮不是"加个功能"，是把执行层从"单次 subprocess"换成"每任务一个命名空间 + 可写 overlay 根"。
+
+### 已修（都是实测踩出来的，不是推演）
+
+| # | 发现 | 影响 | 修法 |
+|---|---|---|---|
+| A8-1 | Docker Desktop 只有 Windows 命名管道（`npipe://...`），`127.0.0.1:2375` 关闭 | Linux 容器**无法**挂载 `docker.sock`，"每任务 `docker run`"在这台机器上不可行 | 独立特权 `sandbox-runner` + bubblewrap（ADR-007 方案对比里写了为什么否掉挂 socket / TCP / DinD） |
+| A8-2 | ai 容器是 `appuser` + 无特权，`unshare -n/-m/-p/-U` 全部 EPERM | 旧 `CodeSandbox` 在 `SANDBOX_STRICT=1` 下**永远拒绝执行**（等于 code 执行是死的） | 命名空间能力移进 runner；ai 保持非特权 |
+| A8-3 | overlay 的 `upperdir` 放在容器 overlay 根上时 `mount -t overlay` 报 `filesystem ... not supported as upperdir` | 任务装包无处可写 | upper 落到 Docker 卷 `sx_task_workspaces`（ext3/ext4，实测可用） |
+| A8-4 | 沙箱内 `/etc/resolv.conf` 是空文件（overlay 的 lower 层看不到 Docker 的 bind mount） | `network=true` 时 DNS 全挂（`gaierror -3`），但直连 IP 正常 | bwrap 显式 `--ro-bind /etc/resolv.conf`（和 `/etc/hosts`） |
+| A8-5 | 沙箱内没有 `/sys` | pocl/hwloc 报 `failed to find sysfs cpu topology`、hashcat 报 `Not enough memory`；CPU OpenCL 跑不起来 | `--ro-bind-try /sys /sys` |
+| A8-6 | bwrap 的 userns 只映射 uid 0，apt 的 `_apt`(42) 未映射 | `apt-get` 报 `setgroups/seteuid EPERM`、`SetupAPTPartialDirectory (22)` | ①`APT_CONFIG` 注入 `APT::Sandbox::User "root"`；②任务 upper 里用 root 重建 `/var/cache/apt/archives/partial`（镜像里是 `_apt` 700） |
+| A8-7 | `shutdown()` 原本会 `rmtree` 所有任务目录 | runner 重启（改配置/升级）就把用户装好的工具链删掉——是数据丢失不是清理 | shutdown 只 `unmount`；删除只由显式 `DELETE` 和 TTL sweep 负责；启动时扫描孤儿目录按 TTL 清理 |
+| A8-8 | compose 里 ai 的 `SANDBOX_RUNNER_TOKEN` 默认值和 runner 的 `INTERNAL_API_TOKEN` 不同源 | 调用 runner 一律 401（实测） | 两处统一取 `INTERNAL_API_TOKEN` |
+| A8-9 | `apt.conf` 里写的是 runner 宿主机路径（`/var/lib/sentinel/tasks/...`） | 沙箱内 `/etc/apt` 读不到该文件，`apt-get install` 永远 "Unable to locate package" | 改为沙箱内路径 `/work/.sx/...`，`Dir::Etc::sourceparts` 指向空目录 |
+| A8-10 | 沙箱内 `http://deb.debian.org` 下大包极慢/断流（10MB 卡 460s 超时） | 装包在验收里过不去 | 新增 `SANDBOX_APT_MIRROR`（默认阿里云），apt 列表 10.2MB/22s；留空则用镜像默认源 |
+
+### 待修（已排期）
+
+| # | 项 | 归属 |
+|---|---|---|
+| A8-11 | 磁盘**总量**配额未强制：`RLIMIT_FSIZE=512MB` 只兜单文件，恶意任务可写满卷 | P4-5 |
+| A8-12 | `network=true` 时沙箱与 runner 共享 `sx-sandbox-net`，可访问 ai:8100；egress 白名单未强制 | P4-3 |
+| A8-13 | 沙箱内 root 在 userns 里拥有全部 caps（namespaced）；虽出不了 userns，但仍是"比预期宽" | 记录；P4-5 收口时评估 `--cap-drop`（bwrap 0.13 不提供） |
+| A8-14 | Ghidra 未实测：Debian 无包、GitHub release 400MB 下载超时；`--ghidra` 场景脚本已留 | 环境可达时补跑 |
+| A8-15 | `execute_code` 的 `profile` 目前只影响默认超时；CPU/内存/磁盘未按 profile 强制 | P4-5 |
+
+### 已确认无问题
+
+- runner 只暴露 5 个路由（health/exec/list/info/reset/delete），全部 `X-Internal-Token` 鉴权；未配置 token 时 503（fail-closed）；
+- runner 不在 `sentinel-net`：backend/engine/mysql 都连不到它（网络层面）；
+- 任务目录名 `safe_id` 含 sha1 后缀，路径穿越（`../../etc/passwd`、`C:\...`）与碰撞（`a/b` vs `a_b`）都有单测；
+- 沙箱内 `/var/lib/sentinel/tasks` 被 tmpfs 遮住，任务 B 看不到任务 A 的 upper；
+- `--die-with-parent` + `start_new_session`：runner 退出/超时会杀进程组，不残留；
+- 无 task_id 的调用走 `adhoc-*`，跑完立即销毁（保持旧语义）。
+
+### 实测
+
+```text
+单元测试：1245 passed（1223 + 新增 22；单测强制 SANDBOX_BACKEND=process，不依赖外部 runner）
+隔离场景（manual_task_sandbox.py）：8/8
+ 同任务持久 / 跨任务隔离 / 默认断网 BLOCKED OSError / 任务卷 [] / 销毁幂等
+装包场景（--install）：5/5（+隔离共 13/13）
+ apt update 10.2MB 22s → hashcat v6.2.6（pocl 拉入 clang-18）
+ 断网后同任务 hashcat 真跑：21s 爆破出 5f4dcc3b5aa765d61d8327deb882cf99:password
+ 任务磁盘 2.89GB（销毁回收）
+逆向工具链（--re）：3/3（+隔离共 11/11）
+ binwalk 2.4.3 + gdb 16.3 + OpenJDK 21；断网 binwalk /bin/ls 输出 ELF 结构
+preflight：32/32 ALL GREEN（新增 sentinel-sandbox 容器 / runner health / bwrap / 镜像）
+```
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；

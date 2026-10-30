@@ -1,0 +1,116 @@
+# ADR-007 · 任务级执行环境（bwrap 命名空间 + overlay 根文件系统）
+
+- 状态：**已接受**（2026-10-31，P4 开工）
+- 约束阶段：P4（执行层重写）、P5（域包工具安装）
+- 相关：ADR-004（唯一执行咽喉）、ADR-005（证据门禁）
+- 落地文件：`ai-platform/app/sandbox/`、`ai-platform/docker/Dockerfile.runner`、`sentinel-docker/docker-compose.yml`
+
+## 背景
+
+P4 要把"单次 subprocess 沙箱"换成"任务级隔离环境"，让**装包 / 编译 / 起服务 / raw socket** 成为可能。
+动手前实测了这台机器的真实约束（不是猜的）：
+
+| 事实 | 证据 | 含义 |
+|---|---|---|
+| Docker 只有 Windows 命名管道 | `docker context ls` → `npipe:////./pipe/docker_engine`；宿主 `127.0.0.1:2375` 关闭 | Linux 容器**拿不到** `docker.sock`，无法"每任务 `docker run` 一个容器" |
+| AI 容器以 `appuser`(uid 1000) 运行、无特权 | `id` → `uid=1000`；`CapEff: 0000000000000000` | 容器内 `unshare -n/-m/-p/-U` **全部 EPERM**（现有 `SANDBOX_STRICT=1` 因此让 `execute_code` 直接拒绝执行） |
+| 同样的镜像以 root + `--privileged` 运行 | `unshare -{n,m,p,U}` 全 OK、`mount -t tmpfs` OK、`CapEff 000001ffffffffff` | 只要有一个"有特权的执行者"，命名空间环境可行 |
+| Docker Hub 不可达，但 deb.debian.org / PyPI / GitHub 可达 | 容器内 TCP 探测：`registry-1.docker.io` 超时，其余 200 | 不能拉新基础镜像，但**可以**在本地基础镜像上装工具 |
+| overlayfs 的 upperdir 不能放在容器 overlay 根上 | `mount -t overlay` → "filesystem on /t/upper not supported as upperdir" | 每个任务的上层必须放在 **Docker 卷**（实测 ext3/ext4 可用） |
+| `bubblewrap 0.13.1`（trixie）在特权容器内可用 | `bwrap --dev-bind / / --unshare-net --unshare-pid` → `IN_SANDBOX` | 用 bwrap 做命名空间隔离，不需要 Docker API |
+
+**结论**：这台机器上"每任务一个 Docker 容器"走不通；但"每任务一个**命名空间 + 独立可写根**"完全可行，
+而交接文档 §7 第 1 项本来就写的是"容器/命名空间"。选后者，并把隔离边界写清楚。
+
+## 决策
+
+### 7.1 新增独立执行者：`sandbox-runner`
+
+```
+ai-platform (appuser, 无特权)  --HTTP+token-->  sandbox-runner (root, privileged)
+                                                  └─ bwrap 命名空间 ×N（每任务一个）
+                                                     └─ overlayfs: lower=/  upper=卷/task
+```
+
+- **独立容器** `sentinel-sandbox`，镜像 `sentinel-x/sandbox-runner:4.0`（= ai 镜像 + bubblewrap），
+  `privileged: true`、`user: 0:0`。
+- **独立网络** `sx-sandbox-net`：只有 `ai-platform` 与 `sandbox-runner` 加入。
+  runner **不在** `sentinel-net` 上 → 它摸不到 MySQL/Redis/Qdrant/backend。
+- **独立卷** `sx_task_workspaces` 挂到 runner 的 `/var/lib/sentinel/tasks`（overlay upper 必须落在卷上）。
+- AI 侧**只**通过内核工具 `execute_code` 调 runner（`SANDBOX_BACKEND=runner`），token 用
+  `INTERNAL_API_TOKEN`，与 backend 内部接口同一套；runner 永远看不到 prompt/LLM 上下文。
+
+### 7.2 一个任务 = 一个命名空间 + 一个可写 overlay 根
+
+每次执行：
+
+```text
+bwrap --die-with-parent --new-session --unshare-pid --unshare-uts --unshare-ipc
+      --unshare-user --uid 0 --gid 0
+      --bind <merged-root> /          # overlay：lower=/（镜像只读） upper=卷/<task>/upper
+      --dev /dev --proc /proc --tmpfs /tmp
+      --tmpfs /var/lib/sentinel/tasks # 遮住自己的 overlay 目录，防止任务间互看
+      --bind <卷>/<task>/workdir /work --chdir /work
+      --clearenv --setenv PATH=... HOME=/work ...
+      [--unshare-net]                 # 默认断网
+      -- python -u /work/.sx/exec-xxx.py
+```
+
+- **装包持久**：apt/pip 写 `/usr`、`/var` 落到本任务的 upper，任务内多次执行可见；**任务销毁即消失**。
+- **跨任务不可见**：每个任务不同的 merged/upper；`/var/lib/sentinel/tasks` 在沙箱里被 tmpfs 遮住。
+- **默认断网**：不传 `--unshare-net` 就等于"放行网络"，所以默认必须传；需要装包时显式 `network=true`
+  （P4-3 会把它收敛到唯一出口代理）。
+- **环境变量白名单**：`--clearenv` + 固定 PATH/HOME/LANG/PYTHON*；API key、DB 口令一律不进去。
+
+### 7.3 生命周期
+
+| 事件 | 动作 |
+|---|---|
+| 任务首次 `execute_code` | 建 `<task>/{upper,work,merged,workdir}`，挂 overlay（幂等） |
+| 后续执行 | 复用同一个 overlay（装过的包还在） |
+| 任务结束 / 删除 | `DELETE /v1/tasks/{id}` → `umount` + 删目录 |
+| 无 task_id 的临时调用 | 用 `adhoc-<uuid>`，执行完**立刻销毁**（保持旧沙箱语义） |
+| 崩溃残留 | runner 启动时 + 每 10 分钟 `sweep`：超过 `SANDBOX_TTL_SECONDS`（默认 24h）未用即销毁 |
+
+## 后果
+
+**好处**
+
+- 装包/编译/长任务变成可能，且**每个任务互不可见**；
+- 治理边界清晰：特权进程只暴露 4 个 HTTP 接口、只接受 token、只能写自己的任务目录；
+- AI 容器保持非特权（不把"能创建命名空间"的能力塞进跑 LLM 的进程）；
+- 不依赖 Docker Hub / Docker API，离线环境可复现（bubblewrap 用固定 sha256 的 deb 安装）。
+
+**代价 / 已知边界**
+
+- `sandbox-runner` 是新的特权信任边界。缓解：独立网络、token、无 host 挂载、接口只做"执行/销毁/查询"、
+  bwrap 内部不 `--cap-add`；**它不接受任何 LLM 输入**，只接受内核调用。
+- 命名空间隔离 ≠ 微虚机。内核 0day 面前不是强隔离；这是 P4 的既定边界（交接文档原话"容器/命名空间"）。
+- 沙箱内 `network=true` 时，进程与 runner 同在 `sx-sandbox-net`，能看到 ai 的 8100 端口；
+  P4-3 用 iptables + 代理收敛（本 ADR 不宣称已解决）。
+
+## 被否掉的方案
+
+| 方案 | 为什么否 |
+|---|---|
+| 挂 `docker.sock` 进 ai 容器 | Docker Desktop 只有 Windows 命名管道，Linux 容器无法挂载 |
+| 打开 Docker Desktop 的 TCP 2375 | 绑定在宿主回环，容器经 `host.docker.internal` 连不上；且是全局安全降级 |
+| 把 ai 容器改成 `privileged` + root | 跑 LLM/prompt 的进程直接拿到宿主级能力，爆炸半径不可接受 |
+| DinD（`docker:dind`） | 需要 privileged + 拉镜像，Docker Hub 不可达；且要在里面再装工具，等于两层嵌套 |
+| 继续用 `unshare`（现有 `sandbox.py`） | 非特权 ai 容器里 EPERM，实测不可用 |
+
+## 验收条件（P4-1）
+
+1. runner 健康检查通过，且**只有** ai 容器能连通（从 backend 容器 curl 应失败/超时）；
+2. 任务 A 里 `echo secret > /work/a.txt`，任务 B 读不到；两个任务装不同的包互不影响；
+3. 在任务里 `apt-get install -y hashcat`（或等价离线 deb）后**同一任务**再执行能跑起来；
+   `ghidra` 以"解压即用 + JDK"方式验证（镜像里没有 JDK 时先用 apt 装 headless JRE）；
+4. 断网任务里 `curl`/`socket.connect` 失败，且 `network_isolated=true`；
+5. `DELETE` 后卷上目录消失、mount 消失；TTL 清扫幂等；
+6. 现有 1223 个 AI 测试全绿（默认 `SANDBOX_BACKEND=process`，行为不变）。
+
+## 推翻条件
+
+- 若 bwrap 在目标内核上不稳定（OOM/挂载残留），改用 `nsjail`/`runc` 同构替换，接口不变；
+- 若将来 Docker API 可达（如改 Linux 宿主），把 `manager.py` 的后端换成"每任务一个容器"，
+  HTTP 契约与测试不改——这也是把执行后端藏在 `/v1/exec` 后面的原因。

@@ -1,0 +1,316 @@
+"""P4-1 任务级沙箱测试（ADR-007）。
+
+不依赖特权内核：bwrap 参数、任务目录映射、API 契约、客户端选择逻辑都能在 ai 容器里测。
+真正"装包 + 跨任务隔离"的集成验证在 ``tests/manual_task_sandbox.py``（对 runner 跑）。
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+
+import pytest
+
+from app.sandbox import profiles
+from app.sandbox.bwrap import build_argv, find_bwrap, sandbox_env
+from app.sandbox.client import RunnerClient, execute_code, set_runner_client
+from app.sandbox.manager import TaskSandboxManager, _safe_id
+
+
+# --------------------------------------------------------------------------- profiles
+
+
+def test_profile_defaults():
+    prof = profiles.resolve_profile(None)
+    assert prof.name == "standard"
+    assert prof.network is False
+    assert prof.timeout_s == 120
+
+
+def test_profile_unknown_falls_back_to_standard():
+    assert profiles.resolve_profile("no-such-profile").name == "standard"
+
+
+def test_profile_overrides():
+    prof = profiles.resolve_profile("deep", timeout_s=42)
+    assert prof.timeout_s == 42
+    assert prof.name == "deep"
+    assert prof.network is True
+
+
+# --------------------------------------------------------------------------- 目录映射
+
+
+def test_safe_id_blocks_path_traversal():
+    for raw in ("../../etc/passwd", "..", ".", "a/b/../c", "C:\\windows\\system32"):
+        sid = _safe_id(raw)
+        assert "/" not in sid and "\\" not in sid
+        assert sid not in (".", "..")
+        assert _safe_id("/var/lib/sentinel/tasks") != sid
+
+
+def test_safe_id_distinguishes_collisions():
+    assert _safe_id("a/b") != _safe_id("a_b")
+    assert _safe_id("task-1") == _safe_id("task-1")
+
+
+def test_safe_id_is_stable_and_bounded():
+    sid = _safe_id("x" * 500)
+    assert len(sid) <= 60
+    assert sid == _safe_id("x" * 500)
+
+
+# --------------------------------------------------------------------------- bwrap argv
+
+
+def _argv(network: bool = False) -> list[str]:
+    return build_argv(
+        rootfs="/var/lib/sentinel/tasks/t/merged",
+        workdir="/var/lib/sentinel/tasks/t/workdir",
+        cmd=["python3", "-u", "/work/.sx/x.py"],
+        bwrap="/usr/bin/bwrap",
+        network=network,
+    )
+
+
+def test_argv_isolation_flags():
+    argv = _argv()
+    for flag in ("--die-with-parent", "--unshare-pid", "--unshare-uts",
+                 "--unshare-ipc", "--clearenv"):
+        assert flag in argv
+    # userns 是沙箱的边界：沙箱内 root 只在这个映射里有效
+    assert "--unshare-user" in argv
+    assert argv[argv.index("--uid") + 1] == "0"
+    # apt 降权在 userns 里不可用，改用 APT_CONFIG 关掉（见 sandbox_env）
+    assert sandbox_env({})["APT_CONFIG"] == "/work/.sx/apt.conf"
+    # 默认断网
+    assert "--unshare-net" in argv
+    # 任务卷必须被遮住，否则能读到别的任务的 upper
+    idx = argv.index("/var/lib/sentinel/tasks")
+    assert argv[idx - 1] == "--tmpfs"
+    # 工作区绑 + 进入
+    assert argv.count("--bind") == 2
+    assert argv[argv.index("--chdir") + 1] == "/work"
+    assert argv[-3:] == ["python3", "-u", "/work/.sx/x.py"]
+    # overlay lower 看不到 Docker 的 /etc/resolv.conf，必须显式绑回去
+    if os.path.exists("/etc/resolv.conf"):
+        idx = argv.index("/etc/resolv.conf")
+        assert argv[idx - 1] == "--ro-bind"
+
+
+def test_argv_network_optin_removes_netns():
+    argv = _argv(network=True)
+    assert "--unshare-net" not in argv
+
+
+def test_argv_clearenv_before_setenv():
+    argv = _argv()
+    assert argv.index("--clearenv") < argv.index("--setenv")
+
+
+def test_argv_env_has_no_secrets():
+    env = sandbox_env({})
+    for leaked in ("OPENAI_API_KEY", "DEEPSEEK_API_KEY", "MYSQL_PASSWORD",
+                   "REDIS_PASSWORD", "INTERNAL_API_TOKEN", "JWT_SECRET"):
+        assert leaked not in env
+    assert env["HOME"] == "/work"
+    assert env["PATH"].startswith("/work/.local/bin")
+
+
+def test_sandbox_env_filters_bad_values():
+    env = sandbox_env({"GOOD": "1", "BAD": None, "NUL": "a\x00b"})
+    assert env["GOOD"] == "1"
+    assert "BAD" not in env
+    assert "NUL" not in env
+
+
+# --------------------------------------------------------------------------- manager
+
+
+def test_manager_without_bwrap_is_fail_closed(tmp_path):
+    mgr = TaskSandboxManager(root=tmp_path, bwrap=None)
+    result = asyncio.run(mgr.exec(task_id="t1", code="print(1)"))
+    assert result["unavailable"] is True
+    assert "bubblewrap" in result["error"]
+
+
+def test_manager_rejects_bad_input(tmp_path, monkeypatch):
+    mgr = TaskSandboxManager(root=tmp_path, bwrap="/bin/true")
+    bad_lang = asyncio.run(mgr.exec(task_id="t1", language="ruby", code="puts 1"))
+    assert "unsupported language" in bad_lang["error"]
+    empty = asyncio.run(mgr.exec(task_id="t1", code="   "))
+    assert "empty code" in empty["error"]
+    huge = asyncio.run(mgr.exec(task_id="t1", code="x" * 100_001))
+    assert "too large" in huge["error"]
+
+
+def test_manager_info_and_destroy_unknown(tmp_path):
+    mgr = TaskSandboxManager(root=tmp_path, bwrap="/bin/true")
+    info = asyncio.run(mgr.info("nope"))
+    assert info["exists"] is False
+    destroyed = asyncio.run(mgr.destroy("nope"))
+    assert destroyed["destroyed"] is False
+    assert destroyed["reason"] == "not found"
+
+
+def test_manager_health_reports_root(tmp_path):
+    mgr = TaskSandboxManager(root=tmp_path, bwrap=find_bwrap() or "/bin/true")
+    health = mgr.health()
+    assert health["sandbox"] == "bwrap"
+    assert health["root_writable"] is True
+    assert health["max_tasks"] >= 1
+
+
+# --------------------------------------------------------------------------- runner API
+
+
+class _FakeManager:
+    def __init__(self) -> None:
+        self.count = 0
+        self.destroyed: list[str] = []
+
+    def ensure_root(self) -> None:
+        pass
+
+    async def sweep(self, force_oldest: bool = False) -> int:
+        return 0
+
+    async def shutdown(self) -> None:
+        pass
+
+    def health(self) -> dict:
+        return {"ok": True, "sandbox": "bwrap", "tasks": 0}
+
+    async def exec(self, **kwargs) -> dict:
+        return {"exit_code": 0, "stdout": "ok", "task_id": kwargs.get("task_id", ""),
+                "sandbox": "bwrap", "network": kwargs.get("network", False)}
+
+    async def list_tasks(self) -> list[dict]:
+        return []
+
+    async def info(self, task_id: str) -> dict:
+        return {"exists": False, "task_id": task_id}
+
+    async def reset(self, task_id: str) -> dict:
+        self.destroyed.append(task_id)
+        return {"destroyed": True, "task_id": task_id, "reset": True}
+
+    async def destroy(self, task_id: str) -> dict:
+        self.destroyed.append(task_id)
+        return {"destroyed": True, "task_id": task_id}
+
+
+def _api_client(monkeypatch, token="test-token"):
+    from fastapi.testclient import TestClient
+
+    from app.sandbox.runner_api import create_app
+
+    monkeypatch.setenv("INTERNAL_API_TOKEN", token)
+    monkeypatch.delenv("SANDBOX_RUNNER_TOKEN", raising=False)
+    app = create_app(manager=_FakeManager())
+    return TestClient(app)
+
+
+def test_runner_api_requires_token(monkeypatch):
+    with _api_client(monkeypatch) as client:
+        assert client.get("/v1/health").status_code == 401
+        assert client.get("/v1/health", headers={"X-Internal-Token": "wrong"}).status_code == 401
+        ok = client.get("/v1/health", headers={"X-Internal-Token": "test-token"})
+        assert ok.status_code == 200
+        assert ok.json()["sandbox"] == "bwrap"
+
+
+def test_runner_api_exec_and_destroy(monkeypatch):
+    with _api_client(monkeypatch) as client:
+        headers = {"X-Internal-Token": "test-token"}
+        body = {"task_id": "t1", "language": "python", "code": "print(1)"}
+        resp = client.post("/v1/exec", json=body, headers=headers)
+        assert resp.status_code == 200
+        assert resp.json()["task_id"] == "t1"
+        # 缺 code 时 422（Pydantic 校验，不会静默跑空脚本）
+        assert client.post("/v1/exec", json={"task_id": "t1"}, headers=headers).status_code == 422
+        assert client.delete("/v1/tasks/t1", headers=headers).status_code == 200
+        assert client.get("/v1/tasks", headers=headers).json()["count"] == 0
+
+
+# --------------------------------------------------------------------------- client 选择
+
+
+def test_execute_code_process_backend_blocks_network(monkeypatch):
+    monkeypatch.setenv("SANDBOX_BACKEND", "process")
+    result = asyncio.run(execute_code(task_id="t1", code="print(1)", network=True))
+    assert "SANDBOX_BACKEND=runner" in result["error"]
+
+
+def test_execute_code_runner_backend(monkeypatch):
+    class _Stub(RunnerClient):
+        async def exec(self, **kwargs):
+            return {"exit_code": 0, "stdout": "runner-ok", "task_id": kwargs["task_id"]}
+
+    monkeypatch.setenv("SANDBOX_BACKEND", "runner")
+    set_runner_client(_Stub(base_url="http://stub", token="x"))
+    try:
+        result = asyncio.run(execute_code(task_id="t9", code="print(1)"))
+        assert result["stdout"] == "runner-ok"
+        assert result["task_id"] == "t9"
+    finally:
+        set_runner_client(None)
+
+
+def test_runner_client_reports_unavailable(monkeypatch):
+    client = RunnerClient(base_url="http://127.0.0.1:9", token="x", http_timeout=0.2)
+    result = asyncio.run(client.exec(task_id="t1", code="print(1)", timeout=1))
+    assert result["unavailable"] is True
+    assert "unavailable" in result["error"]
+
+
+def test_runner_client_unauthorized(monkeypatch):
+    """401 必须变成可读错误，且提示 token 配置问题。"""
+    import httpx
+
+    class _Resp:
+        status_code = 401
+        text = "unauthorized"
+
+        def json(self):
+            return {}
+
+    class _Client:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def request(self, *a, **kw):
+            return _Resp()
+
+    monkeypatch.setattr(httpx, "AsyncClient", _Client)
+    client = RunnerClient(base_url="http://stub", token="x")
+    result = asyncio.run(client.health())
+    assert result["status"] == 401
+    assert "INTERNAL_API_TOKEN" in result["error"]
+
+
+# --------------------------------------------------------------------------- 内核接线
+
+
+def test_execute_tool_passes_task_id_to_runner(monkeypatch):
+    """execute_code 的 ToolSpec 必须把内核 task_id 传给执行后端（任务环境复用靠它）。"""
+    import app.sandbox.client as client_mod
+    from app.agent.executor import execute_tool
+
+    seen: dict = {}
+
+    async def fake_execute_code(**kwargs):
+        seen.update(kwargs)
+        return {"exit_code": 0, "stdout": "ok"}
+
+    monkeypatch.setattr(client_mod, "execute_code", fake_execute_code)
+    result = asyncio.run(execute_tool("execute_code", {"language": "bash", "code": "echo hi"},
+                                      user_id=7, task_id="task-abc"))
+    assert result["exit_code"] == 0
+    assert seen["task_id"] == "task-abc"
+    assert seen["language"] == "bash"

@@ -606,7 +606,9 @@ TOOL_EXECUTE_CODE = {
             "禁止行为（出现即视为失败）：逐步列出 i=0,i=1... 的中间状态、手动 swap 数组、"
             "\"让我一步步计算\"、没有调用工具却给出计算结果。\n\n"
             "可用语言：python（预装 pycryptodome/requests/bs4/lxml/pyjwt/dnspython/pyyaml/pysocks/cryptography）、"
-            "bash（curl/jq/grep/awk 等）。默认超时 60s，最大 300s，单次输出上限 8000 字符。"
+            "bash（curl/jq/grep/awk 等）。默认超时 60s，最大 300s，单次输出上限 8000 字符。\n"
+            "任务级沙箱里可以直接装工具（apt-get/pip），装完在同一任务内持续可用；"
+            "需要联网时显式传 network=true。"
         ),
         "parameters": {
             "type": "object",
@@ -615,6 +617,17 @@ TOOL_EXECUTE_CODE = {
                 "code": {"type": "string", "description": "完整可执行代码，必须自包含所有输入数据"},
                 "timeout": {"type": "integer", "default": 60, "description": "秒，默认 60，最大 300"},
                 "stdin": {"type": "string", "default": "", "description": "可选，喂给脚本的标准输入"},
+                "network": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "需要联网装包/拉数据时置 true（任务级沙箱；受 egress 策略约束）",
+                },
+                "profile": {
+                    "type": "string",
+                    "enum": ["standard", "deep", "aggressive", "custom"],
+                    "default": "standard",
+                    "description": "资源档位（P4-5）：standard/deep/aggressive/custom",
+                },
             },
             "required": ["language", "code"],
         },

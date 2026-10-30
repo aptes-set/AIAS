@@ -10,3 +10,7 @@ os.environ["AI_REQUIRE_INTERNAL_TOKEN"] = "0"
 os.environ.setdefault("CVE_DB_PATH", os.path.join("data", "cve.db"))
 # 单测里的 aiohttp/httpx 本地 fixture 是“内网目标”；生产默认 0（fail-closed）
 os.environ.setdefault("ALLOW_INTERNAL_TARGETS", "1")
+# P4-1：单测不依赖外部 runner（它要特权内核 + 独立容器），强制走 process 后端；
+# 任务沙箱的集成验证见 tests/manual_task_sandbox.py（对运行中的 runner 跑）。
+# 注意用赋值而非 setdefault：compose 里 SANDBOX_BACKEND=runner，测试必须自洽。
+os.environ["SANDBOX_BACKEND"] = "process"

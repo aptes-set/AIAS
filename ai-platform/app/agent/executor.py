@@ -106,14 +106,22 @@ async def _dispatch_search_knowledge(args: dict) -> dict:
     return out
 
 
-async def _dispatch_execute_code(args: dict) -> dict:
-    from app.agent.sandbox import get_sandbox
-    sb = get_sandbox()
-    return await sb.run(
+async def _dispatch_execute_code(args: dict, task_id: str = "") -> dict:
+    """执行代码。
+
+    P4（ADR-007）：由 ``app.sandbox.client`` 选后端——``process`` 是旧沙箱，
+    ``runner`` 是任务级 bwrap 命名空间（可装包/编译/起服务）。``task_id`` 决定
+    复用哪个任务环境；为空时 runner 建临时环境、跑完即销毁。
+    """
+    from app.sandbox.client import execute_code
+    return await execute_code(
+        task_id=task_id or "",
         language=args.get("language", "python"),
         code=args.get("code", ""),
         timeout=int(args.get("timeout", 60)),
         stdin=args.get("stdin", ""),
+        network=bool(args.get("network")),
+        profile=args.get("profile"),
     )
 
 
@@ -1015,6 +1023,7 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec("infer_state_machine", _dispatch_infer_state_machine,
              domains=("business",), description="推断业务状态机"),
     ToolSpec("execute_code", _dispatch_execute_code,
+             extra=("task_id",),
              side_effects="exec", risk="high", requires_approval=True,
              domains=("any",), description="沙箱内执行代码（ADR-004：高风险需审批）"),
     ToolSpec("raw_http", _dispatch_raw_http,

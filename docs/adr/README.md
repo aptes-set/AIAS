@@ -13,6 +13,7 @@
 | [ADR-004](ADR-004-invocation-kernel.md) | 工具与 invoke 解耦，唯一执行咽喉 | 已接受 | P1/P4 |
 | [ADR-005](ADR-005-evidence-gate.md) | 证据门禁：control/probe/signal 三元组 | 已接受 | P1/P3 |
 | [ADR-006](ADR-006-knowledge-dual-channel.md) | 知识双通道：文档不得直接造链边 | 已接受 | P2 |
+| [ADR-007](ADR-007-task-sandbox.md) | 任务级执行环境：bwrap 命名空间 + overlay 根（独立特权 runner） | 已接受 | P4 |
 
 ## 状态词
 

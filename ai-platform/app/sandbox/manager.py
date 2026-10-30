@@ -1,0 +1,510 @@
+"""任务级执行环境管理器（P4-1，ADR-007）。
+
+一个任务 = 一个 bwrap 命名空间 + 一个 overlay 可写根 + 一个 ``/work`` 工作区。
+任务之间互不可见；任务销毁 = 卸载 overlay + 删除目录。
+
+这个模块跑在 **sandbox-runner**（特权、root、独立网络）里，**不在** ai 服务里：
+ai 只能通过 ``/v1/exec`` 间接使用它。找不到 bwrap / 挂载失败时一律 fail-closed，
+绝不"降级成裸 subprocess"。
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import re
+import shutil
+import signal
+import subprocess
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from app.sandbox.bwrap import build_argv, bwrap_version, find_bwrap
+from app.sandbox.overlay import OverlayError, OverlayRoot
+from app.sandbox.profiles import resolve_profile
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_LANGUAGES = {"python", "bash"}
+DEFAULT_ROOT = "/var/lib/sentinel/tasks"
+DEFAULT_TIMEOUT = 60
+MAX_TIMEOUT = 1200
+MAX_CODE_BYTES = 100_000
+MAX_OUTPUT_CHARS = 8000
+FILE_SIZE_LIMIT_BYTES = 512 * 1024 * 1024  # 单文件上限（装包/编译留余量；P4-5 再按磁盘配额收紧）
+
+try:  # POSIX-only
+    import resource  # type: ignore
+except ImportError:  # pragma: no cover - Windows 上跑单测时
+    resource = None  # type: ignore
+
+
+def _safe_id(task_id: str) -> str:
+    """把任意 task_id 映射成安全目录名（防路径穿越/碰撞）。
+
+    始终带 10 位 sha1 后缀：``a/b`` 与 ``a_b`` 必须落到不同目录。
+    """
+    raw = (task_id or "").strip() or f"anon-{uuid.uuid4().hex[:12]}"
+    clean = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw)[:48].strip("._") or "task"
+    digest = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:10]
+    return f"{clean}-{digest}"
+
+
+def _truncate_middle(text: str, limit: int) -> tuple[str, bool]:
+    if len(text) <= limit:
+        return text, False
+    head = limit // 2
+    tail = limit - head
+    omitted = len(text) - limit
+    return text[:head] + f"\n\n... [truncated {omitted} chars] ...\n\n" + text[-tail:], True
+
+
+def _error(message: str, **extra) -> dict:
+    result = {"error": message, "sandbox": "bwrap"}
+    result.update(extra)
+    return result
+
+
+@dataclass
+class _TaskState:
+    task_id: str
+    safe_id: str
+    overlay: OverlayRoot
+    workdir: Path
+    created_at: float = field(default_factory=time.time)
+    last_used_at: float = field(default_factory=time.time)
+    runs: int = 0
+    running: bool = False
+
+    @property
+    def task_dir(self) -> Path:
+        return self.overlay.task_dir
+
+
+class TaskSandboxManager:
+    """任务沙箱的生命周期与执行。"""
+
+    def __init__(
+        self,
+        root: str | Path = DEFAULT_ROOT,
+        *,
+        bwrap: str | None = None,
+        max_tasks: int = 8,
+        ttl_seconds: int = 24 * 3600,
+        max_timeout: int = MAX_TIMEOUT,
+        output_chars: int = MAX_OUTPUT_CHARS,
+        apt_mirror: str | None = None,
+    ) -> None:
+        self.root = Path(root)
+        self.bwrap = bwrap if bwrap is not None else find_bwrap()
+        self.max_tasks = max(1, int(max_tasks))
+        self.ttl_seconds = max(0, int(ttl_seconds))
+        self.max_timeout = max(1, int(max_timeout))
+        self.output_chars = int(output_chars)
+        # 沙箱内 apt 用哪个 Debian 源（空=沿用镜像里的 sources.list）
+        self.apt_mirror = (apt_mirror if apt_mirror is not None
+                           else os.getenv("SANDBOX_APT_MIRROR", "")).strip().rstrip("/")
+        self._states: dict[str, _TaskState] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._semaphore = asyncio.Semaphore(self.max_tasks)
+        self._started_at = time.time()
+        self._version: str | None = None
+
+    # ---------- 基础 ----------
+
+    def ensure_root(self) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def version(self) -> str | None:
+        if self._version is None and self.bwrap:
+            self._version = bwrap_version(self.bwrap)
+        return self._version
+
+    def _limits(self, timeout: int):
+        def _apply() -> None:
+            if resource is None:
+                return
+            try:
+                resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout + 5))
+                resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_SIZE_LIMIT_BYTES, FILE_SIZE_LIMIT_BYTES))
+                resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+            except Exception:  # noqa: BLE001  rlimit 失败不阻断执行（P4-5 会用 cgroup 补）
+                pass
+
+        return _apply
+
+    @staticmethod
+    def _kill(proc: asyncio.subprocess.Process) -> None:
+        if proc.returncode is not None:
+            return
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+
+    def _write_apt_config(self, script_dir: Path) -> None:
+        """写沙箱内的 apt 配置。
+
+        1. ``APT::Sandbox::User root``：单 uid 映射的 userns 里 _apt(42) 未映射，
+           apt 降权必然失败（实测 setgroups/seteuid EPERM）。
+        2. 可选 ``SANDBOX_APT_MIRROR``：本机 deb.debian.org 下大包极慢/会断，
+           换成可达镜像（阿里云/清华等）；为空则沿用镜像内 sources.list。
+        """
+        lines = ['APT::Sandbox::User "root";']
+        if self.apt_mirror:
+            # 注意：这里写的必须是**沙箱内**路径（/work/...），不是 runner 宿主机路径
+            sources = script_dir / "sources.list"
+            sources.write_text(
+                f"deb {self.apt_mirror} trixie main\n"
+                f"deb {self.apt_mirror} trixie-updates main\n"
+                f"deb {self.apt_mirror}-security trixie-security main\n",
+                encoding="utf-8",
+            )
+            (script_dir / "apt.d").mkdir(parents=True, exist_ok=True)
+            lines.append('Dir::Etc::sourcelist "/work/.sx/sources.list";')
+            lines.append('Dir::Etc::sourceparts "/work/.sx/apt.d";')
+        (script_dir / "apt.conf").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    async def _ensure_state(self, safe_id: str, task_id: str) -> _TaskState:
+        state = self._states.get(safe_id)
+        if state is not None:
+            return state
+        if len(self._states) >= self.max_tasks:
+            removed = await self.sweep(force_oldest=True)
+            if len(self._states) >= self.max_tasks and removed == 0:
+                raise RuntimeError(f"too many live sandboxes ({len(self._states)}/{self.max_tasks})")
+        overlay = OverlayRoot(self.root / safe_id)
+        await asyncio.to_thread(overlay.mount)
+        await asyncio.to_thread(self._prepare_task_root, overlay)
+        state = _TaskState(task_id=task_id, safe_id=safe_id, overlay=overlay, workdir=overlay.workdir)
+        self._states[safe_id] = state
+        return state
+
+    @staticmethod
+    def _prepare_task_root(overlay: OverlayRoot) -> None:
+        """在任务 upper 层预置 apt 需要的目录。
+
+        镜像里 ``/var/cache/apt/archives/partial`` 是 ``_apt``(42) 所有、mode 700，
+        而 userns 只映射了 uid 0 → 沙箱内 root 对它是"外人"，apt 会
+        ``rm: Permission denied``。在 upper 里用 root 重建同名目录即可遮蔽。
+        """
+        for rel in ("var/cache/apt/archives/partial", "var/lib/apt/lists/partial"):
+            (overlay.upper / rel).mkdir(parents=True, exist_ok=True)
+
+    # ---------- 执行 ----------
+
+    async def exec(
+        self,
+        *,
+        task_id: str = "",
+        language: str = "python",
+        code: str = "",
+        timeout: int | None = None,
+        stdin: str = "",
+        network: bool = False,
+        profile: str | None = None,
+    ) -> dict:
+        if language not in ALLOWED_LANGUAGES:
+            return _error(f"unsupported language: {language}", allowed=sorted(ALLOWED_LANGUAGES))
+        if not code or not code.strip():
+            return _error("empty code")
+        if len(code.encode("utf-8")) > MAX_CODE_BYTES:
+            return _error(f"code too large: {len(code)} bytes > {MAX_CODE_BYTES}")
+        if not self.bwrap:
+            return _error(
+                "sandbox runner: bubblewrap (bwrap) not installed; refusing to run "
+                "without namespace isolation (see docs/adr/ADR-007)",
+                unavailable=True,
+            )
+
+        prof = resolve_profile(profile)
+        timeout = max(1, min(int(timeout or prof.timeout_s), self.max_timeout))
+        network = bool(network)
+        transient = not task_id
+        logical_id = task_id or f"adhoc-{uuid.uuid4().hex[:12]}"
+        safe_id = _safe_id(logical_id)
+
+        state: _TaskState | None = None
+        started = time.time()
+        try:
+            async with self._semaphore:
+                lock = self._locks.setdefault(safe_id, asyncio.Lock())
+                async with lock:
+                    try:
+                        state = await self._ensure_state(safe_id, logical_id)
+                    except (OverlayError, OSError) as exc:
+                        logger.exception("sandbox overlay unavailable task=%s", logical_id)
+                        return _error(
+                            f"任务根文件系统不可用（overlay 挂载失败）：{exc}",
+                            task_id=logical_id,
+                            unavailable=True,
+                        )
+                    state.running = True
+                    try:
+                        return await self._run_in_state(
+                            state=state, language=language, code=code,
+                            timeout=timeout, stdin=stdin, network=network,
+                            profile=prof.name, started=started,
+                        )
+                    finally:
+                        state.running = False
+                        state.last_used_at = time.time()
+                        state.runs += 1
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001  执行层异常也要变成可读结果
+            logger.exception("sandbox exec failed task=%s", logical_id)
+            return _error(f"sandbox exec failed: {type(exc).__name__}: {exc}", task_id=logical_id)
+        finally:
+            if transient and state is not None:
+                try:
+                    await self._destroy_state(state)
+                except Exception:  # noqa: BLE001
+                    logger.exception("sandbox cleanup failed task=%s", logical_id)
+
+    async def _run_in_state(
+        self,
+        *,
+        state: _TaskState,
+        language: str,
+        code: str,
+        timeout: int,
+        stdin: str,
+        network: bool,
+        profile: str,
+        started: float,
+    ) -> dict:
+        script_dir = state.workdir / ".sx"
+        script_dir.mkdir(parents=True, exist_ok=True)
+        self._write_apt_config(script_dir)
+        suffix = "py" if language == "python" else "sh"
+        name = f"exec-{uuid.uuid4().hex[:10]}.{suffix}"
+        script = script_dir / name
+        script.write_text(code, encoding="utf-8", newline="\n")
+        os.chmod(script, 0o700)
+
+        if language == "python":
+            cmd = ["python3", "-u", f"/work/.sx/{name}"]
+        else:
+            cmd = ["bash", f"/work/.sx/{name}"]
+
+        argv = build_argv(
+            rootfs=state.overlay.merged,
+            workdir=state.workdir,
+            cmd=cmd,
+            bwrap=self.bwrap,
+            network=network,
+        )
+
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=str(state.workdir),
+            stdin=asyncio.subprocess.PIPE if stdin else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+            preexec_fn=self._limits(timeout),
+        )
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(
+                proc.communicate(input=stdin.encode("utf-8") if stdin else None),
+                timeout=timeout,
+            )
+        except asyncio.TimeoutError:
+            self._kill(proc)
+            await proc.wait()
+            return _error(
+                f"timeout after {timeout}s", exit_code=-1, task_id=state.task_id,
+                language=language, network=network, timeout=True,
+            )
+        except asyncio.CancelledError:
+            self._kill(proc)
+            try:
+                await asyncio.shield(proc.wait())
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+
+        stdout, trunc_out = _truncate_middle(stdout_b.decode("utf-8", "replace"), self.output_chars)
+        stderr, trunc_err = _truncate_middle(stderr_b.decode("utf-8", "replace"), self.output_chars)
+        return {
+            "exit_code": proc.returncode,
+            "stdout": stdout,
+            "stderr": stderr,
+            "truncated": trunc_out or trunc_err,
+            "language": language,
+            "sandbox": "bwrap",
+            "rootfs": "overlay",
+            "network": network,
+            "network_isolated": not network,
+            "task_id": state.task_id,
+            "workspace": "/work",
+            "profile": profile,
+            "duration_s": round(time.time() - started, 3),
+            "runs": state.runs + 1,
+        }
+
+    # ---------- 生命周期 ----------
+
+    def _find_state(self, task_id: str) -> _TaskState | None:
+        return self._states.get(_safe_id(task_id))
+
+    async def _destroy_state(self, state: _TaskState) -> bool:
+        await asyncio.to_thread(state.overlay.destroy)
+        self._states.pop(state.safe_id, None)
+        self._locks.pop(state.safe_id, None)
+        return True
+
+    async def destroy(self, task_id: str) -> dict:
+        state = self._find_state(task_id)
+        if state is None:
+            return {"destroyed": False, "task_id": task_id, "reason": "not found"}
+        if state.running:
+            return {"destroyed": False, "task_id": task_id, "reason": "running"}
+        await self._destroy_state(state)
+        return {"destroyed": True, "task_id": task_id}
+
+    async def reset(self, task_id: str) -> dict:
+        """销毁并让下次执行重新创建（P4-2 的快照回滚会在这一层之上做）。"""
+        result = await self.destroy(task_id)
+        result["reset"] = True
+        return result
+
+    async def info(self, task_id: str) -> dict:
+        state = self._find_state(task_id)
+        if state is None:
+            return {"exists": False, "task_id": task_id}
+        size = await asyncio.to_thread(self._disk_bytes, state.task_dir)
+        return {
+            "exists": True,
+            "task_id": state.task_id,
+            "safe_id": state.safe_id,
+            "path": str(state.task_dir),
+            "bytes": size,
+            "runs": state.runs,
+            "running": state.running,
+            "created_at": state.created_at,
+            "last_used_at": state.last_used_at,
+            "mounted": state.overlay.merged.is_dir(),
+        }
+
+    async def list_tasks(self) -> list[dict]:
+        return [
+            {
+                "task_id": s.task_id,
+                "safe_id": s.safe_id,
+                "runs": s.runs,
+                "running": s.running,
+                "last_used_at": s.last_used_at,
+                "created_at": s.created_at,
+            }
+            for s in sorted(self._states.values(), key=lambda x: x.created_at)
+        ]
+
+    @property
+    def count(self) -> int:
+        return len(self._states)
+
+    @staticmethod
+    def _disk_bytes(path: Path) -> int:
+        try:
+            out = subprocess.run(
+                ["du", "-sb", str(path)], capture_output=True, text=True, timeout=60, check=False
+            )
+            if out.returncode == 0 and out.stdout:
+                return int(out.stdout.split()[0])
+        except (OSError, ValueError, IndexError):
+            pass
+        total = 0
+        for dirpath, _dirnames, filenames in os.walk(path, followlinks=False):
+            for name in filenames:
+                try:
+                    total += os.lstat(os.path.join(dirpath, name)).st_size
+                except OSError:
+                    continue
+        return total
+
+    async def sweep(self, force_oldest: bool = False) -> int:
+        """销毁过期任务；``force_oldest`` 时若没有过期任务，至少清掉最久未用的一个（容量告急用）。"""
+        now = time.time()
+        removed = 0
+        for state in list(self._states.values()):
+            if state.running:
+                continue
+            expired = self.ttl_seconds > 0 and (now - state.last_used_at) > self.ttl_seconds
+            if expired:
+                await self._destroy_state(state)
+                removed += 1
+        if force_oldest and removed == 0:
+            idle = [s for s in self._states.values() if not s.running]
+            if idle:
+                await self._destroy_state(min(idle, key=lambda s: s.last_used_at))
+                removed = 1
+
+        # 重启后 _states 为空，磁盘上可能有上次遗留的任务目录：按 TTL 清理孤儿。
+        try:
+            children = list(self.root.iterdir()) if self.root.is_dir() else []
+        except OSError:
+            children = []
+        for child in children:
+            if not child.is_dir() or child.name.startswith("."):
+                continue
+            if any(state.safe_id == child.name for state in self._states.values()):
+                continue
+            try:
+                stamps = [child.stat().st_mtime]
+                upper = child / "upper"
+                if upper.is_dir():
+                    stamps.append(upper.stat().st_mtime)
+                expired = self.ttl_seconds > 0 and (now - max(stamps)) > self.ttl_seconds
+            except OSError:
+                continue
+            if expired:
+                await asyncio.to_thread(shutil.rmtree, child, True)
+                removed += 1
+        return removed
+
+    async def shutdown(self) -> None:
+        """进程退出：只卸载，**不删数据**。
+
+        "任务结束销毁"由 ``destroy`` / TTL sweep 负责；runner 重启（改配置、升级）
+        不应把用户装好的工具链一起删掉——那是数据丢失，不是清理。
+        """
+        for state in list(self._states.values()):
+            try:
+                await asyncio.to_thread(state.overlay.unmount)
+            except Exception:  # noqa: BLE001
+                logger.exception("sandbox unmount on shutdown failed task=%s", state.safe_id)
+        self._states.clear()
+        self._locks.clear()
+
+    def health(self) -> dict:
+        root_ok = False
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            probe = self.root / ".health"
+            probe.write_text("ok", encoding="utf-8")
+            root_ok = probe.read_text(encoding="utf-8") == "ok"
+            probe.unlink(missing_ok=True)
+        except OSError:
+            root_ok = False
+        return {
+            "ok": bool(self.bwrap) and root_ok,
+            "sandbox": "bwrap",
+            "bwrap": self.bwrap,
+            "bwrap_version": self.version,
+            "root": str(self.root),
+            "root_writable": root_ok,
+            "tasks": len(self._states),
+            "running": sum(1 for s in self._states.values() if s.running),
+            "max_tasks": self.max_tasks,
+            "ttl_seconds": self.ttl_seconds,
+            "uptime_s": round(time.time() - self._started_at, 1),
+        }

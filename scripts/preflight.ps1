@@ -31,7 +31,7 @@ foreach ($k in @('MYSQL_ROOT_PASSWORD', 'MYSQL_PASSWORD', 'REDIS_PASSWORD', 'RAB
 }
 
 # 3. 容器
-$expect = @('sentinel-mysql', 'sentinel-redis', 'sentinel-rabbitmq', 'sentinel-backend', 'sentinel-ai', 'sentinel-engine', 'sentinel-engine-tools', 'sentinel-frontend')
+$expect = @('sentinel-mysql', 'sentinel-redis', 'sentinel-rabbitmq', 'sentinel-backend', 'sentinel-ai', 'sentinel-sandbox', 'sentinel-engine', 'sentinel-engine-tools', 'sentinel-frontend')
 foreach ($c in $expect) {
     $st = docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' $c 2>$null
     Check "container_$c" ($st -in @('healthy', 'running')) "$st"
@@ -44,6 +44,11 @@ $frontend = curl.exe -sk -o NUL -w '%{http_code}' --max-time 10 https://localhos
 Check 'frontend_https' ($frontend -eq '200') "http=$frontend"
 $ai = docker exec sentinel-ai python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8100/health',timeout=5).status)" 2>$null
 Check 'ai_health' (($ai -join '') -eq '200') "status=$ai"
+# P4-1（ADR-007）：任务级沙箱执行者必须能从 ai 内网调通，且 bubblewrap 在镜像里
+$sbHealth = docker exec sentinel-ai python -c "import os,urllib.request;t=os.environ.get('INTERNAL_API_TOKEN','');r=urllib.request.Request('http://sandbox-runner:8101/v1/health',headers={'X-Internal-Token':t});print(urllib.request.urlopen(r,timeout=10).status)" 2>$null
+Check 'sandbox_runner_health' (($sbHealth -join '') -eq '200') "status=$sbHealth"
+$bwrap = docker exec sentinel-sandbox bwrap --version 2>$null
+Check 'sandbox_bwrap' (($bwrap -join '') -match 'bubblewrap') "$bwrap"
 
 # 5. 数据库
 $mp = GetEnv 'MYSQL_ROOT_PASSWORD'
@@ -62,7 +67,7 @@ Check 'db_collation' (($rows[1] -join '') -eq 'utf8mb4_unicode_ci') "collation=$
 Check 'db_admin_active' (($rows[2] -as [int]) -eq 1) "admin=$($rows[2])"
 
 # 6. 镜像
-foreach ($img in @('sentinel-x/backend:4.0', 'sentinel-x/frontend:4.0', 'sentinel-x/ai-platform:4.0', 'sentinel-x/engine:4.0')) {
+foreach ($img in @('sentinel-x/backend:4.0', 'sentinel-x/frontend:4.0', 'sentinel-x/ai-platform:4.0', 'sentinel-x/sandbox-runner:4.0', 'sentinel-x/engine:4.0')) {
     docker image inspect $img 2>$null | Out-Null
     Check "image_$img" ($LASTEXITCODE -eq 0)
 }

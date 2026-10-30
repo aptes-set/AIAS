@@ -1,0 +1,126 @@
+# P4 · 执行层重写（任务级沙箱）
+
+> 目标（交接文档 §7）：把"单次 subprocess 沙箱"换成"**任务级隔离环境**"，让装包/编译/起服务/raw socket
+> 成为可能，同时保住治理（scope / 审批 / egress / 审计）。
+> 设计决策见 [ADR-007](../adr/ADR-007-task-sandbox.md)。
+
+## 进度
+
+| # | 工作项 | 状态 | 验收 |
+|---|---|---|---|
+| 1 | 任务级容器/命名空间（可装工具、任务结束销毁） | ✅ **完成** | 见 §2 |
+| 2 | 快照/回滚（工作区快照 + 恢复） | 🟥 | 破坏性动作后能回滚 |
+| 3 | egress 强制（唯一出口 + 白名单 + 记录） | 🟥 | 越界被拒且可审计；靶场内网显式放行 |
+| 4 | ToolForge（生成/回归/注册临时工具） | 🟥 | 过回归才注册，注册进审计 |
+| 5 | 资源配额（standard/deep/aggressive/custom） | 🟨 profile 已定义，未落到 cgroup/磁盘配额 | 超限可解释 |
+| 6 | 实现器改在任务沙箱里跑 | 🟥 | 三条链容器化后仍闭环 |
+
+## 1. 架构（P4-1 落地后）
+
+```text
+backend/engine ──(sentinel-net)──┐
+                                 │
+ai-platform (appuser, 无特权) ────┼── sx-sandbox-net ── sandbox-runner (root, privileged)
+        │                        │                          └─ bwrap ×N：每任务一个命名空间
+        │  execute_code          │                             └─ overlay：lower=镜像 / upper=卷
+        └── POST /v1/exec ───────┘
+```
+
+- `sentinel-sandbox`（`sentinel-x/sandbox-runner:4.0`）= ai 镜像 + bubblewrap 0.13.1；
+- 只加入 `sx-sandbox-net`（ai 也在），**不在** `sentinel-net` → 摸不到 MySQL/Redis/Qdrant/backend；
+- 任务卷 `sx_task_workspaces` 挂到 `/var/lib/sentinel/tasks`，每任务一套 `upper/work/merged/workdir`；
+- 任务内默认断网；`network=true` 才放行（P4-3 会收敛到唯一出口代理）。
+
+代码：
+
+```text
+ai-platform/app/sandbox/
+  profiles.py      standard/deep/aggressive/custom 档位（P4-5 的契约先行）
+  bwrap.py         bwrap argv 构造（clearenv / unshare-* / 绑 /work / 遮任务卷 / resolv.conf / sys）
+  overlay.py       per-task overlayfs（挂载、卸载、销毁；幂等）
+  manager.py       生命周期、并发锁、超时、TTL sweep、health
+  runner_api.py    /v1/health /v1/exec /v1/tasks/{id} DELETE|GET|reset（token 鉴权）
+  client.py        ai 侧 RunnerClient；execute_code 按 SANDBOX_BACKEND 选后端
+ai-platform/docker/Dockerfile.runner     runner 镜像（FROM ai 镜像 + fixed deb）
+ai-platform/docker/install_bwrap.py      固定 URL + sha256 安装 bubblewrap
+ai-platform/tests/test_task_sandbox.py   22 个单测（不依赖特权内核）
+ai-platform/tests/manual_task_sandbox.py 集成验收（对运行中的 runner）
+scripts/build-sandbox-runner.ps1         离线构建 runner 镜像
+```
+
+## 2. P4-1 验收证据（2026-10-31 实测）
+
+环境：Docker Desktop 29.9.2 / WSL2 内核；`sentinel-sandbox` healthy；`bubblewrap 0.13.1`。
+
+### 2.1 隔离与生命周期（`manual_task_sandbox.py` 默认场景，8/8）
+
+| 断言 | 实测 |
+|---|---|
+| health | `ok=true, bwrap=bubblewrap 0.13.1` |
+| 同任务持久 | 任务 A 写 `/work/a.txt`，第二次执行读到 `A` |
+| 跨任务隔离 | 任务 B 的 `/work` 里没有 `a.txt` |
+| 默认断网 | `socket.create_connection(('1.1.1.1',80))` → `BLOCKED OSError` |
+| 任务卷不可见 | 沙箱内 `/var/lib/sentinel/tasks` = `[]`（tmpfs 遮蔽） |
+| 销毁幂等 | `DELETE` → `destroyed=true`；再删 → `false/not found` |
+
+### 2.2 装工具并跑通（`--install` 5/5，累计 13/13）
+
+```text
+apt-get update: 10.2 MB / 22 s（SANDBOX_APT_MIRROR=阿里云；deb.debian.org 本机 10MB 会卡 460s+）
+apt-get install hashcat ocl-icd-libopencl1 → hashcat v6.2.6
+断网后同一任务：
+  hashcat --version → v6.2.6 (RC=0)
+  hashcat -m 0 -a 0 --force ... → 21 s 跑出 5f4dcc3b5aa765d61d8327deb882cf99:password（pocl CPU）
+任务磁盘占用：2.89 GB（overlay upper，销毁即回收）
+```
+
+> 这说明任务环境真的**可装包、可编译依赖（pocl 拉了 clang-18）、装完断网可复用**，
+> 而不是"执行一次就消失的临时目录"。
+
+### 2.3 Ghidra：本机不可验证（记录原因，不粉饰）
+
+- Debian 没有 ghidra 包：`packages.debian.org/trixie/ghidra` → not found；
+  也没有 radare2/rizin（`apt-cache Candidate: (none)`）；
+- 官方只发 GitHub release zip（~400 MB）：本机到 GitHub release 下载实测 **超时**；
+- 同机制证据（`--re` 3/3）：任务里 apt 装 `binwalk 2.4.3` + `gdb 16.3` + `default-jre-headless`
+  （OpenJDK 21），断网后 `binwalk /bin/ls` 正常输出 ELF 结构 —— 说明"重工具链 + JDK 可装可跑"；
+  Ghidra 的 "JDK + zip 解压 + analyzeHeadless" 场景脚本已留
+  （`manual_task_sandbox.py --ghidra`），在 GitHub 可达的环境可直接跑。
+
+## 3. 怎么用
+
+```powershell
+# 构建（前提：sentinel-x/ai-platform:4.0 在本地）
+powershell -NoProfile -File scripts\build-sandbox-runner.ps1
+
+# 启动（sentinel-docker 目录）
+docker compose up -d sandbox-runner ai-platform
+
+# 验收
+docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py
+docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --install
+docker exec -w /app -e PYTHONPATH=/app sentinel-ai python /app/tests/manual_task_sandbox.py --re
+```
+
+开关（compose 已配）：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `SANDBOX_BACKEND` | `runner`（compose）/ `process`（单测） | 切回旧 subprocess 只改这一行 |
+| `SANDBOX_RUNNER_URL` | `http://sandbox-runner:8101` | ai → runner |
+| `SANDBOX_RUNNER_TOKEN` | 取 `INTERNAL_API_TOKEN` | 两处必须同源 |
+| `SANDBOX_APT_MIRROR` | `https://mirrors.aliyun.com/debian` | 本机大包下载会断，换镜像；留空=镜像默认源 |
+| `SANDBOX_MAX_TASKS` | 8 | 同时存活的任务环境上限 |
+| `SANDBOX_TTL_SECONDS` | 86400 | 闲置任务自动销毁 |
+| `SANDBOX_MAX_TIMEOUT` | 1200 | 单次执行上限 |
+
+## 4. 已知边界（P4-1 收口时明确）
+
+1. 这是**命名空间隔离**，不是微虚机；内核 0day 面前不是强隔离。
+2. 沙箱内是 userns root：apt 的 `_apt` 降权不可用 → 用 `APT_CONFIG` 关掉（`APT::Sandbox::User root`）；
+   镜像里 `_apt` 私有的 `/var/cache/apt/archives/partial` 会在任务 upper 里用 root 重建。
+3. `network=true` 时沙箱与 runner 共享 `sx-sandbox-net`，能访问 ai 的 8100；P4-3 用代理 + 白名单收敛。
+4. 任务环境跨 runner 重启**保留**（shutdown 只卸载不删）；跨容器重建（`docker compose up --force-recreate`）
+   时卷仍在，但 overlay 需重新挂载（自动）；只有显式 `DELETE` / TTL sweep 才真正删数据。
+5. 当前 overlay 的 upper 直接放在 Docker 卷（ext3/ext4），磁盘配额（P4-5）尚未强制，
+   恶意任务可以写满卷（有 `RLIMIT_FSIZE=512MB` 单文件兜底，但**不是**总量兜底）。
