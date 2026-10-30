@@ -17,7 +17,7 @@ from app.catalog.predicates import GOAL_PRESETS
 from app.planner.facts import FactStore
 from app.planner.graph import Fact, default_graph
 from app.planner.grounding import ground_observations
-from app.planner.search import PlanResult, plan_next
+from app.planner.search import PlanResult, explain_gap, plan_next
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,8 @@ class Advice:
     expected_evidence: dict = field(default_factory=dict)
     missing: list[dict] = field(default_factory=list)
     path: list[str] = field(default_factory=list)
+    #: 反向规划：从目标倒推"先拿什么"（走不通时才有内容）
+    gap: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return {
@@ -45,19 +47,24 @@ class Advice:
             "expected_evidence": self.expected_evidence,
             "missing": self.missing,
             "path": self.path,
+            "gap": self.gap,
         }
 
     def to_prompt(self) -> str:
         """给 LLM 看的一段话（简短、可执行、不啰嗦）。"""
         if not self.found:
-            if not self.missing:
+            if not self.missing and not self.gap:
                 return ""
             gaps = "；".join(
                 f"{m.get('predicate')}({', '.join(f'{k}={v}' for k, v in (m.get('args') or {}).items())})"
                 for m in self.missing[:3]
             )
-            return (f"规划器判断：当前事实不足以达成目标 {self.goal.get('predicate')}。"
-                    f"缺这些前置：{gaps}。优先去补最靠前的一个。")
+            head = (f"规划器判断：当前事实不足以达成目标 {self.goal.get('predicate')}。"
+                    f"缺这些前置：{gaps}。" if gaps else
+                    f"规划器判断：当前事实不足以达成目标 {self.goal.get('predicate')}。")
+            if self.gap:
+                return head + "倒推路径：\n" + "\n".join(self.gap[:5])
+            return head + "优先去补最靠前的一个。"
         signal = (self.expected_evidence or {}).get("signal") or ""
         return (
             f"规划器建议的下一步原语：{self.primitive}（{self.name}，风险 {self.risk}）。"
@@ -130,6 +137,7 @@ class LoopAdvisor:
                 goal=target,
                 found=False,
                 missing=self._flatten_missing(result.blocked),
+                gap=explain_gap(target, facts, graph=self.graph),
             )
         head = result.next_action()
         return Advice(

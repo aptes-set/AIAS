@@ -48,6 +48,13 @@ async def chain2():
     return run
 
 
+async def chain_upload():
+    """上传链：登录 -> 上传落地（对照=不带会话）。"""
+    advisor = LoopAdvisor({"predicate": "can_upload", "args": {"dir": "*"}})
+    advisor.add_fact("can_control_input", {"where": "/upload", "kind": "file"})
+    return await run_chain(advisor, base_url=BASE, tool_fn=tool, max_steps=2)
+
+
 async def breakpoint_check():
     advisor = LoopAdvisor({"predicate": "has_credential",
                            "args": {"principal": "*", "kind": "cloud"}})
@@ -71,10 +78,21 @@ def show(name, run):
 
 
 async def main():
+    run1 = await chain1_full()
+    show("chain1 完整：伪造会话进后台", run1)
+    # 顺便渲染报告章节，确认"链图 + 表格"能被人看懂
+    from app.agents.runner import PentestRun, _build_report
+    pr = PentestRun(task_id=1, user_id=1, url=BASE)
+    pr.state = "completed"
+    pr.stats = {"autoplan": run1.as_dict()}
+    report = _build_report(pr)
+    start = report.find("## 攻击链")
+    print("--- 报告章节 ---")
+    print(report[start:start + 1200] if start >= 0 else "（报告里没有攻击链章节）")
     show("chain1 LFI -> 读配置", await chain1())
-    show("chain1 完整：伪造会话进后台", await chain1_full())
     show("chain2 pickle -> RCE", await chain2())
     show("chain3 SSRF -> 云凭据", await chain3())
+    show("上传链：登录->上传", await chain_upload())
     run = await breakpoint_check()
     print("--- breakpoint ---")
     print("stopped_for=", run.stopped_for, "steps=", len(run.steps),

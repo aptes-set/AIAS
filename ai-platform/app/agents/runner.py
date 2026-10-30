@@ -137,6 +137,51 @@ async def start_pentest(
     return run
 
 
+def _render_chain_graph(autoplan: dict) -> list[str]:
+    """把链画成一段可读的文本图（入口 → 原语 → 事实 → 目标）。
+
+    为什么不用 mermaid：报告是纯 Markdown/HTML，很多渲染器不认 mermaid；
+    文本图在哪都能看，也能直接贴进工单。
+    """
+    steps = autoplan.get("steps") or []
+    facts = [f for f in (autoplan.get("facts") or []) if not f.get("negated")]
+    if not steps:
+        return []
+
+    def label(fact: dict) -> str:
+        args = ", ".join(f"{k}={v}" for k, v in (fact.get("args") or {}).items())
+        return f"{fact.get('predicate')}({args})" if args else str(fact.get("predicate"))
+
+    produced = {p.get("predicate") for step in steps for p in (step.get("produces") or [])}
+    entries = [f for f in facts if f.get("predicate") not in produced]
+    lines = ["[入口]"]
+    for fact in entries[:4]:
+        lines.append(f"  · {label(fact)}")
+
+    shown: set[str] = set()
+    for idx, step in enumerate(steps):
+        prefix = "  " * (idx + 1)
+        names = [p.get("predicate") for p in (step.get("produces") or []) if p.get("predicate")]
+        goal_pred = ((autoplan.get("next_action") or {}).get("goal") or {}).get("predicate")
+        matched = [f for f in facts
+                   if f.get("predicate") in names and f.get("predicate") not in shown]
+        # 同一原语可能产出多个事实：优先展示与目标相关的那条
+        matched.sort(key=lambda f: 0 if f.get("predicate") == goal_pred else 1)
+        verdict = "" if step.get("ok") else f"  ❌ {step.get('rule') or ''}"
+        if matched:
+            shown.add(matched[0].get("predicate"))
+            lines.append(f"{prefix}└─[{step.get('primitive')}]─▶ {label(matched[0])}{verdict}")
+        else:
+            lines.append(f"{prefix}└─[{step.get('primitive')}]─▶ (无新事实){verdict}")
+
+    goal = (autoplan.get("next_action") or {}).get("goal") or {}
+    if goal.get("predicate"):
+        hit = any(f.get("predicate") == goal.get("predicate") and not f.get("negated")
+                  for f in facts)
+        lines.append(f"  └─ 目标：{goal.get('predicate')} {'✅ 达成' if hit else '⏳ 未达成'}")
+    return lines
+
+
 def _build_report(run: "PentestRun") -> str:
     """确定性 Markdown 报告（不依赖 LLM，保证一定有报告可看）。"""
     stats = run.stats or {}
@@ -165,6 +210,9 @@ def _build_report(run: "PentestRun") -> str:
         goal = (autoplan.get("next_action") or {}).get("goal") or {}
         if goal.get("predicate"):
             lines.append(f"- 目标：`{goal.get('predicate')}`")
+        graph_lines = _render_chain_graph(autoplan)
+        if graph_lines:
+            lines += ["", "### 链图", "", "```text"] + graph_lines + ["```"]
         lines += ["", "| # | 原语 | 结论 | probe | control | 信号 |", "|---|---|---|---|---|---|"]
         for idx, step in enumerate(autoplan.get("steps") or [], start=1):
             probe = step.get("probe") or {}

@@ -28,6 +28,10 @@ class Realization:
     control_args: dict = field(default_factory=dict)
     signal: dict = field(default_factory=dict)
     bind: dict = field(default_factory=dict)   # 成功后要落的事实参数
+    #: 前置调用（如"先登录拿会话"）：在 probe/control 之前按顺序执行
+    prelude: tuple[dict, ...] = ()
+    #: 变量注入：{"sid": "set_cookies"} —— 从 prelude 最后一个结果里取值
+    inject: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {
@@ -37,6 +41,8 @@ class Realization:
             "control_args": self.control_args,
             "signal": self.signal,
             "bind": self.bind,
+            "prelude": list(self.prelude),
+            "inject": dict(self.inject),
         }
 
 
@@ -168,6 +174,50 @@ def _forge_session(facts: list[Fact], base_url: str) -> Realization:
     )
 
 
+def _upload_write(facts: list[Fact], base_url: str) -> Realization:
+    """上传落地：登录 + 上传放**前置**，probe 用**回读**验证。
+
+    为什么这样拆：``http_request`` 会复用任务会话（登录后的 cookie 自动附加），
+    所以"不带会话上传"这种对照会被粘性会话污染（照样 200）。
+    正确的三元组是：
+      prelude = 登录 + 上传（动作）
+      probe   = 回读刚上传的文件（应命中内容）
+      control = 回读一个不存在的文件名（应 404）
+    """
+    base = _base_of(facts, base_url)
+    login = {"tool": "http_request",
+             "args": {"method": "POST", "url": f"{base}/login",
+                      "body": '{"username":"alice","password":"alice123"}',
+                      "headers": {"Content-Type": "application/json"}}}
+    upload = {"tool": "http_request",
+              "args": {"method": "POST", "url": f"{base}/upload?name=probe.txt",
+                       "body": "SXLAB_UPLOAD_PROBE",
+                       "headers": {"Content-Type": "application/octet-stream"}}}
+    return Realization(
+        primitive="upload.write",
+        tool="http_request",
+        args={"method": "GET", "url": f"{base}/uploads/probe.txt"},
+        control_args={"method": "GET", "url": f"{base}/uploads/no-such-probe.txt"},
+        signal={"kind": "body_regex", "pattern": r"SXLAB_UPLOAD_PROBE"},
+        bind={"dir": "/uploads"},
+        prelude=(login, upload),
+    )
+
+
+def _write_file(facts: list[Fact], base_url: str) -> Realization:
+    """写文件：与上传同一条路径，但落的是"可被 Web 访问的文件"（效果=can_write_file）。"""
+    plan = _upload_write(facts, base_url)
+    return Realization(
+        primitive="http.write_file",
+        tool=plan.tool,
+        args=plan.args,
+        control_args=plan.control_args,
+        signal=plan.signal,
+        bind={"path": "/uploads/probe.txt"},
+        prelude=plan.prelude,
+    )
+
+
 #: 原语 → 实现器。没有条目的原语走"提示 LLM"降级路径。
 REALIZERS: dict[str, Callable[[list[Fact], str], Realization]] = {
     "http.read_file": _read_file,
@@ -175,6 +225,8 @@ REALIZERS: dict[str, Callable[[list[Fact], str], Realization]] = {
     "cmd.exec": _cmd_exec,
     "python.pickle": _deser_python,
     "auth.session_forge": _forge_session,
+    "upload.write": _upload_write,
+    "http.write_file": _write_file,
 }
 
 

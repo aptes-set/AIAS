@@ -152,9 +152,9 @@ async def test_missing_goal_stops_cleanly():
 
 @pytest.mark.asyncio
 async def test_no_realizer_degrades_to_llm_hint():
-    # upload.write 有前置但**没有实现器**：应停在 no_realizer，交给 LLM
-    advisor = LoopAdvisor({"predicate": "can_upload", "args": {"dir": "*"}})
-    advisor.add_fact("can_control_input", {"where": "/upload", "kind": "file"})
+    # pivot.blackbox 没有实现器：应停在 no_realizer，交给 LLM
+    advisor = LoopAdvisor({"predicate": "has_pivot", "args": {"network": "*"}})
+    advisor.add_fact("can_exec_cmd", {"user": "www-data"})
 
     async def tool(name, args):
         return {"status": 200, "body": "x"}
@@ -169,7 +169,9 @@ def test_realizers_cover_expected_primitives():
     assert has_realizer("cmd.exec")
     assert has_realizer("python.pickle")
     assert has_realizer("auth.session_forge")
-    assert not has_realizer("upload.write")
+    assert has_realizer("upload.write")
+    assert has_realizer("http.write_file")
+    assert not has_realizer("pivot.blackbox")
 
 
 # ---------------------------------------------------------------- 链 2：反序列化 → RCE
@@ -252,3 +254,55 @@ def test_realize_builds_control_args():
     assert "name=secret.txt" in plan.args["url"]
     assert plan.args["url"] != plan.control_args["url"]
     assert plan.signal["kind"] == "body_regex"
+
+
+# ---------------------------------------------------------------- 上传（需要先登录）
+
+@pytest.mark.asyncio
+async def test_upload_prelude_login_then_upload():
+    advisor = LoopAdvisor({"predicate": "can_upload", "args": {"dir": "*"}})
+    advisor.add_fact("can_control_input", {"where": "/upload", "kind": "file"})
+
+    calls = []
+
+    async def tool(name, args):
+        url = str(args.get("url", ""))
+        calls.append(url)
+        if url.endswith("/login"):
+            return {"status": 200, "set_cookies": ["sid=abc123; Path=/"],
+                    "body": '{"ok": true}'}
+        if url.endswith("/upload?name=probe.txt"):
+            return {"status": 200, "body": '{"ok": true, "url": "/uploads/probe.txt"}'}
+        if url.endswith("/uploads/probe.txt"):
+            return {"status": 200, "body": "SXLAB_UPLOAD_PROBE"}
+        return {"status": 404, "body": '{"error": "no such upload"}'}
+
+    run = await run_chain(advisor, base_url="http://lab", tool_fn=tool, max_steps=2)
+    assert run.steps and run.steps[0].ok is True
+    assert run.steps[0].rule == "signal_without_control"
+    assert any("login" in u for u in calls), "应当先登录"
+    assert any("/upload?" in u for u in calls), "应当先上传"
+    # 对照是"回读不存在的文件" -> 404 未命中
+    assert run.steps[0].control["status"] == 404
+
+
+@pytest.mark.asyncio
+async def test_upload_prelude_failure_is_reported():
+    advisor = LoopAdvisor({"predicate": "can_upload", "args": {"dir": "*"}})
+    advisor.add_fact("can_control_input", {"where": "/upload", "kind": "file"})
+
+    async def tool(name, args):
+        raise RuntimeError("backend down")
+
+    run = await run_chain(advisor, base_url="http://lab", tool_fn=tool, max_steps=1)
+    assert run.steps[0].ok is False
+    # 前置调用出错必须显式报出来，而不是静默继续
+    assert "prelude_failed" in (run.steps[0].error or "")
+
+
+def test_substitute_replaces_placeholders():
+    from app.planner.autoplan import _substitute
+
+    out = _substitute({"headers": {"Cookie": "sid={{sid}}"}, "n": 1}, {"sid": "abc"})
+    assert out["headers"]["Cookie"] == "sid=abc"
+    assert out["n"] == 1

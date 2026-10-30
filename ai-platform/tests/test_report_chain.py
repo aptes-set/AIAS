@@ -68,6 +68,36 @@ def test_report_mentions_breakpoint():
     assert "断点" in text
 
 
+def test_report_renders_chain_graph():
+    run = _run({
+        "autoplan": {
+            "steps": [
+                {"primitive": "http.read_file", "tool": "http_request", "ok": True,
+                 "produces": [{"predicate": "can_read_file"}],
+                 "probe": {"status": 200, "matched": True},
+                 "control": {"status": 404, "matched": False},
+                 "signal": {"kind": "body_regex"}},
+                {"primitive": "auth.session_forge", "tool": "http_request", "ok": True,
+                 "produces": [{"predicate": "has_session"}],
+                 "probe": {"status": 200, "matched": True},
+                 "control": {"status": 401, "matched": False},
+                 "signal": {"kind": "body_regex"}},
+            ],
+            "facts": [
+                {"predicate": "can_control_input", "args": {"kind": "path"}, "negated": False},
+                {"predicate": "can_read_file", "args": {"path": "/srv/a"}, "negated": False},
+                {"predicate": "has_session", "args": {"role": "admin"}, "negated": False},
+            ],
+            "next_action": {"goal": {"predicate": "has_session"}},
+        },
+    })
+    text = _build_report(run)
+    assert "### 链图" in text
+    assert "─▶" in text
+    assert "目标：has_session" in text
+    assert "✅" in text
+
+
 def test_report_without_autoplan_has_no_section():
     text = _build_report(_run({"stop_reason": "intent_exhausted"}))
     assert "攻击链（自动规划" not in text

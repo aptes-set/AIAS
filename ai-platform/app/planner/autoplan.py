@@ -32,6 +32,7 @@ class StepEvidence:
     probe: dict = field(default_factory=dict)     # {status, body_sha, matched}
     control: dict = field(default_factory=dict)   # {status, body_sha, matched}
     signal: dict = field(default_factory=dict)
+    produces: list[dict] = field(default_factory=list)
     error: str = ""
 
     def as_dict(self) -> dict:
@@ -43,6 +44,7 @@ class StepEvidence:
             "probe": self.probe,
             "control": self.control,
             "signal": self.signal,
+            "produces": self.produces,
             "error": self.error,
         }
 
@@ -196,6 +198,38 @@ async def _run_chain_inner(
     return run
 
 
+def _extract(result, source: str) -> str:
+    """从工具结果里取值（支持 set_cookies 这种列表字段）。"""
+    if not isinstance(result, dict):
+        return ""
+    if source == "set_cookies":
+        cookies = result.get("set_cookies") or []
+        if cookies:
+            first = str(cookies[0])
+            if "=" in first:
+                return first.split("=", 1)[1].split(";")[0].strip()
+            return first.strip()
+        return ""
+    value = result.get(source)
+    if isinstance(value, (list, tuple)):
+        return str(value[0]) if value else ""
+    return str(value) if value is not None else ""
+
+
+def _substitute(obj, ctx: dict[str, str]):
+    """把 ``{{var}}`` 占位符替换成 prelude 注入的值（递归 dict/list）。"""
+    if isinstance(obj, dict):
+        return {k: _substitute(v, ctx) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_substitute(v, ctx) for v in obj]
+    if isinstance(obj, str):
+        out = obj
+        for name, value in ctx.items():
+            out = out.replace("{{" + name + "}}", value)
+        return out
+    return obj
+
+
 def _bind_facts(plan) -> dict[str, dict]:
     """把"原语成功"翻译成"效果事实"。
 
@@ -225,10 +259,33 @@ def _bind_facts(plan) -> dict[str, dict]:
 
 
 async def _execute_step(plan, tool_fn) -> StepEvidence:
-    """一趟 probe + 一趟 control，按信号判定是否成立（ADR-005）。"""
+    """一趟 probe + 一趟 control，按信号判定是否成立（ADR-005）。
+
+    支持 **prelude**（如"先登录拿会话"）：先跑前置调用，把结果注入到
+    probe/control 参数里的 ``{{var}}`` 占位符，再发真正的 probe/control。
+    """
     evidence = StepEvidence(primitive=plan.primitive, tool=plan.tool)
+    evidence.produces = [{"predicate": k, "args": v} for k, v in _bind_facts(plan).items()]
+    inject_ctx: dict[str, str] = {}
+    for call in getattr(plan, "prelude", ()) or ():
+        try:
+            res = await tool_fn(call.get("tool") or plan.tool, dict(call.get("args") or {}))
+        except Exception as exc:  # noqa: BLE001
+            evidence.error = f"prelude_failed: {type(exc).__name__}"
+            return evidence
+        for name, source in (getattr(plan, "inject", {}) or {}).items():
+            value = _extract(res, source)
+            if value:
+                inject_ctx[name] = value
+    if getattr(plan, "inject", None) and not inject_ctx:
+        evidence.error = "prelude_empty（拿不到会话，无法继续）"
+        return evidence
+
+    probe_args = _substitute(dict(plan.args), inject_ctx)
+    control_args = _substitute(dict(plan.control_args or {}), inject_ctx)
+
     try:
-        probe = await tool_fn(plan.tool, dict(plan.args))
+        probe = await tool_fn(plan.tool, probe_args)
     except Exception as exc:  # noqa: BLE001
         evidence.error = f"{type(exc).__name__}: {exc}"
         return evidence
@@ -241,9 +298,9 @@ async def _execute_step(plan, tool_fn) -> StepEvidence:
     }
 
     # 对照请求：没有对照就只能算候选
-    if plan.control_args:
+    if control_args:
         try:
-            control = await tool_fn(plan.tool, dict(plan.control_args))
+            control = await tool_fn(plan.tool, control_args)
             control_hit = _matched(plan.signal, control)
         except Exception as exc:  # noqa: BLE001
             control, control_hit = {"error": f"{type(exc).__name__}: {exc}"}, False
