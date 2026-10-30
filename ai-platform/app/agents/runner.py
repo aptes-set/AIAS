@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import time
@@ -35,9 +36,11 @@ class PentestRun:
     task_id: int
     user_id: int
     url: str
+    hint: str = ""
     state: str = "running"  # running | completed | stopped | failed
     stats: dict = field(default_factory=dict)
     events: list[dict] = field(default_factory=list)
+    report: str = ""
     error: Optional[str] = None
     started_at: float = field(default_factory=time.time)
     finished_at: Optional[float] = None
@@ -54,8 +57,10 @@ class PentestRun:
         return {
             "task_id": self.task_id,
             "url": self.url,
+            "hint": self.hint,
             "state": self.state,
             "stats": self.stats,
+            "report": self.report,
             "error": self.error,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
@@ -96,6 +101,7 @@ async def start_pentest(
     task_name: Optional[str] = None,
     asset_type: str = "sandbox",
     authorization_ref: Optional[str] = None,
+    hint: str = "",
     branch_verification: bool = True,
     max_branches: int = 3,
     reflection: bool = False,
@@ -121,7 +127,7 @@ async def start_pentest(
     if not task_id:
         raise RuntimeError(created.get("error") or "backend 未返回 taskId")
 
-    run = PentestRun(task_id=int(task_id), user_id=user_id, url=url)
+    run = PentestRun(task_id=int(task_id), user_id=user_id, url=url, hint=hint)
     _runs[run.task_id] = run
     _prune()
     run.asyncio_task = asyncio.create_task(
@@ -129,6 +135,67 @@ async def start_pentest(
     )
     logger.info("pentest 任务已启动 task_id=%s user_id=%s url=%s", run.task_id, user_id, url)
     return run
+
+
+def _build_report(run: "PentestRun") -> str:
+    """确定性 Markdown 报告（不依赖 LLM，保证一定有报告可看）。"""
+    stats = run.stats or {}
+    confirmed = stats.get("confirmed") or []
+    lines = [
+        "# Sentinel-X AI 渗透报告",
+        "",
+        f"- 目标：`{run.url}`",
+        f"- 状态：{run.state}",
+        f"- 停止原因：{stats.get('stop_reason') or '-'}",
+        f"- 用户测试要求：{run.hint or '（未填写）'}",
+        "",
+        "## 执行统计",
+        "",
+        "| 指标 | 数值 |",
+        "|---|---|",
+        f"| Fact 节点 | {stats.get('facts', 0)} |",
+        f"| Intent 节点 | {stats.get('intents', 0)} |",
+        f"| 执行利用 | {stats.get('exploits', 0)} |",
+        f"| 确认发现 | {stats.get('findings', 0)} |",
+        f"| 复核通过 | {stats.get('reviewed', 0)} |",
+        "",
+        "## 确认发现",
+        "",
+    ]
+    if confirmed:
+        lines += ["| # | 类型 | 严重性 | 标题 | 置信度 | Finding ID |", "|---|---|---|---|---|---|"]
+        for i, f in enumerate(confirmed, 1):
+            lines.append(
+                f"| {i} | {f.get('vuln_type') or '-'} | {f.get('severity') or '-'} | "
+                f"{(f.get('title') or '').replace('|', '/')} | {f.get('confidence') or '-'} | "
+                f"{f.get('finding_id') or '-'} |"
+            )
+    else:
+        lines.append("本轮未确认任何漏洞。")
+    lines += ["", "## 攻击链", ""]
+    chain = stats.get("attack_chain")
+    if chain:
+        if isinstance(chain, dict):
+            chain_text = json.dumps(chain, ensure_ascii=False, indent=2, default=str)
+        else:
+            chain_text = str(chain)
+        lines += ["```json", chain_text[:8000], "```"]
+    else:
+        lines.append("（未形成攻击链）")
+    nxt = stats.get("next_targets") or []
+    if nxt:
+        lines += ["", "## 下一步建议", ""]
+        for item in nxt[:5]:
+            lines.append(f"- {item}")
+    lines += [
+        "",
+        "## 证据与过程",
+        "",
+        "- 完整工具调用、时间线与思考过程见「事件流 / 分支图」。",
+        "- Finding 的请求/响应证据、五维分析、PoC 在「Finding 详情」或 Finding 管理页。",
+        "- 本报告由确定性规则生成，不替代人工复核。",
+    ]
+    return "\n".join(lines)
 
 
 async def _execute(
@@ -152,6 +219,7 @@ async def _execute(
                 branch_verification=branch_verification,
                 max_branches=max_branches,
                 reflection=reflection,
+                hint=run.hint or "",
             )
             stats = await orch.run(run.url, max_exploits=max_exploits)
         run.stats = stats or {}
@@ -162,6 +230,9 @@ async def _execute(
             run.error = str(run.stats.get("stop_reason"))
         else:
             run.state = "completed"
+        # 状态确定后再生成报告，避免报告里写“running”
+        run.report = _build_report(run)
+        run.emit({"type": "report", "content": run.report})
     except asyncio.CancelledError:
         run.state = "stopped"
         run.emit({"type": "done", "state": run.state})

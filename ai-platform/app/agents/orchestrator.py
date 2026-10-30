@@ -49,6 +49,7 @@ class Orchestrator:
         branch_verification: bool = False,
         max_branches: int = 3,
         reflection: bool = False,
+        hint: str = "",
     ) -> None:
         self.task_id = task_id
         self.user_id = user_id
@@ -62,6 +63,15 @@ class Orchestrator:
         self._branch_verification = branch_verification
         self._max_branches = max_branches
         self._reflection = reflection
+        self._hint = (hint or "").strip()
+
+    def _emit_thinking(self, agent: str, content: str) -> None:
+        if self._event_bus is not None:
+            self._event_bus.emit({
+                "type": "thinking",
+                "agent": agent,
+                "content": content,
+            })
 
     def request_stop(self) -> None:
         self._stop_event.set()
@@ -90,6 +100,14 @@ class Orchestrator:
                              dag=dag, finding=finding,
                              llm=self._llm, execute_tool_fn=self._tool)
         agents = [recon, planner, exploit, review]
+        # 用户自然语言要求注入到侦察/规划提示词（不改变确定性状态机）
+        if self._hint:
+            for agent in (recon, planner):
+                try:
+                    agent.hint = self._hint
+                except Exception:  # noqa: BLE001
+                    pass
+        self._emit_thinking("orchestrator", f"开始任务：{url}" + (f"；要求：{self._hint}" if self._hint else ""))
 
         verifier = None
         if self._branch_verification:
@@ -149,6 +167,11 @@ class Orchestrator:
                     stop_reason = "intent_exhausted"
                     break
 
+                self._emit_thinking(
+                    "planner",
+                    f"选择 intent {nxt.get('nodeId')}: {(nxt.get('content') or '')[:160]}",
+                )
+
                 if verifier is not None:
                     r = await verifier.verify(nxt)
                     executed = bool(r.get("branches"))
@@ -169,6 +192,10 @@ class Orchestrator:
                     stats["exploits"] += 1
                     if finding_id:
                         stats["findings"] += 1
+                        self._emit_thinking(
+                            "review",
+                            f"确认问题 {r.get('vuln_type') or 'unknown'}，finding_id={finding_id}",
+                        )
                         confirmed.append({
                             "finding_id": finding_id,
                             "vuln_type": r.get("vuln_type") or "unknown",
@@ -227,6 +254,10 @@ class Orchestrator:
                 await self._persist_attack_tree(dag, tree, tree_node)
 
         logger.info("Orchestrator 结束: %s", stats)
+        stats["confirmed"] = confirmed
+        stats["target"] = url
+        if self._hint:
+            stats["hint"] = self._hint
         return stats
 
     async def _bootstrap_attack_tree(self, recon, dag, url: str):

@@ -393,6 +393,7 @@ async def agent_intervene(agent_id: str, req: InterveneRequest):
 
 class PentestStartRequest(BaseModel):
     url: str = Field(..., min_length=1, max_length=2048, description="目标 URL")
+    hint: str = Field(default="", max_length=4000, description="用户自然语言测试要求")
     maxExploits: int = Field(default=3, ge=1, le=10, description="最多执行 intent 数")
     taskName: str | None = Field(default=None, max_length=128)
     assetType: str = Field(default="sandbox", pattern="^(sandbox|real)$")
@@ -410,8 +411,6 @@ async def start_pentest(user_id: int, req: PentestStartRequest, request: Request
     creds = _extract_user_creds(request)
     if not creds.api_key:
         return {"code": 400, "message": "未配置 API Key（BYOK）", "data": None}
-    if req.assetType == "real" and not req.authorizationRef:
-        return {"code": 400, "message": "assetType=real 必须提供 authorizationRef", "data": None}
 
     try:
         run = await pentest_runner.start_pentest(
@@ -422,6 +421,7 @@ async def start_pentest(user_id: int, req: PentestStartRequest, request: Request
             task_name=req.taskName,
             asset_type=req.assetType,
             authorization_ref=req.authorizationRef,
+            hint=req.hint,
             max_branches=req.maxBranches,
             reflection=req.reflection,
         )

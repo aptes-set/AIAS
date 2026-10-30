@@ -208,6 +208,7 @@ const menuGroups = computed(() => {
         { path: '/findings', label: 'Finding 管理', icon: Warning },
         { path: '/ai-pentest', label: 'AI 一键测试', icon: MagicStick },
         { path: '/research', label: '漏洞研究台', icon: MagicStick },
+        { path: '/ai-settings', label: 'AI 模型', icon: Setting },
         { path: '/reports', label: '扫描报告', icon: Document }
       ]
     }
@@ -219,7 +220,6 @@ const menuGroups = computed(() => {
       items.push({ path: '/report-templates', label: '报告模板', icon: Files })
     }
     items.push(
-      { path: '/ai-settings', label: 'AI 设置', icon: Setting },
       { path: '/session-manager', label: '会话管理', icon: Connection },
       { path: '/monitor', label: '系统监控', icon: Histogram },
       { path: '/queue', label: '队列监控', icon: Timer },

@@ -1,6 +1,13 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import {
+    clearSession,
+    getAccessToken,
+    getRefreshToken,
+    saveAccessToken,
+    saveRefreshToken
+} from '@/utils/auth'
 
 // 创建 axios 实例
 const request = axios.create({
@@ -11,7 +18,7 @@ const request = axios.create({
 // 请求拦截器：附加 access token
 request.interceptors.request.use(
     (config) => {
-        const token = sessionStorage.getItem('access_token')
+        const token = getAccessToken()
         if (token) {
             config.headers.Authorization = `Bearer ${token}`
         }
@@ -25,17 +32,14 @@ let refreshPromise = null
 
 // 跳转登录页并清理状态
 function redirectToLogin() {
-    sessionStorage.removeItem('access_token')
-    sessionStorage.removeItem('refresh_token')
-    sessionStorage.removeItem('username')
-    sessionStorage.removeItem('permissions')
+    clearSession()
     ElMessage.error('登录已过期，请重新登录')
     router.push('/welcome').catch(() => {})
 }
 
 // 刷新 access token
 async function refreshAccessToken() {
-    const refreshToken = sessionStorage.getItem('refresh_token')
+    const refreshToken = getRefreshToken()
     if (!refreshToken) {
         throw new Error('No refresh token')
     }
@@ -46,8 +50,8 @@ async function refreshAccessToken() {
     })
     if (response.data?.code === 200) {
         const { accessToken, refreshToken: newRefreshToken } = response.data.data
-        sessionStorage.setItem('access_token', accessToken)
-        sessionStorage.setItem('refresh_token', newRefreshToken)
+        saveAccessToken(accessToken)
+        saveRefreshToken(newRefreshToken)
         return accessToken
     }
     throw new Error(response.data?.message || '刷新失败')

@@ -10,6 +10,7 @@
 | [PITFALLS-20261030.md](PITFALLS-20261030.md) | 本次真实踩坑：沙箱、BOM/GBK、路由顺序、Docker、ReDoS 等 |
 | [../ZERO-DAY-RESEARCH.md](../ZERO-DAY-RESEARCH.md) | 0day 研究引擎：六段闭环、算法、API、实测、限制与路线 |
 | [../INTENT-ENGINE.md](../INTENT-ENGINE.md) | 自然语言 + CTF 意图理解：分类、玩法库、计划、API |
+| [../UX-20261030.md](../UX-20261030.md) | 登录持久化、普通用户 AI 模型配置、自然语言指令、报告/证据/五维展示 |
 | [../ONE-CLICK-DEPLOY.md](../ONE-CLICK-DEPLOY.md) | 一条命令部署、离线增量镜像、生产加固与排错 |
 
 ## 关键数字

@@ -17,6 +17,9 @@
             <img v-if="captchaImage" :src="captchaImage" alt="验证码" class="captcha-img" @click="fetchCaptcha" />
           </div>
         </el-form-item>
+        <div class="remember-row">
+          <el-checkbox v-model="form.remember">记住我（7 天内免登录）</el-checkbox>
+        </div>
         <el-button type="primary" class="login-btn" :loading="loading" @click="handleLogin">
           登录
         </el-button>
@@ -36,6 +39,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
 import { useUserStore } from '@/store/user'
+import { saveSession } from '@/utils/auth'
 import router from '@/router'
 
 const formRef = ref(null)
@@ -46,7 +50,8 @@ const form = reactive({
   username: '',
   password: '',
   captchaId: '',
-  captchaCode: ''
+  captchaCode: '',
+  remember: localStorage.getItem('sx_remember') !== '0'
 })
 
 const rules = {
@@ -84,9 +89,12 @@ async function handleLogin() {
       const res = await request.post('/auth/login', form)
       if (res.code === 200) {
         const data = res.data
-        // 保存 token
-        sessionStorage.setItem('access_token', data.accessToken)
-        sessionStorage.setItem('refresh_token', data.refreshToken)
+        // access 放 sessionStorage，refresh 按“记住我”放 localStorage/sessionStorage
+        saveSession({
+          accessToken: data.accessToken,
+          refreshToken: data.refreshToken,
+          username: data.username
+        }, form.remember)
 
         // 获取当前用户权限列表
         try {
@@ -165,6 +173,11 @@ async function handleLogin() {
   width: 100%;
   margin-top: 4px;
   border: none;
+}
+.remember-row {
+  display: flex;
+  justify-content: flex-start;
+  margin: 2px 0 10px;
 }
 .captcha-row {
   display: flex;

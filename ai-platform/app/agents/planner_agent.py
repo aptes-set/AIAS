@@ -26,6 +26,7 @@ class PlannerAgent(BaseAgent):
 
     # CP-2 1.10：攻击树引导（由 Orchestrator 注入）
     attack_tree = None
+    hint = ""
 
     async def run(self, *, gaps: list[dict] | None = None) -> list[dict]:
         facts = await self.dag.list()
@@ -37,6 +38,9 @@ class PlannerAgent(BaseAgent):
         facts_text = "\n".join(
             f"- [{f['nodeId']}] {f.get('content') or ''}" for f in fact_rows
         )
+
+        if self.hint:
+            facts_text += f"\n\n用户测试要求（优先围绕它规划 intent）：{self.hint}"
 
         if self.attack_tree is not None:
             from app.agents.attack_tree import next_unexplored

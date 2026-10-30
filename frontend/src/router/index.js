@@ -1,6 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/store/user'
+import {
+    bootstrapSession,
+    getAccessToken,
+    getPermissions,
+    getPermissionsFetchedAt,
+    getUsername
+} from '@/utils/auth'
 
 // Layout is the only eager shell; every view is lazy so Landing/Login do not
 // pay for Element Plus + ECharts + the whole console bundle.
@@ -27,7 +34,7 @@ const routes = [
             // ===== 专家版（requiresExpert=true）=====
             { path: 'assets', component: () => import('@/views/AssetManagement.vue'), meta: { requiresAuth: true, requiresExpert: true, title: '资产' } },
             { path: 'report-templates', component: () => import('@/views/ReportTemplates.vue'), meta: { requiresAuth: true, requiresExpert: true, permission: 'report:template', title: '报告模板' } },
-            { path: 'ai-settings', component: () => import('@/views/AiSettings.vue'), meta: { requiresAuth: true, requiresExpert: true, title: 'AI 设置' } },
+            { path: 'ai-settings', component: () => import('@/views/AiSettings.vue'), meta: { requiresAuth: true, title: 'AI 设置' } },
             { path: 'session-manager', component: () => import('@/views/SessionManager.vue'), meta: { requiresAuth: true, requiresExpert: true, title: '会话管理' } },
             { path: 'monitor', component: () => import('@/views/SystemMonitor.vue'), meta: { requiresAuth: true, requiresExpert: true, permission: 'system:user:manage', title: '系统监控' } },
             { path: 'queue', component: () => import('@/views/QueueMonitor.vue'), meta: { requiresAuth: true, requiresExpert: true, permission: 'system:user:manage', title: '队列监控' } },
@@ -49,15 +56,30 @@ const router = createRouter({
     scrollBehavior: () => ({ top: 0 })
 })
 
+let bootstrapTried = false
+
 router.beforeEach(async (to, from, next) => {
-    const token = sessionStorage.getItem('access_token')
+    // 新窗口/浏览器重启：用 refresh token 静默恢复登录（记住我 = 7 天）
+    let token = getAccessToken()
+    if (!token && !bootstrapTried) {
+        bootstrapTried = true
+        await bootstrapSession()
+        token = getAccessToken()
+        if (token) {
+            // 静默刷新发生在 Pinia 初始化之前，这里把用户名/权限灌回 store
+            const store = useUserStore()
+            store.username = getUsername()
+            store.permissions = getPermissions()
+            store.permissionsFetchedAt = getPermissionsFetchedAt()
+        }
+    }
     const viewMode = localStorage.getItem('view_mode') || 'simple'
 
     if (to.meta.requiresAuth === true && !token) {
         next('/welcome')
         return
     }
-    if (to.path === '/login' && token) {
+    if ((to.path === '/login' || to.path === '/welcome') && token) {
         next('/dashboard')
         return
     }
