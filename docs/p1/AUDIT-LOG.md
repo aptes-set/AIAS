@@ -163,6 +163,7 @@ scan_task 63 设置 engagement_id=1 后 -> status.engagementId = 1
 | A4-1 | **宿主机上有个原生 mysqld 占了 3306**，`mvn test` 的 `SentinelXApplicationTests` 连的是它里面一个**旧 schema 的 `sentinel_x`**，不是容器库 | 后端测试其实没有验证真实 schema；定时任务因此报 `Unknown column 'asset_type'`（被 Spring 调度器吞掉，所以测试仍"通过"） | 已记录。建议：把容器 MySQL 映射到 `127.0.0.1:3307` 供测试用，或用独立测试库；当前靠 `check-schema-parity.ps1` 兜底验证 |
 | A4-2 | 前端组件测试必须显式装 `ElementPlus` 插件 | 否则 el-table 渲染报错 | 已按现有测试约定补上 |
 | A4-3 | 凭据列表用 `select(META_COLUMNS)`，但从 SQL 层排除密文后仍需防"将来有人改回 selectList" | 密文外泄风险 | 已在服务里再置空一次 `encryptedBlob`（双保险）+ 测试断言 |
+| A4-4 | **前端页面要重建镜像才可见**：`ApprovalCenter.vue` 已提交并有测试，但运行中的 frontend 容器跑的是旧构建产物 | 打开 `/approvals` 会 404，直到 `docker compose build frontend` | 已记录；与 A2-8 同类，属"发布前必须重建镜像"清单 |
 
 ### 仍未做（P1 之外）
 
