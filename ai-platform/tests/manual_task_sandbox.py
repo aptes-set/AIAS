@@ -163,6 +163,8 @@ async def scenario_isolation(client: httpx.AsyncClient) -> None:
     check("destroy", destroyed.get("destroyed") is True, destroyed.get("reason"))
     again = await call(client, "DELETE", "/v1/tasks/manual-iso-a")
     check("destroy_idempotent", again.get("destroyed") is False, again.get("reason"))
+    # 隔离场景的对照任务也要清掉，别在卷里留 24h
+    await call(client, "DELETE", "/v1/tasks/manual-iso-b")
 
 
 async def scenario_install(client: httpx.AsyncClient) -> None:
