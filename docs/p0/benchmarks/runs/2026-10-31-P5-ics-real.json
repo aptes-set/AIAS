@@ -1,0 +1,65 @@
+{
+  "suite": "P5-ICS-Real",
+  "score": 1.0,
+  "passed": 5,
+  "failed": 0,
+  "duration_ms": 1,
+  "started_at": "2026-10-31T10:16:09+00:00",
+  "cases": [
+    {
+      "id": "icsr-01",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "icsr-02",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "icsr-03",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "icsr-04",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "icsr-05",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "P5-ICS-Real": {
+      "score": 1.0,
+      "passed": 5,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "icsr-01": 1.0,
+      "icsr-02": 1.0,
+      "icsr-03": 1.0,
+      "icsr-04": 1.0,
+      "icsr-05": 1.0
+    }
+  }
+}

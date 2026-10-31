@@ -33,7 +33,7 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1405 passed** | `pytest tests -q` |
+| AI 单测 | **1406 passed** | `pytest tests -q` |
 | backend 单测 | **150 passed** | `mvn -q test` |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
@@ -75,6 +75,7 @@
 - **P5 离线 lab**：AD/Endpoint/Web3/ICS 各 5 条，全部 5/5、score=1.0；报告 `docs/p0/benchmarks/runs/2026-10-31-P5-{ad,endpoint,web3,ics}.json`。
 - **P5 Web 真实靶场**：`sx-lab-web` 的 30 条行为断言 **30/30 PASS**（IDOR/JWT/竞态/上传/LFI/SSRF/反序列化/负向对照）；报告 `2026-10-31-P5-web.json` + `-verify.txt`。
 - **P5 Cloud/Network 本机真实服务 lab**：本地 HTTP(S3/K8s/Registry) + TCP/DNS，Cloud 5/5、Network 5/5；报告 `2026-10-31-P5-cloud.json`、`P5-network.json`。
+- **P5 ICS 真实 Modbus/TCP lab**：本地 Modbus 模拟器 + `modbus_read` 真 socket，读保持/输入寄存器、异常、拒绝写功能码、关闭端口 **5/5**；报告 `2026-10-31-P5-ics-real.json`。
 - **P5 其余 6 域离线检查**：API/Container/Social/Privacy/Ops/CTF 各 5 条，全部 5/5；报告 `2026-10-31-P5-{api,container,social,privacy,ops,ctf}.json`。至此 16 个域包均有 ≥5 条检查/离线 lab，**但仅 Web/Cloud/Network 是真实本地靶场**。
 - 注意：AD/Endpoint/Web3/ICS 及 6 个补充域仍是固定样本离线 lab，不是真实靶场 5 lab。
 
