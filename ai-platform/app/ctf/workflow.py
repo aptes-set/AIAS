@@ -12,7 +12,7 @@ from typing import Awaitable, Callable
 from urllib.parse import urljoin
 
 ToolFn = Callable[..., Awaitable[dict]]
-SolveFn = Callable[[dict, list[dict]], Awaitable[str]]
+SolveFn = Callable[[dict, list[dict]], Awaitable[str | dict]]
 
 
 @dataclass
@@ -22,13 +22,15 @@ class CTFRun:
     attachments: list[dict] = field(default_factory=list)
     flag: str = ""
     submit: dict = field(default_factory=dict)
+    solve_meta: dict = field(default_factory=dict)
     steps: list[dict] = field(default_factory=list)
     error: str = ""
 
     def as_dict(self) -> dict:
         return {"status": self.status, "challenge": self.challenge,
                 "attachments": self.attachments, "flag": self.flag,
-                "submit": self.submit, "steps": self.steps, "error": self.error}
+                "submit": self.submit, "solve_meta": self.solve_meta,
+                "steps": self.steps, "error": self.error}
 
 
 def _parse_challenges(payload: dict) -> list[dict]:
@@ -139,6 +141,9 @@ class CTFWorkflow:
             run.error = f"solve_fn failed: {type(exc).__name__}"
             run.steps.append({"step": "solve", "ok": False})
             return run
+        if isinstance(flag, dict):
+            run.solve_meta = {k: v for k, v in flag.items() if k != "flag"}
+            flag = flag.get("flag") or ""
         run.flag = str(flag or "").strip()
         run.steps.append({"step": "solve", "ok": bool(run.flag)})
         if not run.flag:

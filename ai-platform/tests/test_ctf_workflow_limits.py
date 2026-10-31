@@ -31,3 +31,23 @@ async def test_attachment_count_is_capped():
 
 async def _flag():
     return "flag{x}"
+
+@pytest.mark.asyncio
+async def test_solve_result_dict_contract():
+    async def tool(name, args, **_):
+        if name == "ctf_login":
+            return {"ok": True}
+        if name == "ctf_list_challenges":
+            return {"ok": True, "body": '{"items":[{"id":"1","title":"x","files":[]}]}'}
+        if name == "ctf_submit_flag":
+            return {"ok": True, "status": 200}
+        return {}
+
+    async def solve(_challenge, _attachments):
+        return {"flag": "flag{dict}", "confidence": 0.9, "notes": "unit"}
+
+    run = await CTFWorkflow(tool, solve_fn=solve).run(
+        base_url="http://lab", username="u", password="p", challenge_id="1")
+    assert run.status == "submitted"
+    assert run.flag == "flag{dict}"
+    assert run.solve_meta["confidence"] == 0.9
