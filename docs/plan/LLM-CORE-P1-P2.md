@@ -87,3 +87,14 @@ P3：把 browser_capture 的 JS/HAR/DOM/console 真正结构化进 LLM 上下文
   - 业务与心理：用户意图
   - 证据链：flag 候选/假设数
 - 测试：`tests/test_llm_core_report.py`；全量 **1437 passed**。
+## P4 工具编排（2026-11-01）
+
+- 首轮只给 LLM 核心工具：浏览器、JS、HTTP、执行、解码、证据、CTF。
+- 新增 `tool_search`：按能力发现完整 80+ 工具，planner 动态追加 schema。
+- 实测 tool_search：
+  - `k8s` -> `k8s_api_check`
+  - `jwt` -> `decode_jwt`, `jwt_analyze`
+  - `browser` -> `browser_capture`
+  - `ctf` -> 5 个 CTF 工具
+- 实测核心任务仍自行选择 `crawl_website` / `http_request`。
+- 全量测试 **1437 passed**。
