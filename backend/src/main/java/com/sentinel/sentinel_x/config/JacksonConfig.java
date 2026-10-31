@@ -1,9 +1,11 @@
 package com.sentinel.sentinel_x.config;
 
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
-import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+import tools.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.ser.std.ToStringSerializer;
 
 /**
  * Jackson 全局序列化配置：Long / long 统一输出为 JSON 字符串。
@@ -17,10 +19,19 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class JacksonConfig {
 
+    /** Boot 4 Web 层使用 Jackson 3；业务服务仍显式依赖 Jackson 2 ObjectMapper。 */
     @Bean
-    public Jackson2ObjectMapperBuilderCustomizer longToStringCustomizer() {
-        return builder -> builder
-                .serializerByType(Long.class, ToStringSerializer.instance)
-                .serializerByType(Long.TYPE, ToStringSerializer.instance);
+    public com.fasterxml.jackson.databind.ObjectMapper jackson2ObjectMapper() {
+        return Jackson2ObjectMapperBuilder.json().build();
+    }
+
+    @Bean
+    public JsonMapperBuilderCustomizer longToStringCustomizer() {
+        return builder -> {
+            SimpleModule module = new SimpleModule();
+            module.addSerializer(Long.class, ToStringSerializer.instance);
+            module.addSerializer(Long.TYPE, ToStringSerializer.instance);
+            builder.addModule(module);
+        };
     }
 }
