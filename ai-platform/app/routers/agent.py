@@ -345,7 +345,7 @@ async def stop_task(user_id: int, task_id: str):
     task = registry.get(task_id)
     if task is None or task.user_id != user_id:
         return {"code": 404, "message": "task not found", "data": None}
-    if task.state != "running":
+    if task.state not in ("running", "paused"):
         return {"code": 200, "message": "task already ended", "data": {"state": task.state}}
     ok = registry.cancel_task(task_id)
     if not ok:
