@@ -129,7 +129,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "crypto", "密码学",
         "JWT、弱算法、ECB、固定 IV、密钥泄露",
-        "analyze_crypto,decode_base64,encode_base64,hash_text,decode_jwt,regex_search,url_decode",
+        "analyze_crypto,decode_base64,encode_base64,hash_text,decode_jwt,regex_search,url_decode,"
+        "jwt_analyze,hash_identify,caesar_bruteforce,xor_bruteforce,frequency_analysis",
         "has_secret,has_session,can_read_file",
         "data,proof,report",
         "jwt-none-lab,ecb-lab,fixed-iv-lab,weak-hash-lab,key-leak-lab",

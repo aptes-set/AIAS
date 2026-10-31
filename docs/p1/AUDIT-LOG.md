@@ -885,6 +885,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_cloud_tools.py` 5 个；AI **1378 passed**；工具总数 **61** |
 | 边界 | 只读探测 + 静态扫描；不实际提权/不拉取镜像；K8s 仅匿名面，不带凭据 |
 
+### P5 · Crypto/CTF 域包工具（JWT/哈希/Caesar/XOR/频率）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 密码学域只有 `analyze_crypto` 源码扫描；JWT 弱点、哈希识别、经典密码爆破没有工具 |
+| 新实现 | `app/agent/crypto_tools.py`：`jwt_analyze`（alg=none、缺 exp、kid 路径/SQL/URL）、`hash_identify`（长度/charset）、`caesar_bruteforce`（26 位移按 English/flag 排序）、`xor_bruteforce`（单字节 1–255，hex/base64）、`frequency_analysis`；5 个只读工具写入 crypto/ctf 域包 |
+| 测试 | `test_crypto_tools.py` 5 个；AI **1383 passed**；工具总数 **66** |
+| 边界 | 爆破只在给定文本上做；不做多字节 XOR/现代密码分析；JWT 只分析不伪造 |
+
 ---
 
 ## 审计方法（可复用）
