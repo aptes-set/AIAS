@@ -34,11 +34,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # 先装依赖再拷贝源码，充分利用 Docker 层缓存
+# 镜像源可用 build-arg 覆盖（默认 PyPI；国内可传阿里/清华）
+ARG PIP_INDEX_URL=https://pypi.org/simple
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+RUN pip install --no-cache-dir -r requirements.txt -i ${PIP_INDEX_URL}
 
 # M6: 预下载 Chromium 到 /app/ms-playwright（最后 chown 给 appuser）
-RUN PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright \
+ARG PLAYWRIGHT_DOWNLOAD_HOST=https://playwright.azureedge.net
+RUN PLAYWRIGHT_DOWNLOAD_HOST=${PLAYWRIGHT_DOWNLOAD_HOST} \
     python -m playwright install chromium
 
 COPY app ./app
