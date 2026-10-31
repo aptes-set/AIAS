@@ -33,15 +33,15 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1425 passed** | `pytest tests -q` |
-| backend 单测 | **152 passed** | `mvn -q test` |
+| AI 单测 | **1428 passed** | `pytest tests -q` |
+| backend 单测 | **152 passed** | `mvn -q clean test`（Boot 4 / Spring 7） |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
 | gitleaks | 全仓 `--no-git` 扫描 4.04 GB，**no leaks**（测试夹具允许） | `artifacts/audit/gitleaks-final2.json` |
 | bandit | **0 HIGH**，11 MEDIUM（B108 `/tmp` 只读 lab 根 + B608 nosec SQL 占位符） | `artifacts/audit/bandit-final2.json` |
 | pip-audit | requirements 解析依赖 **无已知漏洞**（kaptcha 移除/ldap3 新增后复跑） | `artifacts/audit/pip-audit-20261031.json` |
 | OSV AI | requirements 修复后仅剩 `httpx2/httpcore2`（OpenAI 传递依赖，当前无修复版本） | `artifacts/audit/osv-ai-final.json` |
-| OSV backend | 初扫 100+ 组；升级 Spring Boot/Netty/Jackson/Tomcat/Log4j/Rabbit/jsoup、移除 kaptcha 后剩 **2 条**：spring-webmvc 6.2.19（需 Spring 7） | `artifacts/audit/osv-backend-captcha.json` |
+| OSV backend | Spring Boot 4.1.2 / Spring 7.0.9 迁移后 **spring-webmvc 0 条** | 迁移扫描 |
 | npm audit | 初扫 12（5 high）；`audit fix` + happy-dom 21/test-utils 2.4.11 后 **0 high / 4 moderate（dev 传递依赖）** | `artifacts/audit/npm-audit-final.json` |
 
 ## 3. 已修代码/配置
@@ -61,7 +61,7 @@
 - 验证码：彻底移除 kaptcha 2.3.2（CVE-2018-18531），改为 `CaptchaGenerator`：SecureRandom + Java2D 自绘 120x40 PNG；`/api/captcha` 实测返回 PNG base64。
 - MD5/SHA1 非安全用途显式 `usedforsecurity=False`（embeddings、sandbox 目录 hash）。
 - SQL f-string 处标注 `nosec B608` 并说明仅拼接 `?` 占位符。
-- 依赖升级：Spring Boot 3.5.5→3.5.16；Tomcat 10.1.61；Jackson 2.21.8；Log4j 2.26.1；Rabbit 5.37.0；Netty 4.1.139；jsoup 1.23.2。
+- 依赖升级：Spring Boot 3.5.5→4.1.2 / Spring Framework 7.0.9；Tomcat 11；Jackson 3 Web + Jackson 2 业务兼容；Log4j 2.26.1；OGNL 3.4.13；jsoup 1.23.2。
 - Python 下限：pyjwt>=2.15.1、pillow>=13.0.0、certifi>=2026.10.23、httpx>=0.28.1。
 - 前端 dev：happy-dom 21.0.4、@vue/test-utils 2.4.11；audit 0 high。
 
@@ -110,12 +110,12 @@
 
 ## 4. 残余风险 / 未闭环
 
-1. **spring-webmvc 6.2.19 两条 9.8**：修复版本 7.0.9，需 Spring Boot 4/Spring 7 大版本迁移；当前 Boot 3.5 线无法消除。缓解：项目未使用 `XsltView`；SSE 由 `HttpServletResponse` 手写，不走 Spring `SseEmitter`。
-2. **httpx2/httpcore2**：OpenAI 3.42 传递依赖，PyPI 最新 2.16.0 仍未修复；无上游修复版本。
-3. **trivy Java DB 不可用**：jar 依赖未由 trivy 覆盖，继续由 OSV/pip-audit 覆盖；OS 层 HIGH 已用 libbrotli1 1.2.0 本地补丁清零。
-4. **P5 真实 lab 覆盖**：16 个域均已有真实本地靶场/服务/文件/计算 lab；但 AD/ICS/Web3 等是本地自建靶场，不是客户生产环境。
-5. **P7 自动编排**：`CTFWorkflow` 已在本地真实 HTTP 平台跑通登录/选题/附件/提交；CLI 与 `POST /api/v1/ctf/run` 已接入，但 `solve_fn` 仍由调用方注入（CLI/API 用 `flag` 演示）。
-6. **frontend 源码镜像**：`Dockerfile` 在 node:20/22 alpine 上 `npm install` 后仍缺 `vue-tsc`；已用 `Dockerfile.runtime` + dist 构建并重建容器，HTTPS 200、审批作用域 UI 已验证。源码构建需单独修 npm devDependencies 安装。
+1. **Spring 7 已完成**：Boot 4.1.2 / Spring 7.0.9；trivy jar 0 CRITICAL，OGNL 仅版本识别误报。
+2. **httpx2/httpcore2**：OpenAI 传递依赖，无上游修复版本。
+3. **trivy Java DB**：已下载；jar 由 trivy 覆盖；OS 层 HIGH 已用 libbrotli1 补丁清零。
+4. **P5 真实 lab 覆盖**：16 个域均已有真实本地靶场/服务/文件/计算 lab；但均为本地自建，不是客户生产环境。
+5. **P7 AgentSolver**：已实现云端 LLM + 工具循环 + mock；线上 DASCTF 需登录会话/账号，尚未跑真实题。
+6. **frontend 源码镜像**：按决策部署用 host `npm ci && npm run build` + runtime；源码 Dockerfile 在 CI 验证。
 
 ## 5. 复现命令
 
