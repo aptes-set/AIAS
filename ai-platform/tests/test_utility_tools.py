@@ -11,6 +11,25 @@ from app.agent.utility_tools import dispatch
 
 
 @pytest.mark.asyncio
+async def test_tool_search_finds_catalog_entries():
+    out = await dispatch("tool_search", {"query": "browser"})
+    assert out["ok"] is True
+    assert any(t["name"] == "browser_capture" for t in out["tools"])
+
+
+@pytest.mark.asyncio
+async def test_decode_js_strings_fish_rc4():
+    out = await dispatch("decode_js_strings", {
+        "encoded": [
+            "w53DhVRWw6XDjcOJCMOOw7TDq8OfwrbDlzh5TCXDpsOzw5o0wpzComjDv2zDucO/w4nDsMODwpLDk8Kpw60eK07ChgzDmGpTJcOPECZowp0Gwq0awrp9wodQw5RuwoEPw74FJ3nDg2x8IkvCuMO4w5PCjMKJZMKF"
+        ],
+        "key": "dhCd", "mode": "auto",
+    })
+    assert out["ok"] is True
+    assert any("DASCTF{" in r["decoded"] for r in out["results"])
+
+
+@pytest.mark.asyncio
 async def test_utility_tools_are_registered():
     assert len(TOOL_NAMES) >= 40
     for name in ("decode_jwt", "hash_text", "json_query", "risk_matrix"):

@@ -37,11 +37,28 @@ MAX_STEPS_BY_MODE = {
     "deep":       300,   # 深度
     "continuous": 0,     # 无上限
 }
-NO_PROGRESS_LIMIT = 10          # 连续 N 步无新产出 → 停
+NO_PROGRESS_LIMIT = 0           # 0 = continuous 模式不因无进展自动结束
 DEFAULT_TIME_BUDGET = 3600      # 1 小时（非 continuous）
-CONTINUOUS_TIME_BUDGET = 7200   # 2 小时（continuous）
+CONTINUOUS_TIME_BUDGET = 0      # 0 = 用户不停止就不按时间结束
 
-MAX_TOOL_RESULT = 6000  # 单次 tool 结果回填给 LLM 的最大字符（防止 context 爆炸）
+MAX_TOOL_RESULT = 32000  # 源码/JS/HAR 需要进入上下文；事件层仍会单独截断
+
+# P4：首轮只给 LLM 最相关的能力；其余通过 tool_search 渐进发现，避免 80+ schema 淹没决策。
+CORE_TOOL_NAMES = {
+    "tool_search", "browser_capture", "crawl_website", "fetch_js_content",
+    "http_request", "execute_code", "decode_js_strings", "decode_base64",
+    "analyze_js", "analyze_crypto", "analyze_dataflow", "analyze_dev_mindset",
+    "analyze_psychology", "evidence_get", "search_knowledge",
+    "session_create", "session_switch", "mutate_compare",
+    "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
+    "ctf_submit_flag", "ctf_dasctf_submit",
+}
+
+
+def _initial_tools() -> list[dict]:
+    picked = [t for t in ALL_TOOLS if (t.get("function") or {}).get("name") in CORE_TOOL_NAMES]
+    return picked or list(ALL_TOOLS)
+
 
 def _is_progress(result) -> bool:
     """判断一次 tool_result 是否算"有产出"，用于无进展检测。"""
@@ -137,9 +154,22 @@ Session management:
 
 Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `analyze_js` / `analyze_crypto` / `analyze_dev_mindset` / `analyze_psychology` / `analyze_dataflow`
+- `decode_js_strings` — deterministic base64/atob + optional RC4 decoder for `_0x`/obfuscated arrays
+- `tool_search` — discover/enable any of the full tool catalog (cloud, binary, crypto, network, etc.) only when needed
+- For DASCTF targets, after a verified flag use `ctf_dasctf_submit` (targetUrl + flag); it resolves the correct challenge_id.
+- For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; pass the full script as `js_code` so keys and arrays are paired automatically. Only use execute_code for logic that cannot be expressed deterministically.
 
 Evidence:
 - `evidence_get` — retrieve raw request/response by exchangeId (only exchangeId supported now)
+
+## LLM-Core 7.0 perception rules
+
+- For JS-heavy, SPA, Canvas, or game targets: call `browser_capture` with `captureJs=true`, `captureHar=true`, and then inspect the returned JS/HAR/console. Do not reduce the page to a URL list.
+- If the page is a game/Canvas, use `browser_capture(evaluate="...")` to inspect globals and state; dialogs/alerts are captured.
+- Every hypothesis must be grounded in evidence (JS line, HAR exchange, DOM text, dialog). Do not invent business logic.
+- Never enumerate 20 generic paths as a substitute for reading the actual client logic.
+- If the target is a static HTML5 game, read `src/*.js` and `Player.js`-style files; obfuscated strings must be decoded with `execute_code`.
+- User intervention/pause/captcha must stop and wait; never silently switch direction.
 
 ## Workflow (5.0)
 
@@ -302,6 +332,7 @@ async def run_agent(
             ),
         },
     ]
+    active_tools = _initial_tools()
 
     # M9.7: 恢复上下文注入
     if resume_context and resume_context.get("resume_mode"):
@@ -325,7 +356,7 @@ async def run_agent(
     try:
         for step in _step_iter:
             # ---------- 0. 时间兜底 ----------
-            if time.time() - started > _time_limit:
+            if _time_limit and time.time() - started > _time_limit:
                 yield {
                     "type": "report",
                     "content": f"⏱ 达到时间预算 {_time_limit}s，任务暂停。已完成 {_progress_events} 个有效操作。\n\n可点击「从断点继续」以相同预算续跑。",
@@ -353,7 +384,7 @@ async def run_agent(
 
             # ---------- 1. LLM 决策 ----------
             try:
-                resp = await llm.chat_with_tools(messages, ALL_TOOLS, tool_choice="auto")
+                resp = await llm.chat_with_tools(messages, active_tools, tool_choice="auto")
             except Exception as e:
                 logger.exception("LLM decision failed at step %s", step)
                 yield {"type": "error", "step": step, "content": f"LLM 调用失败: {e}"}
@@ -396,6 +427,85 @@ async def run_agent(
                 yield {"type": "tool_call", "step": step, "name": name, "args": args}
 
                 result = await execute_tool(name, args, user_id=user_id, task_id=agent_id)
+
+                # 感知增强：JS 源码一到手，就自动做一次确定性反混淆，把结果作为证据回填。
+                # LLM 仍然决定下一步；这里只负责“让模型看见真实明文”。
+                if name in ("fetch_js_content", "browser_capture") and isinstance(result, dict):
+                    blob = json.dumps(result, ensure_ascii=False, default=str)
+                    if ("atob(" in blob or "_0x" in blob or "fromCharCode" in blob) and "_decoded_js" not in result:
+                        code = ""
+                        for k in ("content", "body", "text", "js", "source"):
+                            v = result.get(k)
+                            if isinstance(v, str) and len(v) > len(code):
+                                code = v
+                        if code:
+                            try:
+                                decoded = await execute_tool(
+                                    "decode_js_strings", {"js_code": code, "mode": "auto"},
+                                    user_id=user_id, task_id=agent_id,
+                                )
+                                result["_decoded_js"] = decoded
+                                if decoded.get("flags"):
+                                    result["_flag_candidates"] = decoded["flags"]
+                            except Exception:  # noqa: BLE001
+                                pass
+                # P4：tool_search 后只追加匹配到的 schema，保持其余能力可达但不淹没上下文。
+                if name == "tool_search" and isinstance(result, dict):
+                    wanted = {str(t.get("name")) for t in (result.get("tools") or [])
+                              if isinstance(t, dict)}
+                    for schema in ALL_TOOLS:
+                        tool_name = (schema.get("function") or {}).get("name")
+                        if tool_name in wanted and schema not in active_tools:
+                            active_tools.append(schema)
+                    yield {"type": "tools_enabled", "step": step,
+                           "tools": sorted(wanted), "active": len(active_tools)}
+
+                # 高风险动作：真正暂停，等人在审批中心点通过；不自己换方向
+                if isinstance(result, dict) and result.get("pending_approval"):
+                    approval_id = str(result.get("pending_approval"))
+                    yield {
+                        "type": "approval_required",
+                        "step": step,
+                        "approval_id": approval_id,
+                        "name": name,
+                        "args": args,
+                        "content": f"工具 {name} 需要人工批准（approval_id={approval_id}）",
+                    }
+                    from app.engagement import get_approval
+                    approved_row = None
+                    while approved_row is None:
+                        try:
+                            row = await get_approval(user_id, int(approval_id))
+                        except Exception:  # noqa: BLE001
+                            row = None
+                        status = str((row or {}).get("status") or "").lower()
+                        if status == "approved":
+                            approved_row = row
+                            break
+                        if status in {"rejected", "denied", "expired", "cancelled", "canceled"}:
+                            break
+                        await asyncio.sleep(2)
+                    if approved_row is None:
+                        result = {"blocked": True, "approval_id": approval_id,
+                                  "reason": "approval rejected/timeout"}
+                    else:
+                        from app.kernel.context import (
+                            reset_approved_actions, reset_once_approvals,
+                            set_approved_actions, set_once_approvals,
+                        )
+                        approved_token = set_approved_actions({name})
+                        once_token = None
+                        if str(approved_row.get("scope") or "once") != "task":
+                            once_token = set_once_approvals({name: approval_id})
+                        try:
+                            result = await execute_tool(name, args, user_id=user_id,
+                                                       task_id=agent_id)
+                        finally:
+                            if once_token is not None:
+                                reset_once_approvals(once_token)
+                            reset_approved_actions(approved_token)
+                        yield {"type": "approval_resolved", "step": step,
+                               "approval_id": approval_id, "name": name}
 
                 # M5: 检测暂停信号（验证码/高风险）
                 if isinstance(result, dict) and "__pause__" in result:
@@ -460,7 +570,7 @@ async def run_agent(
                 })
 
             # 无进展兜底（每轮 tool_calls 执行完后检查一次）
-            if step - _last_progress >= NO_PROGRESS_LIMIT:
+            if NO_PROGRESS_LIMIT and step - _last_progress >= NO_PROGRESS_LIMIT:
                 yield {
                     "type": "report",
                     "content": f"🔁 连续 {NO_PROGRESS_LIMIT} 步无新产出，任务结束。已完成 {_progress_events} 个有效操作。\n\n可点击「从断点继续」检查上下文后重试。",

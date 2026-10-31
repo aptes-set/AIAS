@@ -420,6 +420,31 @@ def _build_report(run: "PentestRun") -> str:
         try:
             from app.agents.code_audit import build_lenses
             lenses = build_lenses(audit, objective, run.hint)
+            ea = stats.get("exhaustive_agent") or {}
+            aa = ea.get("analysis") or {}
+            model = aa.get("business_model") or {}
+            if model:
+                lenses["behavior"] = {
+                    "title": "业务与心理",
+                    "items": [f"{k}: {json.dumps(v, ensure_ascii=False)}"
+                              for k, v in model.items() if v],
+                }
+            hyps = aa.get("hypotheses") or []
+            if hyps:
+                lenses["code_audit"] = {
+                    "title": "代码审计（Agent 假设）",
+                    "items": [f"{h.get('id')}: {h.get('claim')} / test={h.get('test')}"
+                              for h in hyps if isinstance(h, dict)],
+                }
+            browser = stats.get("browser") or {}
+            if browser:
+                lenses["attack_surface"] = {
+                    "title": "攻击面",
+                    "items": [
+                        f"浏览器 JS 文件：{browser.get('jsFileCount', 0)}",
+                        f"XHR/WS：{browser.get('xhrCount', 0)}/{browser.get('websocketCount', 0)}",
+                    ],
+                }
             lines += ["", "## 五位一体分析", ""]
             for key in ("attack_surface", "dataflow", "code_audit", "behavior", "evidence"):
                 item = lenses.get(key) or {}

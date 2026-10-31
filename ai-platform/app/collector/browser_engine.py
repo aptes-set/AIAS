@@ -295,6 +295,7 @@ class BrowserEngine:
         nav_status = None
         final_url = url
         page_title = ""
+        dom_html = ""
         error_msg = None
 
         try:
@@ -424,6 +425,10 @@ class BrowserEngine:
                 final_url = page.url
             except Exception:
                 final_url = url
+            try:
+                dom_html = (await page.content())[:12000]
+            except Exception:
+                dom_html = ""
 
             if capture_screenshot:
                 try:
@@ -485,6 +490,7 @@ class BrowserEngine:
             "status": nav_status,
             "title": page_title,
             "finalUrl": final_url,
+            "domText": dom_html,
             "elapsedMs": elapsed_ms,
             "xhrCount": len(xhrs),
             "xhrs": xhrs,
@@ -498,6 +504,10 @@ class BrowserEngine:
             "jsFileCount": len(js_urls),
             "jsFiles": list(js_urls)[:MAX_JS_FILES],
             "jsDownloadedCount": len(js_contents),
+            # 直接给 LLM 一小段真实 JS；完整代码仍可通过 fetch_js_content 读取
+            "jsContentSamples": {
+                u: c[:6000] for u, c in list(js_contents.items())[:3]
+            },
             "sourcemapCount": len(sourcemap_urls),
             "sourcemaps": list(sourcemap_urls)[:MAX_JS_FILES],
             "har": har_summary,
