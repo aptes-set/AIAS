@@ -71,12 +71,13 @@ def _file_urls(challenge: dict, base_url: str) -> list[str]:
 class CTFWorkflow:
     def __init__(self, tool_fn: ToolFn, *, solve_fn: SolveFn | None = None,
                  user_id: int = 0, task_id: str = "",
-                 solve_timeout_s: float = 120.0) -> None:
+                 solve_timeout_s: float = 120.0, max_attachments: int = 20) -> None:
         self._tool = tool_fn
         self._solve = solve_fn
         self.user_id = user_id
         self.task_id = task_id
         self.solve_timeout_s = float(solve_timeout_s or 0)
+        self.max_attachments = max(1, int(max_attachments or 1))
 
     async def _call(self, name: str, args: dict) -> dict:
         return await self._tool(name, args, user_id=self.user_id, task_id=self.task_id)
@@ -112,7 +113,7 @@ class CTFWorkflow:
             return run
         run.challenge = selected
 
-        for url in _file_urls(selected, base_url):
+        for url in _file_urls(selected, base_url)[:self.max_attachments]:
             downloaded = await self._call("ctf_download_attachment", {"baseUrl": base_url, "url": url})
             run.attachments.append({"url": url, **downloaded})
             run.steps.append({"step": "attachment", "url": url, "ok": bool(downloaded.get("ok"))})
