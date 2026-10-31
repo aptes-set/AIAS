@@ -131,12 +131,25 @@ class ReadOnlyPolicy(Policy):
     async def check(self, inv: Invocation) -> Decision:
         if not inv.ctx.extra.get("read_only"):
             return Decision.allow()
-        if inv.spec.side_effects == "read":
-            return Decision.allow()
-        return Decision.deny(
-            "roe.read_only",
-            f"{inv.name} 的副作用是 {inv.spec.side_effects}，ROE 为只读",
-        )
+        if inv.spec.side_effects != "read":
+            return Decision.deny(
+                "roe.read_only",
+                f"{inv.name} 的副作用是 {inv.spec.side_effects}，ROE 为只读",
+            )
+        # HTTP 类工具的 ToolSpec 统一标 read（GET 是常态），但 POST/PUT/PATCH
+        # 仍会改目标状态；只读 ROE 必须按实际 method 再拦一次。
+        args = inv.effective_args or {}
+        method = str(args.get("method") or "").upper()
+        if inv.name in ("http_request", "sandbox_http") and method and method not in (
+                "GET", "HEAD", "OPTIONS", "TRACE"):
+            return Decision.deny(
+                "roe.read_only_method",
+                f"ROE 为只读，拒绝 {inv.name} 的 {method} 请求",
+            )
+        # raw_http 直接发原始报文，无法可靠判定方法；只读场景整类拒绝。
+        if inv.name == "raw_http":
+            return Decision.deny("roe.read_only_raw", "ROE 为只读，拒绝 raw_http 原始报文")
+        return Decision.allow()
 
 
 class ApprovalPolicy(Policy):

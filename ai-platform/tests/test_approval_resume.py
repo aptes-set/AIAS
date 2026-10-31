@@ -5,6 +5,7 @@ import pytest
 
 import app.engagement as engagement
 from app.agents.exploit import ExploitAgent
+from app.kernel.context import current_extra
 
 
 def _agent(tool_fn):
@@ -18,18 +19,20 @@ async def test_approved_retries_same_action(monkeypatch):
     calls = []
 
     async def tool(name, args, **kwargs):
-        calls.append((name, args))
+        calls.append((name, args, current_extra()))
         return {"status": 200, "body": "ok"}
 
     async def approval(user_id, approval_id):
-        return {"id": approval_id, "status": "approved"}
+        return {"id": approval_id, "status": "approved", "scope": "once"}
 
     monkeypatch.setenv("APPROVAL_AUTO_RESUME", "1")
     monkeypatch.setattr(engagement, "get_approval", approval)
     agent = _agent(tool)
     out = await agent._resume_after_approval("http_request", {"url": "http://x"}, {"pending_approval": 7})
     assert out == {"status": 200, "body": "ok"}
-    assert calls == [("http_request", {"url": "http://x"})]
+    assert [(c[0], c[1]) for c in calls] == [("http_request", {"url": "http://x"})]
+    assert "http_request" in calls[0][2].get("approved_actions", ())
+    assert current_extra().get("approved_actions") is None
 
 
 @pytest.mark.asyncio

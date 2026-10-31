@@ -58,3 +58,23 @@ async def test_once_approval_is_consumed_once():
     finally:
         reset_once_approvals(o)
         reset_approved_actions(a)
+
+@pytest.mark.asyncio
+async def test_read_only_denies_mutating_http_even_if_side_effect_is_read():
+    policy = ReadOnlyPolicy()
+    spec = ToolSpec("http_request", lambda: None, side_effects="read")
+    ctx = InvocationContext(extra={"read_only": True})
+
+    post = Invocation(spec=spec, args={"url": "http://x", "method": "POST"}, ctx=ctx)
+    assert (await policy.check(post)).denied
+
+    get = Invocation(spec=spec, args={"url": "http://x", "method": "GET"}, ctx=ctx)
+    assert (await policy.check(get)).allowed
+
+
+@pytest.mark.asyncio
+async def test_read_only_denies_raw_http():
+    policy = ReadOnlyPolicy()
+    spec = ToolSpec("raw_http", lambda: None, side_effects="read")
+    ctx = InvocationContext(extra={"read_only": True})
+    assert (await policy.check(Invocation(spec=spec, args={}, ctx=ctx))).denied

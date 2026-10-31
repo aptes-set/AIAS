@@ -22,4 +22,10 @@ class SecureTextCreatorTest {
         assertThat(text).hasSize(6);
         assertThat(text).matches("[ABC123]{6}");
     }
+
+    @Test
+    void kaptchaConfigUsesSecureProducer() {
+        String text = new KaptchaConfig().captchaProducer().createText();
+        assertThat(text).hasSize(4).matches("[0-9A-Z]{4}");
+    }
 }
