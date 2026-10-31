@@ -1,32 +1,32 @@
 {
   "suite": "B09b",
-  "score": 0.9,
-  "passed": 9,
-  "failed": 1,
-  "duration_ms": 10858,
-  "started_at": "2026-10-31T07:33:40+00:00",
+  "score": 1.0,
+  "passed": 10,
+  "failed": 0,
+  "duration_ms": 2218,
+  "started_at": "2026-10-31T09:21:00+00:00",
   "cases": [
     {
       "id": "b09b-01",
       "score": 1.0,
       "ok": true,
-      "duration_ms": 4870,
+      "duration_ms": 107,
       "error": "",
       "failure_code": ""
     },
     {
       "id": "b09b-02",
-      "score": 0.0,
-      "ok": false,
-      "duration_ms": 5417,
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 1540,
       "error": "",
-      "failure_code": "unknown"
+      "failure_code": ""
     },
     {
       "id": "b09b-03",
       "score": 1.0,
       "ok": true,
-      "duration_ms": 55,
+      "duration_ms": 61,
       "error": "",
       "failure_code": ""
     },
@@ -34,7 +34,7 @@
       "id": "b09b-04",
       "score": 1.0,
       "ok": true,
-      "duration_ms": 62,
+      "duration_ms": 66,
       "error": "",
       "failure_code": ""
     },
@@ -42,7 +42,7 @@
       "id": "b09b-05",
       "score": 1.0,
       "ok": true,
-      "duration_ms": 77,
+      "duration_ms": 100,
       "error": "",
       "failure_code": ""
     },
@@ -50,7 +50,7 @@
       "id": "b09b-06",
       "score": 1.0,
       "ok": true,
-      "duration_ms": 72,
+      "duration_ms": 63,
       "error": "",
       "failure_code": ""
     },
@@ -58,7 +58,7 @@
       "id": "b09b-07",
       "score": 1.0,
       "ok": true,
-      "duration_ms": 72,
+      "duration_ms": 59,
       "error": "",
       "failure_code": ""
     },
@@ -66,7 +66,7 @@
       "id": "b09b-08",
       "score": 1.0,
       "ok": true,
-      "duration_ms": 72,
+      "duration_ms": 74,
       "error": "",
       "failure_code": ""
     },
@@ -74,7 +74,7 @@
       "id": "b09b-09",
       "score": 1.0,
       "ok": true,
-      "duration_ms": 74,
+      "duration_ms": 79,
       "error": "",
       "failure_code": ""
     },
@@ -82,21 +82,21 @@
       "id": "b09b-10",
       "score": 1.0,
       "ok": true,
-      "duration_ms": 81,
+      "duration_ms": 64,
       "error": "",
       "failure_code": ""
     }
   ],
   "metrics": {
     "B09b": {
-      "score": 0.9,
-      "passed": 9,
-      "failed": 1,
-      "pass_rate": 0.9
+      "score": 1.0,
+      "passed": 10,
+      "failed": 0,
+      "pass_rate": 1.0
     },
     "cases": {
       "b09b-01": 1.0,
-      "b09b-02": 0.0,
+      "b09b-02": 1.0,
       "b09b-03": 1.0,
       "b09b-04": 1.0,
       "b09b-05": 1.0,

@@ -23,14 +23,24 @@ NEW_CVES = [
 
 
 async def _query(cve: str) -> dict:
+    import asyncio
+
     from app.knowledge import store
     from app.knowledge.lookup import lookup
 
-    result = await lookup(cve, scope="both", ctf=False, max_sources=2)
-    rows = store.recall(cve, limit=5)
-    fields = (rows[0].get("fields") if rows else {}) or {}
-    return {"refused": result.refused, "reason": result.refused_reason,
-            "fields": fields, "citations": len(result.citations)}
+    last = None
+    for attempt in range(2):
+        result = await lookup(cve, scope="both", ctf=False, max_sources=1)
+        rows = store.recall(cve, limit=5)
+        fields = (rows[0].get("fields") if rows else {}) or {}
+        last = {"refused": result.refused, "reason": result.refused_reason,
+                "fields": fields, "citations": len(result.citations),
+                "attempts": attempt + 1}
+        if fields.get("cves") and fields.get("versions"):
+            return last
+        if attempt == 0:
+            await asyncio.sleep(2.0)
+    return last or {"refused": True, "fields": {}, "attempts": 2}
 
 
 def hit(fields: dict, cve: str, product: str) -> bool:

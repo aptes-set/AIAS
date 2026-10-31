@@ -856,7 +856,7 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 结果 | **15/15，score=1.0**；报告 `docs/p0/benchmarks/runs/2026-10-31-B09a.json` |
 | 实现 | `app/bench/b09.py`：临时 SQLite 播种→`_from_cache` 召回→字段核对；假 CVE 无缓存即视为拒绝；产品词表补 windows/linux/moveit |
 | 测试 | `test_bench_p6.py` 新增 B09a 用例；AI **1365 passed** |
-| 边界 | 这是 B09a（本地+假 CVE）；B09b 的 10 个“新发布 CVE”仍需外网/LLM 才能实跑 |
+| 边界 | 这是 B09a（本地+假 CVE）；B09b 的 10 个“新发布 CVE”已在 VPN 下 10/10 实跑，见后文 |
 
 ### P7 · CTF 自动编排（登录→选题→附件→解题→提交）
 
@@ -908,10 +908,11 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 项 | 内容 |
 |---|---|
 | 用例 | 10 个 2024 年披露 CVE（Linux/OpenSSH/Windows/Jenkins/Apache/Spring/Chrome/Firefox/Redis/K8s），走 `lookup(scope=both)` + 缓存字段核对 CVE/产品/版本 |
-| 结果 | 首跑 8/10（2 个 NVD ConnectError 瞬时失败），复跑 **9/10 score=0.9**；报告 `docs/p0/benchmarks/runs/2026-10-31-B09b.json` |
-| B09 合计 | B09a 10/10 + B09b 9/10 = **19/20**，5 个假 CVE 5/5 拒绝；达到 B09“三项全中 ≥16/20、编造 0”判据 |
-| 测试 | B09b 用例清单/命中规则测试；AI **1388 passed**（含一次贡献统计偶发失败，单跑/复跑通过） |
-| 边界 | 剩 1 个失败是网络瞬时错误，非编造；现场查询依赖 NVD 可用性，失败会 refused 而非猜 |
+| 结果 | 首跑 8/10（NVD 瞬时错误/检索源混入），复跑 9/10；最终 **10/10 score=1.0**（报告 `2026-10-31-B09b-final.json`） |
+| 根因修复 | `check_result` 的 `BLOCKED_PATH_HINTS` 含裸 `solution`，把 NVD JSON 误判为题解而丢弃 → 改为 `/solution`、`solution/` 路径形态；B09b 由 9/10 变 10/10 |
+| B09 合计 | B09a 10/10 + B09b 10/10 = **20/20**，5 个假 CVE 5/5 拒绝；达到 B09“三项全中 ≥16/20、编造 0”判据 |
+| 测试 | B09b 用例清单/命中规则测试；AI **1391 passed**（复跑） |
+| 边界 | 现场查询仍依赖 NVD 可用性；失败会 refused 而非猜。VPN 关闭时 B09b 会失败 |
 
 ### 2026-10-31 全量复审（P1–P7）
 

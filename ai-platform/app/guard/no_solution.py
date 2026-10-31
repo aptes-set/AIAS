@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 # 结果层：题解站点/路径特征（"题解"这种泛词不在这里——它由 CTF 模式下的解法词规则处理）
 BLOCKED_DOMAIN_HINTS = ("ctftime.org", "writeup", "write-up")
-BLOCKED_PATH_HINTS = ("writeup", "write-up", "/wp/", "solution")
+BLOCKED_PATH_HINTS = ("writeup", "write-up", "/wp/", "/solution", "solution/")
 
 # flag 形态：flag{...} / CTF{...} / 通用大写前缀{...}
 _FLAG_PATTERNS = (
