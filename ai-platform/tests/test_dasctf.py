@@ -58,6 +58,27 @@ async def test_start_wait_submit():
 
 
 @pytest.mark.asyncio
+async def test_resolve_target_by_access_url():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert "/api/v1/targets/my/non-competition/" in str(request.url)
+        return httpx.Response(200, json={"success": True, "data": {
+            "active_count": 1,
+            "items": [{
+                "id": "t1", "challenge_id": "15f1e225",
+                "access_url": "http://ad26.example:80/",
+                "status": "running",
+            }],
+        }})
+
+    client = DASCTFClient("tok", transport=httpx.MockTransport(handler))
+    try:
+        item = await client.resolve_target("http://ad26.example:80")
+    finally:
+        await client.close()
+    assert item["challenge_id"] == "15f1e225"
+
+
+@pytest.mark.asyncio
 async def test_missing_token_rejected():
     with pytest.raises(DASCTFError):
         DASCTFClient("")

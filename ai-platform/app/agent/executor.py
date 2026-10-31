@@ -424,6 +424,7 @@ async def _dispatch_browser_capture(args: dict, user_id: int, task_id: str) -> d
         timeout=args.get("timeout"),
         proxy=args.get("proxy"),
         label=args.get("label"),
+        evaluate=args.get("evaluate") or "",
     )
     # P2 无题解浏览器通道：与 lookup 共用同一结果层护栏
     from app.guard import check_result, record_stat

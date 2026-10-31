@@ -253,6 +253,7 @@ class BrowserEngine:
         timeout: Optional[float] = None,
         proxy: Optional[str] = None,
         label: Optional[str] = None,
+        evaluate: str = "",
     ) -> dict:
         if not url:
             return {"error": "url 为空"}
@@ -262,12 +263,12 @@ class BrowserEngine:
                 cookies=cookies or {}, headers=headers or {},
                 wait_until=wait_until, capture_har=capture_har, capture_js=capture_js,
                 capture_screenshot=capture_screenshot, timeout=timeout,
-                proxy=proxy, label=label,
+                proxy=proxy, label=label, evaluate=evaluate,
             )
 
     async def _do_capture(self, url, user_id, task_id, session_id, cookies, headers,
                           wait_until, capture_har, capture_js, capture_screenshot,
-                          timeout, proxy, label) -> dict:
+                          timeout, proxy, label, evaluate="") -> dict:
         from playwright.async_api import Error as PWError, TimeoutError as PWTimeout
 
         started = time.time()
@@ -283,6 +284,8 @@ class BrowserEngine:
         xhrs: list = []
         websockets: list = []
         console_logs: list = []
+        dialog_messages: list = []
+        evaluate_result = None
         js_urls: set = set()
         sourcemap_urls: set = set()
 
@@ -367,10 +370,22 @@ class BrowserEngine:
                 except Exception:
                     pass
 
+            async def _on_dialog(dialog):
+                try:
+                    if len(dialog_messages) < 50:
+                        dialog_messages.append({
+                            "type": dialog.type,
+                            "message": (dialog.message or "")[:2000],
+                        })
+                    await dialog.dismiss()
+                except Exception:
+                    pass
+
             page.on("request", _on_request)
             page.on("response", _on_response)
             page.on("websocket", _on_websocket)
             page.on("console", _on_console)
+            page.on("dialog", _on_dialog)
 
             try:
                 nav_resp = await page.goto(url, wait_until=wait_until, timeout=timeout_ms)
@@ -386,6 +401,13 @@ class BrowserEngine:
                 await page.wait_for_timeout(1500)
             except Exception:
                 pass
+
+            if evaluate:
+                try:
+                    evaluate_result = await page.evaluate(evaluate)
+                    await page.wait_for_timeout(500)
+                except Exception as e:  # noqa: BLE001
+                    evaluate_result = {"error": f"{type(e).__name__}: {e}"}
 
             try:
                 page_title = await page.title()
@@ -470,6 +492,9 @@ class BrowserEngine:
             "websockets": websockets,
             "consoleCount": len(console_logs),
             "consoleLogs": console_logs,
+            "dialogCount": len(dialog_messages),
+            "dialogs": dialog_messages,
+            "evaluateResult": evaluate_result,
             "jsFileCount": len(js_urls),
             "jsFiles": list(js_urls)[:MAX_JS_FILES],
             "jsDownloadedCount": len(js_contents),

@@ -440,7 +440,8 @@ TOOL_BROWSER_CAPTURE = {
                 "timeout": {"type": "number", "description": "Seconds, default 60"},
                 "sessionId": {"type": "string", "description": "Bind cookies from a named session"},
                 "proxy": {"type": "string", "description": "Optional proxy URL"},
-                "label": {"type": "string"}
+                "label": {"type": "string"},
+                "evaluate": {"type": "string", "description": "Optional JS expression to execute in the page after load (game/SPA state); dialog() calls are captured"} 
             },
             "required": ["url"]
         }

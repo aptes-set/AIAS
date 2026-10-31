@@ -50,6 +50,26 @@ class DASCTFClient:
         return await self._json("GET", f"/api/v1/practice/{practice_id}/challenges/",
                                 params=params)
 
+    async def list_my_targets(self, *, status: str = "running") -> list[dict]:
+        body = await self._json("GET", "/api/v1/targets/my/non-competition/",
+                                params={"status": status} if status else None)
+        data = body.get("data") or body
+        if isinstance(data, dict):
+            items = data.get("items") or data.get("data") or []
+        elif isinstance(data, list):
+            items = data
+        else:
+            items = []
+        return [x for x in items if isinstance(x, dict)]
+
+    async def resolve_target(self, access_url: str) -> dict:
+        """通过 access_url 反查 target/challenge，避免把 flag 提交到猜的 challenge。"""
+        wanted = (access_url or "").rstrip("/")
+        for item in await self.list_my_targets():
+            if str(item.get("access_url") or "").rstrip("/") == wanted:
+                return item
+        raise DASCTFError(f"target not found for url: {access_url}")
+
     async def get_target(self, practice_id: str, challenge_id: str) -> dict:
         body = await self._json(
             "GET", f"/api/v1/practice/{practice_id}/challenges/{challenge_id}/target/")
