@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 
@@ -41,19 +42,14 @@ def augment_report(report: str, task: Any) -> str:
     exchanges = _exchange_ids(events)
     hypotheses = list(getattr(task, "hypotheses", []) or [])
     flags = []
+    flag_re = re.compile(r"(?i)(?:DASCTF|CTF2|FLAG)\{[A-Za-z0-9_\-+=]{4,}\}")
     for ev in events:
         if not isinstance(ev, dict):
             continue
         blob = json.dumps(ev, ensure_ascii=False, default=str)
-        for candidate in ("DASCTF{", "flag{", "FLAG{"):
-            start = blob.find(candidate)
-            while start != -1:
-                end = blob.find("}", start)
-                if end != -1:
-                    value = blob[start:end + 1]
-                    if value not in flags:
-                        flags.append(value)
-                start = blob.find(candidate, start + 1)
+        for value in flag_re.findall(blob):
+            if value not in flags:
+                flags.append(value)
 
     lines = [
         "",

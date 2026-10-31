@@ -419,7 +419,9 @@ async def run_agent(
             # ---------- 3. 没有 tool_calls → 检查是否真的完成 ----------
             if not tool_calls:
                 blob = json.dumps(messages, ensure_ascii=False, default=str)
-                got_flag = bool(re.search(r"(?i)(?:DASCTF|FLAG|CTF)\{[^}\r\n]{4,}\}", blob))
+                got_flag = bool(re.search(
+                    r"(?i)(?:DASCTF|CTF2|FLAG)\{[A-Za-z0-9_\-+=]{4,}\}", blob
+                ))
                 if not got_flag:
                     # 只提醒一次；之后用 tool_choice=required 强制调用工具，
                     # 不再每一步刷“未取得 flag，禁止收工”。
