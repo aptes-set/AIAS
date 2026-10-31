@@ -52,3 +52,15 @@
 ## 下一步
 
 P3：把 browser_capture 的 JS/HAR/DOM/console 真正结构化进 LLM 上下文；P6：fishjoy 回归。
+
+## P3/P5 实跑证据（2026-11-01）
+
+- 核心任务 `task_id=dafd94690add4fe9b9712c4bfe22c5c9`
+  - LLM 自行 `fetch_js_content` 读取 `Player.js`
+  - LLM 自行识别 RC4
+  - LLM 请求 `execute_code`，审批中心出现 `approval_id=11`
+  - 批准后 planner 继续，随后自行修正解码算法、请求 `approval_id=12/13`
+- 审批 `taskId` 为 UUID 时已映射为稳定 Long，不再退化成 `uuid:execute_code`。
+- 新增 `decode_js_strings` 工具，支持 atob/base64 + JS `charCodeAt` RC4；测试用 fishjoy 数组可解出 `DASCTF{...}`。
+- 浏览器结果现在带 `domText` / `jsContentSamples`；工具结果上限 32k。
+- AI 测试：**1435 passed**。
