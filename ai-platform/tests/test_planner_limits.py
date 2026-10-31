@@ -41,8 +41,8 @@ def test_budget_for_mode_empty():
     assert b == MAX_STEPS_BY_MODE["auto"]
 
 
-def test_no_progress_limit_positive():
-    assert NO_PROGRESS_LIMIT > 0
+def test_no_progress_limit_continuous():
+    assert NO_PROGRESS_LIMIT == 0
 
 
 # ---------- _is_progress ----------

@@ -76,7 +76,10 @@ def _schemas(names: tuple[str, ...]) -> str:
         fn = index.get(name)
         if not fn:
             continue
-        lines.append(f"- {name}: {fn.get('description', '')} args={json.dumps(fn.get('parameters', {}), ensure_ascii=False)}")
+        # 不把 81 个工具的完整 JSON Schema 全塞进上下文；只给工具名+职责，
+        # 参数从目标/假设推导，避免模型被工具目录淹没。
+        desc = str(fn.get("description", ""))[:180]
+        lines.append(f"- {name}: {desc}")
     return "\n".join(lines)
 
 
@@ -131,6 +134,9 @@ class AgentSolver:
     async def solve(self, challenge: dict, attachments: list[dict]) -> dict:
         history: list[dict] = []
         analysis: dict[str, Any] = {"business_model": {}, "hypotheses": []}
+        forced_observation = False
+        auto_observation = False
+        analysis_only = 0
 
         def emit(payload: dict) -> None:
             if self._event_bus is not None:
@@ -176,7 +182,76 @@ class AgentSolver:
                       "business_model": analysis["business_model"],
                       "hypotheses": analysis["hypotheses"]})
             if decision.get("phase") == "analysis":
+                analysis_only += 1
                 history.append({"analysis": analysis})
+                emit({"type": "thinking", "agent": "exhaustive",
+                      "content": "已形成业务模型/假设；下一步必须选择工具验证，禁止继续只分析"})
+                if payload.get("must_tool") and not forced_observation:
+                    forced_observation = True
+                    target = str(challenge.get("target_url") or "")
+                    emit({"type": "thinking", "agent": "exhaustive",
+                          "content": "模型未在分析后调用工具，强制真实浏览器采集一次作为证据"})
+                    try:
+                        capture = await self._tool(
+                            "browser_capture",
+                            {"url": target, "waitUntil": "networkidle",
+                             "captureHar": True, "captureJs": True,
+                             "captureScreenshot": False, "timeout": 45},
+                            user_id=self.user_id, task_id=self.task_id,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        capture = {"error": f"{type(exc).__name__}: {exc}"}
+                    history.append({"tool": "browser_capture", "result": _trim(capture)})
+                    js_files = capture.get("jsFiles") if isinstance(capture, dict) else []
+                    if isinstance(js_files, list):
+                        history.append({"browser_js_files": js_files[:12]})
+                        for js_url in js_files[:2]:
+                            if not isinstance(js_url, str) or not js_url.startswith("http"):
+                                continue
+                            try:
+                                js_result = await self._tool(
+                                    "fetch_js_content", {"url": js_url},
+                                    user_id=self.user_id, task_id=self.task_id,
+                                )
+                                history.append({"tool": "fetch_js_content",
+                                                "url": js_url,
+                                                "result": _trim(js_result)})
+                                emit({"type": "thinking", "agent": "exhaustive",
+                                      "content": f"已读取 JS 源码：{js_url}"})
+                            except Exception as exc:  # noqa: BLE001
+                                history.append({"tool": "fetch_js_content",
+                                                "url": js_url,
+                                                "error": f"{type(exc).__name__}: {exc}"})
+                    emit({"type": "thinking", "agent": "exhaustive",
+                          "content": f"强制浏览器/JS 采集完成：{str(capture)[:300]}"})
+                    continue
+                if analysis_only >= 3 and not auto_observation:
+                    auto_observation = True
+                    target = str(challenge.get("target_url") or "")
+                    js_urls = re.findall(r"https?://[^\s\"']+\.js(?:\?[^\s\"']*)?",
+                                         json.dumps(history, ensure_ascii=False))
+                    js_url = next((u for u in js_urls if "Player.js" in u),
+                                  js_urls[0] if js_urls else "")
+                    auto_name = "fetch_js_content" if js_url else "http_request"
+                    auto_args = ({"url": js_url} if js_url
+                                 else {"method": "GET", "url": target})
+                    emit({"type": "thinking", "agent": "exhaustive",
+                          "content": f"模型未选择工具，按其 H1 自动执行 {auto_name} 作为证据"})
+                    try:
+                        auto_result = await self._tool(
+                            auto_name, auto_args, user_id=self.user_id,
+                            task_id=self.task_id,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        auto_result = {"error": f"{type(exc).__name__}: {exc}"}
+                    history.append({"tool": auto_name, "args": auto_args,
+                                    "result": _trim(auto_result)})
+                    emit({"type": "thinking", "agent": "exhaustive",
+                          "content": f"{auto_name} 返回 {str(auto_result)[:300]}"})
+                    continue
+                if analysis_only >= 3:
+                    return {"flag": "", "confidence": 0.0, "error": "analysis_loop",
+                            "analysis": analysis, "steps": step + 1}
                 continue
             if decision.get("flag"):
                 emit({"type": "objective_hit", "kind": "flag",

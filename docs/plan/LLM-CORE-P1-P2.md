@@ -1,0 +1,54 @@
+# LLM-Core 7.0 迁移记录（P1–P2）
+
+## 原则
+
+- LLM 是唯一决策者
+- 浏览器/工具/证据/审批是 LLM 的感官和执行器
+- 确定性代码只做运行时、证据、安全、检查点
+- 不允许确定性扫描先于 LLM 决定测试路径
+- 不允许预算耗尽冒充“手段穷尽”
+
+## P1：冻结旧主流程
+
+- 分支：`feat/llm-core-7.0`
+- 5.0 `ai-platform/app/agent/planner.py` 恢复为默认 LLM 主循环
+- 6.0 `Orchestrator` 保留为 legacy/工具，不再作为 AI 测试默认入口
+
+## P2：默认入口切换
+
+前端 `src/api/orchestrator.js` 已切换到核心接口：
+
+| 动作 | 接口 |
+|---|---|
+| 创建 | `POST /api/ai/pentest/start` |
+| 列表 | `GET /api/ai/pentest/tasks` |
+| 详情 | `GET /api/ai/pentest/{taskId}` |
+| 事件 | `GET /api/ai/pentest/{taskId}/events` |
+| 停止 | `POST /api/ai/pentest/{taskId}/stop` |
+
+5.0 planner 使用 `llm.chat_with_tools(messages, ALL_TOOLS)`，不是 JSON 伪工具协议。
+
+## 本轮同时修正
+
+- `continuous` 模式不再 2 小时自动结束
+- `NO_PROGRESS_LIMIT=0`，不再 10 步无进展自动结束
+- `MAX_TOOL_RESULT` 6000 → 32000，JS/源码能进入上下文
+- 浏览器/JS/Canvas 目标要求 `browser_capture` + 实际 JS 读取
+- `pending_approval` 在 planner 内真实暂停，等待审批后重试
+- 业务模型/假设/证据由 LLM 维护
+
+## 验证
+
+- 核心 API 实测创建任务：
+  - `task_id=75f35810108e45b1bc95d4c2b1d9d844`
+  - LLM 第 1 步自行选择 `crawl_website`
+  - 第 2 步自行选择 `http_request`
+  - 第 3 步自行选择 `port_scan`
+- 停止接口返回 `state=stopped`
+- AI：**1434 passed**
+- frontend：18 passed / build OK
+- 同一阶段仍保留旧接口，便于回滚
+
+## 下一步
+
+P3：把 browser_capture 的 JS/HAR/DOM/console 真正结构化进 LLM 上下文；P6：fishjoy 回归。
