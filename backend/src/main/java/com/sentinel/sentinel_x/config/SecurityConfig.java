@@ -24,7 +24,7 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
     // 生产环境必须配置为实际前端域名列表（逗号分隔）；开发环境可用 "*" 放开全部来源
-    @Value("${cors.allowed-origins:http://localhost:5173,http://localhost:3000,http://localhost:8081}")
+    @Value("${cors.allowed-origins:http://localhost:5173,http://localhost:3000,http://localhost:8081,https://localhost,http://localhost,https://127.0.0.1,http://127.0.0.1}")
     private String allowedOrigins;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
