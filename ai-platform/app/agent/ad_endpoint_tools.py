@@ -122,6 +122,46 @@ async def linux_persistence_scan(args: dict) -> dict:
     return scan_linux_persistence(str(args.get("text") or ""))
 
 
+async def ldap_search(args: dict) -> dict:
+    """只读 LDAP 查询：绑定、search，返回条目属性（不写、不改）。"""
+    try:
+        import ldap3
+    except ImportError:
+        return {"error": "ldap3 not installed"}
+    host = str(args.get("host") or "").strip()
+    base = str(args.get("baseDn") or "").strip()
+    if not host or not base:
+        return {"error": "host and baseDn required"}
+    try:
+        port = int(args.get("port") or 389)
+        limit = max(1, min(int(args.get("limit") or 50), 200))
+    except (TypeError, ValueError):
+        return {"error": "port/limit invalid"}
+    attrs = args.get("attributes") or ["cn", "sAMAccountName", "mail", "memberOf"]
+    if isinstance(attrs, str):
+        attrs = [a.strip() for a in attrs.split(",") if a.strip()]
+    try:
+        server = ldap3.Server(host, port=port, use_ssl=bool(args.get("useSsl")),
+                              get_info=ldap3.NONE, connect_timeout=5)
+        conn = ldap3.Connection(
+            server, user=str(args.get("bindDn") or ""),
+            password=str(args.get("password") or ""),
+            auto_bind=True, receive_timeout=8)
+        ok = conn.search(base, str(args.get("filter") or "(objectClass=*)"),
+                         attributes=attrs, size_limit=limit)
+        entries = []
+        for item in conn.entries[:limit]:
+            try:
+                entries.append(item.entry_attributes_as_dict)
+            except Exception:  # noqa: BLE001
+                entries.append({"dn": item.entry_dn})
+        conn.unbind()
+    except Exception as exc:  # noqa: BLE001 ldap3 的异常类型很多
+        return {"error": f"ldap: {type(exc).__name__}: {exc}"}
+    return {"ok": bool(ok), "count": len(entries), "entries": entries,
+            "host": host, "baseDn": base}
+
+
 AD_TOOL_SCHEMAS = [
     {"type": "function", "function": {
         "name": "ldap_filter_check", "description": "Analyze LDAP filter for injection and return RFC4515-escaped input.",
@@ -132,8 +172,22 @@ AD_TOOL_SCHEMAS = [
         "name": "adcs_web_check", "description": "Check ADCS /certsrv web enrollment exposure.",
         "parameters": {"type": "object", "properties": {"url": {"type": "string"}},
                        "required": ["url"]}}},
+    {"type": "function", "function": {
+        "name": "ldap_search", "description": "Read-only LDAP bind+search; returns entry attributes.",
+        "parameters": {"type": "object", "properties": {
+            "host": {"type": "string"}, "port": {"type": "integer"},
+            "useSsl": {"type": "boolean"}, "bindDn": {"type": "string"},
+            "password": {"type": "string"}, "baseDn": {"type": "string"},
+            "filter": {"type": "string"}, "attributes": {"type": "array",
+                                                          "items": {"type": "string"}},
+            "limit": {"type": "integer"}},
+            "required": ["host", "baseDn"]}}},
 ]
-AD_HANDLERS = {"ldap_filter_check": ldap_filter_check, "adcs_web_check": adcs_web_check}
+AD_HANDLERS = {
+    "ldap_filter_check": ldap_filter_check,
+    "adcs_web_check": adcs_web_check,
+    "ldap_search": ldap_search,
+}
 
 ENDPOINT_TOOL_SCHEMAS = [
     {"type": "function", "function": {

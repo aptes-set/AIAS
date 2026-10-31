@@ -1,6 +1,8 @@
 """P5 AD/终端域工具：LDAP 过滤器、ADCS、Windows/Linux 持久化。"""
 from __future__ import annotations
 
+import pytest
+
 from app.agent.ad_endpoint_tools import (
     analyze_adcs,
     analyze_ldap_filter,
@@ -57,3 +59,14 @@ def test_linux_persistence_rules():
 def test_tools_registered():
     assert {"ldap_filter_check", "adcs_web_check",
             "windows_persistence_scan", "linux_persistence_scan"} <= TOOL_NAMES
+
+@pytest.mark.asyncio
+async def test_ldap_search_requires_host_and_base():
+    from app.agent.ad_endpoint_tools import ldap_search
+
+    out = await ldap_search({"host": "", "baseDn": ""})
+    assert "host and baseDn" in out["error"]
+
+
+def test_ldap_search_registered():
+    assert "ldap_search" in TOOL_NAMES

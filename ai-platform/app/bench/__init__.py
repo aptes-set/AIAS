@@ -10,10 +10,11 @@ from .p5_real_labs import run_cloud_lab, run_network_lab  # noqa: F401
 from .p5_more_labs import run_more_p5_labs  # noqa: F401
 from .p5_ics_real import run_ics_real_lab  # noqa: F401
 from .p5_web3_real import run_web3_real_lab  # noqa: F401
+from .p5_ad_real import run_ad_real_lab  # noqa: F401
 
 __all__ = ["Failure", "classify_failure", "summarize",
            "GateResult", "compare", "compare_files", "enforce",
            "BenchmarkCase", "BenchmarkReport", "CaseResult", "run_suite",
            "b10_cases", "run_b10", "run_b09a", "NEW_CVES", "hit", "run_b09b",
            "run_p5_labs", "run_cloud_lab", "run_network_lab", "run_more_p5_labs",
-           "run_ics_real_lab", "run_web3_real_lab"]
+           "run_ics_real_lab", "run_web3_real_lab", "run_ad_real_lab"]

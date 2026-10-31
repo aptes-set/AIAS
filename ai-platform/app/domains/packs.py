@@ -100,7 +100,7 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
         "ad", "AD / 内网",
         "Kerberos、LDAP、ACL、委派、ADCS、横向",
         "protocol_probe,credential_use,session_create,session_switch,http_request,search_knowledge,"
-        "ldap_filter_check,adcs_web_check",
+        "ldap_filter_check,adcs_web_check,ldap_search",
         "has_credential,has_session,can_exec_cmd,can_read_file",
         "data,shell,persistence,report",
         "kerberoast-lab,asrep-lab,acl-lab,adcs-lab,lateral-lab",
