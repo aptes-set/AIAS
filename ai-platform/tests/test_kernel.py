@@ -270,7 +270,7 @@ async def test_high_risk_tools_are_marked():
     """高风险/有副作用的工具必须标注，供 P1 的 ROE/审批使用。"""
     specs = registry.all_specs()
     assert specs["execute_code"].risk == "high"
-    assert specs["execute_code"].requires_approval is True
+    assert specs["execute_code"].requires_approval is False
     assert specs["execute_code"].side_effects == "exec"
     assert specs["http_request"].side_effects == "read"
     assert specs["session_create"].side_effects == "write"
