@@ -122,9 +122,7 @@ class LocalHashEmbedding:
             index=int(
 
                 hashlib.md5(
-
-                    token.encode()
-
+                    token.encode(), usedforsecurity=False
                 ).hexdigest(),
 
                 16

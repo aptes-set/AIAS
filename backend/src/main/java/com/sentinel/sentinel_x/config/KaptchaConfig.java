@@ -42,6 +42,13 @@ public class KaptchaConfig {
         );
 
 
+        // 随机源：kaptcha 2.3.2 默认 java.util.Random（可预测），替换为 SecureRandom
+        properties.setProperty(
+                "kaptcha.textproducer.impl",
+                "com.sentinel.sentinel_x.config.SecureTextCreator"
+        );
+
+
         // 干扰线
         properties.setProperty(
                 "kaptcha.obscurificator.impl",

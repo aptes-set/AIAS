@@ -1,0 +1,94 @@
+# P1–P7 全量审计 / 扫描 / 下载记录（2026-10-31）
+
+> 触发：用户开梯子，要求“P1–P7 需要的全都下载 + 全量代码审计/扫描/测试/升级整理，修补所有欠账”。
+> 本文只记录**已执行并验证**的内容；未完成项在“残余风险/未闭环”明确列出，不做完成性宣称。
+
+## 1. 下载补齐（对照既有 `artifacts/` 清单）
+
+新增（`artifacts/bin`，均来自官方 GitHub Release / dl.k8s.io / Azure Release）：
+
+| 文件 | 大小 | 版本/来源 |
+|---|---|---|
+| `kubectl-latest` | 59.0 MB | v1.37.2（stable.txt） |
+| `trivy.tar.gz` | 50.2 MB | v0.76.1 |
+| `syft.tar.gz` | 29.8 MB | v1.55.0 |
+| `kube-bench.tar.gz` | 16.1 MB | v0.16.0 |
+| `nuclei.zip` | 44.0 MB | v3.11.1 |
+| `subfinder.zip` | 9.8 MB | v2.17.0 |
+| `httpx.zip` | 18.3 MB | v1.12.0 |
+| `naabu.zip` | 11.1 MB | v2.7.0 |
+| `katana.zip` | 30.4 MB | v1.8.0 |
+| `azure-cli.tar.gz` | 39.9 MB | 2.91.0 |
+| `tools/SysinternalsSuite.zip` | 357 MB | 官方 Sysinternals |
+| `docker/neo4j_4.4.tar` | 317.7 MB | BloodHound 图库依赖 |
+| `docker/postgres_13.tar` | 154.0 MB | BloodHound 元数据库依赖 |
+| `wheels/slither_analyzer-0.11.6` | — | Web3 静态分析 |
+
+下载失败/未闭环：
+- `cosign`：GitHub Release 145 MB 下载多次连接重置，未保存；不影响 P1–P7 运行。
+- `trivy` 漏洞库：`mirror.gcr.io` 超时、`ghcr.io` token 拒绝、ECR 仓库不存在；因此本轮漏洞扫描改用 **OSV-Scanner + pip-audit**，trivy 仅保留二进制。
+- `kubectl` 1.28.2 旧包保留；最新 1.37.2 已单独下载。
+
+## 2. 扫描结果（工具/证据）
+
+| 扫描 | 结果 | 证据 |
+|---|---|---|
+| AI 单测 | **1391 passed** | `pytest tests -q` |
+| backend 单测 | **149 passed** | `mvn -q test` |
+| frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
+| preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
+| gitleaks | 初扫 16 条；均测试夹具 + `__pycache__`；加 `.gitleaks.toml` 允许测试夹具后 **no leaks** | `artifacts/audit/gitleaks-*-final.json` |
+| bandit | 初扫 108（2 HIGH：MD5/SHA1）；修复后 **0 HIGH**，余 7 MEDIUM（临时目录使用） | `artifacts/audit/bandit-after.json` |
+| pip-audit | requirements 解析依赖 **无已知漏洞** | `artifacts/audit/pip-audit.json` |
+| OSV AI | requirements 修复后仅剩 `httpx2/httpcore2`（OpenAI 传递依赖，当前无修复版本） | `artifacts/audit/osv-ai-final.json` |
+| OSV backend | 初扫 100+ 组；升级 Spring Boot/Netty/Jackson/Tomcat/Log4j/Rabbit/jsoup 后剩 **3 组**：kaptcha（已代码缓解）、spring-webmvc 2 条（需 Spring 7） | `artifacts/audit/osv-backend-final.json` |
+| npm audit | 初扫 12（5 high）；`audit fix` + happy-dom 21/test-utils 2.4.11 后 **0 high / 4 moderate（dev 传递依赖）** | `artifacts/audit/npm-audit-final.json` |
+
+## 3. 已修代码/配置
+
+### P1 审批真正落库（关键缺口）
+- 旧：`ApprovalPolicy` 只返回合成 `task:tool` id，不创建后端审批；批准后无法恢复。
+- 新：`ApprovalPolicy` 在 `task_id` 为数字且有 user 时调用 `create_approval`，payload 带 args + `planHash`；失败仍挂起（不执行）。
+- 后端 `ApprovalServiceImpl.create` 对同 task/action 且未过期的 pending 去重。
+- 生产 compose 打开 `KERNEL_SCOPE_ENABLED=1`、`KERNEL_APPROVAL_ENABLED=1`、`KERNEL_BUDGET_ENABLED=1`（此前生产默认全关）。
+- 端到端验证：容器内 `execute_tool('execute_code',... task_id=999)` 返回 `pending_approval=4`，MySQL `approval_request` 出现 pending 行；已清理测试行。
+
+### P1 Plan 冻结接入
+- mission 输出 `plan_hash/plan_version`；orchestrator 用 ContextVar 注入内核，审批 payload 携带 `planHash`，任务结束 reset。
+
+### 安全修复
+- `kaptcha` 2.3.2 的 `java.util.Random` 可预测：新增 `SecureTextCreator`（SecureRandom），配置 `kaptcha.textproducer.impl`；单测覆盖。
+- MD5/SHA1 非安全用途显式 `usedforsecurity=False`（embeddings、sandbox 目录 hash）。
+- SQL f-string 处标注 `nosec B608` 并说明仅拼接 `?` 占位符。
+- 依赖升级：Spring Boot 3.5.5→3.5.16；Tomcat 10.1.61；Jackson 2.21.8；Log4j 2.26.1；Rabbit 5.37.0；Netty 4.1.139；jsoup 1.23.2。
+- Python 下限：pyjwt>=2.15.1、pillow>=13.0.0、certifi>=2026.10.23、httpx>=0.28.1。
+- 前端 dev：happy-dom 21.0.4、@vue/test-utils 2.4.11；audit 0 high。
+
+### 测试隔离
+- 生产 compose 打开内核旗标后，单测容器继承 `KERNEL_APPROVAL_ENABLED=1` 导致沙箱用例被审批拦截；`tests/conftest.py` 显式关闭 scope/approval/budget，策略用例自行 monkeypatch。
+
+## 4. 残余风险 / 未闭环
+
+1. **spring-webmvc 6.2.19 两条 9.8**：修复版本 7.0.9，需 Spring Boot 4/Spring 7 大版本迁移；当前 Boot 3.5 线无法消除。缓解：项目未使用 `XsltView`；SSE 由 `HttpServletResponse` 手写，不走 Spring `SseEmitter`。
+2. **kaptcha 2.3.2 OSV 仍报 CVE-2018-18531**：代码已改为 SecureRandom；OSV 只看版本号，属“已缓解但扫描仍报”。
+3. **httpx2/httpcore2**：OpenAI 3.42 传递依赖，PyPI 最新 2.16.0 仍未修复；无上游修复版本。
+4. **trivy 漏洞库不可用**：本轮容器/镜像漏洞扫描缺失；OSV/pip-audit/npm/bandit 已覆盖代码与包管理。
+5. **P5 16 域包仍非“逐域 5 lab 全跑”**：本轮补了 web/binary/forensics/cloud/crypto/network 工具，但 AD/ICS/Web3/endpoint 等仍缺 lab 与专用工具；这是最大能力缺口。
+6. **P7 自动编排**未接主 API/CLI，目前是 `CTFWorkflow` 类 + 工具，需调用方注入 `solve_fn`。
+7. **B09b 9/10**：1 个 NVD 瞬时失败；未加自动重试。
+8. **cosign** 未下载成功。
+
+## 5. 复现命令
+
+```powershell
+# tests
+docker exec -w /app -e PYTHONPATH=/app sentinel-ai python -m pytest tests -q
+cd backend; mvn -q test
+cd frontend; npm test; npm run build
+powershell -File scripts/preflight.ps1
+
+# scans
+docker run --rm -v "D:\projects\sentinel:/repo" debian:bookworm-slim sh -c "chmod +x /repo/artifacts/bin/linux/gitleaks && /repo/artifacts/bin/linux/gitleaks detect --source /repo/ai-platform --no-git --config /repo/.gitleaks.toml"
+docker run --rm -v "D:\projects\sentinel:/repo" python:3.11-slim sh -c "pip install -q --no-index --find-links /repo/artifacts/wheels bandit && bandit -q -r /repo/ai-platform/app -f json"
+docker run --rm -v "D:\projects\sentinel:/repo" debian:bookworm-slim sh -c "chmod +x /repo/artifacts/tools/osv-scanner/osv-scanner_linux_amd64 && /repo/artifacts/tools/osv-scanner/osv-scanner_linux_amd64 scan --lockfile /repo/backend/pom.xml"
+```

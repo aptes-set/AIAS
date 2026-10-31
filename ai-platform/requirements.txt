@@ -23,7 +23,11 @@ pycryptodome>=3.20
 requests>=2.31
 beautifulsoup4>=4.12
 lxml>=5.0
-pyjwt>=2.8
+pyjwt>=2.15.1
+# 审计补强：Pillow 13 修复 libtiff/RankFilter 系列；certifi/httpx 取已修复下限
+pillow>=13.0.0
+certifi>=2026.10.23
+httpx>=0.28.1
 dnspython>=2.6
 pysocks>=1.7
 cryptography>=42.0

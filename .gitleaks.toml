@@ -1,0 +1,7 @@
+# Gitleaks allowlist：测试夹具里的演示密钥/私钥不是真实凭据；
+# __pycache__ 是构建产物，不应进入扫描面。
+[allowlist]
+paths = [
+  '''ai-platform/tests/.*''',
+  '''.*__pycache__.*''',
+]

@@ -105,7 +105,7 @@ def _safe_id(task_id: str) -> str:
     """
     raw = (task_id or "").strip() or f"anon-{uuid.uuid4().hex[:12]}"
     clean = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw)[:48].strip("._") or "task"
-    digest = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:10]
+    digest = hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
     return f"{clean}-{digest}"
 
 

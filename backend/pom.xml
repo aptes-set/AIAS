@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.5</version>
+		<version>3.5.16</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.sentinel</groupId>
@@ -29,6 +29,12 @@
 	<properties>
 		<java.version>17</java.version>
 		<kotlin.version>2.2.20</kotlin.version>
+		<!-- 瀹¤鍗囩骇锛氬湪 Spring Boot 3.5.x 鍏煎绾垮唴鍙栨渶鏂拌ˉ涓?-->
+		<tomcat.version>10.1.61</tomcat.version>
+		<jackson-bom.version>2.21.8</jackson-bom.version>
+		<log4j2.version>2.26.1</log4j2.version>
+		<rabbit-amqp-client.version>5.37.0</rabbit-amqp-client.version>
+		<netty.version>4.1.139.Final</netty.version>
 	</properties>
 
 
@@ -46,7 +52,7 @@
 			<artifactId>kaptcha</artifactId>
 			<version>2.3.2</version>
 		</dependency>
-		<!-- 新增：分页插件所需依赖 -->
+		<!-- 鏂板锛氬垎椤垫彃浠舵墍闇€渚濊禆 -->
 		<dependency>
 			<groupId>com.baomidou</groupId>
 			<artifactId>mybatis-plus-jsqlparser</artifactId>
@@ -122,7 +128,7 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-web</artifactId>
 		</dependency>
-		<!-- Actuator：健康检查 + Prometheus 指标端点（/actuator/prometheus） -->
+		<!-- Actuator锛氬仴搴锋鏌?+ Prometheus 鎸囨爣绔偣锛?actuator/prometheus锛?-->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator</artifactId>
@@ -131,13 +137,13 @@
 			<groupId>io.micrometer</groupId>
 			<artifactId>micrometer-registry-prometheus</artifactId>
 		</dependency>
-		<!-- HTML 清洗，用于把报告 HTML 规范化为 XHTML 以供 PDF 渲染 -->
+		<!-- HTML 娓呮礂锛岀敤浜庢妸鎶ュ憡 HTML 瑙勮寖鍖栦负 XHTML 浠ヤ緵 PDF 娓叉煋 -->
 		<dependency>
 			<groupId>org.jsoup</groupId>
 			<artifactId>jsoup</artifactId>
-			<version>1.18.3</version>
+			<version>1.23.2</version>
 		</dependency>
-		<!-- HTML 转 PDF（Flying Saucer + OpenPDF），报告 PDF 导出 -->
+		<!-- HTML 杞?PDF锛團lying Saucer + OpenPDF锛夛紝鎶ュ憡 PDF 瀵煎嚭 -->
 		<dependency>
 			<groupId>org.xhtmlrenderer</groupId>
 			<artifactId>flying-saucer-pdf-openpdf</artifactId>

@@ -234,7 +234,7 @@ def recall(query: str, *, limit: int = 3, include_stale: bool = False,
             url_placeholders = ",".join("?" for _ in urls)
             rows = conn.execute(
                 "SELECT url,source,title,text,fetched_at,ttl_days,fields FROM knowledge_doc "
-                f"WHERE url IN ({url_placeholders})",
+                f"WHERE url IN ({url_placeholders})",  # nosec B608 - 仅拼接 ? 占位符
                 (*urls,),
             ).fetchall()
     except Exception:  # noqa: BLE001
@@ -279,7 +279,7 @@ def _recall_like(query: str, *, limit: int, include_stale: bool,
             params = [f"%{t}%" for t in terms] * 2
             rows = conn.execute(
                 "SELECT url,source,title,text,fetched_at,ttl_days,fields FROM knowledge_doc "
-                f"WHERE {where} ORDER BY fetched_at DESC LIMIT ?",
+                f"WHERE {where} ORDER BY fetched_at DESC LIMIT ?",  # nosec B608 - where 只拼 text/title LIKE 占位符
                 (*params, max(1, int(limit))),
             ).fetchall()
     except Exception:  # noqa: BLE001
