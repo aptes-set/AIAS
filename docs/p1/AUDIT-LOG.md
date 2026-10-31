@@ -858,6 +858,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_bench_p6.py` 新增 B09a 用例；AI **1365 passed** |
 | 边界 | 这是 B09a（本地+假 CVE）；B09b 的 10 个“新发布 CVE”仍需外网/LLM 才能实跑 |
 
+### P7 · CTF 自动编排（登录→选题→附件→解题→提交）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 四个 CTF 工具是散的；没有“登录后自动选题、下附件、解题、提交”的流程 |
+| 新实现 | `app/ctf/workflow.py`：`CTFWorkflow.run(base_url,user,pass,challenge_id,...)`；登录失败/无题/无 flag 均有明确 status；附件按 challenge.files 下载；`solve_fn(challenge,attachments)` 由调用方注入（LLM/agent/人工）；每步都走注入的 `tool_fn`，内核治理不绕过 |
+| 测试 | `test_ctf_workflow.py` 3 个（happy path、登录失败、无题/无 flag）；AI **1368 passed** |
+| 边界 | 不内置解题器；验证码/MFA/平台特有 API 仍需人工或适配器 |
+
 ---
 
 ## 审计方法（可复用）
