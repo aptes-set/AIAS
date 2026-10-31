@@ -694,6 +694,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_redaction.py` 4 个用例（文本/对象/事件/日志）；AI **1322 passed** |
 | 边界 | 模式匹配只能防常见凭据；非标准编码/分片秘密仍需调用方不写入 |
 
+### P1 · Plan 冻结
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 计划没有版本/指纹；批准后无法判断“计划有没有被改”，改计划可绕过审批 |
+| 新实现 | `build_plan` 输出 `plan_version=1.0` + 确定性 `plan_hash`（sha256 规范化 JSON）；新增 `app/intent/freeze.py` 按 task_id 冻结 hash；`POST /api/v1/intent/plan/freeze`、`GET /api/v1/intent/plan/status`；`POST /intent/analyze` 传 `taskId` 时自动冻结，改计划返回 409 |
+| 测试 | `test_plan_freeze.py` 2 个用例（hash 稳定/敏感、冻结后改计划拒绝）；AI **1324 passed** |
+| 边界 | 冻结注册表是进程内（与 TaskRegistry 一致），进程重启需从 `approval_request.payload` 恢复；审批接口尚未自动调用 freeze（调用方在批准时调） |
+
 ---
 
 ## 审计方法（可复用）

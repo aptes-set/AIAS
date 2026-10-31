@@ -13,6 +13,8 @@ budget/focus before execution.  LLM text is optional and never authoritative.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from typing import Any
 
@@ -229,6 +231,8 @@ def analyze_intent(text: str, *, target: str = "", mode: str = "auto",
         "clarify": [],
     }
     profile["plan"] = build_plan(profile)
+    profile["plan"]["plan_version"] = "1.0"
+    profile["plan"]["plan_hash"] = plan_hash(profile["plan"])
     profile["summary"] = explain(profile)
     _fill_gaps(profile)
     # P1 Step 7：结构化澄清（最多 3 个、按卡住执行的严重度排序）
@@ -300,6 +304,13 @@ def _phase(name: str, goal: str, steps: list[dict]) -> dict:
 
 def _step(action: str, why: str, tool: str = "内置", success: str = "", risk: str = "低") -> dict:
     return {"action": action, "why": why, "tool": tool, "success": success, "risk": risk}
+
+
+def plan_hash(plan: dict) -> str:
+    """计划指纹：批准时冻结，改计划必须重新审批。"""
+    body = {k: v for k, v in (plan or {}).items() if k != "plan_hash"}
+    raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def build_plan(profile: dict) -> dict:
