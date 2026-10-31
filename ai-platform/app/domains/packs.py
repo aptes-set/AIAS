@@ -45,7 +45,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
         "web", "Web 应用",
         "注入/客户端/请求层/认证/授权/业务/供应链",
         "crawl_website,http_request,raw_http,sqlmap_scan,nuclei_scan,browser_capture,"
-        "js_extract_apis,mutate_compare,decode_jwt,regex_search,json_query,url_decode",
+        "js_extract_apis,mutate_compare,decode_jwt,regex_search,json_query,url_decode,"
+        "cors_check,security_headers_check,http_methods_check,open_redirect_check",
         "can_control_input,can_ssrf,has_session,has_vuln,can_read_file",
         "proof,shell,data,report",
         "sqli-lab,xss-lab,ssrf-lab,idor-lab,upload-lab",

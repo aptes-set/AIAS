@@ -830,6 +830,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `AttackExperienceServiceTest` 增加 `recallSortsByResultThenTime`；backend **147 passed** |
 | 边界 | 这是粗排序；样本少时仍应看 `score()` 的 total/effectiveness，不单看单条经验 |
 
+### P5 · Web 域包工具（CORS/安全头/方法/重定向）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | Web 域包只有通用 HTTP 工具；CORS、安全响应头、危险方法、开放重定向没有结构化判定 |
+| 新实现 | `app/agent/web_tools.py`：纯分析函数 + 网络包装（egress 检查）；`cors_check`（evil Origin、ACAO/ACAC）、`security_headers_check`（6 项缺失评分）、`http_methods_check`（TRACE/PUT/DELETE…）、`open_redirect_check`（参数注入 + Location）；已注册为 4 个工具并写入 web 域包 |
+| 测试 | `test_web_tools.py` 4 个；AI **1359 passed**；工具总数 **48** |
+| 边界 | 只做单请求判定，不替代浏览器实际行为；CORS 反射需结合凭据场景人工确认 |
+
 ---
 
 ## 审计方法（可复用）

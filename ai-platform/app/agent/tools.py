@@ -784,8 +784,10 @@ ALL_TOOLS = [
 
 from app.agent.utility_tools import UTILITY_TOOL_SCHEMAS
 from app.agent.ctf_tools import CTF_TOOL_SCHEMAS
+from app.agent.web_tools import WEB_TOOL_SCHEMAS
 
 ALL_TOOLS.extend(UTILITY_TOOL_SCHEMAS)
 ALL_TOOLS.extend(CTF_TOOL_SCHEMAS)
+ALL_TOOLS.extend(WEB_TOOL_SCHEMAS)
 
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}
