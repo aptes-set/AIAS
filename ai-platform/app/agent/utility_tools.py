@@ -70,10 +70,11 @@ UTILITY_TOOL_SCHEMAS = [
     _fn("decode_js_strings", "Deterministically decode JS-obfuscated strings: base64/atob then optional RC4; returns readable strings and flag-like matches. Use for _0x/atob arrays before arbitrary code execution.", {
         "encoded": {"type": "array", "items": {"type": "string"},
                     "description": "Base64/atob strings from JS"},
-        "key": _s("RC4 key (optional; empty = base64/percent decode only)"),
+        "key": _s("RC4 key (optional; auto-extracted from js_code when omitted)"),
+        "js_code": _s("Optional full JS source; auto-extract base64 arrays and RC4 keys"),
         "mode": {"type": "string", "enum": ["auto", "base64", "rc4"],
                  "description": "auto tries base64, then RC4 when key is present"}},
-        ["encoded"]),
+        []),
 ]
 
 
@@ -251,13 +252,15 @@ def _rc4_chars(text: str, key: str) -> str:
         j = (j + s[i] + k[i % len(k)]) % 256
         s[i], s[j] = s[j], s[i]
     i = j = 0
-    out = bytearray()
+    out = []
     for ch in data:
         i = (i + 1) % 256
         j = (j + s[i]) % 256
         s[i], s[j] = s[j], s[i]
         out.append(ch ^ s[(s[i] + s[j]) % 256])
-    return out.decode("utf-8", "replace")
+    if all(0 <= x <= 255 for x in out):
+        return bytes(out).decode("utf-8", "replace")
+    return "".join(chr(x) for x in out)
 
 
 async def decode_js_strings(args: dict) -> dict:
@@ -266,8 +269,18 @@ async def decode_js_strings(args: dict) -> dict:
         return {"error": "encoded must be a list"}
     key = str(args.get("key") or "")
     mode = str(args.get("mode") or "auto")
+    js_code = str(args.get("js_code") or "")
+    keys = [key] if key else []
+    if js_code:
+        # 从 _0x...('0x1','dhCd') 这种 decoder 调用中提取 RC4 key
+        keys += re.findall(
+            r"_0x[0-9a-fA-F]+\(\s*['\"]0x[0-9a-fA-F]+['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)",
+            js_code,
+        )
+        encoded = re.findall(r"['\"]([A-Za-z0-9+/]{16,}={0,2})['\"]", js_code)
+    keys = list(dict.fromkeys(k for k in keys if k))[:30]
     results = []
-    for item in encoded[:50]:
+    for item in encoded[:80]:
         if not isinstance(item, str):
             continue
         try:
@@ -276,16 +289,37 @@ async def decode_js_strings(args: dict) -> dict:
         except (ValueError, binascii.Error, UnicodeDecodeError):
             continue
         variants = [text]
-        if key and mode in ("auto", "rc4"):
-            variants.append(_rc4_chars(text, key))
-            # 一些 JS 实现先 percent-decode，再 RC4
-            variants.append(_rc4_chars(urllib.parse.unquote(text), key))
-        for decoded in variants:
-            if decoded:
+        for k in keys:
+            if mode in ("auto", "rc4"):
+                variants.append(_rc4_chars(text, k))
+                # 一些 JS 实现先 percent-decode，再 RC4
+                variants.append(_rc4_chars(urllib.parse.unquote(text), k))
+        for decoded in dict.fromkeys(variants):
+            if not decoded:
+                continue
+            flag_re = re.compile(r"(?i)(?:flag|ctf|dasctf|buu)\{[^}\r\n]{1,200}\}")
+            if flag_re.search(decoded) or any(
+                    s in decoded.lower() for s in ("coin", "score", "flag", "password", "secret")):
                 results.append({"input": item[:80], "decoded": decoded[:4000]})
     flag_re = re.compile(r"(?i)(?:flag|ctf|dasctf|buu)\{[^}\r\n]{1,200}\}")
-    return {"ok": True, "results": results,
-            "flags": [m for r in results for m in flag_re.findall(r["decoded"])]}
+    joined = "".join(r["decoded"].strip("\n\r ") for r in results)
+    flags = list(dict.fromkeys(
+        flag_re.findall("\n".join(r["decoded"] for r in results)) + flag_re.findall(joined)
+    ))
+    # 分段 flag：flag1 = "DASCTF{abc..."，flag2 = "def}"，需要按出现顺序拼回
+    prefixes = []
+    suffixes = []
+    for r in results:
+        decoded = r["decoded"]
+        prefixes += re.findall(r"(?i)((?:DASCTF|FLAG|CTF)\{[A-Za-z0-9_]+)$", decoded)
+        suffixes += re.findall(r"(?i)([A-Za-z0-9_]{4,}\})", decoded)
+    for prefix in prefixes:
+        for suffix in suffixes:
+            candidate = prefix + suffix
+            if flag_re.fullmatch(candidate):
+                flags.append(candidate)
+    flags = list(dict.fromkeys(flags))
+    return {"ok": True, "keys": keys, "results": results, "flags": flags}
 
 
 UTILITY_HANDLERS = {

@@ -138,7 +138,7 @@ Session management:
 Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `analyze_js` / `analyze_crypto` / `analyze_dev_mindset` / `analyze_psychology` / `analyze_dataflow`
 - `decode_js_strings` — deterministic base64/atob + optional RC4 decoder for `_0x`/obfuscated arrays
-- For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; only use execute_code for logic that cannot be expressed deterministically.
+- For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; pass the full script as `js_code` so keys and arrays are paired automatically. Only use execute_code for logic that cannot be expressed deterministically.
 
 Evidence:
 - `evidence_get` — retrieve raw request/response by exchangeId (only exchangeId supported now)
@@ -408,6 +408,27 @@ async def run_agent(
 
                 result = await execute_tool(name, args, user_id=user_id, task_id=agent_id)
 
+                # 感知增强：JS 源码一到手，就自动做一次确定性反混淆，把结果作为证据回填。
+                # LLM 仍然决定下一步；这里只负责“让模型看见真实明文”。
+                if name in ("fetch_js_content", "browser_capture") and isinstance(result, dict):
+                    blob = json.dumps(result, ensure_ascii=False, default=str)
+                    if ("atob(" in blob or "_0x" in blob or "fromCharCode" in blob) and "_decoded_js" not in result:
+                        code = ""
+                        for k in ("content", "body", "text", "js", "source"):
+                            v = result.get(k)
+                            if isinstance(v, str) and len(v) > len(code):
+                                code = v
+                        if code:
+                            try:
+                                decoded = await execute_tool(
+                                    "decode_js_strings", {"js_code": code, "mode": "auto"},
+                                    user_id=user_id, task_id=agent_id,
+                                )
+                                result["_decoded_js"] = decoded
+                                if decoded.get("flags"):
+                                    result["_flag_candidates"] = decoded["flags"]
+                            except Exception:  # noqa: BLE001
+                                pass
                 # 高风险动作：真正暂停，等人在审批中心点通过；不自己换方向
                 if isinstance(result, dict) and result.get("pending_approval"):
                     approval_id = str(result.get("pending_approval"))
