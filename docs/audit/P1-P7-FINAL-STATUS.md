@@ -72,13 +72,14 @@
 ## 5. 未闭环 / 边界
 
 1. **Spring 7 已完成**：Boot 4.1.2 / Spring 7.0.9；trivy jar 0 CRITICAL，OGNL 仅版本识别误报。
-2. **httpx2/httpcore2**：OpenAI 传递依赖，无上游修复版本。
+2. **OpenAI SDK 已移除**：业务 Provider 用 httpx 直连兼容协议，无 `openai` import；`requirements.txt` 删除 `openai`，当前 AI 容器已 uninstall openai/httpx2/httpcore2；重建镜像后依赖树不再包含。
 3. **trivy Java DB**：已下载；jar 由 trivy 覆盖，OSV/pip-audit 仍保留。
-4. **P7 solver**：已实现 `AgentSolver`（云端 LLM + 工具循环 + mock 测试）；真实 DASCTF/线上题需要登录会话/测试账号，尚未跑线上题。
-5. **frontend 源码镜像**：按用户决策，部署用 host `npm ci && npm run build` + runtime 镜像；源码 Dockerfile 已在 CI 待验证。
-6. **P5 边界**：16 域是本地自建靶场/样本，不是客户生产环境；真实客户环境需授权后接入。
-7. **cosign/trivy 二进制在 `artifacts/`**（git-ignored），发布时需按文档重新下载。
-8. **一键部署**：`scripts/bootstrap.ps1` 已验证幂等；全新 volume 的 `init.sql` 已用临时 MySQL 验证 38 表 + admin；完整全新栈验收建议在独立主机再跑一次。
+4. **libbrotli 官方包**：当前 backend 镜像仍是本地 Kali 1.2.0 补丁；Docker 内 `apt-get update` 访问 Ubuntu 源挂起，需 VPN 或提供 `.deb` 后重建。
+5. **P7 solver**：已实现 `AgentSolver`（云端 LLM + 工具循环 + mock 测试）；真实 DASCTF/线上题需要登录会话/测试账号，尚未跑线上题。
+6. **frontend 源码镜像**：按用户决策，部署用 host `npm ci && npm run build` + runtime 镜像；源码 Dockerfile 已在 CI 待验证。
+7. **P5 边界**：16 域是本地自建靶场/样本，不是客户生产环境；真实客户环境需授权后接入。
+8. **cosign/trivy 二进制在 `artifacts/`**（git-ignored），发布时需按文档重新下载。
+9. **一键部署**：`scripts/bootstrap.ps1` 已验证幂等；全新 volume 的 `init.sql` 已用临时 MySQL 验证 38 表 + admin；完整全新栈验收建议在独立主机再跑一次。
 
 ## 6. 复现
 

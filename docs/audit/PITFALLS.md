@@ -110,3 +110,9 @@
 - **根因**：`McpClient._write` 未捕获 BrokenPipeError。
 - **修复**：捕获 `(BrokenPipeError, OSError)` 转 `McpError`。
 - **防回归**：全量 pytest 1400+；MCP 单测。
+
+## 19. OpenAI SDK 未使用但引入 httpx2/httpcore2
+- **现象**：OSV 报 `httpx2/httpcore2` 无上游修复；`requirements.txt` 保留 `openai`。
+- **根因**：业务 Provider 用 httpx 直连兼容协议，没有 `import openai`；SDK 是冗余依赖。
+- **修复**：删除 `openai>=1.40`，当前 AI 容器 uninstall `openai/httpx2/httpcore2`。
+- **防回归**：依赖审计检查 import；重建镜像后 `pip show openai` 应为空。
