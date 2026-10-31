@@ -1,0 +1,65 @@
+{
+  "suite": "P5-Forensics-Real",
+  "score": 1.0,
+  "passed": 5,
+  "failed": 0,
+  "duration_ms": 1,
+  "started_at": "2026-10-31T10:52:42+00:00",
+  "cases": [
+    {
+      "id": "fr-01",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 1,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "fr-02",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "fr-03",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "fr-04",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "fr-05",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "P5-Forensics-Real": {
+      "score": 1.0,
+      "passed": 5,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "fr-01": 1.0,
+      "fr-02": 1.0,
+      "fr-03": 1.0,
+      "fr-04": 1.0,
+      "fr-05": 1.0
+    }
+  }
+}

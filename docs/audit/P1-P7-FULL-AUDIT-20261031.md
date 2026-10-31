@@ -33,7 +33,7 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1417 passed** | `pytest tests -q` |
+| AI 单测 | **1418 passed** | `pytest tests -q` |
 | backend 单测 | **152 passed** | `mvn -q test` |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
@@ -72,7 +72,7 @@
 - `ics_tools.py`：`modbus_read`（功能码 3/4 只读、单请求、超时/egress）、`modbus_parse`（异常/寄存器解析）。
 - `ad_endpoint_tools.py`：`ldap_filter_check`（注入检测 + RFC4515 转义）、`adcs_web_check`（/certsrv 暴露）、`ldap_search`（只读绑定+查询）、`windows_persistence_scan`、`linux_persistence_scan`、`endpoint_file_scan`（本地文件只读扫描）。
 - `privacy_tools.py`：`privacy_text_scan` / `privacy_file_scan`（PII/密钥扫描，证据脱敏）。
-- 工具总数 81；AI **1417 passed**；新增 23 个测试。
+- 工具总数 81；AI **1418 passed**；新增 25 个测试。
 - **P5 早期离线 lab 报告**：ad/endpoint/web3/ics 的 5 条离线报告保留；后续已有真实本地 lab 覆盖 AD/Endpoint/Web3/ICS。
 - **P5 Web 真实靶场**：`sx-lab-web` 的 30 条行为断言 **30/30 PASS**（IDOR/JWT/竞态/上传/LFI/SSRF/反序列化/负向对照）；报告 `2026-10-31-P5-web.json` + `-verify.txt`。
 - **P5 Cloud/Network 本机真实服务 lab**：本地 HTTP(S3/K8s/Registry) + TCP/DNS，Cloud 5/5、Network 5/5；报告 `2026-10-31-P5-cloud.json`、`P5-network.json`。
@@ -86,8 +86,10 @@
 - **P5 Ops 真实文件 lab**：实际 IaC 文件 public ACL/open ingress/wildcard principal/unencrypted/clean + `scan_iac` **5/5**；报告 `2026-10-31-P5-ops-real.json`。
 - **P5 Privacy 真实文件 lab**：实际 PII/密钥文件 email/AWS key/JWT/phone/clean + `privacy_file_scan` **5/5**；报告 `2026-10-31-P5-privacy-real.json`。
 - **P5 Social 真实 HTTP lab**：本地情报页 + `http_request`/`ioc_extract`/`extract_urls` **5/5**；报告 `2026-10-31-P5-social-real.json`。
-- **P5 其余 3 域离线检查**：Binary/Crypto/Forensics 各 5 条，全部 5/5；报告 `2026-10-31-P5-{binary,crypto,forensics}.json`。16 个域包均有 ≥5 条检查/离线 lab；**除 Binary/Crypto/Forensics 外均为真实本地靶场**。
-- 注意：Binary/Crypto/Forensics 3 个域仍是固定样本离线检查，不是真实靶场 5 lab。
+- **P5 Binary 真实文件 lab**：实际 ELF `/bin/ls` + file_type/hash/strings/elf_info **5/5**；报告 `2026-10-31-P5-binary-real.json`。
+- **P5 Forensics 真实文件 lab**：实际 zip/pcap/log 文件 + zip_list/pcap_summary/log_timeline/ioc **5/5**；报告 `2026-10-31-P5-forensics-real.json`。
+- **P5 Crypto 真实计算 lab**：Caesar/XOR/JWT/hash/base64 **5/5**；报告 `2026-10-31-P5-crypto-real.json`。
+- **P5 结论**：16 个域包均 ≥5 条检查，且均有真实本地靶场/服务/文件/计算 lab（Binary/Crypto/Forensics 为本地文件/计算，不是远程靶机）。
 
 ### 全量测试稳定性
 - 修复 `McpClient._write` 未捕获 `BrokenPipeError` 导致全量 suite 偶发失败；单独/全量均通过（14/1402）。
@@ -106,7 +108,7 @@
 1. **spring-webmvc 6.2.19 两条 9.8**：修复版本 7.0.9，需 Spring Boot 4/Spring 7 大版本迁移；当前 Boot 3.5 线无法消除。缓解：项目未使用 `XsltView`；SSE 由 `HttpServletResponse` 手写，不走 Spring `SseEmitter`。
 2. **httpx2/httpcore2**：OpenAI 3.42 传递依赖，PyPI 最新 2.16.0 仍未修复；无上游修复版本。
 3. **trivy 漏洞库不可用**：本轮容器/镜像漏洞扫描缺失；OSV/pip-audit/npm/bandit 已覆盖代码与包管理。
-4. **P5 真实 lab 覆盖**：除 Binary/Crypto/Forensics 外的 13 个域均已有真实本地靶场/服务/文件 lab；这 3 个域仍是离线检查。
+4. **P5 真实 lab 覆盖**：16 个域均已有真实本地靶场/服务/文件/计算 lab；但 AD/ICS/Web3 等是本地自建靶场，不是客户生产环境。
 5. **P7 自动编排**：`CTFWorkflow` 已在本地真实 HTTP 平台跑通登录/选题/附件/提交；但仍未接主 API/CLI，需调用方注入 `solve_fn`。
 6. **cosign** 未下载成功。
 7. **frontend 镜像重建**：源码 Dockerfile 的 `npm ci` 在 `node:22-alpine` 内多次报 npm exit handler；已用 `Dockerfile.runtime` + dist 构建并重建容器，HTTPS 200、审批作用域 UI 已验证。源码构建仍需 npm 网络稳定。

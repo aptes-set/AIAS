@@ -203,3 +203,14 @@ async def test_p5_privacy_real_file_lab():
     report = await run_privacy_real_lab()
     assert report.passed == 5 and report.failed == 0, report.as_dict()
     assert report.score == 1.0
+
+@pytest.mark.asyncio
+async def test_p5_binary_forensics_crypto_real_labs():
+    from app.bench.p5_binary_real import run_binary_real_lab
+    from app.bench.p5_crypto_real import run_crypto_real_lab
+    from app.bench.p5_forensics_real import run_forensics_real_lab
+
+    for report in (await run_binary_real_lab(), await run_forensics_real_lab(),
+                   await run_crypto_real_lab()):
+        assert report.passed == 5 and report.failed == 0, report.as_dict()
+        assert report.score == 1.0
