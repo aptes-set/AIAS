@@ -171,3 +171,18 @@ async def test_p5_ctf_real_platform_lab():
     report = await run_ctf_real_lab()
     assert report.passed == 5 and report.failed == 0, report.as_dict()
     assert report.score == 1.0
+
+@pytest.mark.asyncio
+async def test_p5_api_real_lab_if_lab_running():
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=2) as c:
+            await c.get("http://sx-lab-web:8080/healthz")
+    except Exception:
+        pytest.skip("sx-lab-web not reachable")
+    from app.bench.p5_api_real import run_api_real_lab
+
+    report = await run_api_real_lab()
+    assert report.passed == 5 and report.failed == 0, report.as_dict()
+    assert report.score == 1.0

@@ -13,6 +13,7 @@ from .p5_web3_real import run_web3_real_lab  # noqa: F401
 from .p5_ad_real import run_ad_real_lab  # noqa: F401
 from .p5_endpoint_real import run_endpoint_real_lab  # noqa: F401
 from .p5_ctf_real import run_ctf_real_lab  # noqa: F401
+from .p5_api_real import run_api_real_lab  # noqa: F401
 
 __all__ = ["Failure", "classify_failure", "summarize",
            "GateResult", "compare", "compare_files", "enforce",
@@ -20,4 +21,4 @@ __all__ = ["Failure", "classify_failure", "summarize",
            "b10_cases", "run_b10", "run_b09a", "NEW_CVES", "hit", "run_b09b",
            "run_p5_labs", "run_cloud_lab", "run_network_lab", "run_more_p5_labs",
            "run_ics_real_lab", "run_web3_real_lab", "run_ad_real_lab",
-           "run_endpoint_real_lab", "run_ctf_real_lab"]
+           "run_endpoint_real_lab", "run_ctf_real_lab", "run_api_real_lab"]
