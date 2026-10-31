@@ -12,6 +12,11 @@
           <em class="bad">✗{{ branchStats.fail }}</em>
           <em class="warn">?{{ branchStats.uncertain }}</em>
         </span>
+        <span class="dag-actions">
+          <button title="向左移动" @click="scrollCanvas(-360)">←</button>
+          <button title="向右移动" @click="scrollCanvas(360)">→</button>
+          <button title="回到开头" @click="scrollCanvas(-999999)">⤒</button>
+        </span>
       </div>
       <div v-if="chain && chain.summary" class="chain">
         <span class="chain-label">攻击链</span>
@@ -20,7 +25,7 @@
           置信度 {{ Math.round(chain.confidence * 100) }}%
         </span>
       </div>
-      <div class="canvas-wrap">
+      <div ref="canvasWrap" class="canvas-wrap">
         <svg :width="width" :height="height" class="canvas">
           <path v-for="e in edgePaths" :key="e.key" :d="e.d" class="edge" />
           <g
@@ -96,6 +101,13 @@ const branchStats = computed(
 )
 const chain = computed(() => (props.graph && props.graph.attack_chain) || null)
 const selected = ref(null)
+const canvasWrap = ref(null)
+
+function scrollCanvas(dx) {
+  const el = canvasWrap.value
+  if (!el) return
+  el.scrollBy({ left: dx, behavior: 'smooth' })
+}
 
 const sourceText = computed(() => {
   const s = props.graph && props.graph.source
@@ -184,6 +196,12 @@ function select(n) {
 .source.persisted { background: rgba(34, 197, 94, 0.16); color: #86efac; }
 .source.unavailable { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
 .stat em { font-style: normal; margin-left: 4px; }
+.dag-actions { display: flex; gap: 4px; margin-left: auto; }
+.dag-actions button {
+  border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(15, 23, 42, 0.8);
+  color: #cbd5e1; border-radius: 4px; cursor: pointer; padding: 1px 8px;
+}
+.dag-actions button:hover { border-color: #60a5fa; color: #fff; }
 .stat .ok { color: #4ade80; }
 .stat .bad { color: #f87171; }
 .stat .warn { color: #fbbf24; }
@@ -191,7 +209,7 @@ function select(n) {
 .chain-label { color: #93c5fd; font-weight: 600; }
 .chain-text { color: #cbd5e1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chain-conf { margin-left: auto; color: #fbbf24; }
-.canvas-wrap { overflow: auto; border: 1px solid rgba(148, 163, 184, 0.12); border-radius: 8px; background: rgba(2, 6, 23, 0.35); }
+.canvas-wrap { overflow: auto; max-height: 60vh; border: 1px solid rgba(148, 163, 184, 0.12); border-radius: 8px; background: rgba(2, 6, 23, 0.35); }
 .canvas { display: block; }
 .edge { fill: none; stroke: rgba(96, 165, 250, 0.45); stroke-width: 1.4; }
 .node { cursor: pointer; }
