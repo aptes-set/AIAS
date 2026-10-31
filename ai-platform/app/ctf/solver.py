@@ -9,6 +9,7 @@ LLM 不需要原生 function-calling：要求模型输出 JSON 决策：
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import re
@@ -28,6 +29,12 @@ DEFAULT_TOOLS = (
     "zip_list", "pcap_summary", "log_timeline", "ioc_extract",
     "solidity_scan", "search_knowledge", "browser_capture",
     "session_create", "session_switch", "evidence_get",
+)
+
+ALL_TOOL_NAMES = tuple(
+    (item.get("function") or {}).get("name")
+    for item in ALL_TOOLS
+    if (item.get("function") or {}).get("name")
 )
 
 _SYSTEM = """你是 AIAS 7.0 的 CTF 解题 Agent。只能通过工具获取事实，不要编造。
@@ -82,9 +89,10 @@ def _extract_json(text: str) -> dict:
 
 class AgentSolver:
     def __init__(self, llm_fn: LlmFn | None = None, tool_fn: ToolFn | None = None,
-                 *, user_id: int = 0, task_id: str = "", max_steps: int = 8,
+                 *, user_id: int = 0, task_id: str = "", max_steps: int | None = 8,
                  tool_timeout_s: float = 60.0,
-                 allowed_tools: tuple[str, ...] = DEFAULT_TOOLS) -> None:
+                 allowed_tools: tuple[str, ...] = DEFAULT_TOOLS,
+                 stop_event: asyncio.Event | None = None) -> None:
         if llm_fn is None or tool_fn is None:
             from app.agent.executor import execute_tool
             from app.llm import chat
@@ -95,7 +103,8 @@ class AgentSolver:
         self._tool = tool_fn
         self.user_id = user_id
         self.task_id = task_id
-        self.max_steps = max(1, int(max_steps))
+        self.max_steps = None if max_steps is None or int(max_steps) <= 0 else int(max_steps)
+        self._stop_event = stop_event
         self.tool_timeout_s = float(tool_timeout_s or 0)
         self.allowed_tools = tuple(allowed_tools)
         self.system = _SYSTEM % _schemas(self.allowed_tools)
@@ -105,7 +114,12 @@ class AgentSolver:
 
     async def solve(self, challenge: dict, attachments: list[dict]) -> dict:
         history: list[dict] = []
-        for step in range(self.max_steps):
+        for step in itertools.count():
+            if self.max_steps is not None and step >= self.max_steps:
+                return {"flag": "", "confidence": 0.0, "error": "max_steps"}
+            if self._stop_event is not None and self._stop_event.is_set():
+                return {"flag": "", "confidence": 0.0, "error": "user_stop",
+                        "steps": step}
             payload = {
                 "step": step + 1,
                 "challenge": challenge,

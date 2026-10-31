@@ -77,6 +77,10 @@ class Orchestrator:
         self._injected_dag = dag
         self._injected_finding = finding
         self._event_bus = event_bus
+        self._exhaustive = any(
+            k in (hint or "").lower()
+            for k in ("flag", "ctf", "不惜一切", "穷尽", "exhaust")
+        )
         self._branch_verification = branch_verification
         self._max_branches = max_branches
         self._reflection = reflection
@@ -784,6 +788,8 @@ class Orchestrator:
             status = str(st.get("status") or "").upper()
             if status in STOPPED_STATUSES:
                 return "user_stop"
+            if self._exhaustive:
+                return None
             budget = st.get("tokenBudget")
             used = st.get("tokenUsed") or 0
             max_dur = st.get("maxDurationSeconds")
@@ -792,6 +798,8 @@ class Orchestrator:
             if max_dur and (self._clock() - start_ts) >= int(max_dur):
                 return "duration_budget"
 
+        if self._exhaustive:
+            return None
         if (self._clock() - start_ts) >= LOCAL_HARD_DURATION_SECONDS:
             return "duration_budget"
         if llm_calls * ESTIMATED_TOKENS_PER_CALL >= LOCAL_HARD_TOKENS:

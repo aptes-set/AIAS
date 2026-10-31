@@ -428,6 +428,36 @@ async def _execute(
                 hint=run.hint or "",
             )
             stats = await orch.run(run.url, max_exploits=max_exploits)
+            # 穷尽模式：确定性编排结束后仍未拿 flag，继续用全部工具让 Agent 自主迭代。
+            # 不设步数上限；只有用户停止 / 拿到 flag / 目标不可达才结束。
+            if not run.stop_event.is_set() and not (
+                    (stats.get("objective") or {}).get("found")):
+                from app.ctf.solver import AgentSolver, ALL_TOOL_NAMES
+
+                run.emit({"type": "thinking", "agent": "exhaustive",
+                          "content": "确定性阶段未拿 flag，切换到全工具 Agent 穷尽模式"})
+                solver = AgentSolver(
+                    user_id=run.user_id, task_id=str(run.task_id),
+                    max_steps=None, allowed_tools=ALL_TOOL_NAMES,
+                    stop_event=run.stop_event, tool_timeout_s=120,
+                )
+                exhaustive = await solver.solve({
+                    "target_url": run.url,
+                    "hint": run.hint or "",
+                    "user_request": run.hint or "",
+                    "instruction": (
+                        "这是用户授权的靶场。必须穷尽所有可用手段：先真实浏览器/JS/源码，"
+                        "再分析、构造、验证；只有拿到 flag 或用户停止才结束。"
+                    ),
+                }, [])
+                stats["exhaustive_agent"] = exhaustive
+                if exhaustive.get("flag"):
+                    objective = stats.setdefault("objective", {})
+                    objective["found"] = True
+                    objective["flag"] = exhaustive["flag"]
+                    stats["stop_reason"] = "flag_found"
+                    run.emit({"type": "objective_hit", "kind": "flag",
+                              "value": exhaustive["flag"]})
         run.stats = stats or {}
         if run.stop_event.is_set():
             run.state = "stopped"
