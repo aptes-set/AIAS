@@ -94,7 +94,7 @@ docker ps --format "{{.Names}} {{.Status}}"
 | P5 | 16/16 域 ≥5 条 lab；工具 81 |
 | P6 | B10 12/12、B09 20/20 |
 | P7 | CTFWorkflow + CLI + `POST /api/v1/ctf/run`；solve 超时/附件上限/结果契约 |
-| 安全 | Spring Boot 3.5.16、Tomcat 10.1.61、Jackson 2.21.8、Log4j 2.26.1、Netty 4.1.139；libbrotli1 补丁 |
+| 安全 | Spring Boot 4.1.2 / Spring Framework 7.0.9、Tomcat 11、Jackson 3 Web + Jackson 2 业务兼容、Log4j 2.26.1；libbrotli1 补丁 |
 
 ## 7. 升级后验收
 
@@ -128,7 +128,7 @@ docker compose -p sentinel-x -f docker-compose.yml.aias-backup \
 
 ## 9. 已知边界
 
-- spring-webmvc 6.2.19 两条 CRITICAL 需 Spring 7.0.9（单独 `feat/spring7` 分支）。
+- Spring Boot 4.1.2 / Spring Framework 7.0.9 已完成；trivy jar 复扫仅剩 OGNL 3.4.4 误报（jar 内实际为 3.4.13）。
 - trivy Java DB 已下载；Spring 7 迁移后复扫。
 - P7 自主 solver 复用云端 LLM，不下载本地模型。
 - `frontend` 源码镜像将改用离线 Linux `node_modules`。

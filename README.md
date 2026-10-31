@@ -13,7 +13,7 @@ AIAS 是一体化网络安全扫描与 AI 辅助研判平台。本仓库为 **7.
 - P1：审批落库、once/task、自动续跑、只读方法拦截、预算按 task 计数、kaptcha 移除。
 - P5：16 个域包均有 ≥5 条 lab；工具 81。
 - P7：CTFWorkflow + CLI + `POST /api/v1/ctf/run`，支持 solve 超时/附件上限。
-- 安全：Spring Boot 3.5.16、Tomcat 10.1.61、Jackson 2.21.8、Log4j 2.26.1、Netty 4.1.139、libbrotli1 补丁。
+- 安全：Spring Boot 4.1.2 / Spring Framework 7.0.9、Tomcat 11、Jackson 3 Web + Jackson 2 业务兼容、Log4j 2.26.1、libbrotli1 补丁。
 
 ---
 
