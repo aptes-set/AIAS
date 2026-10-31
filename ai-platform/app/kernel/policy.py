@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
 from urllib.parse import urlparse
 
 from app.kernel.types import Decision, Invocation
@@ -181,7 +182,12 @@ class ApprovalPolicy(Policy):
         try:
             task_int = int(task_id)
         except (TypeError, ValueError):
-            task_int = 0
+            # 5.0 LLM-Core 的 task_id 是 UUID；审批表需要 Long。
+            # 用稳定哈希映射，保证“同一任务同一审批键”可被前端审批/恢复。
+            task_int = (
+                uuid.uuid5(uuid.NAMESPACE_URL, f"aias:{task_id}").int
+                % 9_000_000_000_000_000_000
+            ) if task_id else 0
         if task_int > 0 and inv.ctx.user_id:
             try:
                 from app.engagement import create_approval
