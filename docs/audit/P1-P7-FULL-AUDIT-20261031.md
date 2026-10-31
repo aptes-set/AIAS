@@ -85,7 +85,7 @@
 5. **P5 16 域包仍非“逐域 5 lab 全跑”**：本轮补了 web/binary/forensics/cloud/crypto/network 工具，但 AD/ICS/Web3/endpoint 等仍缺 lab 与专用工具；这是最大能力缺口。
 6. **P7 自动编排**未接主 API/CLI，目前是 `CTFWorkflow` 类 + 工具，需调用方注入 `solve_fn`。
 7. **cosign** 未下载成功。
-8. **frontend 镜像重建**：VPN 下 `npm ci` 在 `node:22-alpine` 内多次报 npm exit handler 错误；本轮已将构建产物同步进运行中的 `sentinel-frontend` 并用 HTTPS 200 验证，但镜像可复现构建仍未成功。
+8. **frontend 镜像重建**：VPN 下源码 Dockerfile 的 `npm ci` 在 `node:22-alpine` 内多次报 npm exit handler 错误；已新增 `frontend/Dockerfile.runtime`（基于已构建 `dist` + nginx），构建成功并重建容器，HTTPS 200、审批作用域 UI 已验证。源码构建仍需 npm 网络稳定。
 9. **P5 域 lab**：16 个域包注册表/工具已存在，但 AD/ICS/Web3/endpoint 等仍没有各 5 个可执行 lab 的实跑记录。
 
 ## 5. 复现命令

@@ -1,0 +1,15 @@
+# 运行时镜像：使用已构建的 frontend/dist，不在镜像内跑 npm。
+# 适用场景：CI/离线环境无法稳定执行 npm ci，但源码构建（npm run build）已在受控环境完成。
+FROM nginx:1.25-alpine
+
+RUN apk add --no-cache openssl bash
+
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY entrypoint.sh /entrypoint.sh
+RUN sed -i 's/\r$//' /entrypoint.sh /etc/nginx/conf.d/default.conf
+RUN chmod +x /entrypoint.sh
+
+COPY dist /usr/share/nginx/html
+
+EXPOSE 80 443
+ENTRYPOINT ["/entrypoint.sh"]
