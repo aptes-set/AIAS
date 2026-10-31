@@ -1,14 +1,23 @@
-# Sentinel-X 5.0 源码仓库
+# AIAS 7.0 源码仓库
 
-Sentinel-X 是一体化网络安全扫描与 AI 辅助研判平台。本仓库为 **5.0 版本**，从 4.0 升级而来，核心目标是把 AI Agent 从"固定爬虫 + 事后分析"升级为"可编程请求 + 浏览器自动化 + 多身份会话 + 变异差分 + 剧本执行 + 证据化分析"。
+AIAS 是一体化网络安全扫描与 AI 辅助研判平台。本仓库为 **7.0 版本**，产品正式名 **AIAS**（原 Sentinel-X）；本版完成 P1–P7 内核/域能力/CTF 编排/安全升级，并把部署身份迁移到 AIAS 7.0。
 
 > **部署仓库独立存放**：Docker 编排、一键部署/回滚/健康检查脚本位于 `../sentinel-docker/`（独立 Git 仓库）。
-> 3.0 → 4.0 升级指引见 [docs/upgrade/Sentinel_3.0_to_4.0_upgrade.md](docs/upgrade/Sentinel_3.0_to_4.0_upgrade.md)。
-> 5.0 安全审查结论见 [docs/upgrade/5.0-security-review.md](docs/upgrade/5.0-security-review.md)。
+> 7.0 升级指引见 [docs/upgrade/AIAS_7.0_upgrade.md](docs/upgrade/AIAS_7.0_upgrade.md)。
+> 历史 5.0 安全审查见 [docs/upgrade/5.0-security-review.md](docs/upgrade/5.0-security-review.md)。
+
+## 一、AIAS 7.0 核心变化
+
+- 产品/UI/部署/数据库统一为 **AIAS 7.0**；Java package 暂保持 `com.sentinel.sentinel_x`，降低迁移风险。
+- Docker：project `aias`、容器 `aias-*`、镜像 `aias/*:7.0`；数据库 `aias`。
+- P1：审批落库、once/task、自动续跑、只读方法拦截、预算按 task 计数、kaptcha 移除。
+- P5：16 个域包均有 ≥5 条 lab；工具 81。
+- P7：CTFWorkflow + CLI + `POST /api/v1/ctf/run`，支持 solve 超时/附件上限。
+- 安全：Spring Boot 3.5.16、Tomcat 10.1.61、Jackson 2.21.8、Log4j 2.26.1、Netty 4.1.139、libbrotli1 补丁。
 
 ---
 
-## 一、5.0 核心变化（4.0 → 5.0）
+## 二、5.0 核心变化（4.0 → 5.0，历史）
 
 | 维度 | 4.0 | 5.0 |
 |---|---|---|
@@ -25,7 +34,7 @@ Sentinel-X 是一体化网络安全扫描与 AI 辅助研判平台。本仓库�
 
 ---
 
-## 二、架构
+## 三、架构
 
 ┌──────────────────────────────────────┐
 用户浏览器 ──HTTPS──▶ │ frontend (Nginx 1.25) │
@@ -47,7 +56,7 @@ engine (Python 3.13) ai-platform (FastAPI / Python 3.11)
 
 ---
 
-## 三、技术栈总结
+## 四、技术栈总结
 
 ### 3.1 运行时
 
@@ -89,7 +98,7 @@ engine (Python 3.13) ai-platform (FastAPI / Python 3.11)
 
 ---
 
-## 四、模块详解（M1-M11）
+## 五、模块详解（M1-M11）
 
 ### M1 基础设施
 
@@ -215,7 +224,7 @@ engine (Python 3.13) ai-platform (FastAPI / Python 3.11)
 
 ---
 
-## 五、技术问题与解决方案（升级实战记录）
+## 六、技术问题与解决方案（升级实战记录）
 
 本次 4.0 → 5.0 升级在 2 核 3.5G 环境踩过的坑，记录供后续参考。
 
@@ -253,7 +262,7 @@ engine (Python 3.13) ai-platform (FastAPI / Python 3.11)
 
 ---
 
-## 六、安全设计
+## 七、安全设计
 
 ### 6.1 认证与授权
 
@@ -293,7 +302,7 @@ engine (Python 3.13) ai-platform (FastAPI / Python 3.11)
 
 ---
 
-## 七、测试基线
+## 八、测试基线
 
 ```bash
 docker exec sentinel-ai python -m pytest /app/tests/ -m "not slow"
