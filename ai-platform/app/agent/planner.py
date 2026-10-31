@@ -392,10 +392,21 @@ async def run_agent(
                     tool_choice="required" if force_tool else "auto",
                 )
             except Exception as e:
-                logger.exception("LLM decision failed at step %s", step)
-                yield {"type": "error", "step": step, "content": f"LLM 调用失败: {e}"}
-                yield {"type": "done", "elapsed": round(time.time() - started, 1)}
-                return
+                if force_tool:
+                    logger.warning("tool_choice=required unsupported, fallback auto: %s", e)
+                    force_tool = False
+                    try:
+                        resp = await llm.chat_with_tools(messages, active_tools, tool_choice="auto")
+                    except Exception as exc:  # noqa: BLE001
+                        logger.exception("LLM decision failed at step %s", step)
+                        yield {"type": "error", "step": step, "content": f"LLM 调用失败: {exc}"}
+                        yield {"type": "done", "elapsed": round(time.time() - started, 1)}
+                        return
+                else:
+                    logger.exception("LLM decision failed at step %s", step)
+                    yield {"type": "error", "step": step, "content": f"LLM 调用失败: {e}"}
+                    yield {"type": "done", "elapsed": round(time.time() - started, 1)}
+                    return
 
             content = resp.get("content")
             tool_calls = resp.get("tool_calls")
