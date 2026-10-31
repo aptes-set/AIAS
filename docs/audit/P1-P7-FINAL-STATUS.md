@@ -33,7 +33,7 @@
 - **cosign v3.1.4**（191,066,624 bytes，SHA256 `CBE953787074611F1334CBF37DC1CF953995BB8C45398EB4FC7BB781D29C1F2A`）
 - trivy DB：`aquasec/trivy-db:2`，缓存在 `artifacts/trivy-cache/db/`
 
-清单：`docs/audit/download-additions-20261031.md`。
+清单：`docs/audit/download-additions-20261031.md`；完整性核验：`docs/audit/asset-integrity-20261031.md`（主清单 1145 条，0 缺失/0 大小不一致）。
 
 ## 4. P1–P7 关键修复
 
