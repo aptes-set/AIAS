@@ -3,6 +3,17 @@
 > 产品正式名：**AIAS 7.0**。本计划只做“产品/交付层”改名，Java package 暂不动（已确认方案 A）。
 > 时区：Asia/Shanghai。以下日期为计划时间，按实际验收顺延；每项必须包含：审计记录 + 测试 + 提交 + 部署验证。
 
+## 执行策略
+
+- `main` 基线已推送 Gitee（`485a342..d2645e2`）。
+- 全部 AIAS 改造在 `feat/aias-7.0` 分支；每个阶段独立提交，阶段验收通过后再合并 main。
+- 改名采用“产品层先改、Java package 后置”：UI/文档/compose/镜像/DB 改 AIAS；Java package、表名、历史迁移保持不动。
+- 数据库采用“新库 aias + dump/restore + 双跑验证”，不直接 `RENAME DATABASE`，保留旧卷回滚。
+- 容器采用新项目名 `aias`、新容器名 `aias-*`、新镜像 `aias/*:7.0`；旧容器保留到验收通过。
+- Spring 7 迁移单独分支 `feat/spring7`，不阻塞 AIAS 主线。
+- 前端源码镜像优先使用已下载的 Linux `node_modules`，保留 `Dockerfile.runtime` 兜底。
+- P7 复用现有云端 LLM 配置，新增 `AgentSolver` 工具循环；不下载本地模型。
+
 ## 0. 当前下载阶段
 
 - 时间：2026-10-31 20:30–21:10（**已完成**）

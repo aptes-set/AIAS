@@ -2,9 +2,9 @@
   <el-container class="layout sx-console" :class="{ 'is-collapsed': collapsed }">
     <el-aside :width="asideWidth" class="sx-aside" aria-label="侧边导航">
       <div class="sx-brand">
-        <span class="sx-brand__mark" aria-hidden="true">SX</span>
+        <span class="sx-brand__mark" aria-hidden="true">AI</span>
         <span v-if="!collapsed" class="sx-brand__text">
-          <strong>Sentinel-X</strong>
+          <strong>AIAS</strong>
           <small>安全运营中心</small>
         </span>
       </div>
@@ -35,8 +35,8 @@
       </el-scrollbar>
 
       <div class="sx-aside__foot">
-        <span v-if="!collapsed" class="sx-aside__version">v6.0 · SOC</span>
-        <span v-else class="sx-aside__version-dot" title="Sentinel-X v6.0" aria-hidden="true"></span>
+        <span v-if="!collapsed" class="sx-aside__version">v7.0 · SOC</span>
+        <span v-else class="sx-aside__version-dot" title="AIAS v7.0" aria-hidden="true"></span>
       </div>
     </el-aside>
 
@@ -56,7 +56,7 @@
           </button>
 
           <el-breadcrumb class="sx-crumb" separator="/" aria-label="面包屑导航">
-            <el-breadcrumb-item :to="{ path: '/dashboard' }">Sentinel-X</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: '/dashboard' }">AIAS</el-breadcrumb-item>
             <el-breadcrumb-item>{{ crumb.group }}</el-breadcrumb-item>
             <el-breadcrumb-item>
               <span class="sx-crumb__current">{{ crumb.title }}</span>

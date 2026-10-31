@@ -8,7 +8,7 @@
         <a
           class="lp-logo"
           href="#main"
-          aria-label="Sentinel-X，返回页面顶部"
+          aria-label="AIAS，返回页面顶部"
           @click.prevent="scrollToId('main')"
         >
           <span class="lp-logo-mark" aria-hidden="true">
@@ -28,7 +28,7 @@
               />
             </svg>
           </span>
-          <span class="lp-logo-text">Sentinel-X</span>
+          <span class="lp-logo-text">AIAS</span>
         </a>
 
         <nav class="lp-nav-links" aria-label="主导航">
@@ -49,7 +49,7 @@
           <button
             type="button"
             class="lp-btn lp-btn-text lp-nav-login"
-            aria-label="登录 Sentinel-X"
+            aria-label="登录 AIAS"
             @click="go('/login')"
           >
             登录
@@ -57,7 +57,7 @@
           <button
             type="button"
             class="lp-btn lp-btn-primary lp-btn-sm"
-            aria-label="免费注册 Sentinel-X 账号"
+            aria-label="免费注册 AIAS 账号"
             @click="go('/register')"
           >
             免费注册
@@ -99,7 +99,7 @@
             <button
               type="button"
               class="lp-btn lp-btn-ghost"
-              aria-label="登录 Sentinel-X"
+              aria-label="登录 AIAS"
               @click="handleMobileNav(null, '/login')"
             >
               登录
@@ -107,7 +107,7 @@
             <button
               type="button"
               class="lp-btn lp-btn-primary"
-              aria-label="免费注册 Sentinel-X 账号"
+              aria-label="免费注册 AIAS 账号"
               @click="handleMobileNav(null, '/register')"
             >
               免费注册
@@ -132,7 +132,7 @@
               <span class="lp-badge-dot" aria-hidden="true"></span>
               AI-DRIVEN PENETRATION TESTING
               <span class="lp-badge-sep" aria-hidden="true"></span>
-              <span class="lp-badge-ver">v6.0</span>
+              <span class="lp-badge-ver">v7.0</span>
             </span>
 
             <h1 id="hero-title" class="lp-hero-title">
@@ -483,7 +483,7 @@
         <div class="lp-container">
           <div class="lp-section-head" data-reveal>
             <div class="lp-head-main">
-              <span class="lp-eyebrow">WHY SENTINEL-X</span>
+              <span class="lp-eyebrow">WHY AIAS</span>
               <h2 id="advantages-title" class="lp-h2">为工程化而设计，而不是为演示而设计</h2>
             </div>
             <div class="lp-head-side">
@@ -766,7 +766,7 @@
             <a
               class="lp-logo"
               href="#main"
-              aria-label="Sentinel-X，返回页面顶部"
+              aria-label="AIAS，返回页面顶部"
               @click.prevent="scrollToId('main')"
             >
               <span class="lp-logo-mark" aria-hidden="true">
@@ -786,7 +786,7 @@
                   />
                 </svg>
               </span>
-              <span class="lp-logo-text">Sentinel-X</span>
+              <span class="lp-logo-text">AIAS</span>
             </a>
             <p>
               AI 驱动的自动化渗透测试平台。确定性优先，证据可复核，支持离线与私有化部署。
@@ -827,7 +827,7 @@
         </div>
 
         <div class="lp-footer-bottom">
-          <span>© 2026 Sentinel-X. All rights reserved.</span>
+          <span>© 2026 AIAS. All rights reserved.</span>
           <span class="lp-footer-legal">
             <a href="mailto:aptes906@163.com" aria-label="安全响应邮箱">
               aptes906@163.com
