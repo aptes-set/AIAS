@@ -394,7 +394,7 @@ async def agent_intervene(agent_id: str, req: InterveneRequest):
 class PentestStartRequest(BaseModel):
     url: str = Field(..., min_length=1, max_length=2048, description="目标 URL")
     hint: str = Field(default="", max_length=4000, description="用户自然语言测试要求")
-    maxExploits: int = Field(default=3, ge=1, le=10, description="最多执行 intent 数")
+    maxExploits: int = Field(default=0, ge=0, le=1000, description="最多执行 intent 数；0=不限，由全工具 Agent 持续到用户停止")
     taskName: str | None = Field(default=None, max_length=128)
     assetType: str = Field(default="sandbox", pattern="^(sandbox|real)$")
     authorizationRef: str | None = Field(default=None, max_length=255)

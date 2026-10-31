@@ -317,6 +317,43 @@ def _build_report(run: "PentestRun") -> str:
         f"| 复核通过 | {stats.get('reviewed', 0)} |",
         f"| flag 探针 | {objective.get('checked', 0) if objective else 0} |",
         "",
+    ]
+    if stats.get("capability_limit"):
+        limit = stats["capability_limit"] or {}
+        lines += [
+            "## 能力边界（不是“无漏洞”结论）",
+            "",
+            "确定性编排和全工具 Agent 都已运行，仍未取得 flag。",
+            f"- Agent 停止原因：{limit.get('agent_error') or 'unknown'}",
+            f"- Agent 决策步数：{limit.get('steps') or '-'}",
+            "- 这不代表目标没有漏洞；代表当前工具/模型/权限在本次运行内没有完成验证。",
+            "",
+        ]
+    exhaustive_agent = stats.get("exhaustive_agent") or {}
+    agent_analysis = exhaustive_agent.get("analysis") or {}
+    if agent_analysis.get("business_model") or agent_analysis.get("hypotheses"):
+        lines += ["## 业务逻辑研判", ""]
+        model = agent_analysis.get("business_model") or {}
+        for key, label in (("app_type", "应用类型"), ("actors", "角色"),
+                           ("objects", "业务对象"), ("workflows", "业务流"),
+                           ("trust_boundaries", "信任边界"), ("state_machine", "状态机")):
+            value = model.get(key)
+            if value:
+                lines.append(f"- {label}：{json.dumps(value, ensure_ascii=False)}")
+        hypotheses = agent_analysis.get("hypotheses") or []
+        if hypotheses:
+            lines += ["", "### 假设台账", "",
+                      "| ID | 假设 | 证据 | 验证 | 预期 |", "|---|---|---|---|---|"]
+            for h in hypotheses[:30]:
+                if not isinstance(h, dict):
+                    continue
+                lines.append(
+                    f"| {h.get('id') or '-'} | {str(h.get('claim') or '')[:120]} | "
+                    f"{str(h.get('evidence') or '')[:100]} | {str(h.get('test') or '')[:100]} | "
+                    f"{str(h.get('expected') or '')[:80]} |"
+                )
+        lines.append("")
+    lines += [
         "## 确认发现",
         "",
     ]
@@ -440,14 +477,23 @@ async def _execute(
                     user_id=run.user_id, task_id=str(run.task_id),
                     max_steps=None, allowed_tools=ALL_TOOL_NAMES,
                     stop_event=run.stop_event, tool_timeout_s=120,
+                    event_bus=CallbackEventBus(run.emit),
                 )
                 exhaustive = await solver.solve({
                     "target_url": run.url,
                     "hint": run.hint or "",
                     "user_request": run.hint or "",
+                    "observations": {
+                        "baseline": stats.get("baseline"),
+                        "recon": stats.get("recon"),
+                        "browser": stats.get("browser"),
+                        "endpoints": stats.get("browser_endpoints") or stats.get("endpoints"),
+                        "mission": stats.get("mission"),
+                    },
                     "instruction": (
-                        "这是用户授权的靶场。必须穷尽所有可用手段：先真实浏览器/JS/源码，"
-                        "再分析、构造、验证；只有拿到 flag 或用户停止才结束。"
+                        "这是用户授权的靶场。先做业务/逻辑建模，再提出有证据的假设，"
+                        "所有工具调用必须绑定 hypothesis_id；禁止无假设枚举路径。"
+                        "只有拿到 flag 或用户停止才结束。"
                     ),
                 }, [])
                 stats["exhaustive_agent"] = exhaustive
@@ -458,6 +504,15 @@ async def _execute(
                     stats["stop_reason"] = "flag_found"
                     run.emit({"type": "objective_hit", "kind": "flag",
                               "value": exhaustive["flag"]})
+                elif exhaustive.get("error") == "user_stop":
+                    stats["stop_reason"] = "user_stop"
+                else:
+                    # 不是“没有漏洞”，而是全工具 Agent 在当前能力/模型下停在这里
+                    stats["stop_reason"] = "capability_limit"
+                    stats["capability_limit"] = {
+                        "agent_error": exhaustive.get("error"),
+                        "steps": exhaustive.get("steps"),
+                    }
         run.stats = stats or {}
         if run.stop_event.is_set():
             run.state = "stopped"

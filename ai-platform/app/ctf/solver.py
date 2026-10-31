@@ -37,17 +37,31 @@ ALL_TOOL_NAMES = tuple(
     if (item.get("function") or {}).get("name")
 )
 
-_SYSTEM = """你是 AIAS 7.0 的 CTF 解题 Agent。只能通过工具获取事实，不要编造。
-每一步只输出一个 JSON 对象，不要 Markdown：
-- 调工具：{"thought":"...","action":"tool","tool":"工具名","args":{...}}
-- 得到 flag：{"thought":"...","flag":"flag{...}","confidence":0.0~1.0}
-- 放弃：{"thought":"...","action":"give_up","reason":"..."}
+_SYSTEM = """你是 AIAS 7.0 的安全分析 Agent，不是扫描器。只能通过工具获取事实，不要编造。
+先做业务/逻辑研判，再按假设用工具；禁止无假设地枚举路径、目录、备份文件。
+
+流程：
+1. ANALYSIS：输出业务模型和假设台账
+{"phase":"analysis",
+ "thought":"...",
+ "business_model":{"app_type":"...","actors":["..."],"objects":["..."],
+   "workflows":["..."],"trust_boundaries":["..."],"state_machine":"..."},
+ "hypotheses":[{"id":"H1","claim":"...","evidence":["..."],"test":"...","expected":"..."}]}
+2. TOOL：只调用与某个 hypothesis 相关的工具
+{"phase":"tool","thought":"...","hypothesis_id":"H1","tool":"工具名","args":{...}}
+3. FLAG：确认真实证据后
+{"phase":"flag","thought":"...","flag":"...","confidence":0.0~1.0,"evidence":"..."}
+4. 只有完成所有假设且无法继续时才放弃
+{"phase":"give_up","thought":"...","reason":"...","uncovered":["..."]}
+
+规则：
+- 不允许只输出 analysis。analysis 后必须在同一响应或下一条响应里选择一个 TOOL；否则视为无效。
+- 每个工具调用必须绑定 hypothesis_id；没有假设先回到 ANALYSIS。
+- JS/浏览器/源码是证据来源；游戏/Canvas 要使用 browser_capture 的 evaluate 能力操作状态。
+- 不要重复相同无效调用；不要用“扫 20 个路径”代替分析。
+- 不伪造 flag；不确定时写低 confidence。
 可用工具：
 %s
-规则：
-1. 先读题/附件，再选择工具；不要重复相同无效调用。
-2. 代码执行只用于计算/解码/脚本，不做破坏性操作。
-3. 不确定时给出低 confidence；不要伪造 flag。
 """
 
 
@@ -92,7 +106,8 @@ class AgentSolver:
                  *, user_id: int = 0, task_id: str = "", max_steps: int | None = 8,
                  tool_timeout_s: float = 60.0,
                  allowed_tools: tuple[str, ...] = DEFAULT_TOOLS,
-                 stop_event: asyncio.Event | None = None) -> None:
+                 stop_event: asyncio.Event | None = None,
+                 event_bus: Any = None) -> None:
         if llm_fn is None or tool_fn is None:
             from app.agent.executor import execute_tool
             from app.llm import chat
@@ -105,6 +120,7 @@ class AgentSolver:
         self.task_id = task_id
         self.max_steps = None if max_steps is None or int(max_steps) <= 0 else int(max_steps)
         self._stop_event = stop_event
+        self._event_bus = event_bus
         self.tool_timeout_s = float(tool_timeout_s or 0)
         self.allowed_tools = tuple(allowed_tools)
         self.system = _SYSTEM % _schemas(self.allowed_tools)
@@ -114,17 +130,29 @@ class AgentSolver:
 
     async def solve(self, challenge: dict, attachments: list[dict]) -> dict:
         history: list[dict] = []
+        analysis: dict[str, Any] = {"business_model": {}, "hypotheses": []}
+
+        def emit(payload: dict) -> None:
+            if self._event_bus is not None:
+                try:
+                    self._event_bus.emit(payload)
+                except Exception:  # noqa: BLE001
+                    pass
+
         for step in itertools.count():
             if self.max_steps is not None and step >= self.max_steps:
                 return {"flag": "", "confidence": 0.0, "error": "max_steps"}
             if self._stop_event is not None and self._stop_event.is_set():
                 return {"flag": "", "confidence": 0.0, "error": "user_stop",
                         "steps": step}
+            emit({"type": "thinking", "agent": "exhaustive", "content":
+                  f"第 {step + 1} 步：全工具 Agent 规划（历史 {len(history)} 条）"})
             payload = {
                 "step": step + 1,
                 "challenge": challenge,
                 "attachments": attachments,
                 "history": history[-6:],
+                "must_tool": bool(history and history[-1].get("analysis")),
             }
             try:
                 raw = await self._llm(self.system, payload)
@@ -135,19 +163,51 @@ class AgentSolver:
             if not decision:
                 history.append({"error": "non-json LLM output", "raw": str(raw)[:300]})
                 continue
+            if isinstance(decision.get("business_model"), dict):
+                analysis["business_model"] = decision["business_model"]
+            if isinstance(decision.get("hypotheses"), list):
+                analysis["hypotheses"] = decision["hypotheses"]
+            if decision.get("business_model") or decision.get("hypotheses"):
+                emit({"type": "analysis", "agent": "exhaustive",
+                      "content": (
+                          f"业务模型={json.dumps(analysis['business_model'], ensure_ascii=False)[:600]}；"
+                          f"假设数={len(analysis['hypotheses'])}"
+                      ),
+                      "business_model": analysis["business_model"],
+                      "hypotheses": analysis["hypotheses"]})
+            if decision.get("phase") == "analysis":
+                history.append({"analysis": analysis})
+                continue
             if decision.get("flag"):
+                emit({"type": "objective_hit", "kind": "flag",
+                      "value": str(decision["flag"]).strip()})
                 return {
                     "flag": str(decision["flag"]).strip(),
                     "confidence": float(decision.get("confidence") or 0.0),
                     "steps": step + 1,
+                    "analysis": analysis,
                 }
-            if decision.get("action") == "give_up":
-                return {"flag": "", "confidence": 0.0, "reason": str(decision.get("reason") or "")[:200]}
+            if decision.get("action") == "give_up" or decision.get("phase") == "give_up":
+                emit({"type": "thinking", "agent": "exhaustive",
+                      "content": f"Agent 主动放弃：{str(decision.get('reason') or '')[:200]}"})
+                return {"flag": "", "confidence": 0.0,
+                        "reason": str(decision.get("reason") or "")[:200],
+                        "uncovered": decision.get("uncovered") or [],
+                        "analysis": analysis}
             name = str(decision.get("tool") or "")
+            if decision.get("phase") == "tool" and not decision.get("hypothesis_id"):
+                emit({"type": "thinking", "agent": "exhaustive",
+                      "content": "拒绝无假设的工具调用，要求先建立 hypothesis"})
+                history.append({"error": "tool call without hypothesis_id"})
+                continue
             if name not in self.allowed_tools:
+                emit({"type": "thinking", "agent": "exhaustive",
+                      "content": f"拒绝未授权工具：{name}"})
                 history.append({"error": f"tool not allowed: {name}"})
                 continue
             args = decision.get("args") if isinstance(decision.get("args"), dict) else {}
+            emit({"type": "thinking", "agent": "exhaustive",
+                  "content": f"调用 {name} {json.dumps(args, ensure_ascii=False)[:500]}"})
             try:
                 if self.tool_timeout_s > 0:
                     result = await asyncio.wait_for(
@@ -161,8 +221,57 @@ class AgentSolver:
             except Exception as exc:  # noqa: BLE001
                 history.append({"tool": name, "error": f"{type(exc).__name__}: {exc}"})
                 continue
+            if isinstance(result, dict) and result.get("pending_approval"):
+                approval_id = str(result.get("pending_approval"))
+                emit({"type": "approval_required", "agent": "exhaustive",
+                      "approval_id": approval_id, "tool": name,
+                      "content": f"工具 {name} 需要人工批准（approval_id={approval_id}）"})
+                approved = await self._wait_for_approval(approval_id)
+                if approved:
+                    try:
+                        from app.kernel.context import (
+                            reset_approved_actions, reset_once_approvals,
+                            set_approved_actions, set_once_approvals,
+                        )
+                        approved_token = set_approved_actions({name})
+                        once_token = None
+                        if str(approved.get("scope") or "once") != "task":
+                            once_token = set_once_approvals({name: approval_id})
+                        try:
+                            result = await self._tool(
+                                name, args, user_id=self.user_id,
+                                task_id=self.task_id,
+                            )
+                        finally:
+                            if once_token is not None:
+                                reset_once_approvals(once_token)
+                            reset_approved_actions(approved_token)
+                        emit({"type": "approval_resolved", "agent": "exhaustive",
+                              "approval_id": approval_id, "tool": name,
+                              "content": f"审批 #{approval_id} 已通过，继续执行 {name}"})
+                    except Exception as exc:  # noqa: BLE001
+                        result = {"error": f"approval retry failed: {exc}"}
             history.append({"tool": name, "args": args, "result": _trim(result)})
+            emit({"type": "thinking", "agent": "exhaustive",
+                  "content": f"{name} 返回 {str(result)[:300]}"})
         return {"flag": "", "confidence": 0.0, "error": "max_steps"}
+
+    async def _wait_for_approval(self, approval_id: str) -> dict | None:
+        """等待人工审批；用户不点，任务就停在这里，而不是自己换方向或放弃。"""
+        from app.engagement import get_approval
+        while True:
+            if self._stop_event is not None and self._stop_event.is_set():
+                return None
+            try:
+                row = await get_approval(self.user_id, int(approval_id))
+            except Exception:  # noqa: BLE001
+                row = None
+            status = str((row or {}).get("status") or "").lower()
+            if status == "approved":
+                return row
+            if status in {"rejected", "denied", "expired", "cancelled", "canceled"}:
+                return None
+            await asyncio.sleep(2)
 
 
 def _trim(value: Any, limit: int = 4000) -> Any:

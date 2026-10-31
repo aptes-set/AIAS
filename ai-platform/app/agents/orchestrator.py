@@ -23,6 +23,7 @@ from app.agents.reflection import ReflectionAgent
 from app.agents.review import ReviewAgent
 from app.agents.verification import VerificationOrchestrator
 from app.clients import backend as backend_client
+from app.config import settings
 from app.kernel.context import (
     reset_approved_actions,
     reset_ctf,
@@ -81,6 +82,7 @@ class Orchestrator:
             k in (hint or "").lower()
             for k in ("flag", "ctf", "不惜一切", "穷尽", "exhaust")
         )
+        self._analysis_first = bool(getattr(settings, "ai_analysis_first", True)) and self._exhaustive
         self._branch_verification = branch_verification
         self._max_branches = max_branches
         self._reflection = reflection
@@ -503,7 +505,7 @@ class Orchestrator:
 
             # 用户要求找 flag 时，先做确定性 artifact 扫描；命中即结束主循环
             objective = None
-            if not reason:
+            if not reason and not self._analysis_first:
                 from app.agents.flag_hunter import hunt_flag
                 objective = await hunt_flag(
                     url, tool_fn,
@@ -573,7 +575,7 @@ class Orchestrator:
                                 )
 
             reason = reason or await self._check_stop(start_ts, total_calls())
-            if not reason:
+            if not reason and not self._analysis_first:
                 planner.attack_tree = tree
                 intents = await planner.run()
                 stats["intents"] += len(intents)
@@ -590,7 +592,7 @@ class Orchestrator:
                     break
 
                 nxt = await dag.next_claimable()
-                if not nxt and replans < 2:
+                if not nxt and not self._analysis_first and replans < 2:
                     replans += 1
                     self._emit_thinking(
                         "planner",

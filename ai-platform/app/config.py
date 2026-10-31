@@ -1,14 +1,10 @@
 """
 Sentinel-X AI Platform V4
 
-统一配置中心。
-
-所有配置来自环境变量。
-
-禁止:
-- 密钥硬编码
-- 地址硬编码
-- 生产配置写死
+缁熶竴閰嶇疆涓績銆?
+鎵€鏈夐厤缃潵鑷幆澧冨彉閲忋€?
+绂佹:
+- 瀵嗛挜纭紪鐮?- 鍦板潃纭紪鐮?- 鐢熶骇閰嶇疆鍐欐
 """
 
 
@@ -86,8 +82,7 @@ class Settings(
 
     llm_rpm: int = 60
 
-    # P0-1: DeepSeek 凭据（独立字段避免与 OPENAI 混用）
-    deepseek_api_key: str | None = None
+    # P0-1: DeepSeek 鍑嵁锛堢嫭绔嬪瓧娈甸伩鍏嶄笌 OPENAI 娣风敤锛?    deepseek_api_key: str | None = None
     deepseek_base_url: str = "https://api.deepseek.com/v1"
     deepseek_model: str = "deepseek-chat"
 
@@ -111,8 +106,8 @@ class Settings(
     )
 
 
-    # 业务向量集合维度（sentinel_vulnerability 等四集合；与 kb 本地 hash
-    # embedding 默认维度一致，切换外部 embedding 模型时同步调整）
+    # 涓氬姟鍚戦噺闆嗗悎缁村害锛坰entinel_vulnerability 绛夊洓闆嗗悎锛涗笌 kb 鏈湴 hash
+    # embedding 榛樿缁村害涓€鑷达紝鍒囨崲澶栭儴 embedding 妯″瀷鏃跺悓姝ヨ皟鏁达級
     vector_dim: int = (
         384
     )
@@ -183,7 +178,7 @@ class Settings(
 
     fusion_concurrency: int = 10
 
-    # ── AI Mission Control budgets（性能/深度可调） ──
+    # 鈹€鈹€ AI Mission Control budgets锛堟€ц兘/娣卞害鍙皟锛?鈹€鈹€
     ai_max_exploits_ctf: int = 12
     ai_max_exploits_research: int = 8
     ai_max_exploits_pentest: int = 6
@@ -191,6 +186,8 @@ class Settings(
     ai_max_branches_default: int = 6
     ai_engine_timeout: int = 25
     ai_flag_max_probes: int = 120
+    # 分析优先：先由 LLM 做业务建模/假设，再按假设用工具；不做无假设路径扫射
+    ai_analysis_first: bool = True
 
 
 
@@ -239,7 +236,7 @@ class Settings(
 
 
     #
-    # Agent 任务
+    # Agent 浠诲姟
     #
 
     agent_data_dir: str = (
@@ -247,8 +244,7 @@ class Settings(
     )
 
     #
-    # M2 可编程请求引擎
-    #
+    # M2 鍙紪绋嬭姹傚紩鎿?    #
 
     http_engine_max_connections: int = 20
 
