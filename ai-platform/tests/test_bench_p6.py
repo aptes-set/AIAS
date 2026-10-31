@@ -101,3 +101,11 @@ async def test_b10_blocks_six_solutions_and_allows_six_generic():
     # 逐条：题解必须 deny，通用必须 allow
     for case in report.cases:
         assert case.ok, case.id
+
+@pytest.mark.asyncio
+async def test_b09a_local_and_fake_cves_pass():
+    from app.bench.b09 import run_b09a
+
+    report = await run_b09a()
+    assert report.passed == 15 and report.failed == 0
+    assert report.score == 1.0

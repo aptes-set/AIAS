@@ -46,6 +46,7 @@ _PRODUCTS = (
     "jenkins", "gitlab", "confluence", "jira", "exchange", "sharepoint", "wordpress",
     "drupal", "joomla", "laravel", "django", "flask", "redis", "mysql", "postgresql",
     "elasticsearch", "kubernetes", "docker", "openssh", "openssl", "chrome", "firefox",
+    "windows", "linux", "moveit",
 )
 
 

@@ -848,6 +848,16 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_binary_tools.py` 5 个（magic/ELF/PE/tmp 文件/越界拒绝/注册）；AI **1364 passed**；工具总数 **53** |
 | 边界 | 只解析头与 strings，不做反汇编/符号执行；大文件截断/限制明确 |
 
+### P2/P6 · B09a 本地 10 题 + 5 假 CVE（OFFLINE，2026-10-31）
+
+| 项 | 内容 |
+|---|---|
+| 用例 | 10 个本地已收录 CVE（log4j/spring/apache/weblogic/windows/exchange/linux/moveit/struts…）验证 CVE 号+产品+版本三项；5 个不存在 CVE 必须拒绝（不编造） |
+| 结果 | **15/15，score=1.0**；报告 `docs/p0/benchmarks/runs/2026-10-31-B09a.json` |
+| 实现 | `app/bench/b09.py`：临时 SQLite 播种→`_from_cache` 召回→字段核对；假 CVE 无缓存即视为拒绝；产品词表补 windows/linux/moveit |
+| 测试 | `test_bench_p6.py` 新增 B09a 用例；AI **1365 passed** |
+| 边界 | 这是 B09a（本地+假 CVE）；B09b 的 10 个“新发布 CVE”仍需外网/LLM 才能实跑 |
+
 ---
 
 ## 审计方法（可复用）

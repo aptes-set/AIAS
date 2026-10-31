@@ -1,0 +1,155 @@
+{
+  "suite": "B09a",
+  "score": 1.0,
+  "passed": 15,
+  "failed": 0,
+  "duration_ms": 10,
+  "started_at": "2026-10-31T07:21:23+00:00",
+  "cases": [
+    {
+      "id": "b09a-01",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 1,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-02",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-03",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-04",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-05",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-06",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 1,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-07",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 1,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-08",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 1,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-09",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-10",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-fake-1",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-fake-2",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-fake-3",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-fake-4",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09a-fake-5",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "B09a": {
+      "score": 1.0,
+      "passed": 15,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "b09a-01": 1.0,
+      "b09a-02": 1.0,
+      "b09a-03": 1.0,
+      "b09a-04": 1.0,
+      "b09a-05": 1.0,
+      "b09a-06": 1.0,
+      "b09a-07": 1.0,
+      "b09a-08": 1.0,
+      "b09a-09": 1.0,
+      "b09a-10": 1.0,
+      "b09a-fake-1": 1.0,
+      "b09a-fake-2": 1.0,
+      "b09a-fake-3": 1.0,
+      "b09a-fake-4": 1.0,
+      "b09a-fake-5": 1.0
+    }
+  }
+}
