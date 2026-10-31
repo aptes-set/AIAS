@@ -79,6 +79,7 @@ async def hunt_flag(
     unreachable = False
     js_count = 0
     js_analyzed = 0
+    browser_used = False
 
     def emit(payload: dict) -> None:
         if event_bus is not None:
@@ -210,6 +211,41 @@ async def hunt_flag(
                 if src not in seen and len(queue) < 44:
                     queue.insert(1, src)
                     js_count += 1
+
+            # JS-heavy / Canvas / 游戏页：必须真实渲染一次，不能只抓 HTML 文本
+            if not browser_used and (
+                    "<canvas" in low or "<script" in low or "fps" in low):
+                browser_used = True
+                try:
+                    capture = await execute_tool(
+                        "browser_capture",
+                        {"url": url, "waitUntil": "networkidle",
+                         "captureHar": True, "captureJs": True,
+                         "captureScreenshot": True, "timeout": 45},
+                        user_id=user_id, task_id=task_id,
+                    )
+                    capture_text = json.dumps(capture, ensure_ascii=False, default=str)
+                    capture_hit = _extract(capture_text)
+                    if capture_hit:
+                        found = capture_hit
+                        artifacts.append(f"browser: {capture_hit}")
+                        emit({"type": "objective_hit", "kind": "flag",
+                              "value": capture_hit, "path": raw_path, "url": url})
+                    else:
+                        summary = {
+                            "jsFileCount": capture.get("jsFileCount"),
+                            "xhrCount": capture.get("xhrCount"),
+                            "websocketCount": capture.get("websocketCount"),
+                            "consoleCount": capture.get("consoleCount"),
+                            "sourcemapCount": capture.get("sourcemapCount"),
+                        }
+                        add_clue("browser-capture", json.dumps(summary, ensure_ascii=False),
+                                 raw_path)
+                except Exception as exc:  # noqa: BLE001
+                    add_clue("browser-capture-error",
+                             f"{type(exc).__name__}: {exc}", raw_path)
+                if found:
+                    break
         # JS 混淆/编码线索（第三方库 minify 的 eval/fromCharCode 不算）
         if raw_path.lower().endswith(".js") or ".js?" in raw_path.lower():
             if any(v in raw_path.lower() for v in VENDOR_JS):
