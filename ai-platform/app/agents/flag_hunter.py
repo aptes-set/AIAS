@@ -233,7 +233,12 @@ async def hunt_flag(
                     emit({"type": "objective_hit", "kind": "flag",
                           "value": decoded_hit, "path": raw_path, "url": url})
                     break
-                add_clue("js-base64", f"{raw_path} -> {decoded[:160]}", raw_path)
+                # 只记录可读且像端点/密钥/提示的解码结果，避免把二进制噪声写进报告
+                printable = sum(ch.isprintable() for ch in decoded) / max(len(decoded), 1)
+                if printable >= 0.85 and any(
+                        k in decoded.lower() for k in
+                        ("http://", "https://", "/api/", "token", "secret", "key")):
+                    add_clue("js-base64", f"{raw_path} -> {decoded[:160]}", raw_path)
 
             for sm in SOURCE_MAP_RE.findall(str(body))[:3]:
                 sm_url = urljoin(url, sm.strip())
