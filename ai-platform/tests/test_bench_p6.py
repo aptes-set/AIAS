@@ -214,3 +214,14 @@ async def test_p5_binary_forensics_crypto_real_labs():
                    await run_crypto_real_lab()):
         assert report.passed == 5 and report.failed == 0, report.as_dict()
         assert report.score == 1.0
+
+@pytest.mark.asyncio
+async def test_p7_ctf_cli_entry(monkeypatch):
+    from app.bench.p5_ctf_real import FLAG, _Server
+    from app.ctf.cli import run_ctf_cli
+
+    monkeypatch.setenv("ALLOW_INTERNAL_TARGETS", "1")
+    with _Server() as srv:
+        result = await run_ctf_cli(srv.base, "alice", "pw", "1", FLAG)
+    assert result["status"] == "submitted"
+    assert result["submit"]["ok"] is True
