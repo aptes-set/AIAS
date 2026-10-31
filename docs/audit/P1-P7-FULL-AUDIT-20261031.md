@@ -25,7 +25,7 @@
 | `wheels/slither_analyzer-0.11.6` | — | Web3 静态分析 |
 
 下载失败/未闭环：
-- `cosign`：GitHub Release 145 MB 下载多次连接重置，未保存；不影响 P1–P7 运行。
+- `cosign`：v3.1.4 Windows amd64，191,066,624 bytes；GitHub API asset 302 → release-assets 下载成功；SHA256 `CBE953787074611F1334CBF37DC1CF953995BB8C45398EB4FC7BB781D29C1F2A`；`cosign version` 可运行。
 - `trivy` 漏洞库：`aquasec/trivy-db:2` 从 Docker Hub 拉取成功，DB 已解压到 `artifacts/trivy-cache/db/`；trivy 0.76.1 可 `--skip-db-update` 使用。AI fs 扫描无语言包命中；backend 镜像 1.4GB 扫描 10 分钟超时，未完成。
 - `kubectl` 1.28.2 旧包保留；最新 1.37.2 已单独下载。
 
@@ -112,8 +112,7 @@
 3. **trivy 镜像扫描未完成**：DB 已可用，但 1.4GB backend 镜像扫描 10 分钟超时；OSV/pip-audit/npm/bandit 已覆盖代码与包管理。
 4. **P5 真实 lab 覆盖**：16 个域均已有真实本地靶场/服务/文件/计算 lab；但 AD/ICS/Web3 等是本地自建靶场，不是客户生产环境。
 5. **P7 自动编排**：`CTFWorkflow` 已在本地真实 HTTP 平台跑通登录/选题/附件/提交；CLI 与 `POST /api/v1/ctf/run` 已接入，但 `solve_fn` 仍由调用方注入（CLI/API 用 `flag` 演示）。
-6. **cosign** 未下载成功。
-7. **frontend 镜像重建**：源码 Dockerfile 的 `npm ci` 在 `node:22-alpine` 内多次报 npm exit handler；已用 `Dockerfile.runtime` + dist 构建并重建容器，HTTPS 200、审批作用域 UI 已验证。源码构建仍需 npm 网络稳定。
+6. **frontend 源码镜像**：`Dockerfile` 在 node:20/22 alpine 上 `npm install` 后仍缺 `vue-tsc`；已用 `Dockerfile.runtime` + dist 构建并重建容器，HTTPS 200、审批作用域 UI 已验证。源码构建需单独修 npm devDependencies 安装。
 
 ## 5. 复现命令
 

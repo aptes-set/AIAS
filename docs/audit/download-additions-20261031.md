@@ -26,7 +26,7 @@
 
 ## 失败/未闭环
 
-- `cosign`：145 MB release 多次连接重置，未保存；P1–P7 运行不依赖。
+- `cosign`：v3.1.4 Windows amd64，191,066,624 bytes；GitHub API asset 302 下载成功；SHA256 `CBE953787074611F1334CBF37DC1CF953995BB8C45398EB4FC7BB781D29C1F2A`。
 - `trivy` 漏洞库：`mirror.gcr.io` 超时、`ghcr.io` token 拒绝、ECR 仓库不存在；改用 OSV-Scanner + pip-audit。
 - `kubectl` 1.28.2 旧包保留；最新 1.37.2 已单独下载。
 - BloodHound 服务端镜像 `artifacts/docker/bloodhound.tar` 仍为旧包；Neo4j/Postgres 已补齐。
