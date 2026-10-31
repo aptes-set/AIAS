@@ -73,7 +73,8 @@
 - `ad_endpoint_tools.py`：`ldap_filter_check`（注入检测 + RFC4515 转义）、`adcs_web_check`（/certsrv 暴露）、`windows_persistence_scan`、`linux_persistence_scan`。
 - 工具总数 76；AI **1403 passed**；新增 10 个测试。
 - **P5 离线 lab**：AD/Endpoint/Web3/ICS 各 5 条，全部 5/5、score=1.0；报告 `docs/p0/benchmarks/runs/2026-10-31-P5-{ad,endpoint,web3,ics}.json`。
-- 注意：这是固定样本的离线 lab，不是真实 AD/ICS/Web3 靶场 5 lab。
+- **P5 Web 真实靶场**：`sx-lab-web` 的 30 条行为断言 **30/30 PASS**（IDOR/JWT/竞态/上传/LFI/SSRF/反序列化/负向对照）；报告 `2026-10-31-P5-web.json` + `-verify.txt`。
+- 注意：AD/Endpoint/Web3/ICS 仍是固定样本离线 lab，不是真实靶场 5 lab。
 
 ### 全量测试稳定性
 - 修复 `McpClient._write` 未捕获 `BrokenPipeError` 导致全量 suite 偶发失败；单独/全量均通过（14/1402）。

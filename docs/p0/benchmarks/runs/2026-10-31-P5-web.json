@@ -1,0 +1,10 @@
+{
+  "suite": "P5-Web",
+  "score": 1.0,
+  "passed": 30,
+  "failed": 0,
+  "target": "sx-lab-web (sentinel-net)",
+  "command": "docker exec sx-lab-web python /lab/verify.py",
+  "evidence": "2026-10-31-P5-web-verify.txt",
+  "note": "真实本地靶场行为断言；30/30 PASS，含 IDOR/JWT/竞态/上传/LFI/SSRF/反序列化/负向对照"
+}
