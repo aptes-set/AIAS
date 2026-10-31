@@ -33,7 +33,7 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1422 passed** | `pytest tests -q` |
+| AI 单测 | **1423 passed** | `pytest tests -q` |
 | backend 单测 | **152 passed** | `mvn -q test` |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
@@ -83,6 +83,7 @@
 - **P5 Endpoint 真实文件 lab**：实际落盘 cron/systemd/authorized_keys/rc.local/clean 文件 + `endpoint_file_scan` 只读扫描 **5/5**；报告 `2026-10-31-P5-endpoint-real.json`。
 - **P5/P7 CTF 真实本地平台 lab**：本地 HTTP 平台（login/list/attachment/submit）+ 内核 `ctf_*` 工具 + `CTFWorkflow`，登录、选题、附件、提交 flag、错误口令 **5/5**；报告 `2026-10-31-P5-ctf-real.json`。
 - **P7 CLI/API 入口**：CLI `python -m app.ctf.cli ... --flag ...`；HTTP `POST /api/v1/ctf/run`（Pydantic 校验 + egress 检查，内网鉴权开启时受 token 保护）。本地真实平台测试 `status=submitted`。
+- **P7 solve 超时**：`CTFWorkflow(solve_timeout_s=...)` 对 `solve_fn` 加 `asyncio.wait_for`，超时返回 `solve_timeout`，CLI `--solve-timeout` / API `solveTimeoutS` 可配；新增测试。
 - **P5 API 真实靶场 lab**：`sx-lab-web` + 内核 `http_request`，healthz、alice 登录、IDOR 读 bob、普通用户拒 admin、错误口令 **5/5**；报告 `2026-10-31-P5-api-real.json`。
 - **P5 Container 真实服务 lab**：本地 S3/K8s/Registry HTTP 服务 + 工具请求 **5/5**；报告 `2026-10-31-P5-container-real.json`。
 - **P5 Ops 真实文件 lab**：实际 IaC 文件 public ACL/open ingress/wildcard principal/unencrypted/clean + `scan_iac` **5/5**；报告 `2026-10-31-P5-ops-real.json`。

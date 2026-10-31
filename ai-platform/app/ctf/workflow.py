@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
@@ -16,7 +17,7 @@ SolveFn = Callable[[dict, list[dict]], Awaitable[str]]
 
 @dataclass
 class CTFRun:
-    status: str = "init"          # init|login_failed|no_challenge|no_flag|submitted|error
+    status: str = "init"          # init|login_failed|no_challenge|no_flag|solve_timeout|submitted|error
     challenge: dict = field(default_factory=dict)
     attachments: list[dict] = field(default_factory=list)
     flag: str = ""
@@ -69,11 +70,13 @@ def _file_urls(challenge: dict, base_url: str) -> list[str]:
 
 class CTFWorkflow:
     def __init__(self, tool_fn: ToolFn, *, solve_fn: SolveFn | None = None,
-                 user_id: int = 0, task_id: str = "") -> None:
+                 user_id: int = 0, task_id: str = "",
+                 solve_timeout_s: float = 120.0) -> None:
         self._tool = tool_fn
         self._solve = solve_fn
         self.user_id = user_id
         self.task_id = task_id
+        self.solve_timeout_s = float(solve_timeout_s or 0)
 
     async def _call(self, name: str, args: dict) -> dict:
         return await self._tool(name, args, user_id=self.user_id, task_id=self.task_id)
@@ -118,7 +121,23 @@ class CTFWorkflow:
             run.status = "no_flag"
             run.error = "solve_fn not provided"
             return run
-        flag = await self._solve(run.challenge, run.attachments)
+        try:
+            if self.solve_timeout_s > 0:
+                flag = await asyncio.wait_for(
+                    self._solve(run.challenge, run.attachments),
+                    timeout=self.solve_timeout_s)
+            else:
+                flag = await self._solve(run.challenge, run.attachments)
+        except asyncio.TimeoutError:
+            run.status = "solve_timeout"
+            run.error = f"solve_fn timeout after {self.solve_timeout_s}s"
+            run.steps.append({"step": "solve", "ok": False, "timeout": True})
+            return run
+        except Exception as exc:  # noqa: BLE001
+            run.status = "error"
+            run.error = f"solve_fn failed: {type(exc).__name__}"
+            run.steps.append({"step": "solve", "ok": False})
+            return run
         run.flag = str(flag or "").strip()
         run.steps.append({"step": "solve", "ok": bool(run.flag)})
         if not run.flag:

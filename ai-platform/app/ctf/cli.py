@@ -18,7 +18,8 @@ import os
 async def run_ctf_cli(base_url: str, username: str, password: str,
                       challenge_id: str = "", flag: str = "",
                       login_path: str = "/login", list_path: str = "/api/challenges",
-                      submit_path: str = "/api/submit") -> dict:
+                      submit_path: str = "/api/submit",
+                      solve_timeout_s: float = 120.0) -> dict:
     from app.agent.executor import execute_tool
     from app.ctf.workflow import CTFWorkflow
 
@@ -26,7 +27,8 @@ async def run_ctf_cli(base_url: str, username: str, password: str,
         return flag
 
     run = await CTFWorkflow(execute_tool, solve_fn=solve, user_id=1,
-                            task_id="ctf-cli").run(
+                            task_id="ctf-cli",
+                            solve_timeout_s=solve_timeout_s).run(
         base_url=base_url, username=username, password=password,
         challenge_id=challenge_id, submit_path=submit_path,
         login_path=login_path, list_path=list_path,
@@ -44,12 +46,14 @@ def main(argv=None) -> int:
     parser.add_argument("--login-path", default="/login")
     parser.add_argument("--list-path", default="/api/challenges")
     parser.add_argument("--submit-path", default="/api/submit")
+    parser.add_argument("--solve-timeout", type=float, default=120.0)
     args = parser.parse_args(argv)
     if not args.password:
         parser.error("--password or CTF_PASSWORD required")
     result = asyncio.run(run_ctf_cli(
         args.base_url, args.username, args.password, args.challenge_id,
         args.flag, args.login_path, args.list_path, args.submit_path,
+        args.solve_timeout,
     ))
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result.get("status") == "submitted" else 2
