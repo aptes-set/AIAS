@@ -33,7 +33,7 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1419 passed** | `pytest tests -q` |
+| AI 单测 | **1421 passed** | `pytest tests -q` |
 | backend 单测 | **152 passed** | `mvn -q test` |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
@@ -81,7 +81,7 @@
 - **P5 AD 真实 LDAP lab**：本地 OpenLDAP 容器 + `ldap_search` 真绑定/查询，管理员绑定、organization/dcObject 过滤、错误口令、不存在 cn **5/5**；报告 `2026-10-31-P5-ad-real.json`。
 - **P5 Endpoint 真实文件 lab**：实际落盘 cron/systemd/authorized_keys/rc.local/clean 文件 + `endpoint_file_scan` 只读扫描 **5/5**；报告 `2026-10-31-P5-endpoint-real.json`。
 - **P5/P7 CTF 真实本地平台 lab**：本地 HTTP 平台（login/list/attachment/submit）+ 内核 `ctf_*` 工具 + `CTFWorkflow`，登录、选题、附件、提交 flag、错误口令 **5/5**；报告 `2026-10-31-P5-ctf-real.json`。
-- **P7 CLI 入口**：`python -m app.ctf.cli --base-url ... --username ... --challenge-id ... --flag ...`，密码支持 `CTF_PASSWORD`；真实本地平台测试 `status=submitted`。
+- **P7 CLI/API 入口**：CLI `python -m app.ctf.cli ... --flag ...`；HTTP `POST /api/v1/ctf/run`（Pydantic 校验 + egress 检查，内网鉴权开启时受 token 保护）。本地真实平台测试 `status=submitted`。
 - **P5 API 真实靶场 lab**：`sx-lab-web` + 内核 `http_request`，healthz、alice 登录、IDOR 读 bob、普通用户拒 admin、错误口令 **5/5**；报告 `2026-10-31-P5-api-real.json`。
 - **P5 Container 真实服务 lab**：本地 S3/K8s/Registry HTTP 服务 + 工具请求 **5/5**；报告 `2026-10-31-P5-container-real.json`。
 - **P5 Ops 真实文件 lab**：实际 IaC 文件 public ACL/open ingress/wildcard principal/unencrypted/clean + `scan_iac` **5/5**；报告 `2026-10-31-P5-ops-real.json`。
@@ -110,7 +110,7 @@
 2. **httpx2/httpcore2**：OpenAI 3.42 传递依赖，PyPI 最新 2.16.0 仍未修复；无上游修复版本。
 3. **trivy 漏洞库不可用**：本轮容器/镜像漏洞扫描缺失；OSV/pip-audit/npm/bandit 已覆盖代码与包管理。
 4. **P5 真实 lab 覆盖**：16 个域均已有真实本地靶场/服务/文件/计算 lab；但 AD/ICS/Web3 等是本地自建靶场，不是客户生产环境。
-5. **P7 自动编排**：`CTFWorkflow` 已在本地真实 HTTP 平台跑通登录/选题/附件/提交，并新增 `python -m app.ctf.cli` CLI 入口；仍无主 HTTP API，`solve_fn` 仍由调用方注入（CLI 用 `--flag` 演示）。
+5. **P7 自动编排**：`CTFWorkflow` 已在本地真实 HTTP 平台跑通登录/选题/附件/提交；CLI 与 `POST /api/v1/ctf/run` 已接入，但 `solve_fn` 仍由调用方注入（CLI/API 用 `flag` 演示）。
 6. **cosign** 未下载成功。
 7. **frontend 镜像重建**：源码 Dockerfile 的 `npm ci` 在 `node:22-alpine` 内多次报 npm exit handler；已用 `Dockerfile.runtime` + dist 构建并重建容器，HTTPS 200、审批作用域 UI 已验证。源码构建仍需 npm 网络稳定。
 
