@@ -72,6 +72,7 @@ async def hunt_flag(
     artifacts: list[str] = []
     clues: list[dict] = []
     found = None
+    unreachable = False
     js_count = 0
 
     def emit(payload: dict) -> None:
@@ -164,6 +165,22 @@ async def hunt_flag(
                   "path": raw_path, "url": url})
             break
 
+        try:
+            status_code = int(status)
+        except (TypeError, ValueError):
+            status_code = 0
+        if status_code in (502, 503, 504):
+            unreachable = True
+            emit({
+                "type": "thinking",
+                "agent": "flag_hunter",
+                "phase": "target_unreachable",
+                "content": (f"目标返回 HTTP {status_code}（网关/靶机不可达），"
+                            f"停止盲探；请重启靶机或检查 target URL"),
+            })
+            break
+
+
         low = str(body).lower()
         if "robots.txt" in raw_path.lower():
             for dis in ROBOTS_RE.findall(str(body)):
@@ -214,4 +231,5 @@ async def hunt_flag(
         "clues": clues,
         "artifacts": artifacts,
         "checked": len(probes),
+        "unreachable": unreachable,
     }

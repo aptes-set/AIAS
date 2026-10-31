@@ -41,6 +41,21 @@ async def test_hunt_flag_skipped_without_request():
     assert "skipped" in r
 
 
+async def down_tool(name, args, **kwargs):
+    return {"status": 502, "body": "<html>502 Bad Gateway</html>", "headers": {}}
+
+
+@pytest.mark.asyncio
+async def test_hunt_flag_stops_on_gateway_502():
+    bus = Bus()
+    r = await hunt_flag("http://ctf.local/", down_tool, user_id=1, task_id="1",
+                        hint="find flag", event_bus=bus)
+    assert r["found"] is False
+    assert r["unreachable"] is True
+    assert r["checked"] == 1
+    assert any(e.get("phase") == "target_unreachable" for e in bus.events)
+
+
 async def clue_tool(name, args, **kwargs):
     url = args.get("url", "")
     if url.endswith("/robots.txt"):

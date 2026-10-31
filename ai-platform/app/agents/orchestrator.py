@@ -511,7 +511,14 @@ class Orchestrator:
                     seed=baseline_data,
                 )
                 stats["objective"] = objective
-                if objective.get("found"):
+                if objective.get("unreachable"):
+                    reason = "target_unreachable"
+                    self._emit_thinking(
+                        "flag_hunter",
+                        "目标返回 502/503/504，疑似靶机过期或网关不可达；"
+                        "停止盲目探测，请重启靶机后重试。",
+                    )
+                elif objective.get("found"):
                     reason = "flag_found"
                     self._emit_thinking(
                         "flag_hunter",
@@ -570,6 +577,7 @@ class Orchestrator:
 
             for iteration in range(max_exploits):
                 if reason:
+                    stop_reason = reason
                     break
                 reason = await self._check_stop(start_ts, total_calls())
                 if reason:
