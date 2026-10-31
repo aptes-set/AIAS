@@ -1161,7 +1161,7 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
              domains=("business",), description="推断业务状态机"),
     ToolSpec("forge_tool", _dispatch_forge_tool,
              extra=("task_id",),
-             risk="high", side_effects="exec", requires_approval=True,
+             risk="high", side_effects="exec", requires_approval=False,
              domains=("forge",),
              description="把脚本注册成临时工具（必须过回归，ADR-007 P4-4）"),
     ToolSpec("execute_code", _dispatch_execute_code,
