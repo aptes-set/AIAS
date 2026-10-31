@@ -26,7 +26,7 @@
 
 下载失败/未闭环：
 - `cosign`：GitHub Release 145 MB 下载多次连接重置，未保存；不影响 P1–P7 运行。
-- `trivy` 漏洞库：`mirror.gcr.io` 超时、`ghcr.io` token 拒绝、ECR 仓库不存在；因此本轮漏洞扫描改用 **OSV-Scanner + pip-audit**，trivy 仅保留二进制。
+- `trivy` 漏洞库：`aquasec/trivy-db:2` 从 Docker Hub 拉取成功，DB 已解压到 `artifacts/trivy-cache/db/`；trivy 0.76.1 可 `--skip-db-update` 使用。AI fs 扫描无语言包命中；backend 镜像 1.4GB 扫描 10 分钟超时，未完成。
 - `kubectl` 1.28.2 旧包保留；最新 1.37.2 已单独下载。
 
 ## 2. 扫描结果（工具/证据）
@@ -108,7 +108,7 @@
 
 1. **spring-webmvc 6.2.19 两条 9.8**：修复版本 7.0.9，需 Spring Boot 4/Spring 7 大版本迁移；当前 Boot 3.5 线无法消除。缓解：项目未使用 `XsltView`；SSE 由 `HttpServletResponse` 手写，不走 Spring `SseEmitter`。
 2. **httpx2/httpcore2**：OpenAI 3.42 传递依赖，PyPI 最新 2.16.0 仍未修复；无上游修复版本。
-3. **trivy 漏洞库不可用**：本轮容器/镜像漏洞扫描缺失；OSV/pip-audit/npm/bandit 已覆盖代码与包管理。
+3. **trivy 镜像扫描未完成**：DB 已可用，但 1.4GB backend 镜像扫描 10 分钟超时；OSV/pip-audit/npm/bandit 已覆盖代码与包管理。
 4. **P5 真实 lab 覆盖**：16 个域均已有真实本地靶场/服务/文件/计算 lab；但 AD/ICS/Web3 等是本地自建靶场，不是客户生产环境。
 5. **P7 自动编排**：`CTFWorkflow` 已在本地真实 HTTP 平台跑通登录/选题/附件/提交；CLI 与 `POST /api/v1/ctf/run` 已接入，但 `solve_fn` 仍由调用方注入（CLI/API 用 `flag` 演示）。
 6. **cosign** 未下载成功。
