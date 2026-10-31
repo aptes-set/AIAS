@@ -12,6 +12,13 @@
         </div>
       </div>
 
+      <div class="ac-summary" aria-label="Approval queue summary">
+        <div><span>PENDING QUEUE</span><strong>{{ rows.length }}</strong></div>
+        <div><span>DECISION GATE</span><strong>HUMAN</strong></div>
+        <div><span>POLICY MODE</span><strong>ONCE / TASK</strong></div>
+        <div><span>REFRESH</span><strong>{{ autoRefresh ? 'AUTO 10S' : 'MANUAL' }}</strong></div>
+      </div>
+
       <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
 
       <el-table v-if="rows.length" :data="rows" size="small" border class="ac-table">

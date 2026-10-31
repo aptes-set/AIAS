@@ -155,6 +155,7 @@ import {
 } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
 import '@/styles/dashboard.css'
+import '@/styles/aias-console.css'
 
 const SIDEBAR_STORAGE_KEY = 'sx_sidebar_collapsed'
 const NARROW_BREAKPOINT = 1200

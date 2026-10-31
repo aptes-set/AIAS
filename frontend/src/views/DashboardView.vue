@@ -33,6 +33,12 @@
       </div>
     </header>
 
+    <section class="aias-command-band" aria-label="AIAS command status">
+      <div><strong>AIAS 7.0</strong> / UNIFIED SECURITY OPERATIONS</div>
+      <div><span class="is-live">LIVE</span> · PC COMMAND CENTER · P1–P7</div>
+      <div>WORKSPACE / {{ displayName }}</div>
+    </section>
+
     <!-- 统计接口失败提示 -->
     <div v-if="statsState === 'error'" class="sx-alert" role="alert">
       <el-icon :size="14"><WarningFilled /></el-icon>
