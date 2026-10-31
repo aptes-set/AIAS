@@ -73,6 +73,7 @@
 - 旧：`ReadOnlyPolicy` 只看 `spec.side_effects`，而 `http_request`/`sandbox_http` 统一标 `read`，ROE 只读仍可 POST/PUT/PATCH；`raw_http` 也可绕。
 - 新：只读时按实际 `method` 拦非 GET/HEAD/OPTIONS/TRACE；`raw_http` 整类拒绝。新增 2 个测试。
 - 验证码：新增 `KaptchaConfig` 集成测试，确认 `kaptcha.textproducer.impl` 生效。
+- B09b：`BLOCKED_PATH_HINTS` 裸 `solution` 误伤 NVD JSON；改为 `/solution`、`solution/` 后 10/10（报告 `2026-10-31-B09b-final.json`），B09 合计 20/20。
 
 ## 4. 残余风险 / 未闭环
 
@@ -82,8 +83,7 @@
 4. **trivy 漏洞库不可用**：本轮容器/镜像漏洞扫描缺失；OSV/pip-audit/npm/bandit 已覆盖代码与包管理。
 5. **P5 16 域包仍非“逐域 5 lab 全跑”**：本轮补了 web/binary/forensics/cloud/crypto/network 工具，但 AD/ICS/Web3/endpoint 等仍缺 lab 与专用工具；这是最大能力缺口。
 6. **P7 自动编排**未接主 API/CLI，目前是 `CTFWorkflow` 类 + 工具，需调用方注入 `solve_fn`。
-7. **B09b**：已在 VPN 下 10/10；根因是 `BLOCKED_PATH_HINTS` 含裸 `solution` 把 NVD JSON 误判为丢弃，已改为路径形态。
-8. **cosign** 未下载成功。
+7. **cosign** 未下载成功。
 
 ## 5. 复现命令
 
