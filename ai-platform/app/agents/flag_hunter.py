@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import re
+import base64
+import binascii
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -34,6 +36,8 @@ COMMENT_RE = re.compile(r"<!--(.*?)-->", re.S)
 ROBOTS_RE = re.compile(r"(?im)^\s*disallow:\s*(\S+)")
 SUSPICIOUS_JS = ("atob(", "cryptojs", "eval(", "_0x", "fromcharcode", "decrypt")
 VENDOR_JS = ("jquery", "bootstrap", "naranja", "lodash", "react", "vue", "angular")
+B64_RE = re.compile(r"[A-Za-z0-9+/]{8,}={0,2}")
+SOURCE_MAP_RE = re.compile(r"sourceMappingURL=([^\s*]+)")
 
 
 def _wants_flag(hint: str) -> bool:
@@ -74,6 +78,7 @@ async def hunt_flag(
     found = None
     unreachable = False
     js_count = 0
+    js_analyzed = 0
 
     def emit(payload: dict) -> None:
         if event_bus is not None:
@@ -212,6 +217,54 @@ async def hunt_flag(
             flags = [token for token in SUSPICIOUS_JS if token in low]
             if flags:
                 add_clue("js-obfuscated", f"{raw_path} 含 {', '.join(flags)}，可能需要用密钥解码", raw_path)
+
+            # 先做确定性解码：atob/内嵌 base64 经常直接藏 flag 或端点
+            for token in B64_RE.findall(str(body))[:24]:
+                try:
+                    decoded = base64.b64decode(token, validate=False).decode("utf-8", "ignore")
+                except (binascii.Error, ValueError):
+                    continue
+                if len(decoded) < 4:
+                    continue
+                decoded_hit = _extract(decoded)
+                if decoded_hit:
+                    found = decoded_hit
+                    artifacts.append(f"{raw_path} base64: {decoded_hit}")
+                    emit({"type": "objective_hit", "kind": "flag",
+                          "value": decoded_hit, "path": raw_path, "url": url})
+                    break
+                add_clue("js-base64", f"{raw_path} -> {decoded[:160]}", raw_path)
+
+            for sm in SOURCE_MAP_RE.findall(str(body))[:3]:
+                sm_url = urljoin(url, sm.strip())
+                if sm_url not in seen and len(queue) < 44:
+                    queue.append(sm_url)
+                    add_clue("source-map", sm_url, raw_path)
+
+            # 可疑 JS 交给分析工具，而不是只记录“可能有混淆”
+            if flags and js_analyzed < 3:
+                js_analyzed += 1
+                try:
+                    analysis = await execute_tool(
+                        "analyze_js",
+                        {"code_snippet": str(body)[:12000],
+                         "file_path": raw_path,
+                         "context": "CTF flag hunt: decode obfuscation / find secret"},
+                        user_id=user_id, task_id=task_id,
+                    )
+                    analysis_text = json.dumps(analysis, ensure_ascii=False, default=str)
+                    analysis_hit = _extract(analysis_text)
+                    if analysis_hit:
+                        found = analysis_hit
+                        artifacts.append(f"{raw_path} analysis: {analysis_hit}")
+                        emit({"type": "objective_hit", "kind": "flag",
+                              "value": analysis_hit, "path": raw_path, "url": url})
+                    else:
+                        add_clue("js-analysis", analysis_text[:220], raw_path)
+                except Exception as exc:  # noqa: BLE001
+                    add_clue("js-analysis-error", f"{type(exc).__name__}: {exc}", raw_path)
+            if found:
+                break
 
     if not found:
         emit({

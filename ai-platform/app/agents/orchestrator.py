@@ -575,6 +575,7 @@ class Orchestrator:
                 stats["intents"] += len(intents)
                 last_calls = await self._flush_tokens(last_calls, total_calls())
 
+            replans = 0
             for iteration in range(max_exploits):
                 if reason:
                     stop_reason = reason
@@ -585,6 +586,17 @@ class Orchestrator:
                     break
 
                 nxt = await dag.next_claimable()
+                if not nxt and replans < 2:
+                    replans += 1
+                    self._emit_thinking(
+                        "planner",
+                        f"当前 DAG 无可执行 intent，进行第 {replans} 次扩展规划"
+                        "（预算未耗尽前不轻易结束）",
+                    )
+                    intents = await planner.run()
+                    stats["intents"] += len(intents)
+                    last_calls = await self._flush_tokens(last_calls, total_calls())
+                    nxt = await dag.next_claimable()
                 if not nxt:
                     stop_reason = "intent_exhausted"
                     break

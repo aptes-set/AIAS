@@ -184,13 +184,13 @@ class Settings(
     fusion_concurrency: int = 10
 
     # ── AI Mission Control budgets（性能/深度可调） ──
-    ai_max_exploits_ctf: int = 4
-    ai_max_exploits_research: int = 4
-    ai_max_exploits_pentest: int = 3
-    ai_max_branches_ctf: int = 4
-    ai_max_branches_default: int = 3
+    ai_max_exploits_ctf: int = 12
+    ai_max_exploits_research: int = 8
+    ai_max_exploits_pentest: int = 6
+    ai_max_branches_ctf: int = 12
+    ai_max_branches_default: int = 6
     ai_engine_timeout: int = 25
-    ai_flag_max_probes: int = 24
+    ai_flag_max_probes: int = 120
 
 
 

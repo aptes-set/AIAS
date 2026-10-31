@@ -75,6 +75,25 @@ async def test_hunt_flag_follows_robots_clue():
     assert "secret-file" in kinds
 
 
+async def b64_tool(name, args, **kwargs):
+    url = args.get("url", "")
+    if url.endswith("/"):
+        return {"status": 200, "body": '<script src="/app.js"></script>',
+                "headers": {}}
+    if url.endswith("/app.js"):
+        return {"status": 200, "body": 'var x="ZmxhZ3tiNjR9";',
+                "headers": {}}
+    return {"status": 404, "body": "not found", "headers": {}}
+
+
+@pytest.mark.asyncio
+async def test_hunt_flag_decodes_base64_in_js():
+    r = await hunt_flag("http://ctf.local/", b64_tool, user_id=1, task_id="1",
+                        hint="find flag", max_requests=8)
+    assert r["found"] is True
+    assert r["flag"] == "flag{b64}"
+
+
 def test_report_has_objective_section():
     run = PentestRun(task_id=1, user_id=1, url="http://ctf.local",
                      hint="找 flag")
