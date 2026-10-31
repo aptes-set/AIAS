@@ -89,3 +89,21 @@ def test_mode_changes_budget():
     quick = analyze_intent("快速看一下 https://x.test", mode="recon")
     deep = analyze_intent("深入测试 https://x.test", mode="deep")
     assert deep["budget"]["requests"] > quick["budget"]["requests"]
+
+def test_intent_extracts_eight_elements():
+    p = analyze_intent(
+        "授权书 AUTH-2026-001，目标 https://app.test，只读，今晚 22:00-06:00，输出 JSON，保守测试"
+    )
+    assert p["authorization"]["reference"] == "AUTH-2026-001"
+    assert p["authorization"]["explicit"] is True
+    assert p["risk_preference"] == "conservative"
+    assert p["window"] == "22:00-06:00"
+    assert p["output"] == "json"
+
+
+def test_intent_defaults_are_present():
+    p = analyze_intent("SQL 注入的原理是什么？")
+    assert p["authorization"] == {"reference": "", "explicit": False}
+    assert p["risk_preference"] == "balanced"
+    assert p["window"] == ""
+    assert p["output"] == "answer"

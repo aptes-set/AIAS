@@ -138,6 +138,47 @@ def _constraints(text: str) -> dict:
     return out
 
 
+def _authorization(text: str) -> dict:
+    m = re.search(
+        r"(?:授权书|授权编号|授权码|authorization(?:\s*ref)?)[:：\s]*"
+        r"([A-Za-z0-9][A-Za-z0-9_\-/]{2,})", text, re.I)
+    return {"reference": m.group(1) if m else "", "explicit": bool(m)}
+
+
+def _output_preference(low: str) -> str:
+    if any(k in low for k in ("json", "机器可读")):
+        return "json"
+    if any(k in low for k in ("markdown", "md 报告", "md格式")):
+        return "markdown"
+    if "pdf" in low:
+        return "pdf"
+    if any(k in low for k in ("poc", "复现步骤", "复现脚本")):
+        return "poc"
+    if any(k in low for k in ("报告", "report")):
+        return "report"
+    return "answer"
+
+
+def _risk_preference(low: str) -> str:
+    if any(k in low for k in ("只读", "read_only", "read-only", "不要影响生产",
+                              "保守", "谨慎", "no dos", "no_dos")):
+        return "conservative"
+    if any(k in low for k in ("激进", "全量", "深度测试", "尽力", "aggressive")):
+        return "aggressive"
+    return "balanced"
+
+
+def _time_window(text: str) -> str:
+    m = re.search(r"(\d{1,2}[:：]\d{2})\s*[-~到至]\s*(\d{1,2}[:：]\d{2})", text)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}"
+    if any(k in text for k in ("时间窗口", "维护窗口", "窗口期")):
+        return "explicit"
+    if any(k in text for k in ("今晚", "夜间", "非工作时间")):
+        return "off-hours"
+    return ""
+
+
 def analyze_intent(text: str, *, target: str = "", mode: str = "auto",
                    max_exploits: int | None = None) -> dict[str, Any]:
     """Analyse a free-form request into a structured intent profile."""
@@ -178,6 +219,10 @@ def analyze_intent(text: str, *, target: str = "", mode: str = "auto",
         "goals": taxonomy.detect_goal(combined),
         "focus": _focus(combined, task_type, ctf_category),
         "constraints": _constraints(combined),
+        "authorization": _authorization(combined),
+        "output": _output_preference(low),
+        "risk_preference": _risk_preference(low),
+        "window": _time_window(combined),
         "credentials": taxonomy.detect_credentials(combined),
         "budget": budget,
         "assumptions": [],
@@ -231,10 +276,20 @@ def explain(profile: dict) -> dict:
     if profile["constraints"]["no_third_party"]:
         constraints.append("不碰第三方")
     cstr = ("；约束：" + "、".join(constraints)) if constraints else ""
+    extras = []
+    if profile.get("authorization", {}).get("reference"):
+        extras.append("授权书 " + profile["authorization"]["reference"])
+    if profile.get("window"):
+        extras.append("窗口 " + profile["window"])
+    if profile.get("output") not in (None, "", "answer"):
+        extras.append("输出 " + profile["output"])
+    if profile.get("risk_preference") not in (None, "", "balanced"):
+        extras.append("风险偏好 " + profile["risk_preference"])
+    estr = ("；" + "，".join(extras)) if extras else ""
     return {
         "headline": f"我理解：{tt} · {tgt} · 目标「{goals}」",
         "detail": f"{ctf_line}重点方向：{focus}；预算约 {profile['budget']['requests']} 次请求/"
-                  f"{profile['budget']['minutes']} 分钟{cstr}。",
+                  f"{profile['budget']['minutes']} 分钟{cstr}{estr}。",
         "confidence": 88 if profile["targets"] else 55,
     }
 

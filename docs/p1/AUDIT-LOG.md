@@ -658,6 +658,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 部署 | backend 重建 + ai 重启（代码挂载）；只读标记随任务结束 reset，不串任务 |
 | 边界 | 只覆盖经过内核的工具；直接外部 API/手工操作不受 ROE 约束（需流程约束） |
 
+### P1 · 8 类自然语言要素
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | `analyze_intent` 只覆盖目标/意图/范围/约束/凭据/预算，缺**授权书、输出偏好、风险偏好、时间窗口** |
+| 新实现 | `app/intent/planner.py` 增加 `_authorization`（授权书编号正则）、`_output_preference`（json/markdown/pdf/poc/report/answer）、`_risk_preference`（conservative/balanced/aggressive）、`_time_window`（HH:MM-HH:MM / explicit / off-hours）；profile 新增 `authorization/output/risk_preference/window`，summary 回显 |
+| 测试 | `test_intent.py` 新增 2 个用例（八要素齐全、缺省值）；**15 passed** |
+| 边界 | 时间窗口只做“文本识别”，真正执行窗口由 Engagement 的 windowStart/End 强制（P1 已做） |
+
 ---
 
 ## 审计方法（可复用）
