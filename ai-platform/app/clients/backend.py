@@ -173,7 +173,8 @@ async def create_scan_task(payload: dict, user_id: int) -> dict:
         async with httpx.AsyncClient(timeout=TIMEOUT) as c:
             r = await c.post(f"{BACKEND_URL}/api/internal/scan-task",
                              json=payload, headers=_headers(user_id))
-            r.raise_for_status()
+            if r.status_code >= 400:
+                return {"error": f"create_scan_task failed: HTTP {r.status_code}: {r.text[:500]}"}
             return _unwrap(r.json())
     except Exception as e:
         return {"error": f"create_scan_task failed: {type(e).__name__}: {e}"}
