@@ -19,3 +19,4 @@ from .intent import router as intent
 from .research import router as research
 from .knowledge import router as knowledge
 from .plan import router as plan
+from .domains import router as domains

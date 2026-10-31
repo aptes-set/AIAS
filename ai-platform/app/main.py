@@ -323,6 +323,7 @@ def _register_routers(app: FastAPI):
         research,
         knowledge,
         plan,
+        domains,
 
     )
 
@@ -359,6 +360,7 @@ def _register_routers(app: FastAPI):
         research,
         knowledge,
         plan,
+        domains,
 
     ]
 

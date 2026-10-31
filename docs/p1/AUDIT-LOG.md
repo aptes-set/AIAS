@@ -766,6 +766,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | 新增 `test_browser_agent.py` 2 个（端点/表单/SPA 解析、guard_blocked 透传）；AI **1341 passed** |
 | 边界 | 不进截图/视觉分析；浏览器失败只记日志，不阻断基线侦察 |
 
+### P5 · 16 个域包注册表
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 领域能力只散落在 ledger/工具元数据里，没有“域包”这一层；UI/编排无法按 domain 过滤 |
+| 新实现 | 新增 `app/domains/packs.py`：16 个声明式域包（web/api/cloud/container/network/ad/endpoint/binary/crypto/forensics/ics/social/web3/privacy/ctf/ops），每包含 tools/external_tools/primitives/goals/≥5 条 lab 要求/gaps；`validate()` 校验 16 个、id 唯一、内部工具存在；API `/api/v1/domains`、`/domains/{id}`、`/domains/validate` |
+| 测试 | `test_domains.py` 4 个；AI **1345 passed** |
+| 边界 | 当前是**注册表/验收清单**，不等于 16 个域都已跑通 5 个 lab；`gaps` 明示缺口（如 ICS 协议客户端、二进制利用、云 API 枚举） |
+
 ---
 
 ## 审计方法（可复用）
