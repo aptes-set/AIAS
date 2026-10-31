@@ -1,0 +1,65 @@
+{
+  "suite": "P5-ICS",
+  "score": 1.0,
+  "passed": 5,
+  "failed": 0,
+  "duration_ms": 0,
+  "started_at": "2026-10-31T10:07:24+00:00",
+  "cases": [
+    {
+      "id": "ics-01",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ics-02",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ics-03",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ics-04",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ics-05",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "P5-ICS": {
+      "score": 1.0,
+      "passed": 5,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "ics-01": 1.0,
+      "ics-02": 1.0,
+      "ics-03": 1.0,
+      "ics-04": 1.0,
+      "ics-05": 1.0
+    }
+  }
+}

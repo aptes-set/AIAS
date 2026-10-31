@@ -921,7 +921,7 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 关键修复 | P1 审批**真正创建后端 pending**（此前只有合成 id）；生产 compose 打开 scope/approval/budget；审批同 task/action 去重；Plan hash 注入审批 payload；审批续跑注入 approved/once 上下文；只读 ROE 按 HTTP method/raw_http 补拦 |
 | 安全扫描 | gitleaks（测试夹具允许后 0）、bandit（0 HIGH）、OSV（backend 3 组残留：kaptcha 已代码缓解、spring-webmvc 需 Spring 7）、npm audit（0 high） |
 | 依赖升级 | Spring Boot 3.5.16、Tomcat 10.1.61、Jackson 2.21.8、Log4j 2.26.1、Rabbit 5.37、Netty 4.1.139、jsoup 1.23.2；Python pyjwt/pillow/certifi/httpx 下限；前端 happy-dom 21 |
-| 测试 | AI **1402 passed**、backend **150 passed**、frontend 18 passed/build OK、preflight ALL GREEN |
+| 测试 | AI **1403 passed**、backend **150 passed**、frontend 18 passed/build OK、preflight ALL GREEN |
 | 证据 | [P1-P7-FULL-AUDIT-20261031.md](P1-P7-FULL-AUDIT-20261031.md)、[download-additions-20261031.md](download-additions-20261031.md)；扫描 JSON 在 `artifacts/audit/` |
 | 残余 | spring-webmvc 9.8（需大版本）、kaptcha 版本扫描仍报（行为已 SecureRandom）、httpx2 无修复、trivy DB 不可用、P5 域 lab 未逐域跑满 |
 

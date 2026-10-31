@@ -119,3 +119,13 @@ def test_b09b_case_list_and_hit_rule():
     assert hit(fields, "CVE-2024-1086", "windows") is False
     assert hit({"cves": ["CVE-2024-1086"], "products": ["linux"]},
                "CVE-2024-1086", "linux") is False
+
+@pytest.mark.asyncio
+async def test_p5_offline_domain_labs():
+    from app.bench.p5_labs import run_p5_labs
+
+    reports = await run_p5_labs()
+    assert set(reports) == {"AD", "Endpoint", "Web3", "ICS"}
+    for name, report in reports.items():
+        assert report.passed == 5, (name, report.as_dict())
+        assert report.score == 1.0

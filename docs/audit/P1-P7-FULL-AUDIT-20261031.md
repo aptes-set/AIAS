@@ -33,7 +33,7 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1402 passed** | `pytest tests -q` |
+| AI 单测 | **1403 passed** | `pytest tests -q` |
 | backend 单测 | **150 passed** | `mvn -q test` |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
@@ -71,7 +71,9 @@
 - `web3_tools.py`：`solidity_scan`（tx.origin 授权、delegatecall、selfdestruct、unchecked、timestamp 随机、低级 call）。
 - `ics_tools.py`：`modbus_read`（功能码 3/4 只读、单请求、超时/egress）、`modbus_parse`（异常/寄存器解析）。
 - `ad_endpoint_tools.py`：`ldap_filter_check`（注入检测 + RFC4515 转义）、`adcs_web_check`（/certsrv 暴露）、`windows_persistence_scan`、`linux_persistence_scan`。
-- 工具总数 76；AI **1402 passed**；新增 9 个测试。
+- 工具总数 76；AI **1403 passed**；新增 10 个测试。
+- **P5 离线 lab**：AD/Endpoint/Web3/ICS 各 5 条，全部 5/5、score=1.0；报告 `docs/p0/benchmarks/runs/2026-10-31-P5-{ad,endpoint,web3,ics}.json`。
+- 注意：这是固定样本的离线 lab，不是真实 AD/ICS/Web3 靶场 5 lab。
 
 ### 全量测试稳定性
 - 修复 `McpClient._write` 未捕获 `BrokenPipeError` 导致全量 suite 偶发失败；单独/全量均通过（14/1402）。
