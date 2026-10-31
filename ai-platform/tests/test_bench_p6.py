@@ -163,3 +163,11 @@ async def test_p5_endpoint_real_file_lab():
     report = await run_endpoint_real_lab()
     assert report.passed == 5 and report.failed == 0, report.as_dict()
     assert report.score == 1.0
+
+@pytest.mark.asyncio
+async def test_p5_ctf_real_platform_lab():
+    from app.bench.p5_ctf_real import run_ctf_real_lab
+
+    report = await run_ctf_real_lab()
+    assert report.passed == 5 and report.failed == 0, report.as_dict()
+    assert report.score == 1.0
