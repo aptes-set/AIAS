@@ -775,6 +775,24 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_domains.py` 4 个；AI **1345 passed** |
 | 边界 | 当前是**注册表/验收清单**，不等于 16 个域都已跑通 5 个 lab；`gaps` 明示缺口（如 ICS 协议客户端、二进制利用、云 API 枚举） |
 
+### P6 · 失败分类 + 回归门禁
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 失败只留自由文本，无法统计“哪些可重试”；评测结果没有 baseline 对比，退化无人拦 |
+| 新实现 | `app/bench/failure_taxonomy.py`：17 个稳定失败码（scope/approval/read_only/egress/rate/timeout/auth/parse/tool/no_signal/false_positive/budget/…），带 `retryable` 与汇总；`app/bench/regression_gate.py`：嵌套指标扁平化对比，下降/缺失即失败，可配置 `max_drop`/`allow_missing`，`enforce()` 非零退出 |
+| 测试 | `test_bench_p6.py` 5 个；AI **1350 passed** |
+| 边界 | 分类是规则匹配，未知归 `unknown`；门禁只比较两边都出现的指标（缺失默认失败） |
+
+### P6 · 经验库效果评分
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | `attack_experience` 只按时间召回，没有成功率/成本评分，无法判断“这条经验值不值得复用” |
+| 新实现 | `AttackExperienceService.score(patternId, techFingerprint)`：统计 success/partial/failed、`effectiveness=(success+0.5*partial)/total`、平均耗时/token；内部接口 `GET /api/internal/attack-experience/score` |
+| 测试 | 新增 `AttackExperienceServiceTest`（3 条经验、效果 0.5、均值）；backend **146 passed** |
+| 边界 | 评分是历史统计，不是因果；样本少时置信度低（后续可加最小样本门限） |
+
 ---
 
 ## 审计方法（可复用）

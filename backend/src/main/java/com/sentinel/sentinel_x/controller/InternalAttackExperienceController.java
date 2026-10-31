@@ -38,4 +38,11 @@ public class InternalAttackExperienceController {
             @RequestParam(defaultValue = "5") int limit) {
         return Result.success(service.recall(patternId, techFingerprint, limit));
     }
+
+    @GetMapping("/score")
+    public Result<Map<String, Object>> score(
+            @RequestParam String patternId,
+            @RequestParam(required = false) String techFingerprint) {
+        return Result.success(service.score(patternId, techFingerprint));
+    }
 }

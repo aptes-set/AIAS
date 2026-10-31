@@ -53,7 +53,40 @@ public class AttackExperienceService {
         if (patternId == null || patternId.isBlank()) {
             throw new BusinessException(400, "patternId 必填");
         }
-        int n = Math.max(1, Math.min(limit, 50));
+        return query(patternId, techFingerprint, Math.max(1, Math.min(limit, 50)));
+    }
+
+    /** 效果评分：同一 pattern（+指纹）的成功/部分/失败率与成本。 */
+    public Map<String, Object> score(String patternId, String techFingerprint) {
+        if (patternId == null || patternId.isBlank()) {
+            throw new BusinessException(400, "patternId 必填");
+        }
+        List<AttackExperience> rows = query(patternId, techFingerprint, 200);
+        int success = 0, partial = 0, failed = 0;
+        long elapsed = 0, tokens = 0;
+        for (AttackExperience row : rows) {
+            if ("success".equals(row.getResult())) success++;
+            else if ("partial".equals(row.getResult())) partial++;
+            else failed++;
+            if (row.getElapsedMs() != null) elapsed += row.getElapsedMs();
+            if (row.getTokenSpent() != null) tokens += row.getTokenSpent();
+        }
+        int total = rows.size();
+        double rate = total == 0 ? 0.0 : (success + 0.5 * partial) / total;
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("patternId", patternId);
+        out.put("techFingerprint", techFingerprint == null ? "" : techFingerprint);
+        out.put("total", total);
+        out.put("success", success);
+        out.put("partial", partial);
+        out.put("failed", failed);
+        out.put("effectiveness", Math.round(rate * 1000d) / 1000d);
+        out.put("avgElapsedMs", total == 0 ? 0 : elapsed / total);
+        out.put("avgTokens", total == 0 ? 0 : tokens / total);
+        return out;
+    }
+
+    private List<AttackExperience> query(String patternId, String techFingerprint, int n) {
         LambdaQueryWrapper<AttackExperience> q = new LambdaQueryWrapper<>();
         q.eq(AttackExperience::getAttackPatternId, patternId);
         if (techFingerprint != null && !techFingerprint.isBlank()) {
