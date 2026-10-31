@@ -64,3 +64,16 @@ P3：把 browser_capture 的 JS/HAR/DOM/console 真正结构化进 LLM 上下文
 - 新增 `decode_js_strings` 工具，支持 atob/base64 + JS `charCodeAt` RC4；测试用 fishjoy 数组可解出 `DASCTF{...}`。
 - 浏览器结果现在带 `domText` / `jsContentSamples`；工具结果上限 32k。
 - AI 测试：**1435 passed**。
+## P6 实跑进展（2026-11-01）
+
+- 核心 LLM 任务 `6de44553fa5742fe91da35443dcdf027`：
+  - LLM 读取 `Player.js`
+  - 自动/手动识别两个 RC4 块
+  - 触发 `execute_code` 审批 18/19
+  - 批准后由 LLM 重建完整 flag：
+    - `DASCTF{d91c2bd2d78dfc928169f1f35c88c1a2}`
+- 说明 LLM 已能主导“读 JS → 反混淆 → 业务条件 → flag 组合”，不是固定扫描。
+- 尚未完成：
+  - 自动用 `browser_capture(evaluate)` 改 coin 并捕获 alert
+  - 自动提交到 DASCTF challenge
+- 因此 P6 仍为进行中，不合并 main。
