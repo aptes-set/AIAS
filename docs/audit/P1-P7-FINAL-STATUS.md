@@ -63,9 +63,11 @@
 
 ### P7
 - `CTFWorkflow`：登录→选题→附件→solve→提交；solve 超时、附件上限、字符串/字典结果契约。
-- CLI：`python -m app.ctf.cli`。
-- HTTP：`POST /api/v1/ctf/run`（Pydantic + egress + 内网 token）。
+- CLI：`python -m app.ctf.cli`（`--auto` 使用 AgentSolver）。
+- HTTP：`POST /api/v1/ctf/run`（Pydantic + egress + 内网 token，`auto` 可选）。
 - 本地真实平台 `status=submitted`。
+- `AgentSolver` 云端 LLM 实测：合成题目返回 `flag{4}`，confidence=0.99。
+- 线上 DASCTF 题需要登录会话/账号，暂未跑。
 
 ## 5. 未闭环 / 边界
 
