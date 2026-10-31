@@ -18,6 +18,7 @@ import asyncio
 import itertools
 import json
 import logging
+import re
 import time
 import uuid
 from typing import AsyncGenerator
@@ -399,8 +400,22 @@ async def run_agent(
             if content:
                 yield {"type": "thinking", "step": step, "content": content}
 
-            # ---------- 3. 没有 tool_calls → 最终报告 ----------
+            # ---------- 3. 没有 tool_calls → 检查是否真的完成 ----------
             if not tool_calls:
+                blob = json.dumps(messages, ensure_ascii=False, default=str)
+                got_flag = bool(re.search(r"(?i)(?:DASCTF|FLAG|CTF)\{[^}\r\n]{4,}\}", blob))
+                if not got_flag:
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "[继续执行] 你还没有拿到并验证 flag，也没有得到用户停止指令。"
+                            "不要输出最终报告；下一步必须继续调用工具验证假设，"
+                            "直到用户停止、目标不可达或真正穷尽。"
+                        ),
+                    })
+                    yield {"type": "thinking", "step": step,
+                           "content": "未取得 flag，禁止收工；继续执行"}
+                    continue
                 report = content or "（LLM 未返回报告内容）"
                 yield {"type": "report", "content": report, "steps": step, "elapsed": round(time.time() - started, 1)}
                 yield {"type": "done", "elapsed": round(time.time() - started, 1)}
