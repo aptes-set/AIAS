@@ -3,7 +3,7 @@
     <div class="bg-grid" aria-hidden="true"></div>
     <div class="bg-glow" aria-hidden="true"></div>
     <el-card class="login-card glass-card">
-      <h2 class="auth-title">Sentinel-X 安全运营平台</h2>
+      <h2 class="auth-title">AIAS 安全运营平台</h2>
       <el-form :model="form" :rules="rules" ref="formRef" label-width="0">
         <el-form-item prop="username">
           <el-input v-model="form.username" placeholder="用户名" />

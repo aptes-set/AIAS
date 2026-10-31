@@ -26,6 +26,7 @@ class CTFRunRequest(BaseModel):
     listPath: str = "/api/challenges"
     submitPath: str = "/api/submit"
     solveTimeoutS: float = 120.0
+    auto: bool = False
 
 
 @router.post("/run")
@@ -41,6 +42,7 @@ async def ctf_run(req: CTFRunRequest):
         result = await run_ctf_cli(
             req.baseUrl, req.username, req.password, req.challengeId, req.flag,
             req.loginPath, req.listPath, req.submitPath, req.solveTimeoutS,
+            req.auto,
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"ctf workflow failed: {type(exc).__name__}") from exc

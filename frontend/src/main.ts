@@ -6,6 +6,7 @@ import 'element-plus/theme-chalk/dark/css-vars.css'
 import './styles/theme.css'
 import './styles/enhance.css'
 import './styles/landing.css'
+import './styles/aias.css'
 import App from './App.vue'
 import router from './router'
 

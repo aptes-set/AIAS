@@ -919,11 +919,11 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 项 | 结果 |
 |---|---|
 | 关键修复 | P1 审批**真正创建后端 pending**（此前只有合成 id）；生产 compose 打开 scope/approval/budget；审批同 task/action 去重；Plan hash 注入审批 payload；审批续跑注入 approved/once 上下文；只读 ROE 按 HTTP method/raw_http 补拦 |
-| 安全扫描 | gitleaks（4.04 GB / 0）、bandit（0 HIGH / 11 MEDIUM）、OSV（backend 2 条：spring-webmvc 需 Spring 7；kaptcha 已移除）、trivy OS（0 HIGH）、pip-audit（0）、npm audit（0 high） |
-| 依赖升级 | Spring Boot 3.5.16、Tomcat 10.1.61、Jackson 2.21.8、Log4j 2.26.1、Rabbit 5.37、Netty 4.1.139、jsoup 1.23.2；Python pyjwt/pillow/certifi/httpx 下限；前端 happy-dom 21 |
-| 测试 | AI **1425 passed**、backend **152 passed**、frontend 18 passed/build OK、preflight ALL GREEN |
+| 安全扫描 | gitleaks（4.04 GB / 0）、bandit（0 HIGH / 11 MEDIUM）、OSV（Spring 7 后 spring-webmvc 0）、trivy OS（0 HIGH）、trivy jar（0 CRITICAL / 1 OGNL 误报）、pip-audit（0）、npm audit（0 high） |
+| 依赖升级 | Spring Boot 4.1.2 / Spring Framework 7.0.9、Tomcat 11、Jackson 3 Web + Jackson 2 业务兼容、Log4j 2.26.1、OGNL 3.4.13；Python pyjwt/pillow/certifi/httpx 下限；前端 happy-dom 21 |
+| 测试 | AI **1428 passed**、backend **152 passed**、frontend 18 passed/build OK、preflight ALL GREEN |
 | 证据 | [P1-P7-FULL-AUDIT-20261031.md](P1-P7-FULL-AUDIT-20261031.md)、[download-additions-20261031.md](download-additions-20261031.md)；扫描 JSON 在 `artifacts/audit/` |
-| 残余 | spring-webmvc 9.8（需大版本）、httpx2 无修复、trivy Java DB 未覆盖 jar、P7 CLI/API 已通但 solve 仍注入、P5 为本地自建靶场 |
+| 残余 | httpx2 无修复、trivy OGNL 版本识别误报、P7 AgentSolver 待线上题联调、frontend 源码镜像 CI 待验证、P5 为本地自建靶场 |
 
 ---
 

@@ -108,7 +108,7 @@ router.beforeEach(async (to, from, next) => {
 
 router.afterEach((to) => {
     const title = to.meta && to.meta.title ? to.meta.title : ''
-    document.title = title ? `${title} · Sentinel-X` : 'Sentinel-X'
+    document.title = title ? `${title} · AIAS` : 'AIAS'
 })
 
 export default router

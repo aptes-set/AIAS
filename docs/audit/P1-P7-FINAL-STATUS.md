@@ -1,4 +1,4 @@
-# Sentinel-X P1–P7 最终状态清单（2026-10-31）
+# AIAS 7.0 P1–P7 最终状态清单（2026-10-31）
 
 > 用途：把本轮全量审计/升级/测试的结果收敛成一份可核验清单。
 > 原则：不删减能力、不放宽断言；P8 不做；未闭环项单独列出。
@@ -7,11 +7,11 @@
 
 | 项 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1425 passed** | `docker exec -w /app sentinel-ai python -m pytest tests -q` |
-| backend 单测 | **152 passed** | `cd backend && mvn -q test` |
+| AI 单测 | **1428 passed** | `docker exec -w /app aias-ai python -m pytest tests -q` |
+| backend 单测 | **152 passed** | `cd backend && mvn -q clean test`（Boot 4 / Spring 7） |
 | frontend 测试/构建 | **18 passed / build OK** | `cd frontend && npm test && npm run build` |
 | preflight | **ALL GREEN** | `scripts/preflight.ps1` |
-| 容器 | backend/ai/frontend 等 healthy | `docker ps` |
+| 容器 | aias-* healthy | `docker ps` |
 | 工具数 | **81** | `app.agent.executor.TOOL_NAMES` |
 
 ## 2. 安全扫描
@@ -21,8 +21,9 @@
 | gitleaks | 全仓 4.04 GB，**no leaks** | `artifacts/audit/gitleaks-final2.json` |
 | bandit | **0 HIGH**，11 MEDIUM（B108 `/tmp` 只读根、B608 nosec） | `artifacts/audit/bandit-final2.json` |
 | pip-audit | requirements **0 漏洞** | `artifacts/audit/pip-audit-20261031.json` |
-| OSV backend | **2 条** spring-webmvc 6.2.19（需 Spring 7） | `artifacts/audit/osv-backend-captcha.json` |
+| OSV backend | Spring Boot 4.1.2 / Spring 7.0.9 迁移后 **spring-webmvc 0 条** | 迁移扫描 |
 | trivy OS | libbrotli1 补丁后 **0 HIGH / 27 MEDIUM / 16 LOW** | `artifacts/audit/trivy-backend-os-patched.json` |
+| trivy jar | Spring 7 jar **0 CRITICAL / 1 MEDIUM**（OGNL 3.4.4 误报，jar 内为 3.4.13） | `artifacts/audit/trivy-backend-spring7-final.json` |
 | npm audit | **0 high / 4 moderate（dev）** | 前端 |
 
 ## 3. 下载资产
@@ -68,20 +69,21 @@
 
 ## 5. 未闭环 / 边界
 
-1. **spring-webmvc 6.2.19 两条 9.8**：需 Spring 7/Boot 4 大版本迁移；VPN 已关，未做。
+1. **Spring 7 已完成**：Boot 4.1.2 / Spring 7.0.9；trivy jar 0 CRITICAL，OGNL 仅版本识别误报。
 2. **httpx2/httpcore2**：OpenAI 传递依赖，无上游修复版本。
-3. **trivy Java DB**：不可用，jar 依赖由 OSV/pip-audit 覆盖；OS 层 0 HIGH。
-4. **P7 solver**：`solve_fn` 仍由调用方注入（LLM/agent/人工）；已有超时/上限/结果契约。
-5. **frontend 源码镜像**：`npm install` 在 node:20/22 alpine/slim 均缺 `vue-tsc` devDependencies；运行时镜像用 `Dockerfile.runtime` + dist。
+3. **trivy Java DB**：已下载；jar 由 trivy 覆盖，OSV/pip-audit 仍保留。
+4. **P7 solver**：已实现 `AgentSolver`（云端 LLM + 工具循环 + mock 测试）；真实 DASCTF/线上题需要登录会话/测试账号，尚未跑线上题。
+5. **frontend 源码镜像**：按用户决策，部署用 host `npm ci && npm run build` + runtime 镜像；源码 Dockerfile 已在 CI 待验证。
 6. **P5 边界**：16 域是本地自建靶场/样本，不是客户生产环境；真实客户环境需授权后接入。
 7. **cosign/trivy 二进制在 `artifacts/`**（git-ignored），发布时需按文档重新下载。
+8. **一键部署**：`scripts/bootstrap.ps1` 已验证幂等；全新 volume 的 `init.sql` 已用临时 MySQL 验证 38 表 + admin；完整全新栈验收建议在独立主机再跑一次。
 
 ## 6. 复现
 
 ```powershell
 cd D:\projects\sentinel
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\preflight.ps1
-docker exec -w /app sentinel-ai python -m pytest tests -q
-cd backend; mvn -q test
+docker exec -w /app aias-ai python -m pytest tests -q
+cd backend; mvn -q clean test
 cd ../frontend; npm test; npm run build
 ```

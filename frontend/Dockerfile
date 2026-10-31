@@ -1,20 +1,19 @@
 # syntax=docker/dockerfile:1
 # =============================================================
-# Sentinel-X 前端（Vue3 + Vite + TypeScript）多阶段构建
-# 构建上下文由 docker-compose.yml 的 additional_contexts 提供：
-#   project = ./sentinel-x-frontend
+# AIAS 7.0 前端（Vue3 + Vite + TypeScript）多阶段构建
+# 构建上下文：frontend/
 #
-# 说明：项目使用 Vite 8，官方要求 Node >= 20.19，因此构建阶段
-# 使用 node:22-alpine（Node 18 无法完成 vue-tsc/vite 构建）。
+# 项目使用 Vite 8，要求 Node >= 20.19；使用 node:22-slim 联网
+# npm ci（lockfile 锁定），不把本地 node_modules 带进镜像。
 # =============================================================
 
 # ---------- 阶段 1：Node 构建 ----------
-FROM node:22-alpine AS build
+FROM node:22-slim AS build
 WORKDIR /build
 
 # 显式复制构建所需文件，避免把本地 node_modules 带进镜像
 COPY package.json package-lock.json ./
-RUN npm install
+RUN npm ci --no-audit --no-fund
 
 COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.json ./
 COPY public ./public
