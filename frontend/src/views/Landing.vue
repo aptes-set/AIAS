@@ -141,10 +141,10 @@
             </h1>
 
             <p class="lp-hero-lead">
-              以确定性规则为底座，Agent 自主编排 CP-1~CP-8 能力，完成从资产建模、漏洞验证到证据输出的完整闭环。
+              以确定性规则为底座，Agent 自主编排 P1–P7 能力，完成从资产建模、漏洞验证到证据输出的完整闭环。
             </p>
             <p class="lp-hero-lead lp-hero-lead-sub">
-              支持离线部署与 BYOK，让每一次测试都可复现、可审计、可交付。
+              支持私有化部署与 BYOK，让每一次测试都可复现、可审计、可交付。
             </p>
 
             <div class="lp-hero-actions">
@@ -182,7 +182,7 @@
             <div class="lp-console" aria-hidden="true">
               <div class="lp-console-top">
                 <span class="lp-dots"><i></i><i></i><i></i></span>
-                <span class="lp-console-title">SESSION / SX-2048</span>
+                <span class="lp-console-title">SESSION / AIAS-2048</span>
                 <span class="lp-console-status"><i></i>AUTHORIZED</span>
               </div>
 
@@ -222,7 +222,7 @@
                     <span class="lp-cstep-icon"><i class="lp-cstep-pulse"></i></span>
                     <div class="lp-cstep-text">
                       <b>分支验证</b>
-                      <span>CP-4 越权 · 双账号对照</span>
+                      <span>IDOR 越权 · 双账号对照</span>
                     </div>
                     <em>RUNNING</em>
                   </div>
@@ -230,7 +230,7 @@
                     <span class="lp-cstep-icon"><i class="lp-cstep-dot"></i></span>
                     <div class="lp-cstep-text">
                       <b>CVE 情报匹配</b>
-                      <span>416,408 条离线库</span>
+                      <span>416,408 条本地 CVE</span>
                     </div>
                     <em>QUEUED</em>
                   </div>
@@ -291,7 +291,7 @@
             </div>
             <div class="lp-head-side">
               <p>
-                CP-1 至 CP-8 由同一编排引擎调度：先建模、再探测、后验证。每项能力可独立启用，也可按项目策略组合。
+                P1–P7 由同一编排引擎调度：先建模、再探测、后验证。每项能力可独立启用，也可按项目策略组合。
               </p>
               <div class="lp-head-meta">
                 <span>8 CAPABILITIES</span>
@@ -400,12 +400,12 @@
               <div class="lp-panel" data-reveal>
                 <h3 class="lp-panel-title">部署边界</h3>
                 <p class="lp-panel-text">
-                  CVE 库、向量库与模型端点全部落在你的网络边界内；离线模式下不依赖任何公网服务。
+                  CVE 库、向量库与模型端点全部落在你的网络边界内；私有化模式下不依赖任何公网服务。
                 </p>
                 <div class="lp-chip-row">
                   <span>单机 Compose</span>
                   <span>私有云 K8s</span>
-                  <span>纯离线</span>
+                  <span>私有化</span>
                 </div>
               </div>
 
@@ -582,7 +582,7 @@
                   <div class="lp-deploy-row">
                     <span>单机 Compose</span>
                     <span>私有云 K8s</span>
-                    <span>纯离线包</span>
+                    <span>私有化包</span>
                   </div>
                   <div class="lp-visual-foot">NO PUBLIC EGRESS BY DEFAULT</div>
                 </div>
@@ -682,7 +682,7 @@
               <span class="lp-eyebrow">FAQ</span>
               <h2 id="faq-title" class="lp-h2">部署与使用常见问题</h2>
               <p>
-                没有找到答案？联系安全团队获取部署评估、离线包说明与技术资料。
+                没有找到答案？联系安全团队获取部署评估、私有化部署说明与技术资料。
               </p>
               <a
                 class="lp-text-link"
@@ -744,7 +744,7 @@
               <span>私有化部署</span>
               <span>BYOK</span>
               <span>证据链</span>
-              <span>离线可用</span>
+              <span>私有化可用</span>
             </div>
           </div>
         </div>
@@ -789,11 +789,11 @@
               <span class="lp-logo-text">AIAS</span>
             </a>
             <p>
-              AI 驱动的自动化渗透测试平台。确定性优先，证据可复核，支持离线与私有化部署。
+              AI 驱动的自动化渗透测试平台。确定性优先，证据可复核，支持私有化与 BYOK。
             </p>
             <span class="lp-footer-status">
               <i aria-hidden="true"></i>
-              私有化 · 可离线
+              私有化 · BYOK
             </span>
           </div>
 
@@ -921,7 +921,7 @@ function handleMobileNav(id, path) {
 
 /* ---------- 信任徽章 ---------- */
 const trustBadges = [
-  { label: '离线部署', icon: Lock },
+  { label: '私有化部署', icon: Lock },
   { label: 'BYOK', icon: Key },
   { label: '证据链', icon: Document },
   { label: '确定性优先', icon: Aim }
@@ -931,19 +931,19 @@ const trustBadges = [
 const stats = [
   {
     label: '自动化测试',
-    note: '覆盖 CP-1 ~ CP-8 的用例集',
+    note: '覆盖 P1–P7 的用例集',
     key: 'automation',
     suffix: '+',
     unit: '',
-    aria: '920 项以上自动化测试'
+    aria: '1425 项自动化测试'
   },
   {
-    label: 'CVE 离线库',
+    label: 'CVE 本地库',
     note: '本地检索，不依赖外网',
     key: 'cve',
     suffix: '',
     unit: '条',
-    aria: '416,408 条 CVE 离线数据'
+    aria: '416,408 条 CVE 本地数据'
   },
   {
     label: 'CPE 关系',
@@ -955,16 +955,16 @@ const stats = [
   },
   {
     label: '协议与容器',
-    note: '12 类容器化执行环境',
+    note: '16 域容器化执行环境',
     static: '8',
     suffix: '',
     unit: '类协议',
-    aria: '支持 8 类协议与 12 类容器化执行环境'
+    aria: '支持 8 类协议与 16 域容器化执行环境'
   }
 ]
 
 const counts = reactive({
-  automation: reducedMotion ? 920 : 0,
+  automation: reducedMotion ? 1425 : 0,
   cve: reducedMotion ? 416408 : 0,
   cpe: reducedMotion ? 2717764 : 0
 })
@@ -976,7 +976,7 @@ let statsObserver = null
 let statsRaf = 0
 
 function runCountUp() {
-  const targets = { automation: 920, cve: 416408, cpe: 2717764 }
+  const targets = { automation: 1425, cve: 416408, cpe: 2717764 }
   const duration = 1400
   const start = performance.now()
 
@@ -998,7 +998,7 @@ function setupStats() {
   const target = document.querySelector('.lp-stats')
   if (!target) return
   if (reducedMotion || !('IntersectionObserver' in window)) {
-    counts.automation = 920
+    counts.automation = 1425
     counts.cve = 416408
     counts.cpe = 2717764
     return
@@ -1076,7 +1076,7 @@ const capabilities = [
     title: 'CVE 情报',
     en: 'Vulnerability Intel',
     icon: DataAnalysis,
-    desc: '基于离线 CVE / CPE 库做版本比对与组件指纹匹配，输出可验证、可追溯的条目。',
+    desc: '基于本地 CVE / CPE 库做版本比对与组件指纹匹配，输出可验证、可追溯的条目。',
     tags: ['416,408 CVE', '2.7M CPE', '版本比对']
   },
   {
@@ -1192,13 +1192,13 @@ const advantages = [
     visual: 'cost'
   },
   {
-    eyebrow: 'PRIVATE & OFFLINE',
-    title: '离线部署，数据不出域',
-    desc: '支持单机 Compose、私有云 K8s 与纯离线交付。CVE / CPE 库、向量库、模型端点全部落在你的网络边界内。',
+    eyebrow: 'PRIVATE & BYOK',
+    title: '私有化部署，数据不出域',
+    desc: '支持单机 Compose、私有云 K8s 与私有化交付。CVE / CPE 库、向量库、模型端点全部落在你的网络边界内。',
     points: [
-      '默认零公网出站',
-      '可对接本地 Ollama / vLLM',
-      '离线升级包导入，支持灰度'
+      '默认最小出站',
+      '可对接云端 API 或本地 Ollama / vLLM',
+      '私有化升级包导入，支持灰度'
     ],
     visual: 'offline'
   },
@@ -1259,7 +1259,7 @@ const activeFaq = ref('q0')
 const faqs = [
   {
     q: '支持哪些部署方式？',
-    a: '支持 Docker Compose 单机部署、私有云 Kubernetes 与纯离线交付包三种形态。离线包内含应用镜像、CVE / CPE 库、向量库与升级工具，不依赖公网 Registry 或外部 API；升级可先在测试环境灰度，再导入生产。'
+    a: '支持 Docker Compose 单机部署、私有云 Kubernetes 与私有化交付包三种形态。交付包内含应用镜像、CVE / CPE 库、向量库与升级工具；镜像可从私有 Registry 导入，模型走 BYOK 或本地端点；升级可先在测试环境灰度，再导入生产。'
   },
   {
     q: '必须使用云端大模型吗？',
@@ -1279,7 +1279,7 @@ const faqs = [
   },
   {
     q: 'License 如何计费？',
-    a: '私有化 License 按部署实例与年度授权，包含平台能力与离线库更新；BYOK 的模型费用由你直接支付给模型提供方，平台不赚取差价。提供试用 License 与 PoC 支持，具体范围以合同为准。'
+    a: '私有化 License 按部署实例与年度授权，包含平台能力与本地库更新；BYOK 的模型费用由你直接支付给模型提供方，平台不赚取差价。提供试用 License 与 PoC 支持，具体范围以合同为准。'
   }
 ]
 
