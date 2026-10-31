@@ -703,6 +703,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_plan_freeze.py` 2 个用例（hash 稳定/敏感、冻结后改计划拒绝）；AI **1324 passed** |
 | 边界 | 冻结注册表是进程内（与 TaskRegistry 一致），进程重启需从 `approval_request.payload` 恢复；审批接口尚未自动调用 freeze（调用方在批准时调） |
 
+### P2 · 结构化抽取 + 冲突标记
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 知识缓存只存原文，CVE/版本/产品/技术没有字段；同一 CVE 多来源版本不一致时静默拼在一起 |
+| 新实现 | `parser.extract_fields` 确定性抽取 `cves/versions/products/techniques`；`knowledge_doc.fields` 落库（老库 `FIELDS_VERSION` 补算一次）；`recall` 返回 `fields`；`lookup` 的 `LookupResult` 增加 `conflict`，同一 CVE 多文档版本集合不同即标 true，不自动选一个 |
+| 测试 | `test_knowledge_store.py` 新增 3 个（抽取/冲突/老库补算）；AI **1327 passed**（一次全量有 1 个贡献统计用例偶发失败，单跑与复跑均通过，另行观察） |
+| 边界 | 抽取是规则匹配，不替代人工审核；冲突只标记，不裁决 |
+
 ---
 
 ## 审计方法（可复用）

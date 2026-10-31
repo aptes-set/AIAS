@@ -124,3 +124,42 @@ def test_cve_query_does_not_match_another_cve(tmp_path):
     db = _db(tmp_path)
     store.remember("https://nvd.test/x", "CVE-2024-1234 影响组件 1.0-1.4", path=db)
     assert store.recall("CVE-2099-0001", path=db) == []
+
+def test_extracts_structured_fields(tmp_path):
+    db = _db(tmp_path)
+    store.remember(
+        "https://nvd.test/cve", "CVE-2024-1234 nginx 1.2.3 SQL injection 远程代码执行",
+        title="NVD", path=db,
+    )
+    rows = store.recall("CVE-2024-1234", path=db)
+    fields = rows[0]["fields"]
+    assert "CVE-2024-1234" in fields["cves"]
+    assert "nginx" in fields["products"]
+    assert "1.2.3" in fields["versions"]
+    assert "sqli" in fields["techniques"]
+    assert "rce" in fields["techniques"]
+
+
+def test_conflict_detected_for_same_cve_with_different_versions(tmp_path):
+    from app.knowledge.lookup import _detect_conflict
+
+    db = _db(tmp_path)
+    store.remember("https://a.test/1", "CVE-2024-1234 nginx 1.2.3", path=db)
+    store.remember("https://b.test/2", "CVE-2024-1234 nginx 1.2.4", path=db)
+    rows = store.recall("CVE-2024-1234", path=db, limit=5)
+    assert len(rows) >= 2
+    assert _detect_conflict(rows) is True
+
+
+def test_legacy_fields_are_backfilled(tmp_path):
+    import sqlite3
+
+    db = _db(tmp_path)
+    store.remember("https://a.test/x", "CVE-2024-9999 nginx 2.0.1", path=db)
+    conn = sqlite3.connect(db)
+    conn.execute("UPDATE knowledge_doc SET fields=NULL")
+    conn.execute("DELETE FROM knowledge_meta WHERE key='fields_version'")
+    conn.commit()
+    conn.close()
+    rows = store.recall("CVE-2024-9999", path=db)
+    assert "CVE-2024-9999" in rows[0]["fields"]["cves"]

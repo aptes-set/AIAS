@@ -32,6 +32,7 @@ class LookupResult:
     refused_reason: str = ""
     stale: bool = False
     source: str = ""
+    conflict: bool = False
 
     def as_dict(self) -> dict:
         return {
@@ -42,6 +43,7 @@ class LookupResult:
             "refused_reason": self.refused_reason,
             "stale": self.stale,
             "source": self.source,
+            "conflict": self.conflict,
         }
 
 
@@ -59,6 +61,17 @@ def _pick_sources(query: str, scope: str) -> list[Source]:
     if any(k in lowered for k in ("owasp", "top 10", "ssti", "sqli", "xss", "jwt", "csrf")):
         return [s for s in sources_for() if s.kind == "docs"]
     return list(sources_for())
+
+
+def _detect_conflict(rows: list[dict]) -> bool:
+    """同一 CVE 的多条缓存如果版本集合不同，标记 conflict（不自动选一个）。"""
+    by_cve: dict[str, set[tuple]] = {}
+    for row in rows:
+        fields = row.get("fields") or {}
+        versions = tuple(sorted(str(v) for v in (fields.get("versions") or [])))
+        for cve in fields.get("cves") or []:
+            by_cve.setdefault(str(cve).upper(), set()).add(versions)
+    return any(len(seen) > 1 for seen in by_cve.values())
 
 
 def _from_cache(query: str, *, ctf: bool, keywords: list[str] | None) -> LookupResult | None:
@@ -97,6 +110,7 @@ def _from_cache(query: str, *, ctf: bool, keywords: list[str] | None) -> LookupR
         refused=False,
         stale=any(c.stale for c in citations),
         source="cache",
+        conflict=_detect_conflict(rows),
     )
 
 

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -28,6 +29,8 @@ MAX_TEXT = 20000
 GRAM_VERSION = "1"
 #: 只对前 N 个字符建 bigram（正文可能 20k 字符，全建索引太大）
 GRAM_TEXT_LIMIT = 3000
+#: 抽取字段版本：升级时对老库补算一次
+FIELDS_VERSION = "1"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS knowledge_doc (
@@ -37,7 +40,8 @@ CREATE TABLE IF NOT EXISTS knowledge_doc (
     text        TEXT NOT NULL,
     sha256      TEXT NOT NULL,
     fetched_at  TEXT NOT NULL,
-    ttl_days    INTEGER NOT NULL DEFAULT 180
+    ttl_days    INTEGER NOT NULL DEFAULT 180,
+    fields      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_kdoc_sha ON knowledge_doc(sha256);
 CREATE INDEX IF NOT EXISTS idx_kdoc_fetched ON knowledge_doc(fetched_at);
@@ -116,7 +120,41 @@ def _connect(path: str | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(target)
     conn.executescript(_SCHEMA)
     _ensure_grams(conn)
+    _ensure_fields(conn)
     return conn
+
+
+def _ensure_fields(conn: sqlite3.Connection) -> None:
+    """老库补 fields 列；并按 FIELDS_VERSION 补算一次抽取字段。"""
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(knowledge_doc)")]
+    if "fields" not in columns:
+        conn.execute("ALTER TABLE knowledge_doc ADD COLUMN fields TEXT")
+    row = conn.execute(
+        "SELECT value FROM knowledge_meta WHERE key='fields_version'").fetchone()
+    if row and row[0] == FIELDS_VERSION:
+        return
+    from app.knowledge.parser import extract_fields
+
+    rows = conn.execute("SELECT url, title, text FROM knowledge_doc").fetchall()
+    for url, title, text in rows:
+        fields = extract_fields(f"{title or ''}\n{text or ''}")
+        conn.execute("UPDATE knowledge_doc SET fields=? WHERE url=?",
+                     (json.dumps(fields, ensure_ascii=False), url))
+    conn.execute(
+        "INSERT INTO knowledge_meta(key, value) VALUES('fields_version', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (FIELDS_VERSION,))
+    conn.commit()
+
+
+def _parse_fields(raw) -> dict:
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+        return value if isinstance(value, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _sha(text: str) -> str:
@@ -124,10 +162,15 @@ def _sha(text: str) -> str:
 
 
 def remember(url: str, text: str, *, source: str = "", title: str = "",
-             ttl_days: int = 180, fetched_at: str = "", path: str | None = None) -> bool:
+             ttl_days: int = 180, fetched_at: str = "", path: str | None = None,
+             fields: dict | None = None) -> bool:
     """存一份文档。返回 True 表示新增/更新，False 表示同文已存在（去重）。"""
     if not url or not (text or "").strip():
         return False
+    if fields is None:
+        from app.knowledge.parser import extract_fields
+
+        fields = extract_fields(f"{title or ''}\n{text or ''}")
     digest = _sha(text)
     fetched = fetched_at or _now().isoformat(timespec="seconds")
     try:
@@ -140,11 +183,13 @@ def remember(url: str, text: str, *, source: str = "", title: str = "",
                 logger.info("knowledge dedupe: %s == %s", url, dup[0])
                 return False
             conn.execute(
-                "INSERT INTO knowledge_doc(url,source,title,text,sha256,fetched_at,ttl_days) "
-                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET "
+                "INSERT INTO knowledge_doc(url,source,title,text,sha256,fetched_at,ttl_days,fields) "
+                "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET "
                 "source=excluded.source, title=excluded.title, text=excluded.text, "
-                "sha256=excluded.sha256, fetched_at=excluded.fetched_at, ttl_days=excluded.ttl_days",
-                (url, source, title, text[:MAX_TEXT], digest, fetched, int(ttl_days)),
+                "sha256=excluded.sha256, fetched_at=excluded.fetched_at, ttl_days=excluded.ttl_days, "
+                "fields=excluded.fields",
+                (url, source, title, text[:MAX_TEXT], digest, fetched, int(ttl_days),
+                 json.dumps(fields, ensure_ascii=False)),
             )
             _insert_grams(conn, url, title, text)
         return True
@@ -188,7 +233,7 @@ def recall(query: str, *, limit: int = 3, include_stale: bool = False,
             urls = [url for url, _ in candidates]
             url_placeholders = ",".join("?" for _ in urls)
             rows = conn.execute(
-                "SELECT url,source,title,text,fetched_at,ttl_days FROM knowledge_doc "
+                "SELECT url,source,title,text,fetched_at,ttl_days,fields FROM knowledge_doc "
                 f"WHERE url IN ({url_placeholders})",
                 (*urls,),
             ).fetchall()
@@ -199,7 +244,7 @@ def recall(query: str, *, limit: int = 3, include_stale: bool = False,
     out: list[dict] = []
     has_cjk = bool(_CJK.search(normalized))
     min_score = max(1, -(-len(query_grams) * 3 // 5))  # ceil(0.6 * n)
-    for url, source, title, text, fetched_at, ttl_days in rows:
+    for url, source, title, text, fetched_at, ttl_days, fields_raw in rows:
         stale = _is_stale(fetched_at, ttl_days)
         if stale and not include_stale:
             continue
@@ -212,6 +257,7 @@ def recall(query: str, *, limit: int = 3, include_stale: bool = False,
         out.append({
             "url": url, "source": source or "", "title": title or "",
             "text": text or "", "fetched_at": fetched_at or "",
+            "fields": _parse_fields(fields_raw),
             "stale": stale,
             "_score": score,
         })
@@ -232,7 +278,7 @@ def _recall_like(query: str, *, limit: int, include_stale: bool,
             where = " OR ".join(["text LIKE ?" for _ in terms] + ["title LIKE ?" for _ in terms])
             params = [f"%{t}%" for t in terms] * 2
             rows = conn.execute(
-                "SELECT url,source,title,text,fetched_at,ttl_days FROM knowledge_doc "
+                "SELECT url,source,title,text,fetched_at,ttl_days,fields FROM knowledge_doc "
                 f"WHERE {where} ORDER BY fetched_at DESC LIMIT ?",
                 (*params, max(1, int(limit))),
             ).fetchall()
@@ -240,13 +286,14 @@ def _recall_like(query: str, *, limit: int, include_stale: bool,
         logger.exception("knowledge recall (LIKE fallback) failed")
         return []
     out: list[dict] = []
-    for url, source, title, text, fetched_at, ttl_days in rows:
+    for url, source, title, text, fetched_at, ttl_days, fields_raw in rows:
         stale = _is_stale(fetched_at, ttl_days)
         if stale and not include_stale:
             continue
         out.append({
             "url": url, "source": source or "", "title": title or "",
-            "text": text or "", "fetched_at": fetched_at or "", "stale": stale,
+            "text": text or "", "fetched_at": fetched_at or "",
+            "fields": _parse_fields(fields_raw), "stale": stale,
         })
     return out
 
