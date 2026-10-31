@@ -211,4 +211,17 @@ class ApprovalServiceImplTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("scope");
     }
+
+    @Test
+    void createReusesExistingPendingForSameTaskAndAction() {
+        ApprovalRequest existing = pending(77L, 1L, null);
+        existing.setAction("execute_code");
+        when(mapper.selectOne(any())).thenReturn(existing);
+        ApprovalCreateDTO dto = new ApprovalCreateDTO();
+        dto.setTaskId(91L);
+        dto.setAction("execute_code");
+        ApprovalRequest saved = service.create(dto, 1L);
+        assertThat(saved.getId()).isEqualTo(77L);
+        verify(mapper, never()).insert(any(ApprovalRequest.class));
+    }
 }

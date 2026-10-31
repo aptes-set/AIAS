@@ -161,9 +161,38 @@ class ApprovalPolicy(Policy):
         approved_actions = inv.ctx.extra.get("approved_actions") or ()
         if inv.name in approved_actions:
             return Decision.allow()
+        # P1：真正落一条 pending 审批，而不是返回合成 id。
+        # 只有拿到后端 id 才算"已挂起"；创建失败按 fail-closed 拒绝。
+        approval_id = ""
+        task_id = inv.ctx.task_id
+        try:
+            task_int = int(task_id)
+        except (TypeError, ValueError):
+            task_int = 0
+        if task_int > 0 and inv.ctx.user_id:
+            try:
+                from app.engagement import create_approval
+
+                record = await create_approval(
+                    inv.ctx.user_id,
+                    task_id=task_int,
+                    action=inv.name,
+                    risk_level=inv.spec.risk or "high",
+                    phase=str(inv.ctx.phase or ""),
+                    payload={
+                        "args": inv.effective_args,
+                        "planHash": inv.ctx.extra.get("plan_hash", ""),
+                    },
+                )
+                if isinstance(record, dict) and record.get("id") is not None:
+                    approval_id = str(record["id"])
+            except Exception:  # noqa: BLE001
+                logger.exception("create approval failed tool=%s", inv.name)
+        if not approval_id:
+            approval_id = str(inv.ctx.extra.get("approval_id") or f"{inv.ctx.task_id}:{inv.name}")
         return Decision.defer(
             "approval.required",
-            approval_id=inv.ctx.extra.get("approval_id") or f"{inv.ctx.task_id}:{inv.name}",
+            approval_id=approval_id,
             reason=f"{inv.name} 属 {inv.spec.risk} 风险动作，需人工批准",
         )
 
@@ -285,6 +314,6 @@ def build_policy_chain(policies: list[Policy] | None = None) -> list[Policy]:
         ScopePolicy(checker=is_target_allowed),
         ReadOnlyPolicy(),
         ApprovalPolicy(),
-        BudgetPolicy(),
+        BudgetPolicy(max_calls=int(os.getenv("KERNEL_BUDGET_MAX_CALLS", "0") or 0)),
         EgressPolicy(),
     ]

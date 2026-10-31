@@ -172,6 +172,8 @@ def build_mission(hint: str, url: str, baseline: dict | None = None) -> dict:
 
     mission = {
         "mode": mode,
+        "plan_hash": (profile.get("plan") or {}).get("plan_hash", ""),
+        "plan_version": (profile.get("plan") or {}).get("plan_version", "1.0"),
         "task_type": task_type,
         "target_type": profile.get("target_type"),
         "goals": profile.get("goals") or [],

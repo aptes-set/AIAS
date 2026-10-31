@@ -17,3 +17,8 @@ os.environ["SANDBOX_BACKEND"] = "process"
 # P4-3：内核 egress 策略默认打开（compose），单测里关闭以保持既有工具用例可离线；
 # 策略本身的用例在 tests/test_egress.py 里显式打开。
 os.environ["KERNEL_EGRESS_ENABLED"] = "0"
+# P1：生产 compose 默认打开范围/审批/预算；单测必须显式关闭，避免依赖生产开关。
+# 需要验证策略的用例自行 monkeypatch 打开。
+os.environ["KERNEL_SCOPE_ENABLED"] = "0"
+os.environ["KERNEL_APPROVAL_ENABLED"] = "0"
+os.environ["KERNEL_BUDGET_ENABLED"] = "0"

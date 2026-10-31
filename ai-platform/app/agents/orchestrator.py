@@ -28,11 +28,13 @@ from app.kernel.context import (
     reset_ctf,
     reset_engagement,
     reset_once_approvals,
+    reset_plan_hash,
     reset_read_only,
     set_approved_actions,
     set_ctf,
     set_engagement,
     set_once_approvals,
+    set_plan_hash,
     set_read_only,
 )
 
@@ -309,6 +311,7 @@ class Orchestrator:
         tree_node = None
         baseline_data: dict = {}
         mission: dict = {}
+        plan_token = None
 
         try:
             reason = await self._check_stop(start_ts, total_calls())
@@ -372,6 +375,7 @@ class Orchestrator:
                     )
             # 统一能力编排：意图/CTF/策略/机制/攻击面/预算/工具权限
             mission = build_mission(self._hint, url, baseline_data)
+            plan_token = set_plan_hash(mission.get("plan_hash", ""))
             stats["mission"] = mission
             if self._event_bus is not None:
                 try:
@@ -662,6 +666,8 @@ class Orchestrator:
             stop_reason = "error"
             raise
         finally:
+            if plan_token is not None:
+                reset_plan_hash(plan_token)
             await self._flush_tokens(last_calls, total_calls())
             if stop_reason:
                 stats["stop_reason"] = stop_reason

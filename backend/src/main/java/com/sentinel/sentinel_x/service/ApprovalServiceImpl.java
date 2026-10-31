@@ -47,6 +47,18 @@ public class ApprovalServiceImpl implements ApprovalService {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "riskLevel 只能是 " + String.join("/", RISK_LEVELS));
         }
+        // 同一任务/动作已有 pending：直接复用，避免编排器每次重试都插一条
+        QueryWrapper<ApprovalRequest> pending = new QueryWrapper<>();
+        pending.eq("task_id", dto.getTaskId())
+                .eq("action", dto.getAction())
+                .eq("status", "pending")
+                .and(w -> w.isNull("expires_at").or().gt("expires_at", LocalDateTime.now()))
+                .orderByDesc("create_time")
+                .last("LIMIT 1");
+        ApprovalRequest existing = mapper.selectOne(pending);
+        if (existing != null) {
+            return existing;
+        }
         ApprovalRequest entity = new ApprovalRequest();
         entity.setTaskId(dto.getTaskId());
         entity.setUserId(userId);

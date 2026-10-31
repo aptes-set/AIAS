@@ -19,6 +19,7 @@ _approval_id: ContextVar[str] = ContextVar("sx_approval_id", default="")
 _phase: ContextVar[str] = ContextVar("sx_phase", default="")
 _ctf: ContextVar[bool] = ContextVar("sx_ctf", default=False)
 _read_only: ContextVar[bool] = ContextVar("sx_read_only", default=False)
+_plan_hash: ContextVar[str] = ContextVar("sx_plan_hash", default="")
 _once_approvals: ContextVar[dict[str, str]] = ContextVar("sx_once_approvals", default={})
 
 __all__ = [
@@ -33,6 +34,9 @@ __all__ = [
     "set_read_only",
     "reset_read_only",
     "is_read_only",
+    "set_plan_hash",
+    "reset_plan_hash",
+    "current_plan_hash",
     "set_once_approvals",
     "reset_once_approvals",
     "take_once_approval",
@@ -94,6 +98,18 @@ def is_read_only() -> bool:
     return _read_only.get()
 
 
+def set_plan_hash(value: str) -> Token:
+    return _plan_hash.set(str(value or ""))
+
+
+def reset_plan_hash(token: Token) -> None:
+    _plan_hash.reset(token)
+
+
+def current_plan_hash() -> str:
+    return _plan_hash.get()
+
+
 def set_once_approvals(mapping: dict[str, str] | None) -> Token:
     return _once_approvals.set(dict(mapping or {}))
 
@@ -131,4 +147,7 @@ def current_extra() -> dict:
         extra["ctf"] = True
     if _read_only.get():
         extra["read_only"] = True
+    plan_hash = _plan_hash.get()
+    if plan_hash:
+        extra["plan_hash"] = plan_hash
     return extra
