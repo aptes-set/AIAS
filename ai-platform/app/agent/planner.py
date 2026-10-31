@@ -315,6 +315,8 @@ async def run_agent(
     _step_iter = range(1, _budget + 1) if _budget > 0 else itertools.count(1)
     _last_progress = 1
     _progress_events = 0
+    force_tool = False
+    nudged = False
 
     # 注册用户干预队列
     agent_id = agent_id or uuid.uuid4().hex[:12]
@@ -385,7 +387,10 @@ async def run_agent(
 
             # ---------- 1. LLM 决策 ----------
             try:
-                resp = await llm.chat_with_tools(messages, active_tools, tool_choice="auto")
+                resp = await llm.chat_with_tools(
+                    messages, active_tools,
+                    tool_choice="required" if force_tool else "auto",
+                )
             except Exception as e:
                 logger.exception("LLM decision failed at step %s", step)
                 yield {"type": "error", "step": step, "content": f"LLM 调用失败: {e}"}
@@ -405,16 +410,18 @@ async def run_agent(
                 blob = json.dumps(messages, ensure_ascii=False, default=str)
                 got_flag = bool(re.search(r"(?i)(?:DASCTF|FLAG|CTF)\{[^}\r\n]{4,}\}", blob))
                 if not got_flag:
-                    messages.append({
-                        "role": "user",
-                        "content": (
-                            "[继续执行] 你还没有拿到并验证 flag，也没有得到用户停止指令。"
-                            "不要输出最终报告；下一步必须继续调用工具验证假设，"
-                            "直到用户停止、目标不可达或真正穷尽。"
-                        ),
-                    })
-                    yield {"type": "thinking", "step": step,
-                           "content": "未取得 flag，禁止收工；继续执行"}
+                    # 只提醒一次；之后用 tool_choice=required 强制调用工具，
+                    # 不再每一步刷“未取得 flag，禁止收工”。
+                    if not nudged:
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "[继续执行] 尚未验证 flag，且用户没有停止。"
+                                "继续调用工具；不要输出最终报告。"
+                            ),
+                        })
+                        nudged = True
+                    force_tool = True
                     continue
                 report = content or "（LLM 未返回报告内容）"
                 yield {"type": "report", "content": report, "steps": step, "elapsed": round(time.time() - started, 1)}
@@ -422,6 +429,7 @@ async def run_agent(
                 return
 
             # ---------- 4. 把 assistant 的 tool_calls 消息追加 ----------
+            force_tool = False
             messages.append({
                 "role": "assistant",
                 "content": content,
