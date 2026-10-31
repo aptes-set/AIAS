@@ -1,6 +1,8 @@
 """P7 CTF 工具：登录 / 选题 / 附件 / 提交 flag（走内核治理）。"""
 from __future__ import annotations
 
+import os
+
 from app.ctf.client import get_client
 
 CTF_TOOL_SCHEMAS = [
@@ -34,6 +36,14 @@ CTF_TOOL_SCHEMAS = [
             "flagField": {"type": "string", "description": "Default flag"},
             "asJson": {"type": "boolean", "description": "Send JSON instead of form data"},
         }, "required": ["baseUrl", "path", "challengeId", "flag"]}}},
+    {"type": "function", "function": {
+        "name": "ctf_dasctf_submit",
+        "description": "Submit a flag to DASCTF using the target access URL; resolves challenge_id from /targets/my/non-competition. Requires DASCTF_TOKEN and DASCTF_PRACTICE_ID env.",
+        "parameters": {"type": "object", "properties": {
+            "targetUrl": {"type": "string", "description": "DASCTF target access URL"},
+            "flag": {"type": "string"},
+            "practiceId": {"type": "string", "description": "Optional; defaults to DASCTF_PRACTICE_ID"},
+        }, "required": ["targetUrl", "flag"]}}},
 ]
 
 
@@ -80,9 +90,33 @@ async def ctf_submit_flag(args: dict, user_id: int = 0, task_id: str = "") -> di
     )
 
 
+async def ctf_dasctf_submit(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    """DASCTF practice submit: target access_url -> challenge_id -> flag."""
+    from app.ctf.dasctf import DASCTFClient
+    token = os.getenv("DASCTF_TOKEN", "").strip()
+    practice_id = str(args.get("practiceId") or os.getenv("DASCTF_PRACTICE_ID", "")).strip()
+    target_url = str(args.get("targetUrl") or "").strip()
+    flag = str(args.get("flag") or "").strip()
+    if not token:
+        return {"error": "DASCTF_TOKEN not configured"}
+    if not practice_id or not target_url or not flag:
+        return {"error": "practiceId, targetUrl and flag required"}
+    client = DASCTFClient(token)
+    try:
+        target = await client.resolve_target(target_url)
+        challenge_id = str(target.get("challenge_id") or "")
+        if not challenge_id:
+            return {"error": "challenge_id not resolved", "target": target}
+        result = await client.submit_flag(practice_id, challenge_id, flag)
+        return {"ok": True, "target": target, "result": result}
+    finally:
+        await client.close()
+
+
 CTF_HANDLERS = {
     "ctf_login": ctf_login,
     "ctf_list_challenges": ctf_list_challenges,
     "ctf_download_attachment": ctf_download_attachment,
     "ctf_submit_flag": ctf_submit_flag,
+    "ctf_dasctf_submit": ctf_dasctf_submit,
 }

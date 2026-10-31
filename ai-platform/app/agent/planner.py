@@ -138,6 +138,7 @@ Session management:
 Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `analyze_js` / `analyze_crypto` / `analyze_dev_mindset` / `analyze_psychology` / `analyze_dataflow`
 - `decode_js_strings` — deterministic base64/atob + optional RC4 decoder for `_0x`/obfuscated arrays
+- For DASCTF targets, after a verified flag use `ctf_dasctf_submit` (targetUrl + flag); it resolves the correct challenge_id.
 - For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; pass the full script as `js_code` so keys and arrays are paired automatically. Only use execute_code for logic that cannot be expressed deterministically.
 
 Evidence:
