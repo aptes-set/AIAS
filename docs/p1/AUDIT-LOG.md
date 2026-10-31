@@ -739,6 +739,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_knowledge.py` 新增 2 个（连接器 URL/类型、查询选源）；AI **1331 passed** |
 | 边界 | 连接器只负责“找到并抓取”；Exploit-DB/DDG 可用性取决于目标网络与反爬，抓不到会按现有 refused 逻辑返回 |
 
+### P3 · A* 搜索 + 工作记忆/步骤预算
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | `plan_next` 只有束搜索；`LoopAdvisor` 有事实/负经验但无步骤预算，断点续跑不累计 |
+| 新实现 | `search.py` 增加 **A\***（f=g+h，h 为反向链估计缺失层数），默认 `PLANNER_ALGORITHM=astar`，`beam` 保留；`LoopAdvisor` 增加 `max_steps/spent_steps`、`consume_step()`、`remaining_steps`、`budget_exhausted`，快照含预算并随 restore 恢复；`autoplan` 每步 consume，预算尽停止 |
+| 测试 | 新增 `test_planner_astar_budget.py` 4 个（A*/beam 同链、预算阻断、快照恢复）+ 原 15 个链搜索；AI **1335 passed** |
+| 边界 | 启发式只排序不改变正确性；默认 A* 是行为变化，可用 `PLANNER_ALGORITHM=beam` 回退 |
+
 ---
 
 ## 审计方法（可复用）

@@ -157,6 +157,11 @@ async def _run_chain_inner(
             run.snapshot = advisor.snapshot()
             return run
 
+        if not advisor.consume_step():
+            run.stopped_for = "budget"
+            run.snapshot = advisor.snapshot()
+            return run
+
         plan = realize(advice.primitive, advisor.store.positive(), base_url)
         if plan is None:
             run.stopped_for = "no_realizer"

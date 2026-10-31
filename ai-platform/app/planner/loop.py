@@ -35,6 +35,7 @@ class Advice:
     path: list[str] = field(default_factory=list)
     #: 反向规划：从目标倒推"先拿什么"（走不通时才有内容）
     gap: list[str] = field(default_factory=list)
+    budget_exhausted: bool = False
 
     def as_dict(self) -> dict:
         return {
@@ -48,11 +49,14 @@ class Advice:
             "missing": self.missing,
             "path": self.path,
             "gap": self.gap,
+            "budget_exhausted": self.budget_exhausted,
         }
 
     def to_prompt(self) -> str:
         """给 LLM 看的一段话（简短、可执行、不啰嗦）。"""
         if not self.found:
+            if self.budget_exhausted:
+                return "规划器判断：本任务步骤预算已用尽，停止自动扩展；请人工决定是否追加预算或换目标。"
             if not self.missing and not self.gap:
                 return ""
             gaps = "；".join(
@@ -76,12 +80,26 @@ class Advice:
 class LoopAdvisor:
     """一个任务一个实例；持有事实库。"""
 
-    def __init__(self, goal: dict | None = None) -> None:
+    def __init__(self, goal: dict | None = None, *, max_steps: int = 40) -> None:
         self.store = FactStore()
         self.goal = dict(goal or {})
         self.graph = default_graph()
         #: 失败过的原语（负经验）：搜索时剪枝，避免一遍遍重试同一条死路
         self.failed_primitives: set[str] = set()
+        #: 工作记忆的步骤预算：跨断点续跑累计，不因重启归零
+        self.max_steps = max(1, int(max_steps))
+        self.spent_steps = 0
+
+    @property
+    def remaining_steps(self) -> int:
+        return max(0, self.max_steps - self.spent_steps)
+
+    def consume_step(self) -> bool:
+        """占用一步预算；返回 False 表示预算已尽。"""
+        if self.spent_steps >= self.max_steps:
+            return False
+        self.spent_steps += 1
+        return True
 
     # ---------------------------------------------------------------- 事实
 
@@ -126,6 +144,9 @@ class LoopAdvisor:
         target = dict(goal or self.goal or {})
         if not target.get("predicate"):
             return Advice(goal=target, found=False)
+        if self.remaining_steps <= 0:
+            return Advice(goal=target, found=False, budget_exhausted=True,
+                          why=f"步骤预算已用尽（{self.spent_steps}/{self.max_steps}）")
 
         facts = self._searchable_facts()
         result: PlanResult = plan_next(
@@ -179,15 +200,19 @@ class LoopAdvisor:
             "goal": dict(self.goal),
             "facts": self.store.as_list(),
             "failed_primitives": sorted(self.failed_primitives),
+            "max_steps": self.max_steps,
+            "spent_steps": self.spent_steps,
         }
 
     @classmethod
     def restore(cls, snapshot: dict | None) -> "LoopAdvisor":
-        """从快照恢复（断点续跑用；事实与剪枝集合都还原）。"""
+        """从快照恢复（断点续跑用；事实、剪枝集合与步数预算都还原）。"""
         snapshot = snapshot or {}
-        advisor = cls(snapshot.get("goal") or {})
+        advisor = cls(snapshot.get("goal") or {},
+                      max_steps=int(snapshot.get("max_steps") or 40))
         advisor.store = FactStore.load(snapshot.get("facts") or [])
         advisor.failed_primitives = set(snapshot.get("failed_primitives") or [])
+        advisor.spent_steps = max(0, int(snapshot.get("spent_steps") or 0))
         return advisor
 
     # ---------------------------------------------------------------- 目标选择
