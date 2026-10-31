@@ -93,7 +93,22 @@ public class AttackExperienceService {
             q.eq(AttackExperience::getTechFingerprint, techFingerprint);
         }
         q.orderByDesc(AttackExperience::getCreateTime).last("LIMIT " + n);
-        return mapper.selectList(q);
+        List<AttackExperience> rows = new java.util.ArrayList<>(mapper.selectList(q));
+        // 效果优先：success > partial > failed；同结果按时间新→旧（P6 召回排序）
+        rows.sort((a, b) -> {
+            int byResult = Integer.compare(resultRank(b), resultRank(a));
+            if (byResult != 0) return byResult;
+            if (a.getCreateTime() == null) return 1;
+            if (b.getCreateTime() == null) return -1;
+            return b.getCreateTime().compareTo(a.getCreateTime());
+        });
+        return rows;
+    }
+
+    private static int resultRank(AttackExperience row) {
+        if ("success".equals(row.getResult())) return 3;
+        if ("partial".equals(row.getResult())) return 2;
+        return 1;
     }
 
     private static String str(Object v) {

@@ -821,6 +821,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_bench_p6.py` 新增 B10 用例；AI **1355 passed** |
 | 边界 | B10 是规则层验收，不覆盖模型生成内容；B09（CVE 现场查询）仍待外网/LLM |
 
+### P6 · 经验召回按效果排序
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | `attack_experience` 只按 `create_time` 倒序召回；同 pattern 下失败经验可能排在成功经验前 |
+| 新实现 | `AttackExperienceService.query` 召回后按 `success > partial > failed` 排序，同结果再按时间新→旧；`score()` 的统计口径不变 |
+| 测试 | `AttackExperienceServiceTest` 增加 `recallSortsByResultThenTime`；backend **147 passed** |
+| 边界 | 这是粗排序；样本少时仍应看 `score()` 的 total/effectiveness，不单看单条经验 |
+
 ---
 
 ## 审计方法（可复用）

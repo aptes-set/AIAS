@@ -40,4 +40,20 @@ class AttackExperienceServiceTest {
         row.setTokenSpent(tokens);
         return row;
     }
+
+    @Test
+    void recallSortsByResultThenTime() {
+        AttackExperienceMapper mapper = mock(AttackExperienceMapper.class);
+        AttackExperience failed = row("failed", 1, 1);
+        failed.setCreateTime(java.time.LocalDateTime.now());
+        AttackExperience success = row("success", 1, 1);
+        success.setCreateTime(java.time.LocalDateTime.now().minusMinutes(5));
+        AttackExperience partial = row("partial", 1, 1);
+        partial.setCreateTime(java.time.LocalDateTime.now().minusMinutes(10));
+        when(mapper.selectList(any())).thenReturn(List.of(failed, success, partial));
+
+        List<AttackExperience> rows = new AttackExperienceService(mapper).recall("idor", null, 5);
+        assertThat(rows).extracting(AttackExperience::getResult)
+                .containsExactly("success", "partial", "failed");
+    }
 }
