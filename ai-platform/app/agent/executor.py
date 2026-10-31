@@ -23,6 +23,7 @@ from app.agent.ctf_tools import CTF_HANDLERS, CTF_TOOL_SCHEMAS
 from app.agent.web_tools import WEB_HANDLERS, WEB_TOOL_SCHEMAS
 from app.agent.binary_tools import BINARY_HANDLERS, BINARY_TOOL_SCHEMAS
 from app.agent.forensics_tools import FORENSICS_HANDLERS, FORENSICS_TOOL_SCHEMAS
+from app.agent.cloud_tools import CLOUD_HANDLERS, CLOUD_TOOL_SCHEMAS
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
@@ -1224,8 +1225,18 @@ _FORENSICS_TOOL_SPECS = tuple(
     for name, handler in FORENSICS_HANDLERS.items()
 )
 
+_CLOUD_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                       for s in CLOUD_TOOL_SCHEMAS}
+_CLOUD_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", risk="medium",
+             domains=("cloud", "container"),
+             description=_CLOUD_DESCRIPTIONS.get(name, ""))
+    for name, handler in CLOUD_HANDLERS.items()
+)
+
 _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + _CTF_TOOL_SPECS
-               + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS)
+               + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS
+               + _CLOUD_TOOL_SPECS)
 
 
 def _register_tools() -> None:

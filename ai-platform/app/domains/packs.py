@@ -66,7 +66,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
         "cloud", "云平台",
         "AWS/Azure/GCP IAM、STS、S3、Lambda、元数据",
         "sandbox_http,http_request,raw_http,protocol_probe,credential_use,"
-        "analyze_dataflow,regex_search,cve_normalize",
+        "analyze_dataflow,regex_search,cve_normalize,"
+        "s3_bucket_check,k8s_api_check,registry_check,iac_scan",
         "can_ssrf,has_credential,has_session,can_reach,has_data",
         "data,proof,report",
         "s3-read-lab,metadata-lab,iam-policy-lab,sts-lab,lambda-enum-lab",
@@ -76,7 +77,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "container", "容器 / K8s",
         "RBAC、SA、kubelet、etcd、网络策略、逃逸可行性",
-        "protocol_probe,raw_http,sandbox_http,execute_code,hash_text,search_knowledge",
+        "protocol_probe,raw_http,sandbox_http,execute_code,hash_text,search_knowledge,"
+        "k8s_api_check,registry_check,iac_scan",
         "can_reach,has_credential,can_exec_cmd,can_read_file",
         "data,proof,report",
         "k8s-rbac-lab,kubelet-lab,etcd-lab,escape-lab,network-policy-lab",

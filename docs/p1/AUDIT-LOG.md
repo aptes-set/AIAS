@@ -876,6 +876,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_forensics_tools.py` 5 个（合成 PCAP、IOC、ZIP 穿越、日志分桶、注册）；AI **1373 passed**；工具总数 **57** |
 | 边界 | 只解析经典 pcap（pcapng 明确报不支持）；不解析载荷内容/不提取文件 |
 
+### P5 · 云/容器域包工具（S3/K8s/Registry/IaC）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 云域只有协议探测与元数据原语；S3 公开桶、K8s 匿名 API、Registry 匿名目录、IaC 公网配置没有结构化判定 |
+| 新实现 | `app/agent/cloud_tools.py`：`s3_bucket_check`（ListBucketResult/public objects）、`k8s_api_check`（/version、namespaces、pods 匿名）、`registry_check`（/v2/ 匿名 catalog/401）、`iac_scan`（public ACL、0.0.0.0/0、wildcard principal/action、未加密卷）；网络包装过 egress，4 个只读工具写入 cloud/container 域包 |
+| 测试 | `test_cloud_tools.py` 5 个；AI **1378 passed**；工具总数 **61** |
+| 边界 | 只读探测 + 静态扫描；不实际提权/不拉取镜像；K8s 仅匿名面，不带凭据 |
+
 ---
 
 ## 审计方法（可复用）
