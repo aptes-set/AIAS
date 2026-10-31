@@ -22,4 +22,23 @@ class CaptchaGeneratorTest {
         assertThat(image.getWidth()).isEqualTo(120);
         assertThat(image.getHeight()).isEqualTo(40);
     }
+
+    @Test
+    void textIsNotPredictableConstant() {
+        CaptchaGenerator generator = new CaptchaGenerator();
+        long distinct = java.util.stream.IntStream.range(0, 50)
+                .mapToObj(i -> generator.createText())
+                .distinct()
+                .count();
+        assertThat(distinct).isGreaterThan(1);
+    }
+
+    @Test
+    void imageIsPngRenderable() throws Exception {
+        CaptchaGenerator generator = new CaptchaGenerator();
+        BufferedImage image = generator.createImage(generator.createText());
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        assertThat(javax.imageio.ImageIO.write(image, "png", out)).isTrue();
+        assertThat(out.size()).isGreaterThan(100);
+    }
 }
