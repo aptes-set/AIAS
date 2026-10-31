@@ -19,11 +19,20 @@ async def run_ctf_cli(base_url: str, username: str, password: str,
                       challenge_id: str = "", flag: str = "",
                       login_path: str = "/login", list_path: str = "/api/challenges",
                       submit_path: str = "/api/submit",
-                      solve_timeout_s: float = 120.0) -> dict:
+                      solve_timeout_s: float = 120.0,
+                      auto: bool = False) -> dict:
     from app.agent.executor import execute_tool
     from app.ctf.workflow import CTFWorkflow
 
-    async def solve(_challenge, _attachments):
+    solver = None
+    if auto:
+        from app.ctf.solver import AgentSolver
+
+        solver = AgentSolver(tool_fn=execute_tool, user_id=1, task_id="ctf-cli-auto")
+
+    async def solve(challenge, attachments):
+        if solver is not None:
+            return await solver.solve(challenge, attachments)
         return flag
 
     run = await CTFWorkflow(execute_tool, solve_fn=solve, user_id=1,
@@ -47,13 +56,14 @@ def main(argv=None) -> int:
     parser.add_argument("--list-path", default="/api/challenges")
     parser.add_argument("--submit-path", default="/api/submit")
     parser.add_argument("--solve-timeout", type=float, default=120.0)
+    parser.add_argument("--auto", action="store_true", help="use AgentSolver + existing LLM")
     args = parser.parse_args(argv)
     if not args.password:
         parser.error("--password or CTF_PASSWORD required")
     result = asyncio.run(run_ctf_cli(
         args.base_url, args.username, args.password, args.challenge_id,
         args.flag, args.login_path, args.list_path, args.submit_path,
-        args.solve_timeout,
+        args.solve_timeout, args.auto,
     ))
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result.get("status") == "submitted" else 2
