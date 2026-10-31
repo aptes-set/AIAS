@@ -103,7 +103,10 @@ async def ctf_dasctf_submit(args: dict, user_id: int = 0, task_id: str = "") -> 
         return {"error": "practiceId, targetUrl and flag required"}
     client = DASCTFClient(token)
     try:
-        target = await client.resolve_target(target_url)
+        try:
+            target = await client.resolve_target(target_url)
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"target resolve failed: {type(exc).__name__}: {exc}"}
         challenge_id = str(target.get("challenge_id") or "")
         if not challenge_id:
             return {"error": "challenge_id not resolved", "target": target}

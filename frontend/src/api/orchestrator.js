@@ -38,6 +38,16 @@ export function stopOrchestratorTask(taskId) {
   return request.post(`/ai/pentest/${taskId}/stop`)
 }
 
+/** 运行中向 LLM 注入用户干预（不是重启、不是换方向） */
+export function interveneOrchestratorTask(taskId, message) {
+  return request.post(`/ai/pentest/${taskId}/intervene`, { message })
+}
+
+/** 验证码 / 账号 / 审批断点恢复 */
+export function resumeOrchestratorTask(taskId, payload) {
+  return request.post(`/ai/pentest/${taskId}/resume`, payload || {})
+}
+
 /** LLM-Core 暂无 6.0 DAG；返回稳定的空结构，前端不会白屏。 */
 export function getOrchestratorDag() {
   return Promise.resolve({ code: 200, data: { source: 'llm-core', nodes: [], edges: [] } })
