@@ -77,3 +77,13 @@ P3：把 browser_capture 的 JS/HAR/DOM/console 真正结构化进 LLM 上下文
   - 自动用 `browser_capture(evaluate)` 改 coin 并捕获 alert
   - 自动提交到 DASCTF challenge
 - 因此 P6 仍为进行中，不合并 main。
+## P7 报告后处理（2026-11-01）
+
+- `task_registry.mark_done` 调用 `augment_report`。
+- 保留 LLM 正文；缺 `## 五位一体分析` 时追加：
+  - 攻击面：工具/交换 ID
+  - 数据流：不足时 `insufficient_data`
+  - 代码审计：是否读取 JS
+  - 业务与心理：用户意图
+  - 证据链：flag 候选/假设数
+- 测试：`tests/test_llm_core_report.py`；全量 **1437 passed**。
