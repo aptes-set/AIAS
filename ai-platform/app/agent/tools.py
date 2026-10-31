@@ -793,6 +793,7 @@ from app.agent.network_tools import NETWORK_TOOL_SCHEMAS
 from app.agent.web3_tools import WEB3_TOOL_SCHEMAS
 from app.agent.ics_tools import ICS_TOOL_SCHEMAS
 from app.agent.ad_endpoint_tools import AD_TOOL_SCHEMAS, ENDPOINT_TOOL_SCHEMAS
+from app.agent.privacy_tools import PRIVACY_TOOL_SCHEMAS
 
 ALL_TOOLS.extend(UTILITY_TOOL_SCHEMAS)
 ALL_TOOLS.extend(CTF_TOOL_SCHEMAS)
@@ -806,5 +807,6 @@ ALL_TOOLS.extend(WEB3_TOOL_SCHEMAS)
 ALL_TOOLS.extend(ICS_TOOL_SCHEMAS)
 ALL_TOOLS.extend(AD_TOOL_SCHEMAS)
 ALL_TOOLS.extend(ENDPOINT_TOOL_SCHEMAS)
+ALL_TOOLS.extend(PRIVACY_TOOL_SCHEMAS)
 
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}

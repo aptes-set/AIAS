@@ -30,6 +30,7 @@ from app.agent.web3_tools import WEB3_HANDLERS, WEB3_TOOL_SCHEMAS
 from app.agent.ics_tools import ICS_HANDLERS, ICS_TOOL_SCHEMAS
 from app.agent.ad_endpoint_tools import (
     AD_HANDLERS, AD_TOOL_SCHEMAS, ENDPOINT_HANDLERS, ENDPOINT_TOOL_SCHEMAS)
+from app.agent.privacy_tools import PRIVACY_HANDLERS, PRIVACY_TOOL_SCHEMAS
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
@@ -1288,11 +1289,19 @@ _ENDPOINT_TOOL_SPECS = tuple(
     for name, handler in ENDPOINT_HANDLERS.items()
 )
 
+_PRIVACY_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                         for s in PRIVACY_TOOL_SCHEMAS}
+_PRIVACY_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", domains=("privacy",),
+             description=_PRIVACY_DESCRIPTIONS.get(name, ""))
+    for name, handler in PRIVACY_HANDLERS.items()
+)
+
 _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + _CTF_TOOL_SPECS
                + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS
                + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS + _NETWORK_TOOL_SPECS
                + _WEB3_TOOL_SPECS + _ICS_TOOL_SPECS + _AD_TOOL_SPECS
-               + _ENDPOINT_TOOL_SPECS)
+               + _ENDPOINT_TOOL_SPECS + _PRIVACY_TOOL_SPECS)
 
 
 def _register_tools() -> None:

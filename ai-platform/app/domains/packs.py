@@ -185,7 +185,7 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "privacy", "隐私 / 合规",
         "PII 最小化、报告遮蔽、数据流",
-        "regex_search,extract_urls,hash_text,diff_text,search_knowledge",
+        "regex_search,extract_urls,hash_text,diff_text,search_knowledge,privacy_text_scan,privacy_file_scan",
         "has_data,can_read_file",
         "assess,report",
         "pii-detect-lab,redaction-lab,dataflow-lab,consent-lab,retention-lab",

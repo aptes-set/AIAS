@@ -195,3 +195,11 @@ async def test_p5_container_and_ops_real_labs():
     for report in (await run_container_real_lab(), await run_ops_real_lab()):
         assert report.passed == 5 and report.failed == 0, report.as_dict()
         assert report.score == 1.0
+
+@pytest.mark.asyncio
+async def test_p5_privacy_real_file_lab():
+    from app.bench.p5_privacy_real import run_privacy_real_lab
+
+    report = await run_privacy_real_lab()
+    assert report.passed == 5 and report.failed == 0, report.as_dict()
+    assert report.score == 1.0
