@@ -19,6 +19,7 @@ _approval_id: ContextVar[str] = ContextVar("sx_approval_id", default="")
 _phase: ContextVar[str] = ContextVar("sx_phase", default="")
 _ctf: ContextVar[bool] = ContextVar("sx_ctf", default=False)
 _read_only: ContextVar[bool] = ContextVar("sx_read_only", default=False)
+_once_approvals: ContextVar[dict[str, str]] = ContextVar("sx_once_approvals", default={})
 
 __all__ = [
     "set_engagement",
@@ -32,6 +33,9 @@ __all__ = [
     "set_read_only",
     "reset_read_only",
     "is_read_only",
+    "set_once_approvals",
+    "reset_once_approvals",
+    "take_once_approval",
     "current_extra",
 ]
 
@@ -88,6 +92,24 @@ def reset_read_only(token: Token) -> None:
 
 def is_read_only() -> bool:
     return _read_only.get()
+
+
+def set_once_approvals(mapping: dict[str, str] | None) -> Token:
+    return _once_approvals.set(dict(mapping or {}))
+
+
+def reset_once_approvals(token: Token) -> None:
+    _once_approvals.reset(token)
+
+
+def take_once_approval(action: str) -> str:
+    """取走某动作的一次性审批 id，并从 approved 集合里移除（执行成功后调用）。"""
+    mapping = dict(_once_approvals.get())
+    approval_id = mapping.pop(action, "")
+    _once_approvals.set(mapping)
+    if approval_id:
+        _approved_actions.set(tuple(a for a in _approved_actions.get() if a != action))
+    return approval_id
 
 
 def current_extra() -> dict:

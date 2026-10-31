@@ -47,6 +47,12 @@ public class ApprovalRequest {
     /** pending | approved | rejected | expired（DB CHECK: ck_appr_status） */
     private String status;
 
+    /** once（只批这次，执行后消费）| task（本任务同类都批） */
+    private String scope;
+
+    /** once 审批被消费的时间；task 审批永远为空 */
+    private LocalDateTime consumedAt;
+
     private Long decidedBy;
     private LocalDateTime decidedAt;
 

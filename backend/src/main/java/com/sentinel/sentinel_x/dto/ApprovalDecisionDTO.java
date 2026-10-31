@@ -18,4 +18,7 @@ public class ApprovalDecisionDTO {
 
     @Size(max = 512, message = "原因过长")
     private String reason;
+
+    /** 审批作用域：once（默认，只批这次）| task（本任务同类都批） */
+    private String scope;
 }

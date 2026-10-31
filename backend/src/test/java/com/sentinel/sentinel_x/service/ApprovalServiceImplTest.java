@@ -179,4 +179,36 @@ class ApprovalServiceImplTest {
         when(mapper.selectById(13L)).thenReturn(pending(13L, 1L, LocalDateTime.now().plusMinutes(5)));
         assertThat(service.decide(13L, "DENY", "不行", 1L).getStatus()).isEqualTo("rejected");
     }
+
+    @Test
+    void createDefaultsToOnceScope() {
+        ApprovalCreateDTO dto = new ApprovalCreateDTO();
+        dto.setTaskId(91L);
+        dto.setAction("execute_code");
+        assertThat(service.create(dto, 1L).getScope()).isEqualTo("once");
+    }
+
+    @Test
+    void taskScopeIsNotConsumedButOnceIs() {
+        ApprovalRequest task = pending(1L, 1L, null);
+        when(mapper.selectById(1L)).thenReturn(task);
+        ApprovalRequest approvedTask = service.decide(1L, "approve", "", "task", 1L);
+        assertThat(approvedTask.getScope()).isEqualTo("task");
+        assertThat(service.consume(1L, 1L).getConsumedAt()).isNull();
+
+        ApprovalRequest once = pending(2L, 1L, null);
+        when(mapper.selectById(2L)).thenReturn(once);
+        service.decide(2L, "approve", "", "once", 1L);
+        ApprovalRequest consumed = service.consume(2L, 1L);
+        assertThat(consumed.getConsumedAt()).isNotNull();
+        assertThat(service.consume(2L, 1L).getConsumedAt()).isEqualTo(consumed.getConsumedAt());
+    }
+
+    @Test
+    void invalidScopeIsRejected() {
+        when(mapper.selectById(1L)).thenReturn(pending(1L, 1L, null));
+        assertThatThrownBy(() -> service.decide(1L, "approve", "", "forever", 1L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("scope");
+    }
 }

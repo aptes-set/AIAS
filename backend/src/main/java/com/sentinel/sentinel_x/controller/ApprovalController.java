@@ -58,7 +58,13 @@ public class ApprovalController {
     public Result<ApprovalRequest> decide(@PathVariable Long id,
                                           @Valid @RequestBody ApprovalDecisionDTO dto) {
         return Result.success(approvalService.decide(
-                id, dto.getDecision(), dto.getReason(), currentUserId()));
+                id, dto.getDecision(), dto.getReason(), dto.getScope(), currentUserId()));
+    }
+
+    @PostMapping("/{id}/consume")
+    @RequirePermission("approval:decide")
+    public Result<ApprovalRequest> consume(@PathVariable Long id) {
+        return Result.success(approvalService.consume(id, currentUserId()));
     }
 
     private Long currentUserId() {

@@ -36,3 +36,25 @@ def test_context_read_only_roundtrip():
     finally:
         reset_read_only(token)
     assert "read_only" not in current_extra()
+
+@pytest.mark.asyncio
+async def test_once_approval_is_consumed_once():
+    from app.kernel.context import (
+        get_approved_actions,
+        reset_approved_actions,
+        reset_once_approvals,
+        set_approved_actions,
+        set_once_approvals,
+        take_once_approval,
+    )
+
+    a = set_approved_actions({"execute_code", "raw_http"})
+    o = set_once_approvals({"execute_code": "42"})
+    try:
+        assert take_once_approval("execute_code") == "42"
+        assert "execute_code" not in get_approved_actions()
+        assert "raw_http" in get_approved_actions()
+        assert take_once_approval("execute_code") == ""
+    finally:
+        reset_once_approvals(o)
+        reset_approved_actions(a)

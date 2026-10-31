@@ -30,6 +30,12 @@ public interface ApprovalService {
      */
     ApprovalRequest decide(Long id, String decision, String reason, Long userId);
 
+    /** 带审批作用域（once|task）的决定；旧接口默认 once。 */
+    ApprovalRequest decide(Long id, String decision, String reason, String scope, Long userId);
+
+    /** 消费 once 审批（执行成功后调用）；task/已消费幂等返回。 */
+    ApprovalRequest consume(Long id, Long userId);
+
     /** 把过期的 pending 标为 expired，返回处理条数（列表/决策前调用） */
     int expireStale(Long taskId, Long userId);
 }

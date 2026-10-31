@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import traceback
 import uuid
@@ -18,8 +19,11 @@ import httpx
 
 from app.agent.tools import TOOL_NAMES
 from app.kernel import InvocationContext, ToolSpec, register
-from app.kernel.context import current_extra
+from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
+
+
+logger = logging.getLogger(__name__)
 
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://backend:8080")
@@ -38,14 +42,25 @@ async def execute_tool(name: str, args: dict, user_id: int = 0, task_id: str = "
     本函数只负责把旧签名 ``(name, args, user_id, task_id)`` 映射成 InvocationContext，
     保证对外行为与重构前逐字一致。
     """
-    return await invoke_tool(
-        name, args, InvocationContext(
-            user_id=user_id,
-            task_id=task_id,
-            # P1：把"当前交战/已批准动作"从 contextvar 带进策略层（见 app.kernel.context）
-            extra=current_extra(),
-        )
+    ctx = InvocationContext(
+        user_id=user_id,
+        task_id=task_id,
+        # P1：把"当前交战/已批准动作"从 contextvar 带进策略层（见 app.kernel.context）
+        extra=current_extra(),
     )
+    result = await invoke_tool(name, args, ctx)
+    # 一次性审批：执行成功后才消费；失败/挂起不消费
+    if isinstance(result, dict) and not result.get("blocked") and not result.get("pending_approval") \
+            and not result.get("error"):
+        approval_id = take_once_approval(name)
+        if approval_id:
+            try:
+                from app.clients import backend as backend_client
+
+                await backend_client.consume_approval(user_id, int(approval_id))
+            except Exception:  # noqa: BLE001 消费失败不改变工具结果
+                logger.exception("consume once approval failed id=%s", approval_id)
+    return result
 
 
 # ---------------------------------------------------------------- 内联工具 dispatcher

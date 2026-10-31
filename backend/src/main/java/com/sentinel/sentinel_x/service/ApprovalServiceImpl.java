@@ -29,6 +29,7 @@ import java.util.Set;
 public class ApprovalServiceImpl implements ApprovalService {
 
     static final Set<String> RISK_LEVELS = Set.of("low", "medium", "high", "critical");
+    static final Set<String> SCOPES = Set.of("once", "task");
     static final long DEFAULT_TTL_SECONDS = 30 * 60;
 
     private final ApprovalRequestMapper mapper;
@@ -57,6 +58,7 @@ public class ApprovalServiceImpl implements ApprovalService {
         entity.setPayload(dto.getPayload() == null
                 ? null : com.sentinel.sentinel_x.utils.SecretRedactor.redact(dto.getPayload()));
         entity.setStatus("pending");
+        entity.setScope("once");
         long ttl = dto.getExpiresInSeconds() == null ? DEFAULT_TTL_SECONDS : dto.getExpiresInSeconds();
         entity.setExpiresAt(ttl <= 0 ? null : LocalDateTime.now().plusSeconds(ttl));
         mapper.insert(entity);
@@ -100,7 +102,17 @@ public class ApprovalServiceImpl implements ApprovalService {
     @Override
     @Transactional
     public ApprovalRequest decide(Long id, String decision, String reason, Long userId) {
+        return decide(id, decision, reason, "once", userId);
+    }
+
+    @Override
+    @Transactional
+    public ApprovalRequest decide(Long id, String decision, String reason, String scope, Long userId) {
         String target = normalizeDecision(decision);
+        String normalizedScope = scope == null || scope.isBlank() ? "once" : scope.trim().toLowerCase(Locale.ROOT);
+        if (!SCOPES.contains(normalizedScope)) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "scope 只能是 once/task");
+        }
         ApprovalRequest entity = get(id, userId);
 
         if ("pending".equals(entity.getStatus()) && isExpired(entity)) {
@@ -116,9 +128,25 @@ public class ApprovalServiceImpl implements ApprovalService {
         }
 
         entity.setStatus(target);
+        entity.setScope(normalizedScope);
         entity.setDecidedBy(userId);
         entity.setDecidedAt(LocalDateTime.now());
         entity.setReason(reason);
+        mapper.updateById(entity);
+        return entity;
+    }
+
+    @Override
+    @Transactional
+    public ApprovalRequest consume(Long id, Long userId) {
+        ApprovalRequest entity = get(id, userId);
+        if (!"approved".equals(entity.getStatus())) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "只有已批准的审批才能消费");
+        }
+        if (!"once".equals(entity.getScope()) || entity.getConsumedAt() != null) {
+            return entity; // task / 已消费：幂等
+        }
+        entity.setConsumedAt(LocalDateTime.now());
         mapper.updateById(entity);
         return entity;
     }

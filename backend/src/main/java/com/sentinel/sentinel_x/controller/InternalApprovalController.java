@@ -63,7 +63,15 @@ public class InternalApprovalController {
             @PathVariable Long id,
             @Valid @RequestBody ApprovalDecisionDTO dto) {
         return Result.success(approvalService.decide(
-                id, dto.getDecision(), dto.getReason(), requireUser(userId, null)));
+                id, dto.getDecision(), dto.getReason(), dto.getScope(), requireUser(userId, null)));
+    }
+
+    /** 消费 once 审批（执行成功后由内核调用）。 */
+    @PostMapping("/approvals/{id}/consume")
+    public Result<ApprovalRequest> consume(
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @PathVariable Long id) {
+        return Result.success(approvalService.consume(id, requireUser(userId, null)));
     }
 
     /**

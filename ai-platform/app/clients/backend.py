@@ -256,3 +256,14 @@ async def get_engagement(user_id: int, engagement_id: int) -> dict:
             return _unwrap(r.json())
     except Exception as e:
         return {"error": f"get_engagement failed: {type(e).__name__}: {e}"}
+
+async def consume_approval(user_id: int, approval_id: int) -> dict:
+    """消费 once 审批（执行成功后）；task/已消费幂等。"""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.post(f"{BACKEND_URL}/api/internal/approvals/{int(approval_id)}/consume",
+                             headers=_headers(user_id))
+            r.raise_for_status()
+            return _unwrap(r.json())
+    except Exception as e:
+        return {"error": f"consume_approval failed: {type(e).__name__}: {e}"}

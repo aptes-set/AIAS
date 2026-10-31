@@ -26,10 +26,12 @@ from app.kernel.context import (
     reset_approved_actions,
     reset_ctf,
     reset_engagement,
+    reset_once_approvals,
     reset_read_only,
     set_approved_actions,
     set_ctf,
     set_engagement,
+    set_once_approvals,
     set_read_only,
 )
 
@@ -93,13 +95,14 @@ class Orchestrator:
         engagement_token, read_only_token = await self._enter_engagement()
         ctf_token = None
         approved_token = None
+        once_token = None
         try:
             # P1 Step 5：CTF 任务启用无题解护栏（解法词拦截）
             hint_low = (self._hint or "").lower()
             is_ctf = any(k in hint_low for k in ("ctf", "flag", "夺旗", "靶场", "题目"))
             ctf_token = set_ctf(is_ctf)
             # P1 Step 3b：把"本任务已批准的动作"装进上下文（审批通过后恢复执行用）
-            approved_token = await self._enter_approved_actions()
+            approved_token, once_token = await self._enter_approved_actions()
             if self._injected_dag is not None and self._injected_finding is not None:
                 return await self._run_with(
                     self._injected_dag, self._injected_finding, url, max_exploits
@@ -117,6 +120,8 @@ class Orchestrator:
                 reset_approved_actions(approved_token)
             if read_only_token is not None:
                 reset_read_only(read_only_token)
+            if once_token is not None:
+                reset_once_approvals(once_token)
 
     async def _run_autoplan(self, advisor, url: str, stats: dict) -> None:
         """P3 第三波：让规划器直接打几步（带断点与三元组），结果写进 stats。
@@ -176,19 +181,37 @@ class Orchestrator:
         from app.kernel.policy import ApprovalPolicy
 
         if not ApprovalPolicy().enabled:
-            return None
+            return None, None
         try:
             from app.engagement import list_approvals
 
             rows = await list_approvals(self.user_id, int(self.task_id), status="approved")
         except Exception:  # noqa: BLE001
             logger.exception("load approved actions failed")
-            return None
-        actions = tuple({str(r.get("action")) for r in rows if r.get("action")})
+            return None, None
+        actions: set[str] = set()
+        once: dict[str, str] = {}
+        for row in rows or []:
+            action = str(row.get("action") or "")
+            if not action:
+                continue
+            scope = str(row.get("scope") or "once")
+            consumed = row.get("consumedAt") or row.get("consumed_at")
+            if scope == "task":
+                actions.add(action)
+            elif not consumed:
+                actions.add(action)
+                if row.get("id") is not None:
+                    once[action] = str(row["id"])
         if not actions:
-            return None
-        self._emit_thinking("mission", f"已批准动作 {len(actions)} 个：{', '.join(sorted(actions))}")
-        return set_approved_actions(actions)
+            return None, None
+        approved_token = set_approved_actions(actions)
+        once_token = set_once_approvals(once) if once else None
+        self._emit_thinking(
+            "mission",
+            f"已批准动作 {len(actions)} 个（其中一次性 {len(once)} 个）：{', '.join(sorted(actions))}",
+        )
+        return approved_token, once_token
 
     async def _enter_engagement(self):
         """把任务的交战 id + ROE read_only 放进内核上下文。"""

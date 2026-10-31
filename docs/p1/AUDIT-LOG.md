@@ -667,6 +667,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_intent.py` 新增 2 个用例（八要素齐全、缺省值）；**15 passed** |
 | 边界 | 时间窗口只做“文本识别”，真正执行窗口由 Engagement 的 windowStart/End 强制（P1 已做） |
 
+### P1 · 审批作用域（once / task）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 审批只有 approved/rejected，批准后同一动作在本任务内**永久放行**；无法区分“只批这一次”和“本任务同类都批” |
+| 新实现 | `approval_request` 新增 `scope`（once/task）与 `consumed_at`（迁移 V16）；决策接口可带 `scope`（默认 once）；新增内部/用户 `consume` 接口；AI 编排器加载已批准动作时区分 task/once，once 记录 action→approval_id；工具执行成功后由 `execute_tool` 消费该审批并从上下文移除，task 不消费 |
+| 测试 | `ApprovalServiceImplTest` 增加 scope 默认/决策/消费/非法值；`test_approval_scope.py` 验证 once/task 加载与消费；AI **1317+1 passed**、backend 全量通过 |
+| 部署 | 迁移 V16 已应用；backend 重建、ai 重启；once 消费失败不影响工具结果（只记日志） |
+
 ---
 
 ## 审计方法（可复用）
