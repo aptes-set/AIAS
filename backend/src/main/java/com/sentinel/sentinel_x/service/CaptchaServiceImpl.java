@@ -1,8 +1,8 @@
 package com.sentinel.sentinel_x.service;
 
-import com.google.code.kaptcha.impl.DefaultKaptcha;
 import com.sentinel.sentinel_x.common.BusinessException;
 import com.sentinel.sentinel_x.common.ErrorCode;
+import com.sentinel.sentinel_x.config.CaptchaGenerator;
 import com.sentinel.sentinel_x.utils.CaptchaResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,14 +21,14 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public class CaptchaServiceImpl implements CaptchaService {
 
-    private final DefaultKaptcha captchaProducer;
+    private final CaptchaGenerator captchaGenerator;
     private final RedisTemplate<String, String> redisTemplate;
     private static final String PREFIX = "captcha:";
 
     @Override
     public CaptchaResult createCaptcha() {
-        String text = captchaProducer.createText();
-        BufferedImage image = captchaProducer.createImage(text);
+        String text = captchaGenerator.createText();
+        BufferedImage image = captchaGenerator.createImage(text);
         String captchaId = UUID.randomUUID().toString();
 
         redisTemplate.opsForValue().set(PREFIX + captchaId, text, 5, TimeUnit.MINUTES);

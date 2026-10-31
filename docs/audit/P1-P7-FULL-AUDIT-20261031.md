@@ -34,14 +34,14 @@
 | 扫描 | 结果 | 证据 |
 |---|---|---|
 | AI 单测 | **1409 passed** | `pytest tests -q` |
-| backend 单测 | **150 passed** | `mvn -q test` |
+| backend 单测 | **152 passed** | `mvn -q test` |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
 | gitleaks | 初扫 16 条；均测试夹具 + `__pycache__`；加 `.gitleaks.toml` 允许测试夹具后 **no leaks** | `artifacts/audit/gitleaks-*-final.json` |
 | bandit | 初扫 108（2 HIGH：MD5/SHA1）；修复后 **0 HIGH**，余 7 MEDIUM（临时目录使用） | `artifacts/audit/bandit-after.json` |
 | pip-audit | requirements 解析依赖 **无已知漏洞** | `artifacts/audit/pip-audit.json` |
 | OSV AI | requirements 修复后仅剩 `httpx2/httpcore2`（OpenAI 传递依赖，当前无修复版本） | `artifacts/audit/osv-ai-final.json` |
-| OSV backend | 初扫 100+ 组；升级 Spring Boot/Netty/Jackson/Tomcat/Log4j/Rabbit/jsoup 后剩 **3 组**：kaptcha（已代码缓解）、spring-webmvc 2 条（需 Spring 7） | `artifacts/audit/osv-backend-final.json` |
+| OSV backend | 初扫 100+ 组；升级 Spring Boot/Netty/Jackson/Tomcat/Log4j/Rabbit/jsoup、移除 kaptcha 后剩 **2 条**：spring-webmvc 6.2.19（需 Spring 7） | `artifacts/audit/osv-backend-captcha.json` |
 | npm audit | 初扫 12（5 high）；`audit fix` + happy-dom 21/test-utils 2.4.11 后 **0 high / 4 moderate（dev 传递依赖）** | `artifacts/audit/npm-audit-final.json` |
 
 ## 3. 已修代码/配置
@@ -57,7 +57,7 @@
 - mission 输出 `plan_hash/plan_version`；orchestrator 用 ContextVar 注入内核，审批 payload 携带 `planHash`，任务结束 reset。
 
 ### 安全修复
-- `kaptcha` 2.3.2 的 `java.util.Random` 可预测：新增 `SecureTextCreator`（SecureRandom），配置 `kaptcha.textproducer.impl`；单测覆盖。
+- 验证码：彻底移除 kaptcha 2.3.2（CVE-2018-18531），改为 `CaptchaGenerator`：SecureRandom + Java2D 自绘 120x40 PNG；`/api/captcha` 实测返回 PNG base64。
 - MD5/SHA1 非安全用途显式 `usedforsecurity=False`（embeddings、sandbox 目录 hash）。
 - SQL f-string 处标注 `nosec B608` 并说明仅拼接 `?` 占位符。
 - 依赖升级：Spring Boot 3.5.5→3.5.16；Tomcat 10.1.61；Jackson 2.21.8；Log4j 2.26.1；Rabbit 5.37.0；Netty 4.1.139；jsoup 1.23.2。
@@ -89,21 +89,19 @@
 - 新：审批通过后临时 `set_approved_actions({tool})`；非 task scope 同时 `set_once_approvals({tool: approval_id})`；重试后 reset。新增测试验证上下文注入与清理。
 - 旧：`ReadOnlyPolicy` 只看 `spec.side_effects`，而 `http_request`/`sandbox_http` 统一标 `read`，ROE 只读仍可 POST/PUT/PATCH；`raw_http` 也可绕。
 - 新：只读时按实际 `method` 拦非 GET/HEAD/OPTIONS/TRACE；`raw_http` 整类拒绝。新增 2 个测试。
-- 验证码：新增 `KaptchaConfig` 集成测试，确认 `kaptcha.textproducer.impl` 生效。
+- 验证码：`CaptchaGenerator` 单测覆盖 4 位字符与 120x40 PNG；`/api/captcha` 实测返回 PNG base64。
 - 审批 UI：`ApprovalCenter` 增加“只批这次 / 本任务同类都批”作用域选择，`/approvals/{id}/decide` 透传 `scope`。
 - B09b：`BLOCKED_PATH_HINTS` 裸 `solution` 误伤 NVD JSON；改为 `/solution`、`solution/` 后 10/10（报告 `2026-10-31-B09b-final.json`），B09 合计 20/20。
 
 ## 4. 残余风险 / 未闭环
 
 1. **spring-webmvc 6.2.19 两条 9.8**：修复版本 7.0.9，需 Spring Boot 4/Spring 7 大版本迁移；当前 Boot 3.5 线无法消除。缓解：项目未使用 `XsltView`；SSE 由 `HttpServletResponse` 手写，不走 Spring `SseEmitter`。
-2. **kaptcha 2.3.2 OSV 仍报 CVE-2018-18531**：代码已改为 SecureRandom；OSV 只看版本号，属“已缓解但扫描仍报”。
-3. **httpx2/httpcore2**：OpenAI 3.42 传递依赖，PyPI 最新 2.16.0 仍未修复；无上游修复版本。
-4. **trivy 漏洞库不可用**：本轮容器/镜像漏洞扫描缺失；OSV/pip-audit/npm/bandit 已覆盖代码与包管理。
-5. **P5 16 域包仍非“逐域 5 lab 全跑”**：本轮补了 web/binary/forensics/cloud/crypto/network 工具，但 AD/ICS/Web3/endpoint 等仍缺 lab 与专用工具；这是最大能力缺口。
-6. **P7 自动编排**未接主 API/CLI，目前是 `CTFWorkflow` 类 + 工具，需调用方注入 `solve_fn`。
-7. **cosign** 未下载成功。
-8. **frontend 镜像重建**：VPN 下源码 Dockerfile 的 `npm ci` 在 `node:22-alpine` 内多次报 npm exit handler 错误；已新增 `frontend/Dockerfile.runtime`（基于已构建 `dist` + nginx），构建成功并重建容器，HTTPS 200、审批作用域 UI 已验证。源码构建仍需 npm 网络稳定。
-9. **P5 域 lab**：16 个域包注册表/工具已存在，但 AD/ICS/Web3/endpoint 等仍没有各 5 个可执行 lab 的实跑记录。
+2. **httpx2/httpcore2**：OpenAI 3.42 传递依赖，PyPI 最新 2.16.0 仍未修复；无上游修复版本。
+3. **trivy 漏洞库不可用**：本轮容器/镜像漏洞扫描缺失；OSV/pip-audit/npm/bandit 已覆盖代码与包管理。
+4. **P5 真实 lab 覆盖**：Web/Cloud/Network/ICS/Web3/AD 已是真实本地靶场；Endpoint 及 API/Container/Social/Privacy/Ops/CTF 仍是离线检查。
+5. **P7 自动编排**未接主 API/CLI，目前是 `CTFWorkflow` 类 + 工具，需调用方注入 `solve_fn`。
+6. **cosign** 未下载成功。
+7. **frontend 镜像重建**：源码 Dockerfile 的 `npm ci` 在 `node:22-alpine` 内多次报 npm exit handler；已用 `Dockerfile.runtime` + dist 构建并重建容器，HTTPS 200、审批作用域 UI 已验证。源码构建仍需 npm 网络稳定。
 
 ## 5. 复现命令
 
