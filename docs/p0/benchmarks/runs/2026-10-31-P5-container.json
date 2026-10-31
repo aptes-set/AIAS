@@ -1,0 +1,65 @@
+{
+  "suite": "P5-Container",
+  "score": 1.0,
+  "passed": 5,
+  "failed": 0,
+  "duration_ms": 0,
+  "started_at": "2026-10-31T10:12:06+00:00",
+  "cases": [
+    {
+      "id": "ctr-01",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ctr-02",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ctr-03",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ctr-04",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ctr-05",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "P5-Container": {
+      "score": 1.0,
+      "passed": 5,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "ctr-01": 1.0,
+      "ctr-02": 1.0,
+      "ctr-03": 1.0,
+      "ctr-04": 1.0,
+      "ctr-05": 1.0
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "suite": "P5-CTF",
+  "score": 1.0,
+  "passed": 5,
+  "failed": 0,
+  "duration_ms": 0,
+  "started_at": "2026-10-31T10:12:06+00:00",
+  "cases": [
+    {
+      "id": "ctf-01",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ctf-02",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ctf-03",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ctf-04",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ctf-05",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "P5-CTF": {
+      "score": 1.0,
+      "passed": 5,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "ctf-01": 1.0,
+      "ctf-02": 1.0,
+      "ctf-03": 1.0,
+      "ctf-04": 1.0,
+      "ctf-05": 1.0
+    }
+  }
+}

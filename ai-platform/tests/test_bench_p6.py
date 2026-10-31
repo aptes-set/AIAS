@@ -137,3 +137,13 @@ async def test_p5_cloud_and_network_local_labs():
     for report in (await run_cloud_lab(), await run_network_lab()):
         assert report.passed == 5 and report.failed == 0, report.as_dict()
         assert report.score == 1.0
+
+@pytest.mark.asyncio
+async def test_p5_more_offline_domain_labs():
+    from app.bench.p5_more_labs import run_more_p5_labs
+
+    reports = await run_more_p5_labs()
+    assert set(reports) == {"API", "Container", "Social", "Privacy", "Ops", "CTF"}
+    for name, report in reports.items():
+        assert report.passed == 5 and report.failed == 0, (name, report.as_dict())
+        assert report.score == 1.0

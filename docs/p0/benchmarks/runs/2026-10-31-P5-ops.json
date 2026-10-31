@@ -1,0 +1,65 @@
+{
+  "suite": "P5-Ops",
+  "score": 1.0,
+  "passed": 5,
+  "failed": 0,
+  "duration_ms": 0,
+  "started_at": "2026-10-31T10:12:06+00:00",
+  "cases": [
+    {
+      "id": "ops-01",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ops-02",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ops-03",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ops-04",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "ops-05",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "P5-Ops": {
+      "score": 1.0,
+      "passed": 5,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "ops-01": 1.0,
+      "ops-02": 1.0,
+      "ops-03": 1.0,
+      "ops-04": 1.0,
+      "ops-05": 1.0
+    }
+  }
+}
