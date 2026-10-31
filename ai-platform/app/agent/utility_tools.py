@@ -75,6 +75,9 @@ UTILITY_TOOL_SCHEMAS = [
         "mode": {"type": "string", "enum": ["auto", "base64", "rc4"],
                  "description": "auto tries base64, then RC4 when key is present"}},
         []),
+    _fn("tool_search", "Search the full tool catalog by capability/name; returns matching tools. The planner can then enable their schemas.", {
+        "query": _s("Capability or tool name, e.g. kubernetes, jwt, browser, ctf")},
+        ["query"]),
 ]
 
 
@@ -322,6 +325,21 @@ async def decode_js_strings(args: dict) -> dict:
     return {"ok": True, "keys": keys, "results": results, "flags": flags}
 
 
+async def tool_search(args: dict) -> dict:
+    query = str(args.get("query") or "").strip().lower()
+    if not query:
+        return {"error": "query required"}
+    from app.agent.tools import ALL_TOOLS
+    hits = []
+    for schema in ALL_TOOLS:
+        fn = schema.get("function") or {}
+        name = str(fn.get("name") or "")
+        desc = str(fn.get("description") or "")
+        if query in name.lower() or query in desc.lower():
+            hits.append({"name": name, "description": desc[:300]})
+    return {"ok": True, "query": query, "tools": hits[:40], "count": len(hits)}
+
+
 UTILITY_HANDLERS = {
     "decode_jwt": decode_jwt, "decode_base64": decode_base64,
     "encode_base64": encode_base64, "hash_text": hash_text,
@@ -331,6 +349,7 @@ UTILITY_HANDLERS = {
     "url_decode": url_decode, "json_query": json_query,
     "cve_normalize": cve_normalize, "cvss_severity": cvss_severity,
     "risk_matrix": risk_matrix, "decode_js_strings": decode_js_strings,
+    "tool_search": tool_search,
 }
 
 

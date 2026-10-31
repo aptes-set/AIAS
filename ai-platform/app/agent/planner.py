@@ -43,6 +43,23 @@ CONTINUOUS_TIME_BUDGET = 0      # 0 = 用户不停止就不按时间结束
 
 MAX_TOOL_RESULT = 32000  # 源码/JS/HAR 需要进入上下文；事件层仍会单独截断
 
+# P4：首轮只给 LLM 最相关的能力；其余通过 tool_search 渐进发现，避免 80+ schema 淹没决策。
+CORE_TOOL_NAMES = {
+    "tool_search", "browser_capture", "crawl_website", "fetch_js_content",
+    "http_request", "execute_code", "decode_js_strings", "decode_base64",
+    "analyze_js", "analyze_crypto", "analyze_dataflow", "analyze_dev_mindset",
+    "analyze_psychology", "evidence_get", "search_knowledge",
+    "session_create", "session_switch", "mutate_compare",
+    "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
+    "ctf_submit_flag", "ctf_dasctf_submit",
+}
+
+
+def _initial_tools() -> list[dict]:
+    picked = [t for t in ALL_TOOLS if (t.get("function") or {}).get("name") in CORE_TOOL_NAMES]
+    return picked or list(ALL_TOOLS)
+
+
 def _is_progress(result) -> bool:
     """判断一次 tool_result 是否算"有产出"，用于无进展检测。"""
     if not isinstance(result, dict):
@@ -138,6 +155,7 @@ Session management:
 Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `analyze_js` / `analyze_crypto` / `analyze_dev_mindset` / `analyze_psychology` / `analyze_dataflow`
 - `decode_js_strings` — deterministic base64/atob + optional RC4 decoder for `_0x`/obfuscated arrays
+- `tool_search` — discover/enable any of the full tool catalog (cloud, binary, crypto, network, etc.) only when needed
 - For DASCTF targets, after a verified flag use `ctf_dasctf_submit` (targetUrl + flag); it resolves the correct challenge_id.
 - For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; pass the full script as `js_code` so keys and arrays are paired automatically. Only use execute_code for logic that cannot be expressed deterministically.
 
@@ -314,6 +332,7 @@ async def run_agent(
             ),
         },
     ]
+    active_tools = _initial_tools()
 
     # M9.7: 恢复上下文注入
     if resume_context and resume_context.get("resume_mode"):
@@ -365,7 +384,7 @@ async def run_agent(
 
             # ---------- 1. LLM 决策 ----------
             try:
-                resp = await llm.chat_with_tools(messages, ALL_TOOLS, tool_choice="auto")
+                resp = await llm.chat_with_tools(messages, active_tools, tool_choice="auto")
             except Exception as e:
                 logger.exception("LLM decision failed at step %s", step)
                 yield {"type": "error", "step": step, "content": f"LLM 调用失败: {e}"}
@@ -430,6 +449,17 @@ async def run_agent(
                                     result["_flag_candidates"] = decoded["flags"]
                             except Exception:  # noqa: BLE001
                                 pass
+                # P4：tool_search 后只追加匹配到的 schema，保持其余能力可达但不淹没上下文。
+                if name == "tool_search" and isinstance(result, dict):
+                    wanted = {str(t.get("name")) for t in (result.get("tools") or [])
+                              if isinstance(t, dict)}
+                    for schema in ALL_TOOLS:
+                        tool_name = (schema.get("function") or {}).get("name")
+                        if tool_name in wanted and schema not in active_tools:
+                            active_tools.append(schema)
+                    yield {"type": "tools_enabled", "step": step,
+                           "tools": sorted(wanted), "active": len(active_tools)}
+
                 # 高风险动作：真正暂停，等人在审批中心点通过；不自己换方向
                 if isinstance(result, dict) and result.get("pending_approval"):
                     approval_id = str(result.get("pending_approval"))
