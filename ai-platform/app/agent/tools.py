@@ -782,4 +782,8 @@ ALL_TOOLS = [
     TOOL_INFER_STATE_MACHINE,
 ]
 
+from app.agent.utility_tools import UTILITY_TOOL_SCHEMAS
+
+ALL_TOOLS.extend(UTILITY_TOOL_SCHEMAS)
+
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}

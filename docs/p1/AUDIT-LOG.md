@@ -748,6 +748,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | 新增 `test_planner_astar_budget.py` 4 个（A*/beam 同链、预算阻断、快照恢复）+ 原 15 个链搜索；AI **1335 passed** |
 | 边界 | 启发式只排序不改变正确性；默认 A* 是行为变化，可用 `PLANNER_ALGORITHM=beam` 回退 |
 
+### P4 · 工具目录 ≥40
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 工具注册表只有 25 个，低于 P4 验收线（≥40） |
+| 新实现 | 新增 `app/agent/utility_tools.py` 15 个确定性本地工具：JWT/base64/hash、URL/HTML、regex/header/diff/json、CVE/CVSS/风险矩阵；schema 进 `ALL_TOOLS`，kernel 注册为 `side_effects=read` |
+| 测试 | 新增 `test_utility_tools.py` 4 个；`TOOL_NAMES` 计数 **40**；AI **1339 passed** |
+| 边界 | 本地工具不联网/不执行代码；Browser Agent 尚未作为独立 Agent 进主循环，下一批做 |
+
 ---
 
 ## 审计方法（可复用）

@@ -18,6 +18,7 @@ import uuid
 import httpx
 
 from app.agent.tools import TOOL_NAMES
+from app.agent.utility_tools import UTILITY_TOOL_SCHEMAS, dispatch as utility_dispatch
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
@@ -1163,6 +1164,26 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
              primitives=("can_reach", "can_control_input"), risk="medium",
              domains=("web", "network"), description="原始 HTTP/TCP 报文（走私/畸形包）"),
 )
+
+def _utility_handler(name: str):
+    async def _run(args: dict) -> dict:
+        return await utility_dispatch(name, args)
+
+    return _run
+
+
+_UTILITY_TOOL_SPECS = tuple(
+    ToolSpec(
+        schema["function"]["name"],
+        _utility_handler(schema["function"]["name"]),
+        side_effects="read",
+        domains=("utility",),
+        description=schema["function"]["description"],
+    )
+    for schema in UTILITY_TOOL_SCHEMAS
+)
+_TOOL_SPECS = _TOOL_SPECS + _UTILITY_TOOL_SPECS
+
 
 def _register_tools() -> None:
     """幂等注册（kernel 懒加载时也会调用它，见 registry.ensure_builtins）。"""

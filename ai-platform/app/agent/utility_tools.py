@@ -1,0 +1,251 @@
+"""P4 工具目录补充：15 个确定性本地工具（解码/解析/评分）。
+
+这些工具不联网、不执行代码，用于补齐工具目录到 ≥40，并让模型少写一次性脚本。
+工具名/参数遵循 OpenAI function calling schema。
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import difflib
+import hashlib
+import html
+import json
+import re
+import urllib.parse
+
+MAX_TEXT = 100_000
+
+
+def _fn(name: str, description: str, props: dict, required: list[str]) -> dict:
+    return {"type": "function", "function": {
+        "name": name, "description": description,
+        "parameters": {"type": "object", "properties": props, "required": required},
+    }}
+
+
+def _s(description: str) -> dict:
+    return {"type": "string", "description": description}
+
+
+UTILITY_TOOL_SCHEMAS = [
+    _fn("decode_jwt", "Decode a JWT header/payload without verifying the signature.", {
+        "token": _s("JWT string")}, ["token"]),
+    _fn("decode_base64", "Decode base64/base64url text (UTF-8 when possible).", {
+        "data": _s("Base64 text"), "urlsafe": {"type": "boolean", "description": "Use urlsafe alphabet"}},
+        ["data"]),
+    _fn("encode_base64", "Encode text as base64/base64url.", {
+        "data": _s("Text to encode"), "urlsafe": {"type": "boolean", "description": "Use urlsafe alphabet"}},
+        ["data"]),
+    _fn("hash_text", "Hash text with md5/sha1/sha256/sha512.", {
+        "text": _s("Input text"),
+        "algorithm": {"type": "string", "enum": ["md5", "sha1", "sha256", "sha512"]}},
+        ["text"]),
+    _fn("extract_urls", "Extract http(s) URLs from text, deduplicated.", {
+        "text": _s("Text to scan")}, ["text"]),
+    _fn("regex_search", "Run a regex over text and return matches/groups (bounded).", {
+        "pattern": _s("Python regex"), "text": _s("Text to scan"),
+        "limit": {"type": "integer", "description": "Max matches (default 50)"}},
+        ["pattern", "text"]),
+    _fn("parse_headers", "Parse raw HTTP header lines into name/value pairs.", {
+        "raw": _s("Header block")}, ["raw"]),
+    _fn("diff_text", "Unified diff of two texts (bounded).", {
+        "before": _s("Original text"), "after": _s("New text"),
+        "context": {"type": "integer", "description": "Context lines (default 3)"}},
+        ["before", "after"]),
+    _fn("decode_html", "HTML-unescape entities.", {"text": _s("Escaped text")}, ["text"]),
+    _fn("url_encode", "Percent-encode text.", {
+        "text": _s("Text"), "safe": _s("Characters to keep (optional)")}, ["text"]),
+    _fn("url_decode", "Percent-decode text.", {"text": _s("Encoded text")}, ["text"]),
+    _fn("json_query", "Read a value from JSON using dot/bracket path, e.g. a.b[0].c.", {
+        "data": _s("JSON text or object"), "path": _s("Path expression")}, ["data", "path"]),
+    _fn("cve_normalize", "Validate and normalize a CVE id (CVE-YYYY-NNNN).", {
+        "cve": _s("CVE id")}, ["cve"]),
+    _fn("cvss_severity", "Map a CVSS base score (0-10) to a severity label.", {
+        "score": {"type": "number", "description": "CVSS score"}}, ["score"]),
+    _fn("risk_matrix", "Score likelihood x impact into a risk level.", {
+        "likelihood": {"type": "string", "enum": ["low", "medium", "high"]},
+        "impact": {"type": "string", "enum": ["low", "medium", "high"]}},
+        ["likelihood", "impact"]),
+]
+
+
+def _b64decode(data: str, urlsafe: bool = False) -> bytes:
+    raw = data.strip()
+    raw += "=" * (-len(raw) % 4)
+    fn = base64.urlsafe_b64decode if urlsafe else base64.b64decode
+    return fn(raw)
+
+
+async def decode_jwt(args: dict) -> dict:
+    token = str(args.get("token") or "").strip()
+    parts = token.split(".")
+    if len(parts) < 2:
+        return {"error": "not a JWT (expected header.payload.signature)"}
+    try:
+        header = json.loads(_b64decode(parts[0], True))
+        payload = json.loads(_b64decode(parts[1], True))
+    except (ValueError, binascii.Error, json.JSONDecodeError):
+        return {"error": "invalid JWT encoding"}
+    return {"ok": True, "header": header, "payload": payload,
+            "signature_present": len(parts) > 2}
+
+
+async def decode_base64(args: dict) -> dict:
+    try:
+        raw = _b64decode(str(args.get("data") or ""), bool(args.get("urlsafe")))
+    except (ValueError, binascii.Error):
+        return {"error": "invalid base64"}
+    try:
+        return {"ok": True, "text": raw.decode("utf-8")}
+    except UnicodeDecodeError:
+        return {"ok": True, "hex": raw.hex(), "text": ""}
+
+
+async def encode_base64(args: dict) -> dict:
+    raw = str(args.get("data") or "").encode("utf-8")
+    text = (base64.urlsafe_b64encode(raw) if args.get("urlsafe")
+            else base64.b64encode(raw)).decode("ascii")
+    return {"ok": True, "text": text}
+
+
+async def hash_text(args: dict) -> dict:
+    algorithm = str(args.get("algorithm") or "sha256").lower()
+    if algorithm not in ("md5", "sha1", "sha256", "sha512"):
+        return {"error": "unsupported algorithm"}
+    digest = hashlib.new(algorithm, str(args.get("text") or "").encode("utf-8")).hexdigest()
+    return {"ok": True, "algorithm": algorithm, "hex": digest}
+
+
+async def extract_urls(args: dict) -> dict:
+    text = str(args.get("text") or "")[:MAX_TEXT]
+    urls = sorted(set(re.findall(r"https?://[^\s\"'<>]+", text)))
+    return {"ok": True, "urls": urls[:200], "count": len(urls)}
+
+
+async def regex_search(args: dict) -> dict:
+    try:
+        pattern = re.compile(str(args.get("pattern") or ""), re.I | re.M)
+    except re.error as exc:
+        return {"error": f"invalid regex: {exc}"}
+    limit = max(1, min(int(args.get("limit") or 50), 200))
+    matches = []
+    for match in pattern.finditer(str(args.get("text") or "")[:MAX_TEXT]):
+        matches.append({"match": match.group(0)[:500],
+                        "groups": list(match.groups())[:20],
+                        "start": match.start()})
+        if len(matches) >= limit:
+            break
+    return {"ok": True, "matches": matches, "count": len(matches)}
+
+
+async def parse_headers(args: dict) -> dict:
+    headers = []
+    for line in str(args.get("raw") or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith(("HTTP/", "GET ", "POST ", "PUT ", "DELETE ")):
+            continue
+        if ":" not in line:
+            continue
+        name, value = line.split(":", 1)
+        headers.append({"name": name.strip(), "value": value.strip()})
+    return {"ok": True, "headers": headers}
+
+
+async def diff_text(args: dict) -> dict:
+    before = str(args.get("before") or "").splitlines()
+    after = str(args.get("after") or "").splitlines()
+    context = max(1, min(int(args.get("context") or 3), 20))
+    lines = list(difflib.unified_diff(before, after, lineterm="", n=context))
+    return {"ok": True, "diff": "\n".join(lines[:2000])}
+
+
+async def decode_html(args: dict) -> dict:
+    return {"ok": True, "text": html.unescape(str(args.get("text") or ""))}
+
+
+async def url_encode(args: dict) -> dict:
+    return {"ok": True, "text": urllib.parse.quote(
+        str(args.get("text") or ""), safe=str(args.get("safe") or ""))}
+
+
+async def url_decode(args: dict) -> dict:
+    return {"ok": True, "text": urllib.parse.unquote(str(args.get("text") or ""))}
+
+
+def _path_tokens(path: str) -> list[str]:
+    tokens = re.findall(r"[^.\[\]]+|\[\d+\]", path)
+    return [t[1:-1] if t.startswith("[") and t.endswith("]") else t for t in tokens]
+
+
+async def json_query(args: dict) -> dict:
+    data = args.get("data")
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except json.JSONDecodeError as exc:
+            return {"error": f"invalid json: {exc}"}
+    tokens = [t for t in _path_tokens(str(args.get("path") or "")) if t]
+    node = data
+    for token in tokens:
+        if token.isdigit():
+            index = int(token)
+            if not isinstance(node, list) or index >= len(node):
+                return {"error": f"index out of range: {token}"}
+            node = node[index]
+        else:
+            if not isinstance(node, dict) or token not in node:
+                return {"error": f"key not found: {token}"}
+            node = node[token]
+    return {"ok": True, "value": node}
+
+
+async def cve_normalize(args: dict) -> dict:
+    value = str(args.get("cve") or "").strip().upper()
+    match = re.fullmatch(r"CVE-(\d{4})-(\d{4,})", value)
+    if not match:
+        return {"ok": False, "valid": False, "value": value}
+    return {"ok": True, "valid": True, "value": value,
+            "year": int(match.group(1)), "sequence": int(match.group(2))}
+
+
+async def cvss_severity(args: dict) -> dict:
+    try:
+        score = float(args.get("score"))
+    except (TypeError, ValueError):
+        return {"error": "score must be numeric"}
+    if not 0 <= score <= 10:
+        return {"error": "score must be between 0 and 10"}
+    label = ("none" if score == 0 else "low" if score < 4 else
+             "medium" if score < 7 else "high" if score < 9 else "critical")
+    return {"ok": True, "score": score, "severity": label}
+
+
+async def risk_matrix(args: dict) -> dict:
+    levels = {"low": 1, "medium": 2, "high": 3}
+    likelihood = levels.get(str(args.get("likelihood") or "").lower())
+    impact = levels.get(str(args.get("impact") or "").lower())
+    if not likelihood or not impact:
+        return {"error": "likelihood/impact must be low|medium|high"}
+    score = likelihood * impact
+    level = "low" if score <= 2 else "medium" if score <= 4 else "high" if score <= 6 else "critical"
+    return {"ok": True, "score": score, "level": level}
+
+
+UTILITY_HANDLERS = {
+    "decode_jwt": decode_jwt, "decode_base64": decode_base64,
+    "encode_base64": encode_base64, "hash_text": hash_text,
+    "extract_urls": extract_urls, "regex_search": regex_search,
+    "parse_headers": parse_headers, "diff_text": diff_text,
+    "decode_html": decode_html, "url_encode": url_encode,
+    "url_decode": url_decode, "json_query": json_query,
+    "cve_normalize": cve_normalize, "cvss_severity": cvss_severity,
+    "risk_matrix": risk_matrix,
+}
+
+
+async def dispatch(name: str, args: dict) -> dict:
+    handler = UTILITY_HANDLERS.get(name)
+    if handler is None:
+        return {"error": f"unknown utility tool: {name}"}
+    return await handler(args or {})
