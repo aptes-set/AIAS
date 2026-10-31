@@ -45,6 +45,10 @@ class EngagementServiceImplTest {
         e.setRiskProfile("standard");
         e.setTargets(targets);
         e.setExclusions(exclusions);
+        // active 交战的 P1 必填项：授权书编号 + 有效时间窗口
+        e.setAuthorizationRef("AUTH-2026-001");
+        e.setWindowStart(LocalDateTime.now().minusDays(1));
+        e.setWindowEnd(LocalDateTime.now().plusDays(1));
         return e;
     }
 
@@ -70,6 +74,32 @@ class EngagementServiceImplTest {
     void onlyActiveEngagementAllows() {
         when(mapper.selectById(1L)).thenReturn(
                 engagement(1L, "paused", List.of(Map.of("value", "https://app.test")), List.of()));
+        assertThat(service.isTargetAllowed(1L, 1L, "https://app.test")).isFalse();
+    }
+
+    @Test
+    void activeWithoutAuthorizationIsDenied() {
+        Engagement e = engagement(1L, "active", List.of(Map.of("value", "https://app.test")), List.of());
+        e.setAuthorizationRef("  ");
+        when(mapper.selectById(1L)).thenReturn(e);
+        assertThat(service.isTargetAllowed(1L, 1L, "https://app.test")).isFalse();
+    }
+
+    @Test
+    void activeWithoutWindowIsDenied() {
+        Engagement e = engagement(1L, "active", List.of(Map.of("value", "https://app.test")), List.of());
+        e.setWindowStart(null);
+        e.setWindowEnd(null);
+        when(mapper.selectById(1L)).thenReturn(e);
+        assertThat(service.isTargetAllowed(1L, 1L, "https://app.test")).isFalse();
+    }
+
+    @Test
+    void outsideWindowIsDenied() {
+        Engagement e = engagement(1L, "active", List.of(Map.of("value", "https://app.test")), List.of());
+        e.setWindowStart(LocalDateTime.now().minusDays(3));
+        e.setWindowEnd(LocalDateTime.now().minusDays(1));
+        when(mapper.selectById(1L)).thenReturn(e);
         assertThat(service.isTargetAllowed(1L, 1L, "https://app.test")).isFalse();
     }
 
@@ -150,6 +180,21 @@ class EngagementServiceImplTest {
         assertThatThrownBy(() -> service.create(dto, 1L))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("结束时间");
+    }
+
+    @Test
+    void activeCreationRequiresAuthorizationAndWindow() {
+        EngagementDTO dto = new EngagementDTO();
+        dto.setName("x");
+        dto.setStatus("active");
+        assertThatThrownBy(() -> service.create(dto, 1L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("授权书编号");
+
+        dto.setAuthorizationRef("AUTH-1");
+        assertThatThrownBy(() -> service.create(dto, 1L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("时间窗口");
     }
 
     @Test

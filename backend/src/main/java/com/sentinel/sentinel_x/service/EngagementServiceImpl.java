@@ -71,6 +71,7 @@ public class EngagementServiceImpl implements EngagementService {
         entity.setUserId(userId);
         apply(dto, entity);
         entity.setStatus(status);
+        validateActive(entity);
         engagementMapper.insert(entity);
         return entity;
     }
@@ -108,6 +109,7 @@ public class EngagementServiceImpl implements EngagementService {
         if (dto.getStatus() != null && !dto.getStatus().isBlank()) {
             entity.setStatus(dto.getStatus());
         }
+        validateActive(entity);
         engagementMapper.updateById(entity);
         return entity;
     }
@@ -135,6 +137,17 @@ public class EngagementServiceImpl implements EngagementService {
         }
         if (!"active".equals(entity.getStatus())) {
             return false; // 只有 active 的交战允许执行
+        }
+        // P1 欠账：active 交战必须有授权书编号与时间窗口；窗口外一律拒绝
+        if (entity.getAuthorizationRef() == null || entity.getAuthorizationRef().isBlank()) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (entity.getWindowStart() == null || entity.getWindowEnd() == null) {
+            return false;
+        }
+        if (now.isBefore(entity.getWindowStart()) || now.isAfter(entity.getWindowEnd())) {
+            return false;
         }
         String host = hostOf(target);
         if (host == null) {
@@ -166,6 +179,19 @@ public class EngagementServiceImpl implements EngagementService {
         if (dto.getWindowStart() != null && dto.getWindowEnd() != null
                 && dto.getWindowEnd().isBefore(dto.getWindowStart())) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "结束时间不能早于开始时间");
+        }
+    }
+
+    /** active 交战必须有授权书编号与完整时间窗口（P1 欠账收口，fail-closed）。 */
+    private void validateActive(Engagement entity) {
+        if (!"active".equals(entity.getStatus())) {
+            return;
+        }
+        if (entity.getAuthorizationRef() == null || entity.getAuthorizationRef().isBlank()) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "激活交战必须填写授权书编号 authorizationRef");
+        }
+        if (entity.getWindowStart() == null || entity.getWindowEnd() == null) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "激活交战必须填写时间窗口 windowStart/windowEnd");
         }
     }
 

@@ -637,6 +637,19 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 
 ---
 
+## P1–P7 欠账清理（2026-10-31 起）
+
+### P1 · 授权书与时间窗口强制
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | `Engagement` 有 `authorizationRef/windowStart/windowEnd` 字段，但 active 交战不校验授权、窗口外仍可执行；ScopePolicy 只查范围 |
+| 新实现 | `create/update` 在状态为 `active` 时强制 `authorizationRef` 非空 + 完整时间窗口（缺一即 400）；`isTargetAllowed` 对 active 交战再查授权、窗口存在性、当前时间是否在窗口内，越界/缺失一律 `false`（ScopePolicy fail-closed） |
+| 测试 | `EngagementServiceImplTest` 增加 4 个用例：无授权、无窗口、窗口外、active 创建缺字段；backend 全量通过 |
+| 边界 | `draft` 可不填；历史 active 记录若缺字段会被拒绝，需补录后再跑 |
+
+---
+
 ## 审计方法（可复用）
 
 1. **读自己改的每一行**，特别看"异常路径"和"失败后的状态"（A0-1、A0-2 都出在这）；
