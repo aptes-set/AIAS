@@ -11,10 +11,10 @@ from app.agent.planner import (
 
 def test_budget_modes_defined():
     assert set(MAX_STEPS_BY_MODE.keys()) == {"recon", "auto", "guided", "deep", "continuous"}
-    assert MAX_STEPS_BY_MODE["recon"] == 30
-    assert MAX_STEPS_BY_MODE["auto"] == 150
-    assert MAX_STEPS_BY_MODE["guided"] == 200
-    assert MAX_STEPS_BY_MODE["deep"] == 300
+    assert MAX_STEPS_BY_MODE["recon"] == 0
+    assert MAX_STEPS_BY_MODE["auto"] == 0
+    assert MAX_STEPS_BY_MODE["guided"] == 0
+    assert MAX_STEPS_BY_MODE["deep"] == 0
     assert MAX_STEPS_BY_MODE["continuous"] == 0  # 无上限
 
 

@@ -64,12 +64,17 @@ def augment_report(report: str, task: Any) -> str:
         f"- 证据 exchangeId：{', '.join(exchanges) if exchanges else 'insufficient_data'}",
         "",
         "### 数据流",
-        "- insufficient_data：需要至少 3 条真实请求/响应才能建立数据流；本轮未达到。",
+    ]
+    if len(exchanges) >= 3:
+        lines.append(f"- 已捕获 {len(exchanges)} 条请求/响应交换；具体数据流结论见 LLM 正文与事件流。")
+    else:
+        lines.append("- insufficient_data：需要至少 3 条真实请求/响应才能建立数据流。")
+    lines += [
         "",
         "### 代码审计",
     ]
-    if any(t in tools for t in ("fetch_js_content", "decode_js_strings", "analyze_js")):
-        lines.append("- 已读取/分析客户端 JS；具体结论见 LLM 正文与事件流。")
+    if any(t in tools for t in ("fetch_js_content", "decode_js_strings", "analyze_js", "execute_code")):
+        lines.append("- 已读取/分析源码或执行验证代码；具体结论见 LLM 正文与事件流。")
     else:
         lines.append("- insufficient_data：本轮没有读取到可审计源码。")
     lines += [

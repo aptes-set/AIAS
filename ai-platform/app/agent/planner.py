@@ -31,15 +31,15 @@ logger = logging.getLogger(__name__)
 
 # 步数预算分档（0 = 无上限，靠 no-progress + time-limit 兜底）
 MAX_STEPS_BY_MODE = {
-    "recon":      30,    # 仅侦察
-    "auto":       150,   # 标准（默认）
-    "guided":     200,   # 用户指导
-    "deep":       300,   # 深度
-    "continuous": 0,     # 无上限
+    "recon":      0,     # 0 = 无上限
+    "auto":       0,     # 0 = 无上限
+    "guided":     0,
+    "deep":       0,
+    "continuous": 0,
 }
-NO_PROGRESS_LIMIT = 0           # 0 = continuous 模式不因无进展自动结束
-DEFAULT_TIME_BUDGET = 3600      # 1 小时（非 continuous）
-CONTINUOUS_TIME_BUDGET = 0      # 0 = 用户不停止就不按时间结束
+NO_PROGRESS_LIMIT = 0
+DEFAULT_TIME_BUDGET = 0
+CONTINUOUS_TIME_BUDGET = 0
 
 MAX_TOOL_RESULT = 32000  # 源码/JS/HAR 需要进入上下文；事件层仍会单独截断
 
