@@ -112,6 +112,18 @@ async def ctf_dasctf_submit(args: dict, user_id: int = 0, task_id: str = "") -> 
             return {"error": "challenge_id not resolved", "target": target}
         result = await client.submit_flag(practice_id, challenge_id, flag)
         return {"ok": True, "target": target, "result": result}
+    except Exception as exc:  # noqa: BLE001
+        text = str(exc)
+        if "RISK_CHALLENGE" in text or "429" in text or "captcha" in text.lower():
+            return {
+                "__pause__": {
+                    "reason": "captcha",
+                    "payload": {"provider": "gocaptcha", "action": "dasctf_submit",
+                                "targetUrl": target_url, "flag": flag},
+                    "hint": "DASCTF 提交触发验证码/风控，需要人工完成验证后恢复",
+                }
+            }
+        return {"error": f"DASCTF submit failed: {type(exc).__name__}: {exc}"}
     finally:
         await client.close()
 
