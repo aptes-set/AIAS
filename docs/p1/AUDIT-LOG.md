@@ -919,7 +919,7 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 项 | 结果 |
 |---|---|
 | 关键修复 | P1 审批**真正创建后端 pending**（此前只有合成 id）；生产 compose 打开 scope/approval/budget；审批同 task/action 去重；Plan hash 注入审批 payload；审批续跑注入 approved/once 上下文；只读 ROE 按 HTTP method/raw_http 补拦 |
-| 安全扫描 | gitleaks（测试夹具允许后 0）、bandit（0 HIGH）、OSV（backend 2 条：spring-webmvc 需 Spring 7；kaptcha 已移除）、npm audit（0 high） |
+| 安全扫描 | gitleaks（4.04 GB / 0）、bandit（0 HIGH / 11 MEDIUM）、OSV（backend 2 条：spring-webmvc 需 Spring 7；kaptcha 已移除）、trivy OS（0 HIGH）、pip-audit（0）、npm audit（0 high） |
 | 依赖升级 | Spring Boot 3.5.16、Tomcat 10.1.61、Jackson 2.21.8、Log4j 2.26.1、Rabbit 5.37、Netty 4.1.139、jsoup 1.23.2；Python pyjwt/pillow/certifi/httpx 下限；前端 happy-dom 21 |
 | 测试 | AI **1423 passed**、backend **152 passed**、frontend 18 passed/build OK、preflight ALL GREEN |
 | 证据 | [P1-P7-FULL-AUDIT-20261031.md](P1-P7-FULL-AUDIT-20261031.md)、[download-additions-20261031.md](download-additions-20261031.md)；扫描 JSON 在 `artifacts/audit/` |
