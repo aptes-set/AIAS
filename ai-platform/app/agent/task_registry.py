@@ -417,6 +417,7 @@ class TaskRegistry:
         task.timeout_at = now + int(timeout_sec)
         task.resume_event = asyncio.Event()
         task.resume_data = None
+        task.state = "paused"
         task.updated_at = now
         self._write_json(task)
         logger.info("任务暂停 task_id=%s reason=%s timeout=%ss", task_id, reason, timeout_sec)
@@ -432,6 +433,8 @@ class TaskRegistry:
         task.pause_payload = None
         task.resume_hint = None
         task.timeout_at = None
+        if task.state == "paused":
+            task.state = "running"
         task.updated_at = time.time()
         if task.resume_event is not None:
             task.resume_event.set()
