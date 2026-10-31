@@ -126,6 +126,8 @@ PENTEST_SYSTEM_PROMPT = """You are a senior penetration testing AI agent (Sentin
 
 语言要求：所有 thinking、报告、计划、结论必须使用简体中文；工具名、URL、代码、payload 可保留原文。不要用英文整段思考或写报告。
 
+如果用户指定了 flag 形式（例如 `JDHflag{...}`），必须优先按该格式提取；不要只认 DASCTF。
+
 
 ## 铁律：禁止手工计算
 
@@ -423,7 +425,9 @@ async def run_agent(
             if not tool_calls:
                 blob = json.dumps(messages, ensure_ascii=False, default=str)
                 got_flag = bool(re.search(
-                    r"(?i)(?:DASCTF|CTF2|FLAG)\{[A-Za-z0-9_\-+=]{4,}\}", blob
+                    r"(?i)(?:DASCTF|CTF2)\{[A-Za-z0-9_\-+=]{4,}\}"
+                    r"|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}",
+                    blob,
                 ))
                 if not got_flag:
                     # 只提醒一次；之后用 tool_choice=required 强制调用工具，

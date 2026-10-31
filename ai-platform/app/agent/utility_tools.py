@@ -300,11 +300,11 @@ async def decode_js_strings(args: dict) -> dict:
         for decoded in dict.fromkeys(variants):
             if not decoded:
                 continue
-            flag_re = re.compile(r"(?i)(?:flag|ctf|dasctf|buu)\{[^}\r\n]{1,200}\}")
+            flag_re = re.compile(r"(?i)(?:DASCTF|CTF2)\{[A-Za-z0-9_\-+=]{4,}\}|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}")
             if flag_re.search(decoded) or any(
                     s in decoded.lower() for s in ("coin", "score", "flag", "password", "secret")):
                 results.append({"input": item[:80], "decoded": decoded[:4000]})
-    flag_re = re.compile(r"(?i)(?:flag|ctf|dasctf|buu)\{[^}\r\n]{1,200}\}")
+    flag_re = re.compile(r"(?i)(?:DASCTF|CTF2)\{[A-Za-z0-9_\-+=]{4,}\}|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}")
     joined = "".join(r["decoded"].strip("\n\r ") for r in results)
     flags = list(dict.fromkeys(
         flag_re.findall("\n".join(r["decoded"] for r in results)) + flag_re.findall(joined)

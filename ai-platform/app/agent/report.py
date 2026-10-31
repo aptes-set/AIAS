@@ -42,7 +42,10 @@ def augment_report(report: str, task: Any) -> str:
     exchanges = _exchange_ids(events)
     hypotheses = list(getattr(task, "hypotheses", []) or [])
     flags = []
-    flag_re = re.compile(r"(?i)(?:DASCTF|CTF2|FLAG)\{[A-Za-z0-9_\-+=]{4,}\}")
+    flag_re = re.compile(
+        r"(?i)(?:DASCTF|CTF2)\{[A-Za-z0-9_\-+=]{4,}\}"
+        r"|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}"
+    )
     for ev in events:
         if not isinstance(ev, dict):
             continue
