@@ -46,3 +46,35 @@ DASCTF 前端使用：
 - 题目源码/利用脚本只保存在 `artifacts/backups/`（git-ignored）
 - token 未写入仓库；使用后由用户自行退出登录失效
 - 该流程可迁移到 BUUCTF，但 BUUCTF 是独立平台，需要单独的 token/API
+
+## FishJoy / 百万富翁（真实浏览器 + JS 反混淆）
+
+- Target: `http://ad26c745d40d6bc02bb5a525.http-ctf2.dasctf.com:80`
+- Target ID: `ad26c745-63ad-4bfc-be06-39c0b96128e0`
+- Challenge: `百万富翁`
+- Challenge ID: `15f1e225-8d58-4e53-9cd7-41eef7df8444`（由 `/api/v1/targets/my/non-competition/` 反查）
+- 页面：Fish Joy HTML5（Canvas 游戏）
+- 真实浏览器：Chromium，11 个 JS，39 条 HAR
+- JS 反混淆：`Player.js` 中 RC4 字符串，恢复出：
+  - coin == 200 -> alert `DASCTF{d91c2bd2d78dfc9`
+  - coin > 1000000 -> alert `28169f1f35c88c1a2}`
+- 完整 flag：`DASCTF{d91c2bd2d78dfc928169f1f35c88c1a2}`
+- 提交结果：
+
+```json
+{"attempt":1,"earned_points":1,"is_correct":true,"is_solved":true,"points":1}
+```
+
+- 该题 `total_sub_flag_count=3`，当前已提交主 flag 并 `is_solved=true`；另两个子 flag 未提交。
+- 靶机仍在运行（按用户目标保留）。
+
+## Target 反查
+
+`GET /api/v1/targets/my/non-competition/` 返回：
+
+- `id` / `access_url`
+- `challenge_id`
+- `name` / `description`
+- `status` / `expires_at`
+
+提交前必须用 `access_url` 反查 challenge_id，避免像之前一样把 flag 提交到错误 challenge。
