@@ -88,7 +88,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "network", "网络 / 基础设施",
         "端口/协议/隧道/代理/DNS/TLS/邮件网关",
-        "protocol_probe,raw_http,sandbox_http,nuclei_scan,nikto_scan,regex_search",
+        "protocol_probe,raw_http,sandbox_http,nuclei_scan,nikto_scan,regex_search,"
+        "dns_lookup,tls_cert_info,port_scan",
         "can_reach,can_control_input,has_vuln,has_credential",
         "proof,data,report",
         "nmap-lab,smb-lab,rdp-lab,tls-lab,mail-spf-lab",

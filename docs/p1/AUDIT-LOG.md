@@ -894,6 +894,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_crypto_tools.py` 5 个；AI **1383 passed**；工具总数 **66** |
 | 边界 | 爆破只在给定文本上做；不做多字节 XOR/现代密码分析；JWT 只分析不伪造 |
 
+### P5 · 网络域包工具（DNS/TLS/端口）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 网络域只有 `protocol_probe`/`raw_http`；DNS、证书到期/SAN、TCP 端口没有结构化工具 |
+| 新实现 | `app/agent/network_tools.py`：`dns_lookup`（A/AAAA）、`tls_cert_info`（subject/issuer/SAN/notAfter/days_left/expired，TLS 版本）、`port_scan`（≤200 端口、TCP connect、超时、逐端口 egress）；纯 `analyze_cert` 可测；3 个只读工具写入 network 域包 |
+| 测试 | `test_network_tools.py` 4 个（证书到期/SAN、DNS mock、端口 mock、注册）；AI **1387 passed**（含一次贡献统计偶发失败，单跑/复跑通过）；工具总数 **69** |
+| 边界 | 端口扫描是 TCP connect，不是 SYN 扫描；raw socket 仍默认受限；不解析证书链信任 |
+
 ---
 
 ## 审计方法（可复用）

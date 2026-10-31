@@ -25,6 +25,7 @@ from app.agent.binary_tools import BINARY_HANDLERS, BINARY_TOOL_SCHEMAS
 from app.agent.forensics_tools import FORENSICS_HANDLERS, FORENSICS_TOOL_SCHEMAS
 from app.agent.cloud_tools import CLOUD_HANDLERS, CLOUD_TOOL_SCHEMAS
 from app.agent.crypto_tools import CRYPTO_HANDLERS, CRYPTO_TOOL_SCHEMAS
+from app.agent.network_tools import NETWORK_HANDLERS, NETWORK_TOOL_SCHEMAS
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
@@ -1243,9 +1244,17 @@ _CRYPTO_TOOL_SPECS = tuple(
     for name, handler in CRYPTO_HANDLERS.items()
 )
 
+_NETWORK_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                         for s in NETWORK_TOOL_SCHEMAS}
+_NETWORK_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", risk="medium", domains=("network",),
+             description=_NETWORK_DESCRIPTIONS.get(name, ""))
+    for name, handler in NETWORK_HANDLERS.items()
+)
+
 _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + _CTF_TOOL_SPECS
                + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS
-               + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS)
+               + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS + _NETWORK_TOOL_SPECS)
 
 
 def _register_tools() -> None:
