@@ -74,7 +74,7 @@
 1. **Spring 7 已完成**：Boot 4.1.2 / Spring 7.0.9；trivy jar 0 CRITICAL，OGNL 仅版本识别误报。
 2. **OpenAI SDK 已移除**：业务 Provider 用 httpx 直连兼容协议，无 `openai` import；`requirements.txt` 删除 `openai`，当前 AI 容器已 uninstall openai/httpx2/httpcore2；重建镜像后依赖树不再包含。
 3. **trivy Java DB**：已下载；jar 由 trivy 覆盖，OSV/pip-audit 仍保留。
-4. **libbrotli 官方包**：当前 backend 镜像仍是本地 Kali 1.2.0 补丁；Docker 内 `apt-get update` 访问 Ubuntu 源挂起，需 VPN 或提供 `.deb` 后重建。
+4. **libbrotli 官方包**：已下载 Ubuntu `libbrotli1_1.0.9-2ubuntu0.1_amd64.deb`，重建 backend 镜像并确认 `dpkg -s` 版本为 `1.0.9-2ubuntu0.1`；不再使用 Kali 本地包。
 5. **P7 solver**：已实现 `AgentSolver`（云端 LLM + 工具循环 + mock 测试）；真实 DASCTF/线上题需要登录会话/测试账号，尚未跑线上题。
 6. **frontend 源码镜像**：按用户决策，部署用 host `npm ci && npm run build` + runtime 镜像；源码 Dockerfile 已在 CI 待验证。
 7. **P5 边界**：16 域是本地自建靶场/样本，不是客户生产环境；真实客户环境需授权后接入。

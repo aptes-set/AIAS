@@ -78,8 +78,8 @@
 ## 13. libbrotli1 OS HIGH
 - **现象**：trivy rootfs 报 libbrotli1 CVE-2026-111497。
 - **根因**：Ubuntu 22.04 基础镜像旧包。
-- **修复**：本地 `libbrotli1 1.2.0` dpkg 补丁并重启；源 Dockerfile 显式安装 libbrotli1。
-- **防回归**：正式重建用 Ubuntu `1.0.9-2ubuntu0.1`；trivy OS 0 HIGH。
+- **修复**：下载 Ubuntu security `libbrotli1_1.0.9-2ubuntu0.1_amd64.deb`，从 `sentinel-x/backend:4.0-pre-brotli` 重建并 dpkg -i；确认版本。
+- **防回归**：正式重建用 Ubuntu 官方包；trivy OS 0 HIGH。
 
 ## 14. cosign 下载
 - **现象**：GitHub Release 直连 000/重置。
