@@ -19,6 +19,7 @@ import httpx
 
 from app.agent.tools import TOOL_NAMES
 from app.agent.utility_tools import UTILITY_TOOL_SCHEMAS, dispatch as utility_dispatch
+from app.agent.ctf_tools import CTF_HANDLERS, CTF_TOOL_SCHEMAS
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
@@ -1182,7 +1183,22 @@ _UTILITY_TOOL_SPECS = tuple(
     )
     for schema in UTILITY_TOOL_SCHEMAS
 )
-_TOOL_SPECS = _TOOL_SPECS + _UTILITY_TOOL_SPECS
+
+_CTF_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"] for s in CTF_TOOL_SCHEMAS}
+_CTF_TOOL_SPECS = tuple(
+    ToolSpec(
+        name,
+        handler,
+        extra=("user_id", "task_id"),
+        side_effects="write" if name in ("ctf_login", "ctf_submit_flag") else "read",
+        risk="medium",
+        domains=("ctf",),
+        description=_CTF_DESCRIPTIONS.get(name, ""),
+    )
+    for name, handler in CTF_HANDLERS.items()
+)
+
+_TOOL_SPECS = _TOOL_SPECS + _UTILITY_TOOL_SPECS + _CTF_TOOL_SPECS
 
 
 def _register_tools() -> None:

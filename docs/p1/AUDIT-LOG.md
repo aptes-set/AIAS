@@ -802,6 +802,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_bench_p6.py` 增加 2 个（加权评分+异常/超时隔离、metrics 接门禁）；AI **1352 passed** |
 | 边界 | 这是运行器，不是“已跑完 B01–B10”；B09 等需外网/LLM 的用例仍待实跑 |
 
+### P7 · CTF 登录 / 选题 / 附件 / 提交
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 没有 CTF 平台客户端；登录态、附件下载、flag 提交都要手工/临时脚本 |
+| 新实现 | `app/ctf/client.py`：按 (user, base_url) 复用 cookie 会话，登录（form/JSON、字段名可配）、选题列表、附件流式下载（大小上限 20MB、sha256、文件名/路径穿越防护）、提交 flag；新增 4 个内核工具 `ctf_login/ctf_list_challenges/ctf_download_attachment/ctf_submit_flag`（登录/提交 `side_effects=write`，其余 read） |
+| 测试 | `test_ctf_client.py` 2 个（MockTransport：登录 cookie→选题→提交→附件；工具注册/文件名安全）；AI **1354 passed** |
+| 边界 | 不绑定具体平台 API；登录/提交 URL 与字段名由调用方传；未做验证码/MFA，遇到需人工 |
+
 ---
 
 ## 审计方法（可复用）
