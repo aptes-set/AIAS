@@ -412,6 +412,17 @@ async def _dispatch_browser_capture(args: dict, user_id: int, task_id: str) -> d
         proxy=args.get("proxy"),
         label=args.get("label"),
     )
+    # P2 无题解浏览器通道：与 lookup 共用同一结果层护栏
+    from app.guard import check_result, record_stat
+    from app.kernel.context import get_ctf
+
+    probe = result if isinstance(result, str) else json.dumps(
+        {k: v for k, v in (result or {}).items() if k != "screenshot"},
+        ensure_ascii=False, default=str)
+    if not check_result(probe[:200000], query=args.get("url") or "", ctf=get_ctf()):
+        record_stat("R-G3.browser_result_dropped")
+        return {"error": "guard_blocked", "rule": "R-G3.result_dropped",
+                "reason": "浏览器结果含 flag/题解形态，已丢弃"}
     return result
 
 

@@ -712,6 +712,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_knowledge_store.py` 新增 3 个（抽取/冲突/老库补算）；AI **1327 passed**（一次全量有 1 个贡献统计用例偶发失败，单跑与复跑均通过，另行观察） |
 | 边界 | 抽取是规则匹配，不替代人工审核；冲突只标记，不裁决 |
 
+### P2 · 无题解护栏覆盖浏览器通道
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | `lookup` 有意图/结果三层护栏，但 `browser_capture` 返回的 HAR/JS 直接进上下文，题解/flag 可绕过 |
+| 新实现 | `_dispatch_browser_capture` 在返回前把除 screenshot 外的结果序列化，调用同一 `check_result`；命中即返回 `guard_blocked`（R-G3.result_dropped）并计数，不把结果喂给模型 |
+| 测试 | 新增 `test_browser_guard.py` 2 个（安全结果放行、含 flag 结果拒绝）；AI **1329 passed** |
+| 边界 | 只检查浏览器返回内容；若页面本身是题解站点，仍需意图层 `check_query`（浏览器工具未接 query 检查，后续补） |
+
 ---
 
 ## 审计方法（可复用）
