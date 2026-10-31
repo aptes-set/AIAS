@@ -923,7 +923,7 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 依赖升级 | Spring Boot 3.5.16、Tomcat 10.1.61、Jackson 2.21.8、Log4j 2.26.1、Rabbit 5.37、Netty 4.1.139、jsoup 1.23.2；Python pyjwt/pillow/certifi/httpx 下限；前端 happy-dom 21 |
 | 测试 | AI **1422 passed**、backend **152 passed**、frontend 18 passed/build OK、preflight ALL GREEN |
 | 证据 | [P1-P7-FULL-AUDIT-20261031.md](P1-P7-FULL-AUDIT-20261031.md)、[download-additions-20261031.md](download-additions-20261031.md)；扫描 JSON 在 `artifacts/audit/` |
-| 残余 | spring-webmvc 9.8（需大版本）、httpx2 无修复、libbrotli1 OS HIGH（待 apt 升级）、P7 CLI/API 已通但 solve 仍注入、P5 为本地自建靶场 |
+| 残余 | spring-webmvc 9.8（需大版本）、httpx2 无修复、trivy Java DB 未覆盖 jar、P7 CLI/API 已通但 solve 仍注入、P5 为本地自建靶场 |
 
 ---
 

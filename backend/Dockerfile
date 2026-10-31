@@ -19,9 +19,10 @@ RUN mvn -B -DskipTests package
 # ---------- 阶段 2：精简运行时 ----------
 FROM eclipse-temurin:17-jre-jammy
 
-# curl 供容器健康检查使用
+# curl 供容器健康检查使用；libbrotli1 显式升级到 Ubuntu 安全修复版
+# （CVE-2026-111497，fixed 1.0.9-2ubuntu0.1）
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl \
+ && apt-get install -y --no-install-recommends curl libbrotli1 \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 10001 sentinel \
  && useradd --uid 10001 --gid sentinel --create-home --shell /usr/sbin/nologin sentinel

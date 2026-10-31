@@ -26,7 +26,7 @@
 
 下载失败/未闭环：
 - `cosign`：v3.1.4 Windows amd64，191,066,624 bytes；GitHub API asset 302 → release-assets 下载成功；SHA256 `CBE953787074611F1334CBF37DC1CF953995BB8C45398EB4FC7BB781D29C1F2A`；`cosign version` 可运行。
-- `trivy` 漏洞库：`aquasec/trivy-db:2` 从 Docker Hub 拉取成功，DB 已解压到 `artifacts/trivy-cache/db/`；backend rootfs（去 jar，避免 Java DB 联网）扫描完成：Ubuntu 22.04 143 包，**1 HIGH（libbrotli1 CVE-2026-111497，fixed 1.0.9-2ubuntu0.1）**、27 MEDIUM、16 LOW；报告 `artifacts/audit/trivy-backend-os.json`。Java DB 仍不可用，jar 依赖未由 trivy 覆盖。
+- `trivy` 漏洞库：`aquasec/trivy-db:2` 从 Docker Hub 拉取成功，DB 已解压到 `artifacts/trivy-cache/db/`；backend rootfs（去 jar）扫描：Ubuntu 22.04 143 包，patch 前 1 HIGH（libbrotli1 CVE-2026-111497）；用本地 `libbrotli1 1.2.0-4+b2` 补丁并重启后复扫 **0 HIGH / 27 MEDIUM / 16 LOW**，报告 `artifacts/audit/trivy-backend-os-patched.json`。Java DB 仍不可用，jar 依赖未由 trivy 覆盖。
 - `kubectl` 1.28.2 旧包保留；最新 1.37.2 已单独下载。
 
 ## 2. 扫描结果（工具/证据）
@@ -109,7 +109,7 @@
 
 1. **spring-webmvc 6.2.19 两条 9.8**：修复版本 7.0.9，需 Spring Boot 4/Spring 7 大版本迁移；当前 Boot 3.5 线无法消除。缓解：项目未使用 `XsltView`；SSE 由 `HttpServletResponse` 手写，不走 Spring `SseEmitter`。
 2. **httpx2/httpcore2**：OpenAI 3.42 传递依赖，PyPI 最新 2.16.0 仍未修复；无上游修复版本。
-3. **trivy OS HIGH**：backend Ubuntu 22.04 `libbrotli1 1.0.9-2build6` 命中 CVE-2026-111497，修复版 `1.0.9-2ubuntu0.1`；当前 VPN 已关、无 apt 源，暂未升级。Java DB 不可用，jar 依赖改用 OSV/pip-audit。
+3. **trivy Java DB 不可用**：jar 依赖未由 trivy 覆盖，继续由 OSV/pip-audit 覆盖；OS 层 HIGH 已用 libbrotli1 1.2.0 本地补丁清零。
 4. **P5 真实 lab 覆盖**：16 个域均已有真实本地靶场/服务/文件/计算 lab；但 AD/ICS/Web3 等是本地自建靶场，不是客户生产环境。
 5. **P7 自动编排**：`CTFWorkflow` 已在本地真实 HTTP 平台跑通登录/选题/附件/提交；CLI 与 `POST /api/v1/ctf/run` 已接入，但 `solve_fn` 仍由调用方注入（CLI/API 用 `flag` 演示）。
 6. **frontend 源码镜像**：`Dockerfile` 在 node:20/22 alpine 上 `npm install` 后仍缺 `vue-tsc`；已用 `Dockerfile.runtime` + dist 构建并重建容器，HTTPS 200、审批作用域 UI 已验证。源码构建需单独修 npm devDependencies 安装。
