@@ -93,9 +93,11 @@ public class KnowledgeContributionServiceImpl implements KnowledgeContributionSe
         if (residual != null) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "案例包含未脱敏的敏感信息（" + residual + "），请检查后重新提交");
         }
-        if (qualityScore(record) <= 0.2) {
+        double score = qualityScore(record);
+        if (score <= 0.2) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "案例内容过于简单：请补充攻击链步骤与成功证据");
         }
+        record.setQualityScore(Math.round(score * 1000d) / 1000d);
         record.setStatus(KnowledgeContribution.STATUS_PENDING);
         record.setQdrantIngested(0);
         mapper.insert(record);

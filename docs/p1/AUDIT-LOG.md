@@ -721,6 +721,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | 新增 `test_browser_guard.py` 2 个（安全结果放行、含 flag 结果拒绝）；AI **1329 passed** |
 | 边界 | 只检查浏览器返回内容；若页面本身是题解站点，仍需意图层 `check_query`（浏览器工具未接 query 检查，后续补） |
 
+### P2 · 知识贡献质量评分（人工审核队列）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 贡献提交有自动脱敏/质量预检，但评分只用于"过低拒绝"，不落库；审核队列无法按质量排序/筛选 |
+| 新实现 | `knowledge_contribution.quality_score`（迁移 V17，init.sql 同步）；`submit` 落库 `qualityScore`（0–1，保留 3 位）；审核接口返回该字段 |
+| 测试 | 新增 `KnowledgeContributionServiceImplTest`（完整案例评分 0.8–1.0、状态 pending、写库）；backend **145 passed** |
+| 边界 | 评分是规则启发式（步骤/参数/证据/AI 结论），不替代人工判断 |
+
 ---
 
 ## 审计方法（可复用）

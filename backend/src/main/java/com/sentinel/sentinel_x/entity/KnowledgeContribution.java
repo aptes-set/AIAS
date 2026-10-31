@@ -41,6 +41,8 @@ public class KnowledgeContribution {
     private Integer expertConfirmation;
     /** 审核状态：pending/approved/rejected */
     private String status;
+    /** 自动质量评分 [0,1]，供审核队列排序/筛选 */
+    private Double qualityScore;
     /** 拒绝原因 */
     private String rejectReason;
     /** 是否已入库知识库（AI 中台确认）：1 是 / 0 否 */
