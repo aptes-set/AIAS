@@ -67,6 +67,13 @@ UTILITY_TOOL_SCHEMAS = [
         "likelihood": {"type": "string", "enum": ["low", "medium", "high"]},
         "impact": {"type": "string", "enum": ["low", "medium", "high"]}},
         ["likelihood", "impact"]),
+    _fn("decode_js_strings", "Deterministically decode JS-obfuscated strings: base64/atob then optional RC4; returns readable strings and flag-like matches. Use for _0x/atob arrays before arbitrary code execution.", {
+        "encoded": {"type": "array", "items": {"type": "string"},
+                    "description": "Base64/atob strings from JS"},
+        "key": _s("RC4 key (optional; empty = base64/percent decode only)"),
+        "mode": {"type": "string", "enum": ["auto", "base64", "rc4"],
+                 "description": "auto tries base64, then RC4 when key is present"}},
+        ["encoded"]),
 ]
 
 
@@ -232,6 +239,55 @@ async def risk_matrix(args: dict) -> dict:
     return {"ok": True, "score": score, "level": level}
 
 
+def _rc4_chars(text: str, key: str) -> str:
+    """Match JS charCodeAt RC4, not UTF-8 byte RC4."""
+    data = [ord(c) for c in text]
+    k = key.encode("utf-8")
+    if not k:
+        return text
+    s = list(range(256))
+    j = 0
+    for i in range(256):
+        j = (j + s[i] + k[i % len(k)]) % 256
+        s[i], s[j] = s[j], s[i]
+    i = j = 0
+    out = bytearray()
+    for ch in data:
+        i = (i + 1) % 256
+        j = (j + s[i]) % 256
+        s[i], s[j] = s[j], s[i]
+        out.append(ch ^ s[(s[i] + s[j]) % 256])
+    return out.decode("utf-8", "replace")
+
+
+async def decode_js_strings(args: dict) -> dict:
+    encoded = args.get("encoded") or []
+    if not isinstance(encoded, list):
+        return {"error": "encoded must be a list"}
+    key = str(args.get("key") or "")
+    mode = str(args.get("mode") or "auto")
+    results = []
+    for item in encoded[:50]:
+        if not isinstance(item, str):
+            continue
+        try:
+            raw = _b64decode(item)
+            text = raw.decode("utf-8", "ignore")
+        except (ValueError, binascii.Error, UnicodeDecodeError):
+            continue
+        variants = [text]
+        if key and mode in ("auto", "rc4"):
+            variants.append(_rc4_chars(text, key))
+            # 一些 JS 实现先 percent-decode，再 RC4
+            variants.append(_rc4_chars(urllib.parse.unquote(text), key))
+        for decoded in variants:
+            if decoded:
+                results.append({"input": item[:80], "decoded": decoded[:4000]})
+    flag_re = re.compile(r"(?i)(?:flag|ctf|dasctf|buu)\{[^}\r\n]{1,200}\}")
+    return {"ok": True, "results": results,
+            "flags": [m for r in results for m in flag_re.findall(r["decoded"])]}
+
+
 UTILITY_HANDLERS = {
     "decode_jwt": decode_jwt, "decode_base64": decode_base64,
     "encode_base64": encode_base64, "hash_text": hash_text,
@@ -240,7 +296,7 @@ UTILITY_HANDLERS = {
     "decode_html": decode_html, "url_encode": url_encode,
     "url_decode": url_decode, "json_query": json_query,
     "cve_normalize": cve_normalize, "cvss_severity": cvss_severity,
-    "risk_matrix": risk_matrix,
+    "risk_matrix": risk_matrix, "decode_js_strings": decode_js_strings,
 }
 
 

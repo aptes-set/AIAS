@@ -137,6 +137,8 @@ Session management:
 
 Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `analyze_js` / `analyze_crypto` / `analyze_dev_mindset` / `analyze_psychology` / `analyze_dataflow`
+- `decode_js_strings` — deterministic base64/atob + optional RC4 decoder for `_0x`/obfuscated arrays
+- For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; only use execute_code for logic that cannot be expressed deterministically.
 
 Evidence:
 - `evidence_get` — retrieve raw request/response by exchangeId (only exchangeId supported now)
