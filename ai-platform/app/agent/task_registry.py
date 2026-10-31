@@ -325,7 +325,12 @@ class TaskRegistry:
         if task is None:
             return
         task.state = "done"
-        task.report = report
+        try:
+            from app.agent.report import augment_report
+
+            task.report = augment_report(report, task)
+        except Exception:  # noqa: BLE001
+            task.report = report
         task.updated_at = time.time()
         self._write_json(task)
         logger.info("任务完成 task_id=%s report_len=%d", task_id, len(report or ""))
