@@ -1,5 +1,9 @@
-"""P6：失败分类 + 回归门禁。"""
+"""P6：失败分类 + 回归门禁 + Benchmark 运行器。"""
 from __future__ import annotations
+
+import asyncio
+
+import pytest
 
 from app.bench.failure_taxonomy import classify_failure, summarize
 from app.bench.regression_gate import compare
@@ -43,3 +47,46 @@ def test_regression_gate_missing_metric_fails():
 
 def test_regression_gate_allows_configured_missing():
     assert compare({"x": 1, "y": 2}, {"x": 1}, allow_missing=["y"]).passed is True
+
+@pytest.mark.asyncio
+async def test_benchmark_runner_scores_and_isolates_failures():
+    from app.bench.runner import BenchmarkCase, run_suite
+
+    async def ok():
+        return {"score": 1.0}
+
+    async def half():
+        return {"score": 0.5}
+
+    async def boom():
+        raise RuntimeError("connection refused")
+
+    async def slow():
+        await asyncio.sleep(0.2)
+        return {"score": 1.0}
+
+    report = await run_suite("B-test", [
+        BenchmarkCase("ok", "pass", ok, weight=2),
+        BenchmarkCase("half", "borderline", half, weight=1),
+        BenchmarkCase("boom", "exception", boom),
+    ])
+    assert report.passed == 2 and report.failed == 1
+    assert abs(report.score - (2 * 1.0 + 0.5) / 4) < 1e-6
+    assert report.metrics()["B-test"]["pass_rate"] == 0.6667
+    assert report.cases[2].failure_code in ("connection", "tool_error", "unknown")
+
+    limited = await run_suite("T", [BenchmarkCase("slow", "timeout", slow)], timeout_s=0.05)
+    assert limited.cases[0].failure_code == "timeout"
+
+
+@pytest.mark.asyncio
+async def test_benchmark_report_metrics_can_feed_gate():
+    from app.bench.regression_gate import compare
+    from app.bench.runner import BenchmarkCase, run_suite
+
+    async def one():
+        return {"score": 1.0}
+
+    report = await run_suite("B", [BenchmarkCase("a", "one", one)])
+    result = compare({"B": {"score": 1.0, "passed": 1, "failed": 0}}, report.metrics())
+    assert result.passed is True

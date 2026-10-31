@@ -793,6 +793,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | 新增 `AttackExperienceServiceTest`（3 条经验、效果 0.5、均值）；backend **146 passed** |
 | 边界 | 评分是历史统计，不是因果；样本少时置信度低（后续可加最小样本门限） |
 
+### P6 · Benchmark 运行器
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 有 B01–B10 手工跑记录，但没有统一用例/评分/保存；无法直接喂回归门禁 |
+| 新实现 | `app/bench/runner.py`：`BenchmarkCase(run,evaluate,weight)` + `run_suite`，单用例超时（默认 120s）/异常隔离，输出总分、通过率、逐用例分数/耗时/失败码；`metrics()` 可直接给 `regression_gate.compare`，`report.save()` 落 JSON |
+| 测试 | `test_bench_p6.py` 增加 2 个（加权评分+异常/超时隔离、metrics 接门禁）；AI **1352 passed** |
+| 边界 | 这是运行器，不是“已跑完 B01–B10”；B09 等需外网/LLM 的用例仍待实跑 |
+
 ---
 
 ## 审计方法（可复用）
