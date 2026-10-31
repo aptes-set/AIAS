@@ -757,6 +757,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | 新增 `test_utility_tools.py` 4 个；`TOOL_NAMES` 计数 **40**；AI **1339 passed** |
 | 边界 | 本地工具不联网/不执行代码；Browser Agent 尚未作为独立 Agent 进主循环，下一批做 |
 
+### P4 · Browser Agent 进主循环
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 只有 `browser_capture` 工具，主循环不主动用它；JS 渲染页面的端点/表单/SPA 证据靠 LLM 猜 |
+| 新实现 | 新增 `app/agents/browser_agent.py`：通过内核工具 `browser_capture` 抓取（scope/审批/只读/护栏全生效），解析 JS 里的 fetch/axios 端点、表单 action/method、script src、SPA 标志；orchestrator 在基线后调用，结果写 `stats["browser"]`，可用 `BROWSER_AGENT_ENABLED=0` 关闭 |
+| 测试 | 新增 `test_browser_agent.py` 2 个（端点/表单/SPA 解析、guard_blocked 透传）；AI **1341 passed** |
+| 边界 | 不进截图/视觉分析；浏览器失败只记日志，不阻断基线侦察 |
+
 ---
 
 ## 审计方法（可复用）

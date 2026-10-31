@@ -17,6 +17,7 @@ from app.agents.mission import build_mission, mission_event
 from app.agents.finding_persister import FindingPersister
 from app.agents.persister import DagPersister
 from app.agents.planner_agent import PlannerAgent
+from app.agents.browser_agent import BrowserAgent
 from app.agents.recon import ReconAgent
 from app.agents.reflection import ReflectionAgent
 from app.agents.review import ReviewAgent
@@ -437,6 +438,18 @@ class Orchestrator:
                 except Exception:  # noqa: BLE001
                     logger.exception("research bridge 失败（不阻断）")
             if not reason:
+                # P4：浏览器 Agent 进主循环 —— JS 渲染页面的端点/表单/SPA 证据
+                if network_target and os.getenv("BROWSER_AGENT_ENABLED", "1") == "1":
+                    try:
+                        browser_data = await BrowserAgent(
+                            tool_fn, emit=self._emit_thinking,
+                        ).explore(url, user_id=self.user_id, task_id=str(self.task_id))
+                        stats["browser"] = browser_data
+                        if browser_data.get("endpoints"):
+                            stats["browser_endpoints"] = browser_data["endpoints"]
+                    except Exception:  # noqa: BLE001 浏览器失败不阻断基线侦察
+                        logger.exception("browser agent failed url=%s", url)
+
                 facts = await recon.run(url)
                 stats["facts"] += len(facts)
                 last_calls = await self._flush_tokens(last_calls, total_calls())
