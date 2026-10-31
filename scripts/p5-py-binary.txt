@@ -1,0 +1,13 @@
+pwntools
+angr
+z3-solver
+sympy
+capstone
+keystone-engine
+unicorn
+ropper
+ROPgadget
+pyelftools
+frida-tools
+objection
+volatility3

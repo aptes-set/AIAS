@@ -1,0 +1,6 @@
+boto3
+azure-identity
+google-cloud-storage
+google-cloud-iam
+google-cloud-resource-manager
+kubernetes

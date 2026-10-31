@@ -1,0 +1,6 @@
+impacket
+certipy-ad
+netexec
+bloodhound-python
+ldap3
+ldapdomaindump

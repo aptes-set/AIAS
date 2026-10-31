@@ -1,0 +1,4 @@
+checkov
+semgrep
+pip-audit
+safety
