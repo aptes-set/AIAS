@@ -38,6 +38,10 @@
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="480px">
       <p class="ac-dialog__hint">{{ dialogHint }}</p>
+      <el-radio-group v-if="decision === 'approve'" v-model="scope" class="ac-dialog__scope">
+        <el-radio value="once">只批这次</el-radio>
+        <el-radio value="task">本任务同类都批</el-radio>
+      </el-radio-group>
       <el-input
         v-model="reason"
         type="textarea"
@@ -68,6 +72,7 @@ const submitting = ref(false)
 const reason = ref('')
 const current = ref(null)
 const decision = ref('approve')
+const scope = ref('once')
 let timer = null
 
 const dialogTitle = computed(() => (decision.value === 'approve' ? '批准动作' : '拒绝动作'))
@@ -99,6 +104,7 @@ function open(row, kind) {
   current.value = row
   decision.value = kind
   reason.value = ''
+  scope.value = 'once'
   dialogVisible.value = true
 }
 
@@ -110,7 +116,7 @@ async function submit() {
   }
   submitting.value = true
   try {
-    await decideApproval(current.value.id, decision.value, reason.value.trim())
+    await decideApproval(current.value.id, decision.value, reason.value.trim(), scope.value)
     ElMessage.success(decision.value === 'approve' ? '已批准' : '已拒绝')
     dialogVisible.value = false
     await load()

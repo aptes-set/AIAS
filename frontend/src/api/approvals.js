@@ -23,6 +23,6 @@ export function getApproval(id) {
   return request.get(`/approvals/${id}`)
 }
 
-export function decideApproval(id, decision, reason = '') {
-  return request.post(`/approvals/${id}/decide`, { decision, reason })
+export function decideApproval(id, decision, reason = '', scope = 'once') {
+  return request.post(`/approvals/${id}/decide`, { decision, reason, scope })
 }

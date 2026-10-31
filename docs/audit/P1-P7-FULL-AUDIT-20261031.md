@@ -73,6 +73,7 @@
 - 旧：`ReadOnlyPolicy` 只看 `spec.side_effects`，而 `http_request`/`sandbox_http` 统一标 `read`，ROE 只读仍可 POST/PUT/PATCH；`raw_http` 也可绕。
 - 新：只读时按实际 `method` 拦非 GET/HEAD/OPTIONS/TRACE；`raw_http` 整类拒绝。新增 2 个测试。
 - 验证码：新增 `KaptchaConfig` 集成测试，确认 `kaptcha.textproducer.impl` 生效。
+- 审批 UI：`ApprovalCenter` 增加“只批这次 / 本任务同类都批”作用域选择，`/approvals/{id}/decide` 透传 `scope`。
 - B09b：`BLOCKED_PATH_HINTS` 裸 `solution` 误伤 NVD JSON；改为 `/solution`、`solution/` 后 10/10（报告 `2026-10-31-B09b-final.json`），B09 合计 20/20。
 
 ## 4. 残余风险 / 未闭环
