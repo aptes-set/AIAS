@@ -33,8 +33,8 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1391 passed** | `pytest tests -q` |
-| backend 单测 | **149 passed** | `mvn -q test` |
+| AI 单测 | **1393 passed** | `pytest tests -q` |
+| backend 单测 | **150 passed** | `mvn -q test` |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
 | gitleaks | 初扫 16 条；均测试夹具 + `__pycache__`；加 `.gitleaks.toml` 允许测试夹具后 **no leaks** | `artifacts/audit/gitleaks-*-final.json` |
@@ -66,6 +66,13 @@
 
 ### 测试隔离
 - 生产 compose 打开内核旗标后，单测容器继承 `KERNEL_APPROVAL_ENABLED=1` 导致沙箱用例被审批拦截；`tests/conftest.py` 显式关闭 scope/approval/budget，策略用例自行 monkeypatch。
+
+### P1 审批续跑 / 只读补充（同日复审）
+- 旧：`ExploitAgent._resume_after_approval` 审批通过后直接重试，未把 approved/once 注入上下文 → `ApprovalPolicy` 会再次挂起，自动续跑实际不可用。
+- 新：审批通过后临时 `set_approved_actions({tool})`；非 task scope 同时 `set_once_approvals({tool: approval_id})`；重试后 reset。新增测试验证上下文注入与清理。
+- 旧：`ReadOnlyPolicy` 只看 `spec.side_effects`，而 `http_request`/`sandbox_http` 统一标 `read`，ROE 只读仍可 POST/PUT/PATCH；`raw_http` 也可绕。
+- 新：只读时按实际 `method` 拦非 GET/HEAD/OPTIONS/TRACE；`raw_http` 整类拒绝。新增 2 个测试。
+- 验证码：新增 `KaptchaConfig` 集成测试，确认 `kaptcha.textproducer.impl` 生效。
 
 ## 4. 残余风险 / 未闭环
 
