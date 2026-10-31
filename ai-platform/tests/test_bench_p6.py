@@ -155,3 +155,11 @@ async def test_p5_ics_real_modbus_lab():
     report = await run_ics_real_lab()
     assert report.passed == 5 and report.failed == 0, report.as_dict()
     assert report.score == 1.0
+
+@pytest.mark.asyncio
+async def test_p5_endpoint_real_file_lab():
+    from app.bench.p5_endpoint_real import run_endpoint_real_lab
+
+    report = await run_endpoint_real_lab()
+    assert report.passed == 5 and report.failed == 0, report.as_dict()
+    assert report.score == 1.0

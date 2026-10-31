@@ -122,6 +122,41 @@ async def linux_persistence_scan(args: dict) -> dict:
     return scan_linux_persistence(str(args.get("text") or ""))
 
 
+_ENDPOINT_ROOTS = ("/app/data", "/tmp", "/var/tmp", "/etc", "/root", "/home")
+
+
+def _endpoint_path(raw: str):
+    from pathlib import Path
+
+    path = Path(str(raw or "")).expanduser().resolve()
+    if not any(path == root or str(path).startswith(root + "/") for root in _ENDPOINT_ROOTS):
+        raise PermissionError("path outside endpoint roots")
+    if not path.is_file():
+        raise FileNotFoundError(str(path))
+    if path.stat().st_size > 1_048_576:
+        raise ValueError("file too large")
+    return path
+
+
+async def endpoint_file_scan(args: dict) -> dict:
+    """只读扫描本地文件中的 Windows/Linux 持久化迹象。"""
+    paths = args.get("paths") or []
+    if isinstance(paths, str):
+        paths = [paths]
+    out = []
+    for raw in paths[:50]:
+        try:
+            path = _endpoint_path(str(raw))
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except (PermissionError, FileNotFoundError, ValueError) as exc:
+            out.append({"path": str(raw), "error": str(exc)})
+            continue
+        findings = scan_windows_persistence(f"{path}\n{text}")["findings"] + \
+            scan_linux_persistence(f"{path}\n{text}")["findings"]
+        out.append({"path": str(path), "findings": findings, "count": len(findings)})
+    return {"files": out, "scanned": len(out)}
+
+
 async def ldap_search(args: dict) -> dict:
     """只读 LDAP 查询：绑定、search，返回条目属性（不写、不改）。"""
     try:
@@ -198,8 +233,14 @@ ENDPOINT_TOOL_SCHEMAS = [
         "name": "linux_persistence_scan", "description": "Scan text for cron/systemd/rc.local/authorized_keys/LD_PRELOAD persistence.",
         "parameters": {"type": "object", "properties": {"text": {"type": "string"}},
                        "required": ["text"]}}},
+    {"type": "function", "function": {
+        "name": "endpoint_file_scan", "description": "Read-only scan local files for Windows/Linux persistence indicators.",
+        "parameters": {"type": "object", "properties": {
+            "paths": {"type": "array", "items": {"type": "string"}}},
+            "required": ["paths"]}}},
 ]
 ENDPOINT_HANDLERS = {
     "windows_persistence_scan": windows_persistence_scan,
     "linux_persistence_scan": linux_persistence_scan,
+    "endpoint_file_scan": endpoint_file_scan,
 }

@@ -111,7 +111,7 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
         "endpoint", "终端 / 扩展",
         "Windows/Linux 本地、浏览器扩展、客户端",
         "execute_code,sandbox_http,raw_http,hash_text,regex_search,analyze_js,"
-        "windows_persistence_scan,linux_persistence_scan",
+        "windows_persistence_scan,linux_persistence_scan,endpoint_file_scan",
         "can_exec_cmd,can_read_file,has_credential,has_session",
         "shell,data,report",
         "windows-local-lab,linux-local-lab,extension-lab,client-lab,persistence-lab",
