@@ -11,6 +11,13 @@ from app.agent.utility_tools import dispatch
 
 
 @pytest.mark.asyncio
+async def test_tool_search_finds_catalog_entries():
+    out = await dispatch("tool_search", {"query": "browser"})
+    assert out["ok"] is True
+    assert any(t["name"] == "browser_capture" for t in out["tools"])
+
+
+@pytest.mark.asyncio
 async def test_decode_js_strings_fish_rc4():
     out = await dispatch("decode_js_strings", {
         "encoded": [
