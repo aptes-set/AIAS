@@ -12,6 +12,14 @@ from app.knowledge.lookup import lookup
 from app.knowledge.parser import detect_lang, parse_html, parse_text, snippet
 
 
+@pytest.fixture(autouse=True)
+def _isolate_knowledge_db(tmp_path, monkeypatch):
+    """避免本地缓存（含现场抓取）污染“无缓存时”的断言。"""
+    from app.knowledge import store
+
+    monkeypatch.setattr(store, "DEFAULT_PATH", str(tmp_path / "knowledge.db"))
+
+
 # ---------------------------------------------------------------- 解析
 
 def test_parse_html_extracts_title_and_text():

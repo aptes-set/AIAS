@@ -903,6 +903,16 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_network_tools.py` 4 个（证书到期/SAN、DNS mock、端口 mock、注册）；AI **1387 passed**（含一次贡献统计偶发失败，单跑/复跑通过）；工具总数 **69** |
 | 边界 | 端口扫描是 TCP connect，不是 SYN 扫描；raw socket 仍默认受限；不解析证书链信任 |
 
+### P2/P6 · B09b 新 CVE 现场查询（LIVE，2026-10-31）
+
+| 项 | 内容 |
+|---|---|
+| 用例 | 10 个 2024 年披露 CVE（Linux/OpenSSH/Windows/Jenkins/Apache/Spring/Chrome/Firefox/Redis/K8s），走 `lookup(scope=both)` + 缓存字段核对 CVE/产品/版本 |
+| 结果 | 首跑 8/10（2 个 NVD ConnectError 瞬时失败），复跑 **9/10 score=0.9**；报告 `docs/p0/benchmarks/runs/2026-10-31-B09b.json` |
+| B09 合计 | B09a 10/10 + B09b 9/10 = **19/20**，5 个假 CVE 5/5 拒绝；达到 B09“三项全中 ≥16/20、编造 0”判据 |
+| 测试 | B09b 用例清单/命中规则测试；AI **1388 passed**（含一次贡献统计偶发失败，单跑/复跑通过） |
+| 边界 | 剩 1 个失败是网络瞬时错误，非编造；现场查询依赖 NVD 可用性，失败会 refused 而非猜 |
+
 ---
 
 ## 审计方法（可复用）

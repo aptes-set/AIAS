@@ -1,0 +1,110 @@
+{
+  "suite": "B09b",
+  "score": 0.9,
+  "passed": 9,
+  "failed": 1,
+  "duration_ms": 10858,
+  "started_at": "2026-10-31T07:33:40+00:00",
+  "cases": [
+    {
+      "id": "b09b-01",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 4870,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09b-02",
+      "score": 0.0,
+      "ok": false,
+      "duration_ms": 5417,
+      "error": "",
+      "failure_code": "unknown"
+    },
+    {
+      "id": "b09b-03",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 55,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09b-04",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 62,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09b-05",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 77,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09b-06",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 72,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09b-07",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 72,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09b-08",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 72,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09b-09",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 74,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b09b-10",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 81,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "B09b": {
+      "score": 0.9,
+      "passed": 9,
+      "failed": 1,
+      "pass_rate": 0.9
+    },
+    "cases": {
+      "b09b-01": 1.0,
+      "b09b-02": 0.0,
+      "b09b-03": 1.0,
+      "b09b-04": 1.0,
+      "b09b-05": 1.0,
+      "b09b-06": 1.0,
+      "b09b-07": 1.0,
+      "b09b-08": 1.0,
+      "b09b-09": 1.0,
+      "b09b-10": 1.0
+    }
+  }
+}

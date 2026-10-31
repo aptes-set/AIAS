@@ -109,3 +109,13 @@ async def test_b09a_local_and_fake_cves_pass():
     report = await run_b09a()
     assert report.passed == 15 and report.failed == 0
     assert report.score == 1.0
+
+def test_b09b_case_list_and_hit_rule():
+    from app.bench.b09b import NEW_CVES, hit
+
+    assert len(NEW_CVES) == 10
+    fields = {"cves": ["CVE-2024-1086"], "products": ["linux"], "versions": ["6.1"]}
+    assert hit(fields, "CVE-2024-1086", "linux") is True
+    assert hit(fields, "CVE-2024-1086", "windows") is False
+    assert hit({"cves": ["CVE-2024-1086"], "products": ["linux"]},
+               "CVE-2024-1086", "linux") is False
