@@ -1,0 +1,38 @@
+"""P1 欠账：ROE read_only 内核强制。"""
+from __future__ import annotations
+
+import pytest
+
+from app.kernel.context import current_extra, reset_read_only, set_read_only
+from app.kernel.policy import ReadOnlyPolicy
+from app.kernel.types import Invocation, InvocationContext, ToolSpec
+
+
+def _inv(side_effects: str, read_only: bool) -> Invocation:
+    spec = ToolSpec("t", lambda: None, side_effects=side_effects)
+    ctx = InvocationContext(extra={"read_only": True} if read_only else {})
+    return Invocation(spec=spec, args={}, ctx=ctx)
+
+
+@pytest.mark.asyncio
+async def test_read_only_denies_write_and_exec():
+    policy = ReadOnlyPolicy()
+    assert (await policy.check(_inv("write", True))).denied
+    assert (await policy.check(_inv("exec", True))).denied
+
+
+@pytest.mark.asyncio
+async def test_read_only_allows_read_and_non_read_only_context():
+    policy = ReadOnlyPolicy()
+    assert (await policy.check(_inv("read", True))).allowed
+    assert (await policy.check(_inv("write", False))).allowed
+    assert (await policy.check(_inv("exec", False))).allowed
+
+
+def test_context_read_only_roundtrip():
+    token = set_read_only(True)
+    try:
+        assert current_extra().get("read_only") is True
+    finally:
+        reset_read_only(token)
+    assert "read_only" not in current_extra()

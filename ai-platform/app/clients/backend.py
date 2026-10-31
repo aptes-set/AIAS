@@ -245,3 +245,14 @@ async def resolve_credential_by_label(user_id: int, label: str, kind: str = "") 
             return fields if isinstance(fields, dict) else {}
     except Exception as e:
         return {"error": f"resolve_credential failed: {type(e).__name__}: {e}"}
+
+async def get_engagement(user_id: int, engagement_id: int) -> dict:
+    """内部读取交战详情（ROE/窗口/授权）；失败返回 {"error": ...}。"""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.get(f"{BACKEND_URL}/api/internal/engagements/{int(engagement_id)}",
+                            headers=_headers(user_id))
+            r.raise_for_status()
+            return _unwrap(r.json())
+    except Exception as e:
+        return {"error": f"get_engagement failed: {type(e).__name__}: {e}"}

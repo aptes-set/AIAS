@@ -26,9 +26,11 @@ from app.kernel.context import (
     reset_approved_actions,
     reset_ctf,
     reset_engagement,
+    reset_read_only,
     set_approved_actions,
     set_ctf,
     set_engagement,
+    set_read_only,
 )
 
 logger = logging.getLogger(__name__)
@@ -88,7 +90,7 @@ class Orchestrator:
 
     async def run(self, url: str, max_exploits: int = 3) -> dict:
         # P1：开了范围强制才去查交战（默认关闭 → 行为与之前完全一致，测试不受影响）
-        engagement_token = await self._enter_engagement()
+        engagement_token, read_only_token = await self._enter_engagement()
         ctf_token = None
         approved_token = None
         try:
@@ -113,6 +115,8 @@ class Orchestrator:
                 reset_ctf(ctf_token)
             if approved_token is not None:
                 reset_approved_actions(approved_token)
+            if read_only_token is not None:
+                reset_read_only(read_only_token)
 
     async def _run_autoplan(self, advisor, url: str, stats: dict) -> None:
         """P3 第三波：让规划器直接打几步（带断点与三元组），结果写进 stats。
@@ -187,22 +191,33 @@ class Orchestrator:
         return set_approved_actions(actions)
 
     async def _enter_engagement(self):
-        """把任务的交战 id 放进内核上下文（ScopePolicy 据此做范围强制）。"""
+        """把任务的交战 id + ROE read_only 放进内核上下文。"""
         from app.kernel.policy import ScopePolicy
 
         if not ScopePolicy().enabled:
-            return None
+            return None, None
         try:
             from app.engagement import task_engagement_id
 
             engagement_id = await task_engagement_id(self.user_id, int(self.task_id))
         except Exception:  # noqa: BLE001  查不到就不挂，ScopePolicy 会按无交战处理
             logger.exception("resolve engagement failed")
-            return None
+            return None, None
         if not engagement_id:
-            return None
+            return None, None
+        engagement_token = set_engagement(engagement_id)
+        read_only_token = None
+        try:
+            details = await backend_client.get_engagement(self.user_id, int(engagement_id))
+            roe = details.get("roe") if isinstance(details, dict) else None
+            read_only = bool(isinstance(roe, dict) and roe.get("read_only"))
+            if read_only:
+                read_only_token = set_read_only(True)
+                self._emit_thinking("mission", "ROE=read_only：写/执行类工具将在内核被拒绝")
+        except Exception:  # noqa: BLE001  详情失败不阻断，ScopePolicy 仍生效
+            logger.exception("load engagement roe failed")
         self._emit_thinking("mission", f"任务归属交战 #{engagement_id}，范围检查已启用")
-        return set_engagement(engagement_id)
+        return engagement_token, read_only_token
 
     async def _run_with(self, dag, finding, url: str, max_exploits: int) -> dict:
         recon = ReconAgent(task_id=self.task_id, user_id=self.user_id,

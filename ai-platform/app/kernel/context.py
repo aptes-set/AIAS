@@ -18,6 +18,7 @@ _approved_actions: ContextVar[tuple[str, ...]] = ContextVar("sx_approved_actions
 _approval_id: ContextVar[str] = ContextVar("sx_approval_id", default="")
 _phase: ContextVar[str] = ContextVar("sx_phase", default="")
 _ctf: ContextVar[bool] = ContextVar("sx_ctf", default=False)
+_read_only: ContextVar[bool] = ContextVar("sx_read_only", default=False)
 
 __all__ = [
     "set_engagement",
@@ -28,6 +29,9 @@ __all__ = [
     "set_phase",
     "set_ctf",
     "get_ctf",
+    "set_read_only",
+    "reset_read_only",
+    "is_read_only",
     "current_extra",
 ]
 
@@ -73,6 +77,19 @@ def reset_ctf(token: Token) -> None:
     _ctf.reset(token)
 
 
+def set_read_only(value: bool) -> Token:
+    """ROE 的 read_only：内核据此禁止 write/exec 类工具。"""
+    return _read_only.set(bool(value))
+
+
+def reset_read_only(token: Token) -> None:
+    _read_only.reset(token)
+
+
+def is_read_only() -> bool:
+    return _read_only.get()
+
+
 def current_extra() -> dict:
     """组装 ``InvocationContext.extra``：策略层只认这个字典。"""
     extra: dict = {}
@@ -90,4 +107,6 @@ def current_extra() -> dict:
         extra["phase"] = phase
     if _ctf.get():
         extra["ctf"] = True
+    if _read_only.get():
+        extra["read_only"] = True
     return extra

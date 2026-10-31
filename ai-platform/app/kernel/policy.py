@@ -115,6 +115,30 @@ class ScopePolicy(Policy):
         return Decision.allow()
 
 
+class ReadOnlyPolicy(Policy):
+    """ROE read_only：只允许 read 副作用；write/exec 一律拒绝（P1 欠账）。
+
+    没有 read_only 上下文时完全不干预；不依赖环境开关，避免"忘了开"。
+    """
+
+    name = "read_only"
+    fail_closed = True
+
+    @property
+    def enabled(self) -> bool:
+        return True
+
+    async def check(self, inv: Invocation) -> Decision:
+        if not inv.ctx.extra.get("read_only"):
+            return Decision.allow()
+        if inv.spec.side_effects == "read":
+            return Decision.allow()
+        return Decision.deny(
+            "roe.read_only",
+            f"{inv.name} 的副作用是 {inv.spec.side_effects}，ROE 为只读",
+        )
+
+
 class ApprovalPolicy(Policy):
     """高风险动作审批（P1）。
 
@@ -259,6 +283,7 @@ def build_policy_chain(policies: list[Policy] | None = None) -> list[Policy]:
 
     return [
         ScopePolicy(checker=is_target_allowed),
+        ReadOnlyPolicy(),
         ApprovalPolicy(),
         BudgetPolicy(),
         EgressPolicy(),

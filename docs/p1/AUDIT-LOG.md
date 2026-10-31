@@ -648,6 +648,16 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `EngagementServiceImplTest` 增加 4 个用例：无授权、无窗口、窗口外、active 创建缺字段；backend 全量通过 |
 | 边界 | `draft` 可不填；历史 active 记录若缺字段会被拒绝，需补录后再跑 |
 
+### P1 · ROE 只读强制（内核层）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 交战 `roe.read_only` 只是约定；内核不读 ROE，写/执行类工具照跑 |
+| 新实现 | 后端新增内部接口 `GET /api/internal/engagements/{id}`（X-Internal-Token + X-User-Id）；AI `get_engagement` 读取 ROE；编排器在 `_enter_engagement` 中 `set_read_only(True)`；内核新增 `ReadOnlyPolicy`（始终启用，无 read_only 上下文时放行）：只读时 `side_effects != read` 一律 `roe.read_only` 拒绝 |
+| 测试 | 新增 `test_read_only_policy.py` 3 个用例（写/执行拒绝、读放行、无标记放行、上下文往返）；AI 全量 **1314 passed**；backend 全量通过 |
+| 部署 | backend 重建 + ai 重启（代码挂载）；只读标记随任务结束 reset，不串任务 |
+| 边界 | 只覆盖经过内核的工具；直接外部 API/手工操作不受 ROE 约束（需流程约束） |
+
 ---
 
 ## 审计方法（可复用）
