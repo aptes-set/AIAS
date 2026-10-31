@@ -33,7 +33,7 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1421 passed** | `pytest tests -q` |
+| AI 单测 | **1422 passed** | `pytest tests -q` |
 | backend 单测 | **152 passed** | `mvn -q test` |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
@@ -51,6 +51,7 @@
 - 新：`ApprovalPolicy` 在 `task_id` 为数字且有 user 时调用 `create_approval`，payload 带 args + `planHash`；失败仍挂起（不执行）。
 - 后端 `ApprovalServiceImpl.create` 对同 task/action 且未过期的 pending 去重。
 - 生产 compose 打开 `KERNEL_SCOPE_ENABLED=1`、`KERNEL_APPROVAL_ENABLED=1`、`KERNEL_BUDGET_ENABLED=1`（此前生产默认全关）。
+- `BudgetPolicy` 增加按 `task_id` 共享的 ContextVar 计数：同一任务多次 `execute_tool` 累计，不再每次调用重置；无 task_id 的嵌入式调用保留原局部语义。
 - 端到端验证：容器内 `execute_tool('execute_code',... task_id=999)` 返回 `pending_approval=4`，MySQL `approval_request` 出现 pending 行；已清理测试行。
 
 ### P1 Plan 冻结接入

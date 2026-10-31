@@ -220,7 +220,14 @@ class BudgetPolicy(Policy):
         self.max_calls = int(max_calls or 0)
 
     async def check(self, inv: Invocation) -> Decision:
-        used = inv.ctx.bump("kernel.calls")
+        # 有 task_id 时按 task 共享计数（跨多次 execute_tool）；没有时保持
+        # InvocationContext 局部的旧语义，方便单测/嵌入式调用。
+        if inv.ctx.task_id:
+            from app.kernel.context import bump_budget
+
+            used = bump_budget(inv.ctx.task_id)
+        else:
+            used = inv.ctx.bump("kernel.calls")
         if not self.enabled:
             return Decision.allow()
         if self.max_calls and used > self.max_calls:

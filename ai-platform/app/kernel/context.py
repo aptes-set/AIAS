@@ -21,6 +21,7 @@ _ctf: ContextVar[bool] = ContextVar("sx_ctf", default=False)
 _read_only: ContextVar[bool] = ContextVar("sx_read_only", default=False)
 _plan_hash: ContextVar[str] = ContextVar("sx_plan_hash", default="")
 _once_approvals: ContextVar[dict[str, str]] = ContextVar("sx_once_approvals", default={})
+_budget_used: ContextVar[dict[str, int]] = ContextVar("sx_budget_used", default={})
 
 __all__ = [
     "set_engagement",
@@ -41,6 +42,8 @@ __all__ = [
     "reset_once_approvals",
     "take_once_approval",
     "current_extra",
+    "bump_budget",
+    "reset_budget",
 ]
 
 
@@ -126,6 +129,24 @@ def take_once_approval(action: str) -> str:
     if approval_id:
         _approved_actions.set(tuple(a for a in _approved_actions.get() if a != action))
     return approval_id
+
+
+def bump_budget(task_id: str) -> int:
+    """按 task 累计工具调用次数；ContextVar 保证并发任务隔离。"""
+    key = str(task_id or "default")
+    used = dict(_budget_used.get())
+    used[key] = used.get(key, 0) + 1
+    _budget_used.set(used)
+    return used[key]
+
+
+def reset_budget(task_id: str | None = None) -> None:
+    used = dict(_budget_used.get())
+    if task_id is None:
+        used.clear()
+    else:
+        used.pop(str(task_id or "default"), None)
+    _budget_used.set(used)
 
 
 def current_extra() -> dict:

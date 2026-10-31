@@ -274,3 +274,20 @@ async def test_high_risk_tools_are_marked():
     assert specs["execute_code"].side_effects == "exec"
     assert specs["http_request"].side_effects == "read"
     assert specs["session_create"].side_effects == "write"
+
+@pytest.mark.asyncio
+async def test_budget_policy_shares_counter_across_task_invocations(monkeypatch):
+    """同一 task_id 的多次 execute_tool 共享预算，而不是每次调用重置。"""
+    from app.kernel.context import reset_budget
+
+    monkeypatch.setenv("KERNEL_BUDGET_ENABLED", "1")
+    registry.register(_probe_spec("_probe_budget_task"))
+    reset_budget("budget-task-x")
+    ctx = InvocationContext(task_id="budget-task-x")
+    chain = [BudgetPolicy(max_calls=2)]
+    assert (await invoke_tool("_probe_budget_task", {}, ctx, policies=chain))["ok"] is True
+    assert (await invoke_tool("_probe_budget_task", {}, ctx, policies=chain))["ok"] is True
+    third = await invoke_tool("_probe_budget_task", {}, ctx, policies=chain)
+    assert third["blocked"] is True
+    assert third["rule"] == "budget.calls"
+    reset_budget("budget-task-x")
