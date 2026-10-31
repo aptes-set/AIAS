@@ -152,7 +152,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "ics", "ICS / RF / 遗留",
         "Modbus、S7、BACnet、RF、老协议",
-        "protocol_probe,raw_http,sandbox_http,search_knowledge,nuclei_scan",
+        "protocol_probe,raw_http,sandbox_http,search_knowledge,nuclei_scan,"
+        "modbus_read,modbus_parse",
         "can_reach,can_control_input,has_vuln",
         "proof,assess,report",
         "modbus-lab,s7-lab,bacnet-lab,rf-lab,legacy-lab",
@@ -172,7 +173,7 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "web3", "Web3 / 区块链",
         "合约、RPC、签名、重放",
-        "execute_code,sandbox_http,raw_http,hash_text,decode_base64",
+        "execute_code,sandbox_http,raw_http,hash_text,decode_base64,solidity_scan",
         "has_credential,can_exec_cmd,has_data",
         "data,proof,report",
         "solidity-lab,rpc-lab,replay-lab,signature-lab,defi-lab",

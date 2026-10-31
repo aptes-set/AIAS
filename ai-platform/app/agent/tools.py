@@ -790,6 +790,8 @@ from app.agent.forensics_tools import FORENSICS_TOOL_SCHEMAS
 from app.agent.cloud_tools import CLOUD_TOOL_SCHEMAS
 from app.agent.crypto_tools import CRYPTO_TOOL_SCHEMAS
 from app.agent.network_tools import NETWORK_TOOL_SCHEMAS
+from app.agent.web3_tools import WEB3_TOOL_SCHEMAS
+from app.agent.ics_tools import ICS_TOOL_SCHEMAS
 
 ALL_TOOLS.extend(UTILITY_TOOL_SCHEMAS)
 ALL_TOOLS.extend(CTF_TOOL_SCHEMAS)
@@ -799,5 +801,7 @@ ALL_TOOLS.extend(FORENSICS_TOOL_SCHEMAS)
 ALL_TOOLS.extend(CLOUD_TOOL_SCHEMAS)
 ALL_TOOLS.extend(CRYPTO_TOOL_SCHEMAS)
 ALL_TOOLS.extend(NETWORK_TOOL_SCHEMAS)
+ALL_TOOLS.extend(WEB3_TOOL_SCHEMAS)
+ALL_TOOLS.extend(ICS_TOOL_SCHEMAS)
 
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}

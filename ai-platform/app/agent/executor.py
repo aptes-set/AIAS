@@ -26,6 +26,8 @@ from app.agent.forensics_tools import FORENSICS_HANDLERS, FORENSICS_TOOL_SCHEMAS
 from app.agent.cloud_tools import CLOUD_HANDLERS, CLOUD_TOOL_SCHEMAS
 from app.agent.crypto_tools import CRYPTO_HANDLERS, CRYPTO_TOOL_SCHEMAS
 from app.agent.network_tools import NETWORK_HANDLERS, NETWORK_TOOL_SCHEMAS
+from app.agent.web3_tools import WEB3_HANDLERS, WEB3_TOOL_SCHEMAS
+from app.agent.ics_tools import ICS_HANDLERS, ICS_TOOL_SCHEMAS
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
@@ -1252,9 +1254,26 @@ _NETWORK_TOOL_SPECS = tuple(
     for name, handler in NETWORK_HANDLERS.items()
 )
 
+_WEB3_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                      for s in WEB3_TOOL_SCHEMAS}
+_WEB3_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", domains=("web3",),
+             description=_WEB3_DESCRIPTIONS.get(name, ""))
+    for name, handler in WEB3_HANDLERS.items()
+)
+
+_ICS_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                     for s in ICS_TOOL_SCHEMAS}
+_ICS_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", risk="medium", domains=("ics",),
+             description=_ICS_DESCRIPTIONS.get(name, ""))
+    for name, handler in ICS_HANDLERS.items()
+)
+
 _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + _CTF_TOOL_SPECS
                + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS
-               + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS + _NETWORK_TOOL_SPECS)
+               + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS + _NETWORK_TOOL_SPECS
+               + _WEB3_TOOL_SPECS + _ICS_TOOL_SPECS)
 
 
 def _register_tools() -> None:
