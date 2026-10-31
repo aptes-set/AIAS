@@ -116,7 +116,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "binary", "二进制 / 逆向",
         "栈/堆、格式化串、反编译、补丁差分",
-        "execute_code,hash_text,decode_base64,regex_search,extract_urls,sandbox_http",
+        "execute_code,hash_text,decode_base64,regex_search,extract_urls,sandbox_http,"
+        "file_type,hash_file,strings_extract,elf_info,pe_info",
         "can_exec_cmd,can_read_file,has_vuln",
         "shell,proof,report",
         "stack-lab,heap-lab,format-string-lab,patchdiff-lab,anti-debug-lab",

@@ -839,6 +839,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_web_tools.py` 4 个；AI **1359 passed**；工具总数 **48** |
 | 边界 | 只做单请求判定，不替代浏览器实际行为；CORS 反射需结合凭据场景人工确认 |
 
+### P5 · 二进制域包工具（文件类型/哈希/strings/ELF/PE）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 二进制域只有 `execute_code`/`hash_text`，连文件类型、strings、ELF/PE 头都要模型临时写脚本 |
+| 新实现 | `app/agent/binary_tools.py`：magic 识别、sha/md5、可打印 strings、ELF header（class/endian/type/machine/entry）、PE header（machine/sections/characteristics/DLL）；文件路径限制在 `/app/data`、`/tmp`、附件目录，大小 ≤32MB；5 个工具注册为 read 并写入 binary/forensics 域包 |
+| 测试 | `test_binary_tools.py` 5 个（magic/ELF/PE/tmp 文件/越界拒绝/注册）；AI **1364 passed**；工具总数 **53** |
+| 边界 | 只解析头与 strings，不做反汇编/符号执行；大文件截断/限制明确 |
+
 ---
 
 ## 审计方法（可复用）

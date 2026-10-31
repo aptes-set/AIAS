@@ -1,0 +1,64 @@
+"""P5 二进制域包：文件类型/哈希/strings/ELF/PE。"""
+from __future__ import annotations
+
+import struct
+
+import pytest
+
+from app.agent.binary_tools import (
+    detect_type,
+    elf_info,
+    hash_file,
+    pe_info,
+    strings_extract,
+    file_type,
+)
+from app.agent.executor import TOOL_NAMES
+
+
+def test_detect_type_signatures():
+    assert detect_type(b"\x7fELF" + b"\0" * 10) == "elf"
+    assert detect_type(b"MZ" + b"\0" * 10) == "pe"
+    assert detect_type(b"%PDF-1.7") == "pdf"
+    assert detect_type(b"PK\x03\x04") == "zip"
+    assert detect_type(b"hello") == "unknown"
+
+
+def test_elf_and_pe_headers():
+    elf = bytearray(64)
+    elf[:4] = b"\x7fELF"
+    elf[4] = 2
+    elf[5] = 1
+    struct.pack_into("<HHIQ", elf, 16, 3, 62, 1, 0x401000)
+    info = elf_info(bytes(elf))
+    assert info["class"] == "64" and info["machine"] == "x86_64"
+    assert info["entry"] == "0x401000"
+
+    pe = bytearray(0x80)
+    pe[:2] = b"MZ"
+    struct.pack_into("<I", pe, 0x3C, 0x40)
+    pe[0x40:0x44] = b"PE\0\0"
+    struct.pack_into("<HHIIIHH", pe, 0x44, 0x8664, 2, 0, 0, 0, 0xF0, 0x0022)
+    peinfo = pe_info(bytes(pe))
+    assert peinfo["machine"] == "0x8664"
+    assert peinfo["sections"] == 2
+
+
+@pytest.mark.asyncio
+async def test_file_tools_on_tmp(tmp_path):
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(b"hello SIG{test} world \x00\x01")
+    assert (await file_type({"path": str(sample)}))["type"] == "unknown"
+    assert (await hash_file({"path": str(sample)}))["hex"]
+    strings = await strings_extract({"path": str(sample), "minLength": 4})
+    assert "hello SIG{test} world" in strings["strings"][0]
+
+
+@pytest.mark.asyncio
+async def test_path_outside_roots_is_rejected():
+    out = await file_type({"path": "/etc/passwd"})
+    assert "error" in out
+
+
+def test_binary_tools_registered():
+    assert {"file_type", "hash_file", "strings_extract", "elf_info", "pe_info"} <= TOOL_NAMES
