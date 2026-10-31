@@ -36,6 +36,12 @@ SOURCES: tuple[Source, ...] = (
     Source("portswigger", "PortSwigger Web Security Academy",
            "https://portswigger.net/web-security/all-materials", "docs", 180),
     Source("ctf-wiki", "CTF Wiki", "https://ctf-wiki.org/", "docs", 180),
+    Source("exploit-db", "Exploit-DB",
+           "https://www.exploit-db.com/", "advisory", 7,
+           "https://www.exploit-db.com/search?q={q}"),
+    Source("duckduckgo", "DuckDuckGo HTML",
+           "https://html.duckduckgo.com/html/", "search", 1,
+           "https://html.duckduckgo.com/html/?q={q}"),
 )
 
 

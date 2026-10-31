@@ -138,3 +138,20 @@ async def test_local_scope_does_not_hit_web():
     result = await lookup("ssti", scope="local", fetcher=spy)
     assert result.refused is True
     assert called["n"] == 0
+
+def test_exploitdb_and_search_connectors():
+    from app.knowledge.sources import get_source, sources_for
+
+    edb = get_source("exploit-db")
+    assert edb is not None and edb.kind == "advisory"
+    assert "exploit-db.com/search" in edb.search("CVE-2024-1234")
+    assert get_source("duckduckgo").kind == "search"
+    assert {s.id for s in sources_for("search")} == {"duckduckgo"}
+
+def test_pick_sources_prefers_search_for_search_query():
+    from app.knowledge.lookup import _pick_sources
+
+    ids = {s.id for s in _pick_sources("搜索最新的 nginx 漏洞", "web")}
+    assert "duckduckgo" in ids
+    ids = {s.id for s in _pick_sources("CVE-2024-1234 exploit", "web")}
+    assert "exploit-db" in ids

@@ -730,6 +730,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | 新增 `KnowledgeContributionServiceImplTest`（完整案例评分 0.8–1.0、状态 pending、写库）；backend **145 passed** |
 | 边界 | 评分是规则启发式（步骤/参数/证据/AI 结论），不替代人工判断 |
 
+### P2 · Exploit-DB / 搜索引擎连接器
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 来源只有 6 个（NVD/GHSA/KEV/OWASP/PortSwigger/CTF Wiki），Exploit-DB 与搜索引擎未接 |
+| 新实现 | 来源注册表新增 `exploit-db`（advisory，search URL）与 `duckduckgo`（search，HTML）；`_pick_sources` 对“搜索/最新/search/latest”优先选 search，对 CVE/exploit 选 advisory；沿用统一 fetch/robots/限速/护栏 |
+| 测试 | `test_knowledge.py` 新增 2 个（连接器 URL/类型、查询选源）；AI **1331 passed** |
+| 边界 | 连接器只负责“找到并抓取”；Exploit-DB/DDG 可用性取决于目标网络与反爬，抓不到会按现有 refused 逻辑返回 |
+
 ---
 
 ## 审计方法（可复用）

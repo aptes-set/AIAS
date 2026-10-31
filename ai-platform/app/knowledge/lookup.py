@@ -56,6 +56,8 @@ def _pick_sources(query: str, scope: str) -> list[Source]:
     if scope == "local":
         return []
     lowered = query.lower()
+    if any(k in lowered for k in ("搜索", "search", "最新", "latest")):
+        return [s for s in sources_for() if s.kind in ("search", "advisory", "api")]
     if any(k in lowered for k in ("cve-", "cve ", "vulnerab", "漏洞", "exploit")):
         return [s for s in sources_for() if s.kind in ("api", "advisory")]
     if any(k in lowered for k in ("owasp", "top 10", "ssti", "sqli", "xss", "jwt", "csrf")):
