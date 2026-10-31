@@ -6,9 +6,10 @@ from .suites import b10_cases, run_b10  # noqa: F401
 from .b09 import run_b09a  # noqa: F401
 from .b09b import NEW_CVES, hit, run_b09b  # noqa: F401
 from .p5_labs import run_p5_labs  # noqa: F401
+from .p5_real_labs import run_cloud_lab, run_network_lab  # noqa: F401
 
 __all__ = ["Failure", "classify_failure", "summarize",
            "GateResult", "compare", "compare_files", "enforce",
            "BenchmarkCase", "BenchmarkReport", "CaseResult", "run_suite",
            "b10_cases", "run_b10", "run_b09a", "NEW_CVES", "hit", "run_b09b",
-           "run_p5_labs"]
+           "run_p5_labs", "run_cloud_lab", "run_network_lab"]

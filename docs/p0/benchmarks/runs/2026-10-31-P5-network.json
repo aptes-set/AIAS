@@ -1,0 +1,65 @@
+{
+  "suite": "P5-Network",
+  "score": 1.0,
+  "passed": 5,
+  "failed": 0,
+  "duration_ms": 0,
+  "started_at": "2026-10-31T10:10:32+00:00",
+  "cases": [
+    {
+      "id": "net-port-open",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "net-port-closed",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "net-dns-localhost",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "net-dns-ipv4",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "net-dns-ipv6",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "P5-Network": {
+      "score": 1.0,
+      "passed": 5,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "net-port-open": 1.0,
+      "net-port-closed": 1.0,
+      "net-dns-localhost": 1.0,
+      "net-dns-ipv4": 1.0,
+      "net-dns-ipv6": 1.0
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "suite": "P5-Cloud",
+  "score": 1.0,
+  "passed": 5,
+  "failed": 0,
+  "duration_ms": 101,
+  "started_at": "2026-10-31T10:10:31+00:00",
+  "cases": [
+    {
+      "id": "cloud-s3-list",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 50,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "cloud-s3-404",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 7,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "cloud-k8s-version",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 18,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "cloud-k8s-ns",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 21,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "container-registry",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 5,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "P5-Cloud": {
+      "score": 1.0,
+      "passed": 5,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "cloud-s3-list": 1.0,
+      "cloud-s3-404": 1.0,
+      "cloud-k8s-version": 1.0,
+      "cloud-k8s-ns": 1.0,
+      "container-registry": 1.0
+    }
+  }
+}
