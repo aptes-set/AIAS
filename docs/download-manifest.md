@@ -201,3 +201,20 @@ graphql tools（可选）
   改用阿里云 Kubernetes apt 的 1.28.2 deb；Docker 镜像（MSF/neo4j）未拉取（MSF/ZAP 已由 apt 覆盖）；
   gcloud 无国内镜像（用 Python SDK）；sliver/zsteg 未下载（C2 非必需 / Ruby gem 后补）。
 - 所有下载**只落盘，未安装/未编译**。
+
+## 7. 开梯子补下载（2026-10-31 下午）
+
+| 项 | 结果 |
+|---|---|
+| SharpHound | `ad/SharpHound_windows_x86.zip`（2.55 MB，含 SharpHound.exe/.ps1） |
+| Mimikatz | `ad/mimikatz_trunk.zip`（1.2 MB，Win32/Win64 + mimilib） |
+| Rubeus / Certify | GitHub 无 release 二进制，已下源码 zip（`Rubeus-src.zip`、`Certify-src.zip`），需 .NET 编译 |
+| BloodHound CE | `docker/bloodhound.tar`（67 MB，镜像 195 MB，来自 Docker Hub `specterops/bloodhound`） |
+| gcloud CLI | `bin/google-cloud-cli.tar.gz`（94.4 MB） |
+| Terraform | `bin/terraform.zip`（27.0 MB，1.9.8 linux amd64） |
+| AWS CLI v2 | `bin/awscli.zip`（74.7 MB） |
+| kubectl | 最新二进制 `dl.k8s.io` 仍超时；保留阿里云 apt 的 **1.28.2 deb** |
+| BloodHound 依赖镜像 | postgres 18 / neo4j 4.4.42 拉取超时；服务器镜像已在，DB 镜像后续可补 |
+| GitHub Release 直链 | `github.com/.../releases/download` 仍 000；改用 **GitHub API asset**（`api.github.com/repos/.../releases/assets/<id>`）下载成功 |
+
+**更新后总量：4.73 GB / 1145 文件**（`artifacts/download-manifest-20261031.json`，逐文件 sha256）。
