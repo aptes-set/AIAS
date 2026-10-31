@@ -8,6 +8,7 @@ from typing import Any
 
 from app.agents.finding_persister import FindingPersister
 from app.agents.persister import DagPersister
+from app.security.redact import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,7 @@ class BaseAgent(ABC):
             logger.debug("event emit failed", exc_info=True)
 
     async def ask_json(self, prompt: str) -> dict:
+        prompt = redact_text(prompt or "")
         last = None
         for attempt in range(self.max_llm_retries + 1):
             self._llm_calls += 1

@@ -16,6 +16,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Optional
 
+from app.security.redact import redact_obj
+
 logger = logging.getLogger(__name__)
 
 
@@ -35,7 +37,7 @@ class CallbackEventBus(EventBus):
 
     def emit(self, event: dict[str, Any]) -> None:
         try:
-            self._fn(event)
+            self._fn(redact_obj(event))
         except Exception:
             logger.exception("CallbackEventBus.emit 失败")
 
@@ -51,7 +53,7 @@ class RegistryEventBus(EventBus):
 
     def emit(self, event: dict[str, Any]) -> None:
         try:
-            self._registry.append_event(self._task_id, event)
+            self._registry.append_event(self._task_id, redact_obj(event))
         except Exception:
             logger.exception("RegistryEventBus.emit 失败")
 

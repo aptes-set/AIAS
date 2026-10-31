@@ -18,6 +18,8 @@ AI服务异常不会阻断主平台。
 import asyncio
 import logging
 
+from app.security.redact import install_logging_filter
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -153,6 +155,7 @@ async def _shutdown_ai_components():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
+    install_logging_filter()
     logger.info(
         "Starting Sentinel-X AI Platform V4..."
     )

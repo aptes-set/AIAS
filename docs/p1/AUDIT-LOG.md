@@ -685,6 +685,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | 新增 `OperationLogAspectTest` 3 个用例（优先级/各来源/非法值）；backend **144 passed** |
 | 边界 | 只对带 `@AuditLog` 的接口生效；没有任务上下文的登录/注册等日志 `task_id=NULL` 属预期 |
 
+### P1 · 统一脱敏（日志 / prompt / 事件）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | Java 侧有 `SecretRedactor`，但 AI 侧日志、LLM prompt、SSE 事件各自为政；工具输出/事件可能带出 token/cookie/password |
+| 新实现 | 新增 `app/security/redact.py`：`redact_text`（JSON `"key":"value"`、`key=value`、`key="value"`、Bearer、Cookie）、`redact_obj`（递归 dict/list + 敏感键）、`RedactionFilter`；事件总线两个实现统一走 `redact_obj`；`BaseAgent.ask_json` 先脱敏 prompt；FastAPI lifespan 装根日志过滤器 |
+| 测试 | `test_redaction.py` 4 个用例（文本/对象/事件/日志）；AI **1322 passed** |
+| 边界 | 模式匹配只能防常见凭据；非标准编码/分片秘密仍需调用方不写入 |
+
 ---
 
 ## 审计方法（可复用）
