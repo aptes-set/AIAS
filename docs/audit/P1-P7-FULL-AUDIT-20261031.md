@@ -33,7 +33,7 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1428 passed** | `pytest tests -q` |
+| AI 单测 | **1431 passed** | `pytest tests -q` |
 | backend 单测 | **152 passed** | `mvn -q clean test`（Boot 4 / Spring 7） |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |

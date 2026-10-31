@@ -9,11 +9,11 @@
 |---|---|---|
 | 0 基线 | 完成 | main 推送、`feat/aias-7.0`、前端 AIAS 首版 |
 | 1 品牌/部署/DB | 完成 | `aias` project/容器/镜像/DB、38 表/51 任务迁移、preflight ALL GREEN |
-| 2 前端 UI/构建 | 完成（源码 Dockerfile 留 CI） | 设计 token、AIAS 落地页、1428 项/16 域、host build + runtime 镜像、HTTPS 200 |
+| 2 前端 UI/构建 | 完成（源码 Dockerfile 留 CI） | 设计 token、AIAS 落地页、1431 项/16 域、host build + runtime 镜像、HTTPS 200 |
 | 3 一键部署/DB/踩坑 | 完成 | `bootstrap.ps1`、全新 volume 38 表+admin、`PITFALLS.md` |
 | 4 Spring 7 | 完成 | Boot 4.1.2/Spring 7.0.9、backend 152、health 200、admin 登录 200、trivy jar 0 CRITICAL |
 | 5 P7 AgentSolver | 完成（代码+mock） | `AgentSolver` + CLI `--auto` + API `auto`；云端 DeepSeek chat 实测；线上 DASCTF 需会话 |
-| 6 最终验收/Git | 完成 | AI 1428、backend 152、frontend 18、preflight ALL GREEN、main 合并、tag v7.0.0、两仓库推送 |
+| 6 最终验收/Git | 完成 | AI 1431、backend 152、frontend 18、preflight ALL GREEN、main 合并、tag v7.0.0、两仓库推送 |
 
 **未闭环边界**：线上 DASCTF/CTF 题需要登录会话或测试账号；frontend 源码 Dockerfile 在 CI 验证；httpx2 无上游修复；P5 为本地自建靶场。
 

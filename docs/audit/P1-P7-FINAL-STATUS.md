@@ -7,7 +7,7 @@
 
 | 项 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1428 passed** | `docker exec -w /app aias-ai python -m pytest tests -q` |
+| AI 单测 | **1431 passed** | `docker exec -w /app aias-ai python -m pytest tests -q` |
 | backend 单测 | **152 passed** | `cd backend && mvn -q clean test`（Boot 4 / Spring 7） |
 | frontend 测试/构建 | **18 passed / build OK** | `cd frontend && npm test && npm run build` |
 | preflight | **ALL GREEN** | `scripts/preflight.ps1` |
@@ -67,7 +67,8 @@
 - HTTP：`POST /api/v1/ctf/run`（Pydantic + egress + 内网 token，`auto` 可选）。
 - 本地真实平台 `status=submitted`。
 - `AgentSolver` 云端 LLM 实测：合成题目返回 `flag{4}`，confidence=0.99。
-- 线上 DASCTF 题需要登录会话/账号，暂未跑。
+- DASCTF 真实题 `[0CTF 2016]piapiapia` 已解出并提交：`is_correct=true / is_solved=true`，靶机已删除；接口适配器见 `app/ctf/dasctf.py`。
+- 线上题需要用户登录 token；记录在 `docs/audit/DASCTF-RUN.md`（token 未入库）。
 
 ## 5. 未闭环 / 边界
 
@@ -75,7 +76,7 @@
 2. **OpenAI SDK 已移除**：业务 Provider 用 httpx 直连兼容协议，无 `openai` import；`requirements.txt` 删除 `openai`，当前 AI 容器已 uninstall openai/httpx2/httpcore2；重建镜像后依赖树不再包含。
 3. **trivy Java DB**：已下载；jar 由 trivy 覆盖，OSV/pip-audit 仍保留。
 4. **libbrotli 官方包**：已下载 Ubuntu `libbrotli1_1.0.9-2ubuntu0.1_amd64.deb`，重建 backend 镜像并确认 `dpkg -s` 版本为 `1.0.9-2ubuntu0.1`；不再使用 Kali 本地包。
-5. **P7 solver**：已实现 `AgentSolver`（云端 LLM + 工具循环 + mock 测试）；真实 DASCTF/线上题需要登录会话/测试账号，尚未跑线上题。
+5. **P7 solver**：`AgentSolver` 已实现；DASCTF `piapiapia` 已真实解出并提交，另有多题未跑；BUUCTF 是独立平台，需要单独 token/API。
 6. **frontend 源码镜像**：按用户决策，部署用 host `npm ci && npm run build` + runtime 镜像；源码 Dockerfile 已在 CI 待验证。
 7. **P5 边界**：16 域是本地自建靶场/样本，不是客户生产环境；真实客户环境需授权后接入。
 8. **cosign/trivy 二进制在 `artifacts/`**（git-ignored），发布时需按文档重新下载。
