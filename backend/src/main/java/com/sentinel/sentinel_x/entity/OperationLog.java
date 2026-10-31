@@ -11,6 +11,7 @@ public class OperationLog {
     private Long id;
     private Long userId;
     private String username;
+    private Long taskId;
     private String ip;
     private String method;
     private String path;
@@ -27,6 +28,9 @@ public class OperationLog {
 
     public String getUsername() { return username; }
     public void setUsername(String username) { this.username = username; }
+
+    public Long getTaskId() { return taskId; }
+    public void setTaskId(Long taskId) { this.taskId = taskId; }
 
     public String getIp() { return ip; }
     public void setIp(String ip) { this.ip = ip; }

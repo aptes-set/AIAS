@@ -1,5 +1,6 @@
 package com.sentinel.sentinel_x.aop;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinel.sentinel_x.annotation.AuditLog;
 import com.sentinel.sentinel_x.dto.LoginDTO;
@@ -20,6 +21,8 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Aspect
 @Component
@@ -60,6 +63,7 @@ public class OperationLogAspect {
         log.setIp(IpUtils.getClientIp(request));
         log.setMethod(request.getMethod());
         log.setPath(request.getRequestURI());
+        log.setTaskId(resolveTaskId(request, joinPoint.getArgs()));
 
         // 参数序列化并脱敏
         try {
@@ -109,6 +113,84 @@ public class OperationLogAspect {
             }
         }
         return "anonymousUser";
+    }
+
+    private static final Pattern TASK_IN_PATH =
+            Pattern.compile("/(?:tasks?|scan-tasks?|pentest)/(\\d+)");
+
+    /** 审计 task_id：优先 header，其次 URI/query，最后从参数 JSON 里找 taskId/task_id。 */
+    private Long resolveTaskId(HttpServletRequest request, Object[] args) {
+        JsonNode root = null;
+        try {
+            root = objectMapper.valueToTree(args);
+        } catch (Exception ignored) {
+            // 参数不可序列化时只用 header/URI/query
+        }
+        return resolveTaskId(request.getRequestURI(), request.getHeader("X-Task-Id"),
+                request.getParameter("taskId"), root);
+    }
+
+    static Long resolveTaskId(String uri, String header, String query, JsonNode argsRoot) {
+        Long id = parseLong(header);
+        if (id != null) {
+            return id;
+        }
+        if (uri != null) {
+            Matcher matcher = TASK_IN_PATH.matcher(uri);
+            if (matcher.find()) {
+                return parseLong(matcher.group(1));
+            }
+        }
+        id = parseLong(query);
+        if (id != null) {
+            return id;
+        }
+        return argsRoot == null ? null : findTaskId(argsRoot);
+    }
+
+    private static Long findTaskId(JsonNode node) {
+        if (node == null) {
+            return null;
+        }
+        if (node.isObject()) {
+            var fields = node.fields();
+            while (fields.hasNext()) {
+                var entry = fields.next();
+                String name = entry.getKey();
+                JsonNode value = entry.getValue();
+                if (("taskId".equals(name) || "task_id".equals(name))
+                        && (value.isNumber() || value.isTextual())) {
+                    Long id = parseLong(value.asText());
+                    if (id != null) {
+                        return id;
+                    }
+                }
+                Long nested = findTaskId(value);
+                if (nested != null) {
+                    return nested;
+                }
+            }
+        } else if (node.isArray()) {
+            for (JsonNode item : node) {
+                Long nested = findTaskId(item);
+                if (nested != null) {
+                    return nested;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Long parseLong(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            long parsed = Long.parseLong(value.trim());
+            return parsed > 0 ? parsed : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**

@@ -676,6 +676,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `ApprovalServiceImplTest` 增加 scope 默认/决策/消费/非法值；`test_approval_scope.py` 验证 once/task 加载与消费；AI **1317+1 passed**、backend 全量通过 |
 | 部署 | 迁移 V16 已应用；backend 重建、ai 重启；once 消费失败不影响工具结果（只记日志） |
 
+### P1 · 审计 task_id
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | `operation_log` 表在 V12 已有 `task_id` 列，但 `OperationLog` 实体没有字段、切面也从不写，审计无法追溯到任务 |
+| 新实现 | 实体补 `taskId`；`OperationLogAspect` 解析顺序：`X-Task-Id` header → URI（`/tasks/`、`/scan-tasks/`、`/pentest/`）→ query `taskId` → 参数 JSON 里的 `taskId/task_id`；写库带上 |
+| 测试 | 新增 `OperationLogAspectTest` 3 个用例（优先级/各来源/非法值）；backend **144 passed** |
+| 边界 | 只对带 `@AuditLog` 的接口生效；没有任务上下文的登录/注册等日志 `task_id=NULL` 属预期 |
+
 ---
 
 ## 审计方法（可复用）
