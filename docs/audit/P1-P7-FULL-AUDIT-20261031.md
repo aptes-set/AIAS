@@ -33,7 +33,7 @@
 
 | 扫描 | 结果 | 证据 |
 |---|---|---|
-| AI 单测 | **1397 passed** | `pytest tests -q` |
+| AI 单测 | **1402 passed** | `pytest tests -q` |
 | backend 单测 | **150 passed** | `mvn -q test` |
 | frontend 单测/构建 | **18 passed / build OK** | `npm test`、`npm run build` |
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
@@ -67,10 +67,14 @@
 ### 测试隔离
 - 生产 compose 打开内核旗标后，单测容器继承 `KERNEL_APPROVAL_ENABLED=1` 导致沙箱用例被审批拦截；`tests/conftest.py` 显式关闭 scope/approval/budget，策略用例自行 monkeypatch。
 
-### P5 Web3/ICS 域工具
+### P5 Web3/ICS/AD/Endpoint 域工具
 - `web3_tools.py`：`solidity_scan`（tx.origin 授权、delegatecall、selfdestruct、unchecked、timestamp 随机、低级 call）。
 - `ics_tools.py`：`modbus_read`（功能码 3/4 只读、单请求、超时/egress）、`modbus_parse`（异常/寄存器解析）。
-- 工具总数 72；AI **1397 passed**；新增 4 个测试。
+- `ad_endpoint_tools.py`：`ldap_filter_check`（注入检测 + RFC4515 转义）、`adcs_web_check`（/certsrv 暴露）、`windows_persistence_scan`、`linux_persistence_scan`。
+- 工具总数 76；AI **1402 passed**；新增 9 个测试。
+
+### 全量测试稳定性
+- 修复 `McpClient._write` 未捕获 `BrokenPipeError` 导致全量 suite 偶发失败；单独/全量均通过（14/1402）。
 
 ### P1 审批续跑 / 只读补充（同日复审）
 - 旧：`ExploitAgent._resume_after_approval` 审批通过后直接重试，未把 approved/once 注入上下文 → `ApprovalPolicy` 会再次挂起，自动续跑实际不可用。

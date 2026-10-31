@@ -97,8 +97,11 @@ class StdioMcpClient:
     def _write(self, payload: dict[str, Any]) -> None:
         if not self._proc or not self._proc.stdin:
             raise McpError("client not started")
-        self._proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
-        self._proc.stdin.flush()
+        try:
+            self._proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            self._proc.stdin.flush()
+        except (BrokenPipeError, OSError) as exc:
+            raise McpError("MCP server stdin closed") from exc
 
     def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
         msg: dict[str, Any] = {"jsonrpc": "2.0", "method": method}

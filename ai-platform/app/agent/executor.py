@@ -28,6 +28,8 @@ from app.agent.crypto_tools import CRYPTO_HANDLERS, CRYPTO_TOOL_SCHEMAS
 from app.agent.network_tools import NETWORK_HANDLERS, NETWORK_TOOL_SCHEMAS
 from app.agent.web3_tools import WEB3_HANDLERS, WEB3_TOOL_SCHEMAS
 from app.agent.ics_tools import ICS_HANDLERS, ICS_TOOL_SCHEMAS
+from app.agent.ad_endpoint_tools import (
+    AD_HANDLERS, AD_TOOL_SCHEMAS, ENDPOINT_HANDLERS, ENDPOINT_TOOL_SCHEMAS)
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
@@ -1270,10 +1272,27 @@ _ICS_TOOL_SPECS = tuple(
     for name, handler in ICS_HANDLERS.items()
 )
 
+_AD_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                    for s in AD_TOOL_SCHEMAS}
+_AD_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", risk="medium", domains=("ad",),
+             description=_AD_DESCRIPTIONS.get(name, ""))
+    for name, handler in AD_HANDLERS.items()
+)
+
+_ENDPOINT_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                          for s in ENDPOINT_TOOL_SCHEMAS}
+_ENDPOINT_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", domains=("endpoint",),
+             description=_ENDPOINT_DESCRIPTIONS.get(name, ""))
+    for name, handler in ENDPOINT_HANDLERS.items()
+)
+
 _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + _CTF_TOOL_SPECS
                + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS
                + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS + _NETWORK_TOOL_SPECS
-               + _WEB3_TOOL_SPECS + _ICS_TOOL_SPECS)
+               + _WEB3_TOOL_SPECS + _ICS_TOOL_SPECS + _AD_TOOL_SPECS
+               + _ENDPOINT_TOOL_SPECS)
 
 
 def _register_tools() -> None:

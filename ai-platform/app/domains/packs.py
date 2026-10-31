@@ -99,7 +99,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "ad", "AD / 内网",
         "Kerberos、LDAP、ACL、委派、ADCS、横向",
-        "protocol_probe,credential_use,session_create,session_switch,http_request,search_knowledge",
+        "protocol_probe,credential_use,session_create,session_switch,http_request,search_knowledge,"
+        "ldap_filter_check,adcs_web_check",
         "has_credential,has_session,can_exec_cmd,can_read_file",
         "data,shell,persistence,report",
         "kerberoast-lab,asrep-lab,acl-lab,adcs-lab,lateral-lab",
@@ -109,7 +110,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "endpoint", "终端 / 扩展",
         "Windows/Linux 本地、浏览器扩展、客户端",
-        "execute_code,sandbox_http,raw_http,hash_text,regex_search,analyze_js",
+        "execute_code,sandbox_http,raw_http,hash_text,regex_search,analyze_js,"
+        "windows_persistence_scan,linux_persistence_scan",
         "can_exec_cmd,can_read_file,has_credential,has_session",
         "shell,data,report",
         "windows-local-lab,linux-local-lab,extension-lab,client-lab,persistence-lab",
