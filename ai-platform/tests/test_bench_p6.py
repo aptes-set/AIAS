@@ -186,3 +186,12 @@ async def test_p5_api_real_lab_if_lab_running():
     report = await run_api_real_lab()
     assert report.passed == 5 and report.failed == 0, report.as_dict()
     assert report.score == 1.0
+
+@pytest.mark.asyncio
+async def test_p5_container_and_ops_real_labs():
+    from app.bench.p5_container_real import run_container_real_lab
+    from app.bench.p5_ops_real import run_ops_real_lab
+
+    for report in (await run_container_real_lab(), await run_ops_real_lab()):
+        assert report.passed == 5 and report.failed == 0, report.as_dict()
+        assert report.score == 1.0
