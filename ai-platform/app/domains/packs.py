@@ -175,7 +175,7 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "web3", "Web3 / 区块链",
         "合约、RPC、签名、重放",
-        "execute_code,sandbox_http,raw_http,hash_text,decode_base64,solidity_scan",
+        "execute_code,sandbox_http,raw_http,hash_text,decode_base64,solidity_scan,web3_rpc",
         "has_credential,can_exec_cmd,has_data",
         "data,proof,report",
         "solidity-lab,rpc-lab,replay-lab,signature-lab,defi-lab",

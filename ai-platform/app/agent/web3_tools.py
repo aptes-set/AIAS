@@ -1,10 +1,15 @@
-"""P5 Web3 域包：Solidity 静态风险扫描（只读、离线）。
+"""P5 Web3 域包：Solidity 静态风险扫描 + JSON-RPC 只读查询。
 
-不执行合约、不连链；只做确定性模式匹配，输出行号/规则/风险。
+不执行合约、不签名交易；RPC 仅调用 eth_chainId/blockNumber/getBalance/getCode 等只读方法。
 """
 from __future__ import annotations
 
+import json
 import re
+
+import httpx
+
+from app.security.egress import EgressBlocked, check_egress
 
 
 _RULES = (
@@ -46,6 +51,36 @@ async def solidity_scan(args: dict) -> dict:
     return scan_solidity(str(args.get("code") or args.get("source") or ""))
 
 
+async def web3_rpc(args: dict) -> dict:
+    from urllib.parse import urlparse
+
+    url = str(args.get("rpcUrl") or "").strip()
+    method = str(args.get("method") or "eth_chainId").strip()
+    params = args.get("params") or []
+    read_only = {"eth_chainId", "eth_blockNumber", "eth_gasPrice", "eth_getBalance",
+                 "eth_getCode", "eth_getTransactionCount", "eth_call",
+                 "net_version", "web3_clientVersion"}
+    if method not in read_only:
+        return {"error": f"read-only RPC only, refused: {method}"}
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return {"error": "rpcUrl must be http(s)"}
+    try:
+        check_egress(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+    except EgressBlocked as exc:
+        return {"error": str(exc)}
+    payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.post(url, json=payload)
+        body = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"error": f"rpc: {type(exc).__name__}: {exc}"}
+    if body.get("error"):
+        return {"ok": False, "error": body["error"], "status": resp.status_code}
+    return {"ok": True, "result": body.get("result"), "status": resp.status_code}
+
+
 WEB3_TOOL_SCHEMAS = [
     {"type": "function", "function": {
         "name": "solidity_scan",
@@ -53,6 +88,12 @@ WEB3_TOOL_SCHEMAS = [
         "parameters": {"type": "object", "properties": {
             "code": {"type": "string", "description": "Solidity source"}},
             "required": ["code"]}}},
+    {"type": "function", "function": {
+        "name": "web3_rpc",
+        "description": "Read-only JSON-RPC (eth_chainId/blockNumber/getBalance/getCode/call).",
+        "parameters": {"type": "object", "properties": {
+            "rpcUrl": {"type": "string"}, "method": {"type": "string"},
+            "params": {"type": "array"}}, "required": ["rpcUrl", "method"]}}},
 ]
 
-WEB3_HANDLERS = {"solidity_scan": solidity_scan}
+WEB3_HANDLERS = {"solidity_scan": solidity_scan, "web3_rpc": web3_rpc}
