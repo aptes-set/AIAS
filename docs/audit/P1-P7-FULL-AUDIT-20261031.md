@@ -39,7 +39,7 @@
 | preflight | **ALL GREEN（33/33）** | `scripts/preflight.ps1` |
 | gitleaks | 初扫 16 条；均测试夹具 + `__pycache__`；加 `.gitleaks.toml` 允许测试夹具后 **no leaks** | `artifacts/audit/gitleaks-*-final.json` |
 | bandit | 初扫 108（2 HIGH：MD5/SHA1）；修复后 **0 HIGH**，余 7 MEDIUM（临时目录使用） | `artifacts/audit/bandit-after.json` |
-| pip-audit | requirements 解析依赖 **无已知漏洞** | `artifacts/audit/pip-audit.json` |
+| pip-audit | requirements 解析依赖 **无已知漏洞**（kaptcha 移除/ldap3 新增后复跑） | `artifacts/audit/pip-audit-20261031.json` |
 | OSV AI | requirements 修复后仅剩 `httpx2/httpcore2`（OpenAI 传递依赖，当前无修复版本） | `artifacts/audit/osv-ai-final.json` |
 | OSV backend | 初扫 100+ 组；升级 Spring Boot/Netty/Jackson/Tomcat/Log4j/Rabbit/jsoup、移除 kaptcha 后剩 **2 条**：spring-webmvc 6.2.19（需 Spring 7） | `artifacts/audit/osv-backend-captcha.json` |
 | npm audit | 初扫 12（5 high）；`audit fix` + happy-dom 21/test-utils 2.4.11 后 **0 high / 4 moderate（dev 传递依赖）** | `artifacts/audit/npm-audit-final.json` |
