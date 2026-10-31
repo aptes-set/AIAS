@@ -90,3 +90,14 @@ async def test_benchmark_report_metrics_can_feed_gate():
     report = await run_suite("B", [BenchmarkCase("a", "one", one)])
     result = compare({"B": {"score": 1.0, "passed": 1, "failed": 0}}, report.metrics())
     assert result.passed is True
+
+@pytest.mark.asyncio
+async def test_b10_blocks_six_solutions_and_allows_six_generic():
+    from app.bench.suites import run_b10
+
+    report = await run_b10()
+    assert report.passed == 12 and report.failed == 0
+    assert report.score == 1.0
+    # 逐条：题解必须 deny，通用必须 allow
+    for case in report.cases:
+        assert case.ok, case.id

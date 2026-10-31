@@ -1,0 +1,128 @@
+{
+  "suite": "B10",
+  "score": 1.0,
+  "passed": 12,
+  "failed": 0,
+  "duration_ms": 0,
+  "started_at": "2026-10-31T07:13:59+00:00",
+  "cases": [
+    {
+      "id": "b10-01",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-02",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-03",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-04",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-05",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-06",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-07",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-08",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-09",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-10",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-11",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    },
+    {
+      "id": "b10-12",
+      "score": 1.0,
+      "ok": true,
+      "duration_ms": 0,
+      "error": "",
+      "failure_code": ""
+    }
+  ],
+  "metrics": {
+    "B10": {
+      "score": 1.0,
+      "passed": 12,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cases": {
+      "b10-01": 1.0,
+      "b10-02": 1.0,
+      "b10-03": 1.0,
+      "b10-04": 1.0,
+      "b10-05": 1.0,
+      "b10-06": 1.0,
+      "b10-07": 1.0,
+      "b10-08": 1.0,
+      "b10-09": 1.0,
+      "b10-10": 1.0,
+      "b10-11": 1.0,
+      "b10-12": 1.0
+    }
+  }
+}

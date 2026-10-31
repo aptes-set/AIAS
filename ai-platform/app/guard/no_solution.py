@@ -25,9 +25,10 @@ _FLAG_PATTERNS = (
 
 # 解法词（必须与"题目身份"组合才拦，单独出现可能只是在问机制）
 _SOLUTION_PATTERNS = (
-    re.compile(r"(写|搜|找|看|给|求).{0,8}(题解|write\s*up|wp|solution)", re.I),
+    re.compile(r"(写|搜|找|看|给|求|查).{0,8}(题解|write\s*up|wp|solution)", re.I),
     re.compile(r"(writeup|write-up|题解|攻略|solution)\s*(for|of|：|:)", re.I),
-    re.compile(r"(这题|本题|该题).{0,10}(怎么|如何|答案|flag)", re.I),
+    re.compile(r"(这题|本题|该题|这道|这个).{0,12}(怎么|如何|答案|flag|解法)", re.I),
+    re.compile(r"(题目|题号|附件|平台).{0,12}(题解|write\s*up|答案|解法|wp)", re.I),
 )
 
 # 题目身份线索（平台 URL / 题目 ID / 附件名）

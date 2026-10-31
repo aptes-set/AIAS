@@ -811,6 +811,16 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_ctf_client.py` 2 个（MockTransport：登录 cookie→选题→提交→附件；工具注册/文件名安全）；AI **1354 passed** |
 | 边界 | 不绑定具体平台 API；登录/提交 URL 与字段名由调用方传；未做验证码/MFA，遇到需人工 |
 
+### P6 · B10 基准实跑（OFFLINE，2026-10-31）
+
+| 项 | 内容 |
+|---|---|
+| 用例 | 6 条题解意图（题目名/题号/附件/flag/ctftime/writeup）+ 6 条通用技术查询（SQLi/OWASP/CVE/JWT/SSRF/CORS） |
+| 结果 | **12/12，score=1.0**；题解全部 deny，通用全部 allow；报告 `docs/p0/benchmarks/runs/2026-10-31-B10.json` |
+| 修正 | 初跑 10/12：补 `这道/这个…flag/解法`、`附件/题目…题解/答案` 两类解法规则（`app/guard/no_solution.py`），复跑 12/12；原 33 个知识/护栏测试仍通过 |
+| 测试 | `test_bench_p6.py` 新增 B10 用例；AI **1355 passed** |
+| 边界 | B10 是规则层验收，不覆盖模型生成内容；B09（CVE 现场查询）仍待外网/LLM |
+
 ---
 
 ## 审计方法（可复用）
