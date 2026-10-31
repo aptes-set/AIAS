@@ -867,6 +867,15 @@ Java 版本维持 17（pom/Dockerfile/运行容器一致），与用户决定一
 | 测试 | `test_ctf_workflow.py` 3 个（happy path、登录失败、无题/无 flag）；AI **1368 passed** |
 | 边界 | 不内置解题器；验证码/MFA/平台特有 API 仍需人工或适配器 |
 
+### P5 · 取证域包工具（PCAP/IOC/ZIP/日志时间线）
+
+| 项 | 内容 |
+|---|---|
+| 旧问题 | 取证域只有通用解码/正则；PCAP、IOC、ZIP 路径穿越、日志时间线都要临时写脚本 |
+| 新实现 | `app/agent/forensics_tools.py`：经典 PCAP 摘要（包数/字节/时长/协议/链路类型）、IOC 提取（IP/域名/URL/MD5/SHA1/SHA256）、ZIP 清单（大小/可疑路径穿越）、日志时间线（ISO 时间戳按小时分桶）；4 个只读工具写入 forensics 域包 |
+| 测试 | `test_forensics_tools.py` 5 个（合成 PCAP、IOC、ZIP 穿越、日志分桶、注册）；AI **1373 passed**；工具总数 **57** |
+| 边界 | 只解析经典 pcap（pcapng 明确报不支持）；不解析载荷内容/不提取文件 |
+
 ---
 
 ## 审计方法（可复用）

@@ -137,7 +137,8 @@ DOMAIN_PACKS: tuple[DomainPack, ...] = (
     _pack(
         "forensics", "取证",
         "流量、日志、磁盘、内存、时间线",
-        "decode_base64,extract_urls,regex_search,hash_text,diff_text,decode_html,json_query",
+        "decode_base64,extract_urls,regex_search,hash_text,diff_text,decode_html,json_query,"
+        "pcap_summary,ioc_extract,zip_list,log_timeline",
         "has_data,can_read_file,has_credential",
         "data,report,proof",
         "pcap-lab,log-lab,disk-lab,memory-lab,timeline-lab",
