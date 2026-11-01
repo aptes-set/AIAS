@@ -53,6 +53,35 @@ def _looks_like_api_key(value: str | None) -> bool:
 
 from app.agents.rate_limiter import get_llm_bucket
 
+def _fit_messages(messages: list[dict], max_chars: int = 180000) -> list[dict]:
+    """Bound request size while preserving system + recent tool-call pairs."""
+    out = []
+    for m in messages or []:
+        if not isinstance(m, dict):
+            continue
+        item = dict(m)
+        content = item.get("content")
+        if content is not None and not isinstance(content, str):
+            item["content"] = json.dumps(content, ensure_ascii=False, default=str)
+        if item.get("role") == "tool" and isinstance(item.get("content"), str):
+            item["content"] = item["content"][:8000]
+        elif item.get("role") == "assistant" and isinstance(item.get("content"), str):
+            item["content"] = item["content"][:12000]
+        out.append(item)
+    system = [m for m in out if m.get("role") == "system"]
+    rest = [m for m in out if m.get("role") != "system"]
+    while len(rest) > 12 and len(json.dumps(system + rest, ensure_ascii=False,
+                                             default=str)) > max_chars:
+        drop = 1
+        if rest[0].get("role") == "assistant" and rest[0].get("tool_calls"):
+            while drop < len(rest) and rest[drop].get("role") == "tool":
+                drop += 1
+        rest = rest[drop:]
+    while rest and rest[0].get("role") == "tool":
+        rest.pop(0)
+    return system + rest
+
+
 class LLMClient:
 
 
@@ -699,9 +728,13 @@ class LLMClient:
         # 严格 BYOK：解析凭据（用户请求必须有用户的 key，内部调用走 env）
         api_key, base_url, model = self._resolve_credentials()
 
+        fitted_messages = _fit_messages(messages)
+        if len(fitted_messages) < len(messages or []):
+            logger.warning("LLM context trimmed messages=%s -> %s",
+                           len(messages or []), len(fitted_messages))
         payload = {
             "model": model,
-            "messages": messages,
+            "messages": fitted_messages,
             "temperature": 0.1,
         }
         if tools:
@@ -738,11 +771,26 @@ class LLMClient:
                     }
             except Exception as e:
                 last_error = e
+                detail = ""
+                if isinstance(e, httpx.HTTPStatusError):
+                    try:
+                        detail = e.response.text[:1000]
+                    except Exception:  # noqa: BLE001
+                        detail = ""
+                    logger.error("LLM HTTP %s body=%s payload_msgs=%s tools=%s",
+                                 e.response.status_code, detail,
+                                 len(payload.get("messages") or []),
+                                 len(payload.get("tools") or []))
+                    if e.response.status_code == 400 and attempt + 1 < self.retry:
+                        payload["messages"] = _fit_messages(messages, max_chars=90000)
+                        logger.warning("LLM 400: retry with aggressive trim msgs=%s",
+                                       len(payload["messages"]))
                 logger.warning(
-                    "LLM chat_with_tools failed attempt=%s/%s error=%s",
+                    "LLM chat_with_tools failed attempt=%s/%s error=%s detail=%s",
                     attempt + 1,
                     self.retry,
                     e,
+                    detail[:500],
                 )
                 await asyncio.sleep(2 ** attempt)
 
