@@ -38,6 +38,19 @@ def test_fingerprint_is_stable_for_dict_order():
         "http_request", {"b": 2, "a": 1})
 
 
+def test_finalize_recovers_flag_and_verified_tree():
+    t = _Task()
+    t.tree = {"target": {"url": "http://target/"}, "hypotheses": [
+        {"id": "H1", "claim": "forged admin jwt", "status": "verified",
+         "evidence_ids": ["42"]}]}
+    t.events = [{"type": "thinking", "content": "found SXLAB{admin_via_forged_jwt}"},
+                {"type": "tool_result", "result": {"exchange_id": "42"}}]
+    out = finalize_from_task(t, "用户主动停止")
+    assert "SXLAB{admin_via_forged_jwt}" in out
+    assert "forged admin jwt" in out
+    assert "42" in out
+
+
 @pytest.mark.asyncio
 async def test_cve_tools_are_queryable():
     r = await dispatch("cve_search", {"keyword": "log4j", "limit": 2})

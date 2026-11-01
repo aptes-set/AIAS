@@ -41,15 +41,17 @@ def augment_report(report: str, task: Any) -> str:
     tools = _tool_names(events)
     exchanges = _exchange_ids(events)
     hypotheses = list(getattr(task, "hypotheses", []) or [])
+    tree = getattr(task, "tree", {}) or {}
+    if not hypotheses:
+        hypotheses = list(tree.get("hypotheses", []) or [])
     flags = []
     flag_re = re.compile(
-        r"(?i)(?:DASCTF|CTF2)\{[A-Za-z0-9_\-+=]{4,}\}"
+        r"(?i)(?:DASCTF|CTF2|SXLAB)\{[A-Za-z0-9_\-+=]{4,}\}"
         r"|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}"
     )
-    for ev in events:
-        if not isinstance(ev, dict):
-            continue
-        blob = json.dumps(ev, ensure_ascii=False, default=str)
+    scan_blob = [json.dumps(ev, ensure_ascii=False, default=str) for ev in events]
+    scan_blob.append(json.dumps(tree, ensure_ascii=False, default=str))
+    for blob in scan_blob:
         for value in flag_re.findall(blob):
             if value not in flags:
                 flags.append(value)
@@ -104,5 +106,26 @@ def finalize_from_task(task: Any, reason: str = "任务结束") -> str:
             text = str(thinking_events[-1].get("content") or "")
     if not text:
         text = "LLM 未返回最终报告；以下为基于事件与证据的确定性收尾报告。"
+    tree = getattr(task, "tree", {}) or {}
+    # 从完整 tree/events 里恢复 LLM 已经确认的 flag，避免 stop 时丢失。
+    import json as _json
+    import re as _re
+
+    blob = _json.dumps({"tree": tree, "events": events}, ensure_ascii=False,
+                       default=str)
+    flag_re = _re.compile(
+        r"(?i)(?:DASCTF|CTF2|SXLAB)\{[A-Za-z0-9_\-+=]{4,}\}"
+        r"|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}"
+    )
+    flags = list(dict.fromkeys(flag_re.findall(blob)))
+    if flags and not any(f in text for f in flags):
+        text += "\n\n发现 flag 候选（来自任务树/事件）：\n" + "\n".join(
+            f"- `{f}`" for f in flags)
+    verified = [h for h in tree.get("hypotheses", [])
+                if isinstance(h, dict) and h.get("status") == "verified"]
+    if verified:
+        text += "\n\n### 已验证假设\n" + "\n".join(
+            f"- {h.get('claim')}（证据：{', '.join(h.get('evidence_ids') or []) or '未绑定'}）"
+            for h in verified)
     header = f"> 收尾原因：{reason}\n\n"
     return header + augment_report(text, task)

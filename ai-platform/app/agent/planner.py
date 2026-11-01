@@ -426,24 +426,8 @@ async def run_agent(
                                "content": "用户请求停止并输出报告"}
 
             if stop_requested:
-                last = ""
-                for msg in reversed(messages):
-                    if msg.get("role") == "assistant" and msg.get("content"):
-                        last = str(msg.get("content"))
-                        break
-                from app.agent.report import augment_report
-                from types import SimpleNamespace
-
-                view = SimpleNamespace(
-                    hint=user_hint, events=[], hypotheses=[],
-                    report=last or "用户请求停止；LLM 尚未生成最终报告。",
-                )
-                report = augment_report(
-                    f"> 收尾原因：用户主动停止\n\n{last or '用户请求停止；LLM 尚未生成最终报告。'}",
-                    view,
-                )
-                yield {"type": "report", "content": report,
-                       "reason": "user_stop", "steps": step - 1}
+                # 不在 planner 内伪造报告；交给后台用完整 task.events/tree 做 finalizing。
+                yield {"type": "finalizing", "reason": "user_stop", "step": step - 1}
                 yield {"type": "done", "elapsed": round(time.time() - started, 1)}
                 return
 
@@ -897,10 +881,15 @@ async def run_agent_in_background(registry, task, creds) -> None:
         from app.agent.report import finalize_from_task
 
         registry.mark_finalizing(task_id, "任务未产出最终报告即结束")
-        report = finalize_from_task(t, "任务未产出最终报告即结束")
+        reason = "用户请求停止" if getattr(t, "stop_requested", False) else "任务未产出最终报告即结束"
+        report = finalize_from_task(t, reason)
         registry.append_event(task_id, {"type": "report", "content": report,
-                                        "reason": "missing_report"})
-        registry.mark_failed(task_id, "任务未产出报告即结束", report=report)
+                                        "reason": "user_stop" if getattr(t, "stop_requested", False)
+                                        else "missing_report"})
+        if getattr(t, "stop_requested", False):
+            registry.mark_stopped(task_id, "用户请求停止", report=report)
+        else:
+            registry.mark_failed(task_id, "任务未产出报告即结束", report=report)
 
     logger.info("后台 Agent 任务结束 task_id=%s elapsed=%.1fs",
                 task_id, time.time() - started)
