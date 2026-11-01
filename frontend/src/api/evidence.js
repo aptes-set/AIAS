@@ -18,3 +18,10 @@ export async function listHttpExchange({ taskId, sessionId, label, page = 1, siz
   if (data.code !== 200) throw new Error(data.message || 'request failed')
   return data.data
 }
+
+export async function getHttpExchange(id) {
+  const resp = await fetch(`${BASE}/http-exchange/${id}`, { headers: authHeader() })
+  const data = await resp.json()
+  if (data.code !== 200) throw new Error(data.message || 'request failed')
+  return data.data
+}

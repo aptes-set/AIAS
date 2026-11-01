@@ -28,6 +28,15 @@ public class EvidenceController {
                 uid(), tid, sessionId, label, page, size));
     }
 
+    @GetMapping("/http-exchange/{id}")
+    public Result<HttpExchange> detail(@PathVariable Long id) {
+        HttpExchange row = httpExchangeService.getById(id);
+        if (row == null || !uid().equals(row.getUserId())) {
+            return Result.error(404, "evidence not found");
+        }
+        return Result.success(row);
+    }
+
     private Long aliasTaskId(String raw) {
         if (raw == null || raw.isBlank()) return null;
         if (raw.matches("\\d+")) return Long.parseLong(raw);

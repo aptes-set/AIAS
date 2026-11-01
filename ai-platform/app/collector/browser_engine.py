@@ -216,6 +216,19 @@ def _browser_args() -> list:
     ]
 
 
+def _legacy_task_id(v) -> int:
+    raw = str(v or "").replace("-", "")
+    if len(raw) >= 15 and all(c in "0123456789abcdefABCDEF" for c in raw):
+        try:
+            return int(raw[:15], 16)
+        except ValueError:
+            return 0
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
+
 class BrowserEngine:
     def __init__(self):
         self._max_instances = max(1, int(getattr(settings, "browser_max_instances", 1) or 1))
@@ -531,7 +544,7 @@ class BrowserEngine:
         if user_id:
             try:
                 payload = {
-                    "taskId": int(task_id) if str(task_id).isdigit() else 0,
+                    "taskId": _legacy_task_id(task_id),
                     "sessionId": session_id,
                     "label": label or f"browser:{url[:60]}",
                     "method": "GET",

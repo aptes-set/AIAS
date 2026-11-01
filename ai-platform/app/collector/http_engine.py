@@ -250,7 +250,7 @@ class HttpEngine:
         if user_id:
             try:
                 payload = {
-                    "taskId": _safe_int(task_id),
+                    "taskId": _legacy_task_id(task_id),
                     "sessionId": spec.session_id,
                     "label": spec.label,
                     "method": spec.method.upper(),
@@ -312,6 +312,17 @@ def _safe_int(v) -> int:
         return int(v)
     except Exception:
         return 0
+
+
+def _legacy_task_id(v) -> int:
+    """Map UUID tasks to the same stable 60-bit Finding/evidence namespace."""
+    raw = str(v or "").replace("-", "")
+    if len(raw) >= 15 and all(c in "0123456789abcdefABCDEF" for c in raw):
+        try:
+            return int(raw[:15], 16)
+        except ValueError:
+            return 0
+    return _safe_int(v)
 
 
 _engine: HttpEngine | None = None
