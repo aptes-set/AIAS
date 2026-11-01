@@ -104,6 +104,10 @@ def retrieve_lessons(url: str = "", hint: str = "", limit: int = 3) -> list[dict
                         if token in text)
             if url and str(data.get("url") or "") == url:
                 score += 5
+            if data.get("outcome") == "success":
+                score += 3
+            elif data.get("outcome") == "failed":
+                score -= 1
             if score:
                 scored.append((score, data))
         scored.sort(key=lambda x: x[0], reverse=True)

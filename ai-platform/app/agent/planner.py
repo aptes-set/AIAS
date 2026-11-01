@@ -778,6 +778,37 @@ async def run_agent(
 # Phase 5：后台任务执行
 # =====================================================
 
+async def _persist_verified_findings(task) -> None:
+    """Automatically persist verified hypotheses as Findings."""
+    tree = getattr(task, "tree", {}) or {}
+    target = (tree.get("target") or {}).get("url") or getattr(task, "url", "")
+    for h in tree.get("hypotheses") or []:
+        if not isinstance(h, dict) or h.get("status") != "verified":
+            continue
+        evidence = h.get("evidence_ids") or []
+        if not evidence:
+            continue
+        try:
+            await execute_tool(
+                "finding_create",
+                {
+                    "title": str(h.get("claim") or "verified hypothesis")[:200],
+                    "vulnType": str(h.get("dimension") or "business"),
+                    "severity": str(h.get("severity") or "medium"),
+                    "confidence": float(h.get("confidence") or 0.5),
+                    "locationUrl": target or "unknown",
+                    "locationMethod": "GET",
+                    "description": str(h.get("claim") or "")[:2000],
+                    "evidenceIds": evidence,
+                },
+                user_id=getattr(task, "user_id", 0),
+                task_id=getattr(task, "task_id", ""),
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("auto finding persist failed task=%s hyp=%s",
+                             getattr(task, "task_id", ""), h.get("id"))
+
+
 async def run_agent_in_background(registry, task, creds) -> None:
     """
     在后台 asyncio.Task 里跑 agent，事件写入 registry。
@@ -815,6 +846,11 @@ async def run_agent_in_background(registry, task, creds) -> None:
                     registry.set_stop_requested(task_id, event.get("content", "用户请求停止"))
                 if etype == "report":
                     t = registry.get(task_id)
+                    if t is not None:
+                        try:
+                            await _persist_verified_findings(t)
+                        except Exception:  # noqa: BLE001
+                            logger.exception("auto findings failed task=%s", task_id)
                     if t is not None and t.stop_requested:
                         registry.mark_stopped(task_id, t.finalize_reason or "用户主动停止",
                                               report=event.get("content", ""))
