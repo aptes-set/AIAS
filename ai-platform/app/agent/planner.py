@@ -51,7 +51,7 @@ CORE_TOOL_NAMES = {
     "analyze_js", "analyze_crypto", "analyze_dataflow", "analyze_dev_mindset",
     "analyze_psychology", "evidence_get", "search_knowledge",
     "cve_search", "cve_get", "cpe_search", "kev_lookup", "epss_lookup",
-    "web_search", "advisory_search", "exploit_search",
+    "web_search", "advisory_search", "exploit_search", "community_search",
     "tree_update",
     "attack_chain_build", "finding_create",
     "session_create", "session_switch", "mutate_compare",
@@ -167,7 +167,8 @@ Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `decode_js_strings` — deterministic base64/atob + optional RC4 decoder for `_0x`/obfuscated arrays
 - `tool_search` — discover/enable any of the full tool catalog (cloud, binary, crypto, network, etc.) only when needed
 - `cve_search` / `cve_get` / `cpe_search` / `kev_lookup` / `epss_lookup` — local NVD/CPE/KEV/EPSS knowledge
-- `web_search` / `advisory_search` / `exploit_search` — live external research with URLs/citations; use for current advisories/forums, never as proof without target verification
+- `web_search` / `advisory_search` / `exploit_search` — live domestic research with URLs/citations; use for current advisories/forums, never as proof without target verification
+- `community_search` — domestic security communities only (先知/安全客/FreeBuf/看雪/Gitee/CSDN); never access foreign sites
 - `tree_update` — update TargetModel/hypotheses after reading evidence; the tree is the control plane, not a trophy
 - `attack_chain_build` — compose confirmed findings into an evidence-backed chain; write the chain nodes into the tree
 - `finding_create` — persist a confirmed finding with evidence IDs; only after verification, never for guesses

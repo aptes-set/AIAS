@@ -26,7 +26,7 @@
 7. `thinking` 与 `report` 分离；停止/取消/异常也生成报告。
 8. UUID 任务全链路统一：findings / checkpoint / DAG / report / evidence。
 9. 默认可用 CVE/CPE/KEV/EPSS 查询。
-10. 外部论坛/漏洞库可实时检索，带来源和引用。
+10. 国内社区/漏洞库可实时检索，带来源和引用（不访问国外网络）。
 11. 任务结束自动生成 lesson，入库、下次召回、反馈权重。
 12. 审批环节从默认流程删除；保留 scope/egress/sandbox/read-only 安全边界。
 13. 验证码/账号/2FA 暂停后可恢复，验证码后可重试提交。
@@ -462,16 +462,19 @@ TargetModel → query expansion → hybrid retrieval → rerank → cards
 
 不是等 LLM 想起来才 `search_knowledge`。
 
-### 6.3 外部论坛/漏洞库实时检索
+### 6.3 国内社区/漏洞库实时检索（禁止国外网络）
 
-连接器：
+连接器仅允许国内站点：
 
-- 搜索引擎
-- Exploit-DB
-- GitHub Advisory
-- 厂商公告
-- 论坛/博客（可配置 allowlist）
-- 公开 CVE/NVD 页面
+- 百度 / 搜狗（国内搜索）
+- 先知社区 `xz.aliyun.com`
+- 安全客 `www.anquanke.com`
+- FreeBuf `www.freebuf.com`
+- 看雪 `bbs.kanxue.com`
+- Gitee `gitee.com`
+- CSDN `blog.csdn.net`
+
+不访问 DuckDuckGo、Google、GitHub、Exploit-DB、NVD 等国外站点。
 
 要求：
 
@@ -480,6 +483,7 @@ TargetModel → query expansion → hybrid retrieval → rerank → cards
 - 不搜索题解/flag/writeup（CTF 护栏）
 - 结果缓存，避免重复请求
 - 失败/无结果明确 `refused`
+- 返回 `scope=domestic-only`
 
 工具：
 
@@ -487,14 +491,14 @@ TargetModel → query expansion → hybrid retrieval → rerank → cards
 web_search
 advisory_search
 exploit_search
-vendor_search
+community_search
 ```
 
-### 6.4 实时 NVD 更新（最后做）
+### 6.4 国内镜像/本地 NVD 更新（最后做）
 
-按用户要求放在最后：
+按用户要求放在最后，且不访问国外网络：
 
-- 定时 NVD feed 同步
+- 从国内镜像或本地 NVD feed 导入
 - 增量更新
 - KEV/EPSS 更新
 - 索引重建/版本戳

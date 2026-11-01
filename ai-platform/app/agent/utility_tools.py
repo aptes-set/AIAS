@@ -96,8 +96,10 @@ UTILITY_TOOL_SCHEMAS = [
         "query": _s("Search query"), "top_k": {"type": "integer"}}, ["query"]),
     _fn("advisory_search", "Live search for vendor/GitHub/CVE advisories and mitigation.", {
         "query": _s("Product, version or CVE"), "top_k": {"type": "integer"}}, ["query"]),
-    _fn("exploit_search", "Live search for public exploit/discussion references; does not execute anything.", {
+    _fn("exploit_search", "Live domestic search for exploit/discussion references; does not execute anything.", {
         "query": _s("Product/version/CVE"), "top_k": {"type": "integer"}}, ["query"]),
+    _fn("community_search", "Live search only on Chinese security communities (先知/安全客/FreeBuf/看雪/Gitee/CSDN); no foreign sites.", {
+        "query": _s("Technical question"), "top_k": {"type": "integer"}}, ["query"]),
     _fn("tree_update", "Update the target business model / hypotheses after reading evidence. The tree drives the next tool choice.", {
         "target": {"type": "object", "description": "app_type, actors, objects, workflows, trust_boundaries, state_machine, attack_surface"},
         "hypotheses": {"type": "array", "items": {"type": "object"},
@@ -456,63 +458,87 @@ async def epss_lookup(args: dict) -> dict:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
-async def _duckduckgo(query: str, top_k: int) -> dict:
-    """Small live-search connector.
+async def _domestic_search(query: str, top_k: int, *, sites: list[str] | None = None) -> dict:
+    """Domestic-only search connector (Baidu/Sogou).
 
-    It intentionally returns citations instead of raw scraped content.
+    No DuckDuckGo/Google/GitHub. Community research is restricted to
+    Chinese security/community domains by the caller.
     """
-    import asyncio
+    import time
     import httpx
 
     if not query.strip():
         return {"error": "query required"}
-    headers = {"User-Agent": "Mozilla/5.0 (AIAS security research)"}
-    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True,
-                                 headers=headers) as client:
-        resp = await client.get("https://html.duckduckgo.com/html/",
-                                params={"q": query, "kl": "wt-wt"})
-    if resp.status_code >= 400:
-        return {"error": f"search HTTP {resp.status_code}", "query": query}
-    htmlbody = resp.text
-    # 标题与 URL
-    links = re.findall(
-        r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
-        htmlbody, flags=re.I | re.S,
-    )
-    snippets = re.findall(
-        r'<a[^>]+class="result__snippet"[^>]*>(.*?)</a>',
-        htmlbody, flags=re.I | re.S,
-    )
-    out = []
-    for i, (url, title) in enumerate(links[:max(1, min(top_k, 20))]):
-        title = re.sub(r"<[^>]+>", "", html.unescape(title)).strip()
-        snippet = ""
-        if i < len(snippets):
-            snippet = re.sub(r"<[^>]+>", "", html.unescape(snippets[i])).strip()
-        out.append({"title": title[:300], "url": html.unescape(url),
-                    "snippet": snippet[:500], "source": "web_search",
-                    "fetched_at": __import__("time").time()})
-    return {"ok": True, "query": query, "count": len(out),
-            "results": out, "refused": not bool(out)}
+    q = query.strip()
+    if sites:
+        q = " OR ".join(f"site:{s} {q}" for s in sites[:6])
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; AIAS domestic research)"}
+    endpoints = [
+        ("baidu", "https://www.baidu.com/s", {"wd": q}),
+        ("sogou", "https://www.sogou.com/web", {"query": q}),
+    ]
+    for source, url, params in endpoints:
+        try:
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=True,
+                                         headers=headers) as client:
+                resp = await client.get(url, params=params)
+            if resp.status_code >= 400:
+                continue
+            htmlbody = resp.text
+        except Exception:
+            continue
+        # 百度/搜狗结果页的通用标题链接（不依赖国外站点私有 class）
+        links = re.findall(
+            r'<h3[^>]*>.*?<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+            htmlbody, flags=re.I | re.S,
+        )
+        out = []
+        for raw_url, title in links[:max(1, min(top_k, 20))]:
+            title = re.sub(r"<[^>]+>", "", html.unescape(title)).strip()
+            clean_url = html.unescape(raw_url)
+            out.append({
+                "title": title[:300],
+                "url": clean_url,
+                "snippet": "",
+                "source": source,
+                "fetched_at": time.time(),
+            })
+        if out:
+            return {"ok": True, "query": query, "count": len(out),
+                    "results": out, "refused": False,
+                    "scope": "domestic-only"}
+    return {"ok": True, "query": query, "count": 0, "results": [],
+            "refused": True, "scope": "domestic-only",
+            "note": "Baidu/Sogou unreachable or no results"}
 
 
 async def web_search(args: dict) -> dict:
     try:
-        return await _duckduckgo(str(args.get("query") or ""),
-                                int(args.get("top_k") or 8))
+        return await _domestic_search(str(args.get("query") or ""),
+                                      int(args.get("top_k") or 8))
     except Exception as exc:  # noqa: BLE001
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 async def advisory_search(args: dict) -> dict:
     q = str(args.get("query") or "")
-    return await _duckduckgo(f"{q} security advisory CVE mitigation",
-                             int(args.get("top_k") or 8))
+    return await _domestic_search(f"{q} 安全公告 漏洞 修复",
+                                  int(args.get("top_k") or 8))
 
 
 async def exploit_search(args: dict) -> dict:
     q = str(args.get("query") or "")
-    return await _duckduckgo(f"{q} exploit proof of concept", int(args.get("top_k") or 8))
+    return await _domestic_search(f"{q} 漏洞 分析 利用 复现",
+                                  int(args.get("top_k") or 8))
+
+
+async def community_search(args: dict) -> dict:
+    q = str(args.get("query") or "")
+    sites = [
+        "xz.aliyun.com", "www.anquanke.com", "www.freebuf.com",
+        "bbs.kanxue.com", "gitee.com", "blog.csdn.net",
+    ]
+    return await _domestic_search(q, int(args.get("top_k") or 8), sites=sites)
 
 
 async def tree_update(args: dict) -> dict:
@@ -550,7 +576,8 @@ UTILITY_HANDLERS = {
     "cve_search": cve_search, "cve_get": cve_get, "cpe_search": cpe_search,
     "kev_lookup": kev_lookup, "epss_lookup": epss_lookup,
     "web_search": web_search, "advisory_search": advisory_search,
-    "exploit_search": exploit_search, "tree_update": tree_update,
+    "exploit_search": exploit_search, "community_search": community_search,
+    "tree_update": tree_update,
     "attack_chain_build": attack_chain_build,
 }
 
