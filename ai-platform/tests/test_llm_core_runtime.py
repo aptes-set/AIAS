@@ -1,6 +1,7 @@
 from app.agent.report import finalize_from_task
 from app.agent.tree import fingerprint, initial_tree, record_attempt
 from app.agent.utility_tools import dispatch
+from types import SimpleNamespace
 import pytest
 
 
@@ -31,6 +32,21 @@ def test_finalize_from_task_always_returns_report():
     assert "收尾原因" in out
     assert "五位一体" in out
     assert "42" in out
+
+
+def test_captcha_form_fields_are_parsed():
+    from app.collector.captcha import detect_captcha
+
+    html = '''<form method="POST" action="/contact">
+      <input type="hidden" name="csrfmiddlewaretoken" value="abc">
+      <input name="captcha_0">
+      <img src="/captcha/image/123/">
+    </form>'''
+    out = detect_captcha(SimpleNamespace(url="http://x/contact", status=200, body=html))
+    assert out is not None
+    assert out["payload"]["formMethod"] == "POST"
+    assert out["payload"]["formAction"] == "/contact"
+    assert out["payload"]["formFields"]["csrfmiddlewaretoken"] == "abc"
 
 
 def test_fingerprint_is_stable_for_dict_order():
