@@ -86,6 +86,20 @@ def test_search_requires_query(client, monkeypatch, db_path):
     assert body["code"] == 200 and body["data"]["results"]
 
 
+def test_refresh_from_local_feed(client, monkeypatch, tmp_path):
+    db = str(tmp_path / "refresh.db")
+    monkeypatch.setattr(cve_router, "DB_PATH", db)
+    body = client.post("/api/v1/cve/refresh", json={
+        "nvdDir": FIXTURES,
+        "cpeDir": FIXTURES,
+        "kevPath": os.path.join(FIXTURES, "kev.json"),
+        "epssPath": os.path.join(FIXTURES, "epss.csv"),
+    }).json()
+    assert body["code"] == 200, body
+    assert os.path.exists(db)
+    assert client.get("/api/v1/cve/stats").json()["data"]["available"] is True
+
+
 def test_experience_by_cwe_without_db(client, monkeypatch, tmp_path):
     monkeypatch.setattr(cve_router, "DB_PATH", str(tmp_path / "missing.db"))
     body = client.post("/api/v1/cve/experience", json={"cwe": ["CWE-89"]}).json()
