@@ -1,6 +1,6 @@
 # AIAS 7.0 源码仓库
 
-AIAS 是一体化网络安全扫描与 AI 辅助研判平台。本仓库为 **7.0 版本**，产品正式名 **AIAS**（原 Sentinel-X）；本版完成 P1–P7 内核/域能力/CTF 编排/安全升级，并把部署身份迁移到 AIAS 7.0。
+AIAS 是一体化网络安全扫描与 AI 辅助研判平台。本仓库为 **7.0 版本**，产品正式名 **AIAS**（原 Sentinel-X）；当前状态以 [docs/audit/CANONICAL.md](docs/audit/CANONICAL.md) 和 [docs/audit/AIAS-7.0-REMEDIATION-PLAN.md](docs/audit/AIAS-7.0-REMEDIATION-PLAN.md) 为准，不再以旧交接文档中的“完成”声明作为验收依据。
 
 > **部署仓库独立存放**：Docker 编排、一键部署/回滚/健康检查脚本位于 `../sentinel-docker/`（独立 Git 仓库）。
 > 7.0 升级指引见 [docs/upgrade/AIAS_7.0_upgrade.md](docs/upgrade/AIAS_7.0_upgrade.md)。
