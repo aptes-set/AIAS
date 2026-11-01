@@ -1,6 +1,7 @@
 package com.sentinel.sentinel_x.controller;
 
 import com.sentinel.sentinel_x.common.Result;
+import com.sentinel.sentinel_x.common.TaskIdAlias;
 import com.sentinel.sentinel_x.service.CheckpointService;
 import com.sentinel.sentinel_x.service.UserAccountService;
 import org.springframework.security.core.Authentication;
@@ -26,19 +27,23 @@ public class CheckpointController {
      * 查询任务的检查点信息
      */
     @GetMapping("/{taskId}/checkpoints")
-    public Result<Map<String, Object>> getTaskCheckpoints(@PathVariable Long taskId) {
+    public Result<Map<String, Object>> getTaskCheckpoints(@PathVariable String taskId) {
+        Long tid = TaskIdAlias.toLong(taskId);
+        if (tid == null) return Result.success(Map.of());
         Long userId = getCurrentUserId();
-        return Result.success(checkpointService.getTaskCheckpoints(taskId, userId));
+        return Result.success(checkpointService.getTaskCheckpoints(tid, userId));
     }
 
     /**
      * 重试某个分片
      */
     @PostMapping("/{taskId}/retry-shard")
-    public Result<String> retryShard(@PathVariable Long taskId,
+    public Result<String> retryShard(@PathVariable String taskId,
                                      @RequestParam String shardKey) {
+        Long tid = TaskIdAlias.toLong(taskId);
+        if (tid == null) return Result.error(400, "invalid taskId");
         Long userId = getCurrentUserId();
-        checkpointService.retryShard(taskId, userId, shardKey);
+        checkpointService.retryShard(tid, userId, shardKey);
         return Result.success("重试指令已发送");
     }
 

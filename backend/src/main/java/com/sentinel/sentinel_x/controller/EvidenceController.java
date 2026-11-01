@@ -2,6 +2,7 @@ package com.sentinel.sentinel_x.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.sentinel.sentinel_x.common.Result;
+import com.sentinel.sentinel_x.common.TaskIdAlias;
 import com.sentinel.sentinel_x.entity.HttpExchange;
 import com.sentinel.sentinel_x.service.HttpExchangeService;
 import com.sentinel.sentinel_x.service.UserAccountService;
@@ -38,11 +39,7 @@ public class EvidenceController {
     }
 
     private Long aliasTaskId(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        if (raw.matches("\\d+")) return Long.parseLong(raw);
-        String hex = raw.replace("-", "");
-        if (!hex.matches("[0-9a-fA-F]{15,}")) return null;
-        return Long.parseLong(hex.substring(0, 15), 16);
+        return TaskIdAlias.toLong(raw);
     }
 
     private Long uid() {
