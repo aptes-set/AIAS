@@ -15,6 +15,7 @@ Agent Planner：LLM Function Calling 主循环。
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import itertools
 import json
 import logging
@@ -333,6 +334,8 @@ async def run_agent(
     force_tool = False
     nudged = False
     stop_requested = False
+    last_thought_sig = ""
+    thought_repeats = 0
 
     # 注册用户干预队列
     agent_id = agent_id or uuid.uuid4().hex[:12]
@@ -387,6 +390,7 @@ async def run_agent(
         yield {"type": "resume_context", "cursor": cursor, "completedCount": len(completed)}
 
     yield {"type": "start", "target": seed_url, "mode": mode, "agent_id": agent_id}
+    loop_base = list(messages)
 
     try:
         for step in _step_iter:
@@ -461,6 +465,54 @@ async def run_agent(
             # ---------- 2. 有思考就输出 ----------
             if content:
                 yield {"type": "thinking", "step": step, "content": content}
+                if not tool_calls:
+                    sig = hashlib.sha1(
+                        re.sub(r"\s+", " ", str(content)).strip().encode("utf-8")
+                    ).hexdigest()
+                    if sig == last_thought_sig:
+                        thought_repeats += 1
+                    else:
+                        last_thought_sig = sig
+                        thought_repeats = 1
+
+                    if thought_repeats == 2:
+                        # 方向切换：明确告诉模型“同一思路已重复”，并强制下一轮调工具。
+                        force_tool = True
+                        nudged = False
+                        messages.append({
+                            "role": "system",
+                            "content": (
+                                "[循环中断] 你刚刚重复了完全相同的推理。停止重复该思路，"
+                                "必须选择未尝试过的工具/参数，或基于现有证据提出新的假设。"
+                                "禁止再次输出同一段分析。"
+                            ),
+                        })
+                        yield {"type": "loop_break", "step": step,
+                               "repeats": thought_repeats,
+                               "content": "检测到重复推理，强制切换方向"}
+                    elif thought_repeats >= 3:
+                        # 清掉被污染的长上下文，只保留最初目标 + 当前树 + 明确换向要求。
+                        messages = list(loop_base)
+                        tree_message["content"] = (
+                            "[业务模型/假设树]\n" + tree_summary(tree) + lesson_text)
+                        if tree_message not in messages:
+                            messages.append(tree_message)
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "[强制换向] 你已连续重复同一段思考，原上下文已清理。"
+                                "不要重复之前的推理或路径。基于当前树选择新的工具/参数；"
+                                "如果当前路径不可行，选择另一条攻击面。"
+                            ),
+                        })
+                        last_thought_sig = ""
+                        thought_repeats = 0
+                        force_tool = True
+                        yield {"type": "loop_reset", "step": step,
+                               "content": "重复推理上下文已清理，强制换向"}
+            if tool_calls:
+                thought_repeats = 0
+                last_thought_sig = ""
 
             # ---------- 3. 没有 tool_calls → 检查是否真的完成 ----------
             if not tool_calls:
