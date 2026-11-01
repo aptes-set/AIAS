@@ -82,13 +82,17 @@ class AgentTask:
     url: str
     hint: str
     mode: str
-    state: str                       # "running" | "done" | "failed"
+    state: str                       # created|planning|running|paused|finalizing|done|stopped|failed
     created_at: float
     updated_at: float
     events: list = field(default_factory=list)
     report: Optional[str] = None
+    report_id: Optional[str] = None
     error: Optional[str] = None
     events_flushed: int = 0
+    tree: dict = field(default_factory=dict)
+    stop_requested: bool = False
+    finalize_reason: Optional[str] = None
 
     # M5 暂停/恢复
     paused_at: Optional[float] = None
@@ -138,8 +142,12 @@ class AgentTask:
             resume_mode=d.get("resume_mode", False),
             playbook_cursor=d.get("playbook_cursor", 1),
             report=d.get("report"),
+            report_id=d.get("report_id"),
             error=d.get("error"),
             events_flushed=d.get("events_flushed", 0),
+            tree=d.get("tree", {}),
+            stop_requested=d.get("stop_requested", False),
+            finalize_reason=d.get("finalize_reason"),
         )
 
 
@@ -216,11 +224,17 @@ class TaskRegistry:
             url=url,
             hint=hint,
             mode=mode,
-            state="running",
+            state="planning",
             created_at=now,
             updated_at=now,
         )
         task.intervene_queue = asyncio.Queue()
+        try:
+            from app.agent.tree import initial_tree
+
+            task.tree = initial_tree(url, hint)
+        except Exception:  # noqa: BLE001
+            task.tree = {}
         self._tasks[task_id] = task
         self._write_json(task)
         logger.info("创建任务 task_id=%s user_id=%s url=%s", task_id, user_id, url)
@@ -242,6 +256,8 @@ class TaskRegistry:
         event = _shrink_event(event)
         task.events.append(event)
         task.updated_at = time.time()
+        if event.get("type") == "tree" and isinstance(event.get("tree"), dict):
+            task.tree = event["tree"]
         if len(task.events) > MAX_EVENTS:
             dropped = len(task.events) - MAX_EVENTS
             task.events = task.events[-MAX_EVENTS:]
@@ -320,6 +336,14 @@ class TaskRegistry:
             self._write_json(task)
             task.events_flushed = len(task.events)
 
+    def mark_running(self, task_id: str) -> None:
+        task = self._tasks.get(task_id)
+        if task is None:
+            return
+        task.state = "running"
+        task.updated_at = time.time()
+        self._write_json(task)
+
     def mark_done(self, task_id: str, report: str) -> None:
         task = self._tasks.get(task_id)
         if task is None:
@@ -331,31 +355,88 @@ class TaskRegistry:
             task.report = augment_report(report, task)
         except Exception:  # noqa: BLE001
             task.report = report
+        import uuid as _uuid
+
+        task.report_id = task.report_id or _uuid.uuid4().hex
         task.updated_at = time.time()
         self._write_json(task)
         logger.info("任务完成 task_id=%s report_len=%d", task_id, len(report or ""))
 
-    def mark_failed(self, task_id: str, error: str) -> None:
+    def mark_finalizing(self, task_id: str, reason: str = "") -> None:
+        task = self._tasks.get(task_id)
+        if task is None:
+            return
+        if task.state in ("done", "stopped", "failed"):
+            return
+        task.state = "finalizing"
+        task.finalize_reason = reason or task.finalize_reason
+        task.updated_at = time.time()
+        self._write_json(task)
+
+    def mark_failed(self, task_id: str, error: str, report: str | None = None) -> None:
         task = self._tasks.get(task_id)
         if task is None:
             return
         task.state = "failed"
         task.error = error
+        task.finalize_reason = error
+        if report:
+            try:
+                from app.agent.report import augment_report
+
+                task.report = augment_report(report, task)
+            except Exception:  # noqa: BLE001
+                task.report = report
+            import uuid as _uuid
+
+            task.report_id = task.report_id or _uuid.uuid4().hex
         task.updated_at = time.time()
         self._write_json(task)
         logger.warning("任务失败 task_id=%s error=%s", task_id, error)
 
-    def mark_stopped(self, task_id: str, reason: str = "用户主动停止") -> None:
-        """用户主动停止：状态改为 stopped"""
+    def mark_stopped(self, task_id: str, reason: str = "用户主动停止",
+                     report: str | None = None) -> None:
+        """用户主动停止：任何非终态都应能进入 stopped，并保留报告。"""
         task = self._tasks.get(task_id)
         if task is None:
             return
-        if task.state == "running":
-            task.state = "stopped"
-            task.error = reason
-            task.updated_at = time.time()
-            self._write_json(task)
-            logger.info("任务已停止 task_id=%s", task_id)
+        if task.state in ("done", "failed"):
+            return
+        task.state = "stopped"
+        task.error = reason
+        task.finalize_reason = reason
+        if report:
+            try:
+                from app.agent.report import augment_report
+
+                task.report = augment_report(report, task)
+            except Exception:  # noqa: BLE001
+                task.report = report
+            import uuid as _uuid
+
+            task.report_id = task.report_id or _uuid.uuid4().hex
+        task.updated_at = time.time()
+        self._write_json(task)
+        logger.info("任务已停止 task_id=%s report=%s", task_id, bool(task.report))
+
+    def set_tree(self, task_id: str, tree: dict) -> None:
+        task = self._tasks.get(task_id)
+        if task is None or not isinstance(tree, dict):
+            return
+        task.tree = tree
+        task.updated_at = time.time()
+
+    def get_tree(self, task_id: str) -> dict:
+        task = self._tasks.get(task_id)
+        return (task.tree if task else {}) or {}
+
+    def set_stop_requested(self, task_id: str, reason: str = "") -> None:
+        task = self._tasks.get(task_id)
+        if task is None:
+            return
+        task.stop_requested = True
+        task.finalize_reason = reason or task.finalize_reason
+        task.updated_at = time.time()
 
     def cancel_task(self, task_id: str) -> bool:
         """取消正在运行的任务（调 asyncio.Task.cancel）"""

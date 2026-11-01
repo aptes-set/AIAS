@@ -38,6 +38,11 @@ export function stopOrchestratorTask(taskId) {
   return request.post(`/ai/pentest/${taskId}/stop`)
 }
 
+/** 后端持久化的业务模型/假设/尝试树 */
+export function getTaskTree(taskId) {
+  return request.get(`/ai/pentest/${taskId}/tree`)
+}
+
 /** 运行中向 LLM 注入用户干预（不是重启、不是换方向） */
 export function interveneOrchestratorTask(taskId, message) {
   return request.post(`/ai/pentest/${taskId}/intervene`, { message })

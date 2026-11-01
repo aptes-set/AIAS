@@ -50,6 +50,7 @@ CORE_TOOL_NAMES = {
     "http_request", "execute_code", "decode_js_strings", "decode_base64",
     "analyze_js", "analyze_crypto", "analyze_dataflow", "analyze_dev_mindset",
     "analyze_psychology", "evidence_get", "search_knowledge",
+    "cve_search", "cve_get", "cpe_search", "kev_lookup", "epss_lookup",
     "session_create", "session_switch", "mutate_compare",
     "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
     "ctf_submit_flag", "ctf_dasctf_submit",
@@ -322,6 +323,7 @@ async def run_agent(
     _progress_events = 0
     force_tool = False
     nudged = False
+    stop_requested = False
 
     # 注册用户干预队列
     agent_id = agent_id or uuid.uuid4().hex[:12]
@@ -341,6 +343,12 @@ async def run_agent(
         },
     ]
     active_tools = _initial_tools()
+    from app.agent.tree import initial_tree, record_attempt, mark_hypothesis, summary as tree_summary
+
+    tree = initial_tree(seed_url, user_hint)
+    tree_message = {"role": "system", "content": "[业务模型/假设树]\n" + tree_summary(tree)}
+    messages.append(tree_message)
+    yield {"type": "tree", "tree": tree}
 
     # M9.7: 恢复上下文注入
     if resume_context and resume_context.get("resume_mode"):
@@ -363,6 +371,7 @@ async def run_agent(
 
     try:
         for step in _step_iter:
+            tree_message["content"] = "[业务模型/假设树]\n" + tree_summary(tree)
             # ---------- 0. 时间兜底 ----------
             if _time_limit and time.time() - started > _time_limit:
                 yield {
@@ -389,6 +398,35 @@ async def run_agent(
                     })
                     yield {"type": "user_inject", "step": step, "content": user_msg}
                     injected = True
+                    lowered = str(user_msg).lower()
+                    if any(k in lowered for k in (
+                            "停止", "停下", "别测了", "结束", "收尾", "输出报告",
+                            "可以停", "stop", "finish", "report now")):
+                        stop_requested = True
+                        yield {"type": "stop_requested", "step": step,
+                               "content": "用户请求停止并输出报告"}
+
+            if stop_requested:
+                last = ""
+                for msg in reversed(messages):
+                    if msg.get("role") == "assistant" and msg.get("content"):
+                        last = str(msg.get("content"))
+                        break
+                from app.agent.report import augment_report
+                from types import SimpleNamespace
+
+                view = SimpleNamespace(
+                    hint=user_hint, events=[], hypotheses=[],
+                    report=last or "用户请求停止；LLM 尚未生成最终报告。",
+                )
+                report = augment_report(
+                    f"> 收尾原因：用户主动停止\n\n{last or '用户请求停止；LLM 尚未生成最终报告。'}",
+                    view,
+                )
+                yield {"type": "report", "content": report,
+                       "reason": "user_stop", "steps": step - 1}
+                yield {"type": "done", "elapsed": round(time.time() - started, 1)}
+                return
 
             # ---------- 1. LLM 决策 ----------
             try:
@@ -469,7 +507,30 @@ async def run_agent(
 
                 yield {"type": "tool_call", "step": step, "name": name, "args": args}
 
-                result = await execute_tool(name, args, user_id=user_id, task_id=agent_id)
+                hyp_id = str(args.get("hypothesis_id") or "H1")
+                from app.agent.tree import fingerprint as action_fingerprint
+
+                fp = action_fingerprint(name, args)
+                duplicate = any(a.get("fingerprint") == fp for a in tree.get("attempts") or [])
+                if duplicate:
+                    result = {
+                        "error": "duplicate_action",
+                        "message": "该工具+参数已执行过，禁止重复；必须换假设、换工具或换参数。",
+                        "fingerprint": fp,
+                    }
+                    mark_hypothesis(tree, hyp_id, "dead")
+                    yield {"type": "attempt_rejected", "step": step, "name": name,
+                           "fingerprint": fp, "hypothesis_id": hyp_id}
+                    yield {"type": "tree", "tree": tree}
+                else:
+                    result = await execute_tool(name, args, user_id=user_id, task_id=agent_id)
+
+                # 记录尝试与树状态（控制面，不只是展示）
+                record_attempt(tree, name, args, hypothesis_id=hyp_id,
+                               result=result if isinstance(result, dict) else None,
+                               status="success" if isinstance(result, dict)
+                               and not result.get("error") else "failed")
+                yield {"type": "tree", "tree": tree}
 
                 # 感知增强：JS 源码一到手，就自动做一次确定性反混淆，把结果作为证据回填。
                 # LLM 仍然决定下一步；这里只负责“让模型看见真实明文”。
@@ -657,6 +718,7 @@ async def run_agent_in_background(registry, task, creds) -> None:
 
     task_id = task.task_id
     started = time.time()
+    registry.mark_running(task_id)
     try:
         _resume_ctx = registry.get_resume_context(task_id) if getattr(task, "resume_mode", False) else None
         with use_user_creds(creds):
@@ -673,8 +735,15 @@ async def run_agent_in_background(registry, task, creds) -> None:
 
                 # 关键事件处理
                 etype = event.get("type")
+                if etype == "stop_requested":
+                    registry.set_stop_requested(task_id, event.get("content", "用户请求停止"))
                 if etype == "report":
-                    registry.mark_done(task_id, event.get("content", ""))
+                    t = registry.get(task_id)
+                    if t is not None and t.stop_requested:
+                        registry.mark_stopped(task_id, t.finalize_reason or "用户主动停止",
+                                              report=event.get("content", ""))
+                    else:
+                        registry.mark_done(task_id, event.get("content", ""))
                 elif etype == "error":
                     # 不立刻 mark_failed —— LLM 可能后续还会继续
                     # 只有 run_agent 退出后才判断
@@ -682,17 +751,41 @@ async def run_agent_in_background(registry, task, creds) -> None:
     except asyncio.CancelledError:
         # 用户主动停止（Task.cancel 会抛这个）
         logger.info("任务被取消 task_id=%s", task_id)
-        registry.mark_stopped(task_id, "用户主动停止")
+        t = registry.get(task_id)
+        report = ""
+        if t is not None:
+            from app.agent.report import finalize_from_task
+
+            registry.mark_finalizing(task_id, "用户主动停止")
+            report = finalize_from_task(t, "用户主动停止")
+            registry.append_event(task_id, {"type": "report", "content": report,
+                                            "reason": "user_stop"})
+        registry.mark_stopped(task_id, "用户主动停止", report=report)
         raise   # ★ 必须重新抛出，让 asyncio 状态一致
     except Exception as e:
         logger.exception("后台 Agent 任务异常 task_id=%s", task_id)
-        registry.mark_failed(task_id, f"{type(e).__name__}: {e}")
+        t = registry.get(task_id)
+        report = ""
+        if t is not None:
+            from app.agent.report import finalize_from_task
+
+            registry.mark_finalizing(task_id, f"异常：{type(e).__name__}")
+            report = finalize_from_task(t, f"异常：{type(e).__name__}")
+            registry.append_event(task_id, {"type": "report", "content": report,
+                                            "reason": "error"})
+        registry.mark_failed(task_id, f"{type(e).__name__}: {e}", report=report)
         return
 
-    # run_agent 正常退出后，如果没收到 report 也没失败，视为失败
+    # run_agent 正常退出后，如果没收到 report 也没失败，视为失败，但仍给报告
     t = registry.get(task_id)
-    if t and t.state == "running":
-        registry.mark_failed(task_id, "任务未产出报告即结束")
+    if t and t.state in ("running", "planning", "finalizing", "paused"):
+        from app.agent.report import finalize_from_task
+
+        registry.mark_finalizing(task_id, "任务未产出最终报告即结束")
+        report = finalize_from_task(t, "任务未产出最终报告即结束")
+        registry.append_event(task_id, {"type": "report", "content": report,
+                                        "reason": "missing_report"})
+        registry.mark_failed(task_id, "任务未产出报告即结束", report=report)
 
     logger.info("后台 Agent 任务结束 task_id=%s elapsed=%.1fs",
                 task_id, time.time() - started)

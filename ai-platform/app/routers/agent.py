@@ -295,6 +295,16 @@ async def resume_task(user_id: int, task_id: str, req: ResumeRequest):
     }
 
 
+@router.get("/api/v1/agent/users/{user_id}/tasks/{task_id}/tree")
+async def get_tree(user_id: int, task_id: str):
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None or task.user_id != user_id:
+        return {"code": 404, "message": "task not found", "data": None}
+    return {"code": 200, "message": "ok",
+            "data": {"task_id": task_id, "tree": registry.get_tree(task_id)}}
+
+
 @router.get("/api/v1/agent/users/{user_id}/tasks/{task_id}/pause-info")
 async def get_pause_info(user_id: int, task_id: str):
     """查询任务暂停详情（前端渲染暂停卡片）。"""
@@ -345,8 +355,9 @@ async def stop_task(user_id: int, task_id: str):
     task = registry.get(task_id)
     if task is None or task.user_id != user_id:
         return {"code": 404, "message": "task not found", "data": None}
-    if task.state not in ("running", "paused"):
+    if task.state not in ("running", "paused", "planning", "finalizing"):
         return {"code": 200, "message": "task already ended", "data": {"state": task.state}}
+    registry.set_stop_requested(task_id, "用户主动停止")
     ok = registry.cancel_task(task_id)
     if not ok:
         return {"code": 500, "message": "cancel failed", "data": None}

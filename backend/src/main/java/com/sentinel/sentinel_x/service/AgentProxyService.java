@@ -291,6 +291,13 @@ public class AgentProxyService {
                 null, userId);
     }
 
+    /** LLM-Core 控制树 */
+    public Map<String, Object> getTree(String taskId, Long userId) {
+        return proxyJson("GET",
+                "/api/v1/agent/users/" + userId + "/tasks/" + taskId + "/tree",
+                null, userId);
+    }
+
     /** 删任务 */
     public Map<String, Object> deleteTask(String taskId, Long userId) {
         return proxyJson("DELETE",

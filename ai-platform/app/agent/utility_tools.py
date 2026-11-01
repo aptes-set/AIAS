@@ -78,6 +78,20 @@ UTILITY_TOOL_SCHEMAS = [
     _fn("tool_search", "Search the full tool catalog by capability/name; returns matching tools. The planner can then enable their schemas.", {
         "query": _s("Capability or tool name, e.g. kubernetes, jwt, browser, ctf")},
         ["query"]),
+    _fn("cve_search", "Search the local NVD/CVE database (416k CVEs) by keyword/description; returns CVSS/CWE/KEV/EPSS.", {
+        "keyword": _s("CVE keyword, product, or vulnerability phrase"),
+        "limit": {"type": "integer", "description": "Max results (default 20, max 100)"}},
+        ["keyword"]),
+    _fn("cve_get", "Get one CVE with CVSS/CWE/KEV/EPSS and CPE matches.", {
+        "cve_id": _s("CVE id, e.g. CVE-2021-44228")}, ["cve_id"]),
+    _fn("cpe_search", "Find CVEs by vendor/product/version via the local CPE dictionary (2.7M matches).", {
+        "vendor": _s("Vendor, e.g. apache"), "product": _s("Product, e.g. log4j"),
+        "version": _s("Optional target version"), "limit": {"type": "integer"}},
+        ["vendor", "product"]),
+    _fn("kev_lookup", "List CISA KEV entries, optionally filtered by CVE id.", {
+        "cve_id": _s("Optional CVE id"), "limit": {"type": "integer"}}, []),
+    _fn("epss_lookup", "Get EPSS score for a CVE.", {
+        "cve_id": _s("CVE id")}, ["cve_id"]),
 ]
 
 
@@ -340,6 +354,83 @@ async def tool_search(args: dict) -> dict:
     return {"ok": True, "query": query, "tools": hits[:40], "count": len(hits)}
 
 
+def _cve_store():
+    from app.cve import CveStore
+
+    return CveStore()
+
+
+async def cve_search(args: dict) -> dict:
+    try:
+        store = _cve_store()
+        if not store.available:
+            return {"error": "CVE database unavailable", "available": False}
+        rows = store.search(str(args.get("keyword") or ""),
+                            min(int(args.get("limit") or 20), 100))
+        return {"ok": True, "count": len(rows), "results": rows,
+                "source": "local-nvd-cve"}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+async def cve_get(args: dict) -> dict:
+    try:
+        store = _cve_store()
+        row = store.get(str(args.get("cve_id") or ""))
+        if not row:
+            return {"ok": True, "found": False, "cve_id": args.get("cve_id")}
+        return {"ok": True, "found": True, "result": row, "source": "local-nvd-cve"}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+async def cpe_search(args: dict) -> dict:
+    try:
+        from app.cve import Fingerprint, match_fingerprints
+
+        store = _cve_store()
+        vendor = str(args.get("vendor") or "")
+        product = str(args.get("product") or "")
+        version = str(args.get("version") or "")
+        if version:
+            result = match_fingerprints(
+                store, [Fingerprint(vendor=vendor, product=product, version=version)],
+                limit=min(int(args.get("limit") or 50), 200),
+            )
+            return {"ok": True, **result, "source": "local-nvd-cpe"}
+        rows = store.candidates(vendor, product, limit=min(int(args.get("limit") or 50), 200))
+        return {"ok": True, "count": len(rows), "candidates": rows,
+                "source": "local-nvd-cpe"}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+async def kev_lookup(args: dict) -> dict:
+    try:
+        store = _cve_store()
+        cve_id = str(args.get("cve_id") or "").strip()
+        if cve_id:
+            row = store.get(cve_id)
+            return {"ok": True, "kev": bool(row and row.get("kev")), "result": row}
+        rows = store.kev_only(limit=min(int(args.get("limit") or 100), 500))
+        return {"ok": True, "count": len(rows), "results": rows}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+async def epss_lookup(args: dict) -> dict:
+    try:
+        store = _cve_store()
+        row = store.get(str(args.get("cve_id") or ""))
+        if not row:
+            return {"ok": True, "found": False}
+        return {"ok": True, "found": True, "cve_id": row.get("cve_id"),
+                "epss": row.get("epss"), "kev": bool(row.get("kev")),
+                "cvss": row.get("cvss_score")}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
 UTILITY_HANDLERS = {
     "decode_jwt": decode_jwt, "decode_base64": decode_base64,
     "encode_base64": encode_base64, "hash_text": hash_text,
@@ -350,6 +441,8 @@ UTILITY_HANDLERS = {
     "cve_normalize": cve_normalize, "cvss_severity": cvss_severity,
     "risk_matrix": risk_matrix, "decode_js_strings": decode_js_strings,
     "tool_search": tool_search,
+    "cve_search": cve_search, "cve_get": cve_get, "cpe_search": cpe_search,
+    "kev_lookup": kev_lookup, "epss_lookup": epss_lookup,
 }
 
 

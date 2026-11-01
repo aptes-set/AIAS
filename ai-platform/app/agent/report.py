@@ -89,3 +89,20 @@ def augment_report(report: str, task: Any) -> str:
         "",
     ]
     return (text + "\n".join(lines)).strip() + "\n"
+
+
+def finalize_from_task(task: Any, reason: str = "任务结束") -> str:
+    """Stop/cancel/error path: never leave the user without a report."""
+    events = list(getattr(task, "events", []) or [])
+    text = str(getattr(task, "report", "") or "").strip()
+    if not text:
+        report_events = [e for e in events if isinstance(e, dict) and e.get("type") == "report"]
+        thinking_events = [e for e in events if isinstance(e, dict) and e.get("type") == "thinking"]
+        if report_events:
+            text = str(report_events[-1].get("content") or "")
+        elif thinking_events:
+            text = str(thinking_events[-1].get("content") or "")
+    if not text:
+        text = "LLM 未返回最终报告；以下为基于事件与证据的确定性收尾报告。"
+    header = f"> 收尾原因：{reason}\n\n"
+    return header + augment_report(text, task)
