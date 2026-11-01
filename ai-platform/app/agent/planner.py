@@ -685,14 +685,36 @@ async def run_agent(
                     yield {"type": "resume", "data": _resumed}
                     resume_payload = (_resumed or {}).get("payload") or {}
                     retry_args = dict(args)
+                    do_retry = False
                     for key in ("captchaCode", "captchaToken", "riskToken", "cookie"):
                         if resume_payload.get(key):
                             retry_args[key] = resume_payload[key]
+                            do_retry = True
                     if resume_payload.get("input") and not retry_args.get("riskToken"):
                         retry_args["riskToken"] = resume_payload["input"]
+                        do_retry = True
+                    # 通用验证码表单：把 code 填回原 form 的 hidden 字段并 POST。
+                    pause_payload = pause_info.get("payload") or {}
+                    code = (resume_payload.get("captchaCode")
+                            or resume_payload.get("input")
+                            or resume_payload.get("riskToken") or "")
+                    if pause_payload.get("inputName") and code:
+                        from urllib.parse import urlencode, urljoin
+
+                        fields = dict(pause_payload.get("formFields") or {})
+                        fields[pause_payload["inputName"]] = code
+                        retry_args = {
+                            **args,
+                            "method": str(pause_payload.get("formMethod") or "POST").upper(),
+                            "url": urljoin(str(args.get("url") or ""),
+                                           pause_payload.get("formAction")
+                                           or args.get("url") or ""),
+                            "body": urlencode(fields),
+                            "bodyEncoding": "form",
+                        }
+                        do_retry = True
                     retry_result = None
-                    if any(retry_args.get(k) for k in
-                           ("captchaCode", "captchaToken", "riskToken", "cookie")):
+                    if do_retry:
                         retry_result = await execute_tool(
                             name, retry_args, user_id=user_id, task_id=agent_id,
                         )

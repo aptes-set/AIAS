@@ -16,6 +16,21 @@ _KEYWORDS = ("captcha", "verif", "验证码", "security code", "recaptcha", "hca
 
 _INPUT_RE = re.compile(r'<input[^>]*name=["\']([^"\']*(?:captcha|verify|验证码)[^"\']*)["\']', re.I)
 _IMG_RE = re.compile(r'<img[^>]+src=["\']([^"\']*(?:captcha|verify)[^"\']*)["\']', re.I)
+_FORM_RE = re.compile(r'<form[^>]*>(.*?)</form>', re.I | re.S)
+_FORM_ACTION_RE = re.compile(r'<form[^>]*\baction=["\']([^"\']*)["\']', re.I)
+_FORM_METHOD_RE = re.compile(r'<form[^>]*\bmethod=["\']([^"\']*)["\']', re.I)
+_HIDDEN_RE = re.compile(r'<input[^>]*type=["\']hidden["\'][^>]*>', re.I)
+_ATTR_RE = re.compile(r'(\w+)=["\']([^"\']*)["\']', re.I)
+
+
+def _hidden_fields(form_html: str) -> dict[str, str]:
+    out = {}
+    for tag in _HIDDEN_RE.findall(form_html):
+        attrs = {k.lower(): v for k, v in _ATTR_RE.findall(tag)}
+        name = attrs.get("name")
+        if name:
+            out[name] = attrs.get("value", "")
+    return out
 
 
 def detect_captcha(resp: ResponseSpec) -> dict | None:
@@ -48,12 +63,29 @@ def detect_captcha(resp: ResponseSpec) -> dict | None:
     if not captcha_url and not input_name:
         return None
 
+    form_action = None
+    form_method = "POST"
+    form_fields: dict[str, str] = {}
+    fm = _FORM_RE.search(body)
+    if fm:
+        form_html = fm.group(0)
+        ma = _FORM_ACTION_RE.search(form_html)
+        if ma:
+            form_action = ma.group(1)
+        mm = _FORM_METHOD_RE.search(form_html)
+        if mm:
+            form_method = mm.group(1).upper()
+        form_fields = _hidden_fields(form_html)
+
     return {
         "reason": "captcha",
         "payload": {
             "url": resp.url if hasattr(resp, "url") else None,
             "captchaUrl": captcha_url,
             "inputName": input_name,
+            "formAction": form_action,
+            "formMethod": form_method,
+            "formFields": form_fields,
             "type": "image" if captcha_url else "input",
             "status": resp.status,
         },
