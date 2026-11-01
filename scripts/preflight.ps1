@@ -38,7 +38,7 @@ foreach ($c in $expect) {
 }
 
 # 4. HTTP
-$backend = curl.exe -s -o NUL -w '%{http_code}' --max-time 10 http://127.0.0.1:8080/actuator/health
+$backend = curl.exe -s -o NUL -w '%{http_code}' --max-time 10 http://127.0.0.1:18082/actuator/health
 Check 'backend_health' ($backend -eq '200') "http=$backend"
 $frontend = curl.exe -sk -o NUL -w '%{http_code}' --max-time 10 https://localhost/
 Check 'frontend_https' ($frontend -eq '200') "http=$frontend"
