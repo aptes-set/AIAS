@@ -18,13 +18,22 @@ public class EvidenceController {
     private final UserAccountService userAccountService;
 
     @GetMapping("/http-exchange")
-    public Result<IPage<HttpExchange>> list(@RequestParam(required = false) Long taskId,
+    public Result<IPage<HttpExchange>> list(@RequestParam(required = false) String taskId,
                                              @RequestParam(required = false) String sessionId,
                                              @RequestParam(required = false) String label,
                                              @RequestParam(defaultValue = "1") int page,
                                              @RequestParam(defaultValue = "20") int size) {
+        Long tid = aliasTaskId(taskId);
         return Result.success(httpExchangeService.pageByUser(
-                uid(), taskId, sessionId, label, page, size));
+                uid(), tid, sessionId, label, page, size));
+    }
+
+    private Long aliasTaskId(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        if (raw.matches("\\d+")) return Long.parseLong(raw);
+        String hex = raw.replace("-", "");
+        if (!hex.matches("[0-9a-fA-F]{15,}")) return null;
+        return Long.parseLong(hex.substring(0, 15), 16);
     }
 
     private Long uid() {

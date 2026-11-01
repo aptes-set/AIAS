@@ -52,6 +52,31 @@ class ExperienceRequest(BaseModel):
     cwe: Optional[List[str]] = None
 
 
+class RefreshRequest(BaseModel):
+    nvdDir: Optional[str] = Field(default=None, max_length=500)
+    cpeDir: Optional[str] = Field(default=None, max_length=500)
+    kevPath: Optional[str] = Field(default=None, max_length=500)
+    epssPath: Optional[str] = Field(default=None, max_length=500)
+    limit: Optional[int] = Field(default=None, ge=1, le=100000)
+
+
+@router.post("/api/v1/cve/refresh")
+def cve_refresh(req: RefreshRequest):
+    """Rebuild from a domestic mirror/local NVD feed; never fetches foreign sites."""
+    from app.cve.store import build
+
+    if not req.nvdDir and not req.cpeDir and not req.kevPath and not req.epssPath:
+        return _err(400, "至少提供一个本地/国内镜像目录")
+    tmp = DB_PATH + ".new"
+    result = build(
+        tmp,
+        nvd_dir=req.nvdDir, cpe_dir=req.cpeDir,
+        kev_path=req.kevPath, epss_path=req.epssPath, limit=req.limit,
+    )
+    os.replace(tmp, DB_PATH)
+    return _ok(result)
+
+
 @router.get("/api/v1/cve/stats")
 def cve_stats():
     store = _store()
