@@ -55,13 +55,13 @@ async def test_every_spec_has_callable_handler():
         assert spec.name == name
 
 
-async def test_dead_captcha_schema_is_not_exposed():
-    """captcha_submit 有 schema 但不在 ALL_TOOLS —— 冻结这个事实，防止误加回来。"""
+async def test_captcha_schema_is_registered():
+    """captcha_submit 现在是可恢复暂停任务的一等工具。"""
     from app.agent.tools import TOOL_CAPTCHA_SUBMIT
 
     assert TOOL_CAPTCHA_SUBMIT["function"]["name"] == "captcha_submit"
-    assert "captcha_submit" not in TOOL_NAMES
-    assert "captcha_submit" not in registry.registered_names()
+    assert "captcha_submit" in TOOL_NAMES
+    assert "captcha_submit" in registry.registered_names()
 
 
 # ---------------------------------------------------------------- 错误契约

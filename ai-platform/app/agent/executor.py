@@ -398,6 +398,26 @@ async def _dispatch_evidence_get(args: dict, user_id: int) -> dict:
     return await backend_client.get_http_exchange(eid, user_id=user_id)
 
 
+async def _dispatch_captcha_submit(args: dict, task_id: str = "") -> dict:
+    """Resume a paused LLM-Core task with human captcha input."""
+    from app.agent.task_registry import get_registry
+
+    code = str(args.get("captchaCode") or "").strip()
+    if not code:
+        return {"error": "captchaCode required"}
+    registry = get_registry()
+    task = registry.get(task_id)
+    if task is None:
+        return {"error": "task not found"}
+    if task.paused_at is None:
+        return {"error": "task is not paused"}
+    registry.mark_resumed(task_id, {
+        "resumeType": "captcha",
+        "payload": {"captchaCode": code, "input": code},
+    })
+    return {"ok": True, "resumed": True, "task_id": task_id}
+
+
 
 async def _dispatch_browser_capture(args: dict, user_id: int, task_id: str) -> dict:
     from app.collector.browser_engine import get_browser_engine
@@ -1136,6 +1156,9 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
              primitives=("has_session",), domains=("auth",), description="切换会话"),
     ToolSpec("evidence_get", _dispatch_evidence_get, extra=("user_id",),
              domains=("evidence",), description="取历史请求证据"),
+    ToolSpec("captcha_submit", _dispatch_captcha_submit, extra=("task_id",),
+             side_effects="write", risk="low", domains=("auth",),
+             description="人工验证码恢复暂停的 LLM-Core 任务"),
     ToolSpec("browser_capture", _dispatch_browser_capture, extra=("user_id", "task_id"),
              primitives=("can_control_input",), risk="medium", domains=("web",),
              description="浏览器采集（HAR/JS/XHR/截图）"),
