@@ -53,6 +53,7 @@ CORE_TOOL_NAMES = {
     "cve_search", "cve_get", "cpe_search", "kev_lookup", "epss_lookup",
     "web_search", "advisory_search", "exploit_search",
     "tree_update",
+    "attack_chain_build",
     "session_create", "session_switch", "mutate_compare",
     "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
     "ctf_submit_flag", "ctf_dasctf_submit",
@@ -168,6 +169,7 @@ Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `cve_search` / `cve_get` / `cpe_search` / `kev_lookup` / `epss_lookup` — local NVD/CPE/KEV/EPSS knowledge
 - `web_search` / `advisory_search` / `exploit_search` — live external research with URLs/citations; use for current advisories/forums, never as proof without target verification
 - `tree_update` — update TargetModel/hypotheses after reading evidence; the tree is the control plane, not a trophy
+- `attack_chain_build` — compose confirmed findings into an evidence-backed chain; write the chain nodes into the tree
 - For DASCTF targets, after a verified flag use `ctf_dasctf_submit` (targetUrl + flag); it resolves the correct challenge_id.
 - For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; pass the full script as `js_code` so keys and arrays are paired automatically. Only use execute_code for logic that cannot be expressed deterministically.
 

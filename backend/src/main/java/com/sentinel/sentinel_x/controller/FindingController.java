@@ -50,23 +50,40 @@ public class FindingController {
 
     @GetMapping("/{taskId}/{id}")
     @RequirePermission("vuln:read")
-    public Result<Finding> get(@PathVariable Long taskId, @PathVariable Long id) {
-        return Result.success(findingService.get(taskId, id, uid()));
+    public Result<Finding> get(@PathVariable String taskId, @PathVariable Long id) {
+        Long tid = numericTaskId(taskId);
+        if (tid == null) return Result.success(null);
+        return Result.success(findingService.get(tid, id, uid()));
     }
 
     @PostMapping("/{taskId}/{id}/transition")
     @RequirePermission("vuln:write")
-    public Result<Finding> transition(@PathVariable Long taskId,
+    public Result<Finding> transition(@PathVariable String taskId,
                                        @PathVariable Long id,
                                        @RequestBody FindingTransitionDTO dto) {
         if (dto.getVerifiedBy() == null) dto.setVerifiedBy("human");
-        return Result.success(findingService.transition(taskId, id, dto, uid()));
+        Long tid = numericTaskId(taskId);
+        if (tid == null) return Result.success(null);
+        return Result.success(findingService.transition(tid, id, dto, uid()));
     }
 
+    /**
+     * 旧 Finding 表是 Long；LLM-Core 是 UUID。
+     * 用 UUID 前 15 个 hex 字符生成稳定 60-bit 别名，读与写入使用同一映射。
+     */
     private Long numericTaskId(String raw) {
-        if (raw == null || !raw.matches("\\d+")) return null;
+        if (raw == null || raw.isBlank()) return null;
+        if (raw.matches("\\d+")) {
+            try {
+                return Long.parseLong(raw);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        String hex = raw.replace("-", "");
+        if (!hex.matches("[0-9a-fA-F]{15,}")) return null;
         try {
-            return Long.parseLong(raw);
+            return Long.parseLong(hex.substring(0, 15), 16);
         } catch (NumberFormatException e) {
             return null;
         }

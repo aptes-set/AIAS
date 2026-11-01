@@ -104,6 +104,10 @@ UTILITY_TOOL_SCHEMAS = [
                        "description": "id, claim, dimension, status, confidence, evidence_ids"},
         "evidence_ids": {"type": "array", "items": {"type": "string"}}},
         ["target"]),
+    _fn("attack_chain_build", "Build an evidence-backed attack chain from confirmed findings. Returns ordered steps, tactic/ATT&CK, gaps and next targets.", {
+        "findings": {"type": "array", "items": {"type": "object"},
+                     "description": "confirmed findings with vuln_type/location/title/confidence"},
+        "target": _s("Optional target URL")}, ["findings"]),
 ]
 
 
@@ -510,6 +514,20 @@ async def tree_update(args: dict) -> dict:
             "evidence_ids": args.get("evidence_ids") or []}
 
 
+async def attack_chain_build(args: dict) -> dict:
+    try:
+        from app.agents.attack_chain import build_chain, next_targets
+
+        findings = args.get("findings")
+        if not isinstance(findings, list):
+            return {"error": "findings must be a list"}
+        chain = build_chain(findings, target=str(args.get("target") or ""))
+        return {"ok": True, "chain": chain.to_dict(),
+                "next_targets": next_targets(chain, limit=5)}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
 UTILITY_HANDLERS = {
     "decode_jwt": decode_jwt, "decode_base64": decode_base64,
     "encode_base64": encode_base64, "hash_text": hash_text,
@@ -524,6 +542,7 @@ UTILITY_HANDLERS = {
     "kev_lookup": kev_lookup, "epss_lookup": epss_lookup,
     "web_search": web_search, "advisory_search": advisory_search,
     "exploit_search": exploit_search, "tree_update": tree_update,
+    "attack_chain_build": attack_chain_build,
 }
 
 

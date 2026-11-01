@@ -1,5 +1,7 @@
 from app.agent.report import finalize_from_task
 from app.agent.tree import fingerprint, initial_tree, record_attempt
+from app.agent.utility_tools import dispatch
+import pytest
 
 
 class _Task:
@@ -34,3 +36,24 @@ def test_finalize_from_task_always_returns_report():
 def test_fingerprint_is_stable_for_dict_order():
     assert fingerprint("http_request", {"a": 1, "b": 2}) == fingerprint(
         "http_request", {"b": 2, "a": 1})
+
+
+@pytest.mark.asyncio
+async def test_cve_tools_are_queryable():
+    r = await dispatch("cve_search", {"keyword": "log4j", "limit": 2})
+    if r.get("error"):
+        pytest.skip(f"CVE database unavailable: {r['error']}")
+    assert r["ok"] is True
+    assert r["count"] >= 1
+    assert r["results"][0]["cve_id"].startswith("CVE-")
+
+
+@pytest.mark.asyncio
+async def test_attack_chain_tool_returns_steps():
+    r = await dispatch("attack_chain_build", {
+        "target": "http://example/",
+        "findings": [{"vuln_type": "idor", "location": "/api/a",
+                      "title": "IDOR", "confidence": 0.9}],
+    })
+    assert r["ok"] is True
+    assert r["chain"]["steps"]
