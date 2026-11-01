@@ -359,6 +359,15 @@ async def tool_search(args: dict) -> dict:
     query = str(args.get("query") or "").strip().lower()
     if not query:
         return {"error": "query required"}
+    try:
+        from app.agent.manifest import search_manifests
+
+        manifests = search_manifests(query, limit=40)
+        if manifests:
+            return {"ok": True, "query": query, "tools": manifests,
+                    "count": len(manifests)}
+    except Exception:  # noqa: BLE001
+        pass
     from app.agent.tools import ALL_TOOLS
     hits = []
     for schema in ALL_TOOLS:

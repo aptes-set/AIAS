@@ -543,6 +543,14 @@ async def run_agent(
                 else:
                     result = await execute_tool(name, args, user_id=user_id, task_id=agent_id)
 
+                if isinstance(result, dict):
+                    try:
+                        from app.agent.observation import normalize
+
+                        result["_observation"] = normalize(name, result)
+                    except Exception:  # noqa: BLE001
+                        pass
+
                 if name == "attack_chain_build" and isinstance(result, dict) and result.get("ok"):
                     chain = result.get("chain") or {}
                     from app.agent.tree import add_hypothesis
@@ -690,11 +698,27 @@ async def run_agent(
                         _reg.mark_failed(agent_id, "验证码暂停超时")
                         return
                     yield {"type": "resume", "data": _resumed}
+                    resume_payload = (_resumed or {}).get("payload") or {}
+                    retry_args = dict(args)
+                    for key in ("captchaCode", "captchaToken", "riskToken", "cookie"):
+                        if resume_payload.get(key):
+                            retry_args[key] = resume_payload[key]
+                    retry_result = None
+                    if any(retry_args.get(k) for k in
+                           ("captchaCode", "captchaToken", "riskToken", "cookie")):
+                        retry_result = await execute_tool(
+                            name, retry_args, user_id=user_id, task_id=agent_id,
+                        )
+                        yield {"type": "tool_call", "step": step, "name": name,
+                               "args": retry_args, "retry": True}
+                        yield {"type": "tool_result", "step": step, "name": name,
+                               "result": retry_result, "retry": True}
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tc_id,
                         "content": json.dumps(
-                            {"resumed": True, "user_input": _resumed},
+                            {"resumed": True, "user_input": _resumed,
+                             "retry_result": retry_result},
                             ensure_ascii=False, default=str,
                         ),
                     })
