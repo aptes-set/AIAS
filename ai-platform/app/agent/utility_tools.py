@@ -98,6 +98,12 @@ UTILITY_TOOL_SCHEMAS = [
         "query": _s("Product, version or CVE"), "top_k": {"type": "integer"}}, ["query"]),
     _fn("exploit_search", "Live search for public exploit/discussion references; does not execute anything.", {
         "query": _s("Product/version/CVE"), "top_k": {"type": "integer"}}, ["query"]),
+    _fn("tree_update", "Update the target business model / hypotheses after reading evidence. The tree drives the next tool choice.", {
+        "target": {"type": "object", "description": "app_type, actors, objects, workflows, trust_boundaries, state_machine, attack_surface"},
+        "hypotheses": {"type": "array", "items": {"type": "object"},
+                       "description": "id, claim, dimension, status, confidence, evidence_ids"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}}},
+        ["target"]),
 ]
 
 
@@ -496,6 +502,14 @@ async def exploit_search(args: dict) -> dict:
     return await _duckduckgo(f"{q} exploit proof of concept", int(args.get("top_k") or 8))
 
 
+async def tree_update(args: dict) -> dict:
+    target = args.get("target") if isinstance(args.get("target"), dict) else {}
+    hypotheses = args.get("hypotheses") if isinstance(args.get("hypotheses"), list) else []
+    return {"ok": True, "target": target,
+            "hypotheses": [h for h in hypotheses if isinstance(h, dict)][:30],
+            "evidence_ids": args.get("evidence_ids") or []}
+
+
 UTILITY_HANDLERS = {
     "decode_jwt": decode_jwt, "decode_base64": decode_base64,
     "encode_base64": encode_base64, "hash_text": hash_text,
@@ -509,7 +523,7 @@ UTILITY_HANDLERS = {
     "cve_search": cve_search, "cve_get": cve_get, "cpe_search": cpe_search,
     "kev_lookup": kev_lookup, "epss_lookup": epss_lookup,
     "web_search": web_search, "advisory_search": advisory_search,
-    "exploit_search": exploit_search,
+    "exploit_search": exploit_search, "tree_update": tree_update,
 }
 
 

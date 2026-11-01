@@ -52,6 +52,7 @@ CORE_TOOL_NAMES = {
     "analyze_psychology", "evidence_get", "search_knowledge",
     "cve_search", "cve_get", "cpe_search", "kev_lookup", "epss_lookup",
     "web_search", "advisory_search", "exploit_search",
+    "tree_update",
     "session_create", "session_switch", "mutate_compare",
     "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
     "ctf_submit_flag", "ctf_dasctf_submit",
@@ -166,6 +167,7 @@ Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `tool_search` — discover/enable any of the full tool catalog (cloud, binary, crypto, network, etc.) only when needed
 - `cve_search` / `cve_get` / `cpe_search` / `kev_lookup` / `epss_lookup` — local NVD/CPE/KEV/EPSS knowledge
 - `web_search` / `advisory_search` / `exploit_search` — live external research with URLs/citations; use for current advisories/forums, never as proof without target verification
+- `tree_update` — update TargetModel/hypotheses after reading evidence; the tree is the control plane, not a trophy
 - For DASCTF targets, after a verified flag use `ctf_dasctf_submit` (targetUrl + flag); it resolves the correct challenge_id.
 - For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; pass the full script as `js_code` so keys and arrays are paired automatically. Only use execute_code for logic that cannot be expressed deterministically.
 
@@ -537,6 +539,26 @@ async def run_agent(
                     yield {"type": "tree", "tree": tree}
                 else:
                     result = await execute_tool(name, args, user_id=user_id, task_id=agent_id)
+
+                if name == "tree_update" and isinstance(result, dict) and result.get("ok"):
+                    if isinstance(result.get("target"), dict):
+                        tree.setdefault("target", {}).update(result["target"])
+                    for h in result.get("hypotheses") or []:
+                        if not isinstance(h, dict):
+                            continue
+                        hid = str(h.get("id") or "")
+                        if not hid:
+                            continue
+                        existing = next((x for x in tree.get("hypotheses", [])
+                                         if x.get("id") == hid), None)
+                        if existing is not None:
+                            existing.update(h)
+                        else:
+                            tree.setdefault("hypotheses", []).append(h)
+                    from app.agent.tree import recompute_stats
+
+                    recompute_stats(tree)
+                    yield {"type": "tree", "tree": tree}
 
                 # 记录尝试与树状态（控制面，不只是展示）
                 record_attempt(tree, name, args, hypothesis_id=hyp_id,
