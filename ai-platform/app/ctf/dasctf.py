@@ -94,10 +94,19 @@ class DASCTFClient:
             await asyncio.sleep(interval_s)
         raise DASCTFError(f"target timeout: {last.get('status') or 'unknown'}")
 
-    async def submit_flag(self, practice_id: str, challenge_id: str, flag: str) -> dict:
+    async def submit_flag(self, practice_id: str, challenge_id: str, flag: str,
+                          *, risk_token: str = "") -> dict:
+        payload: dict[str, Any] = {"flag": flag}
+        headers: dict[str, str] = {}
+        if risk_token:
+            # gocaptcha 前端通常回传一次性 risk token；同时放在头与体，兼容不同网关。
+            payload["gocaptcha_token"] = risk_token
+            payload["risk_token"] = risk_token
+            headers["X-Risk-Token"] = risk_token
+            headers["X-Gocaptcha-Token"] = risk_token
         body = await self._json(
             "POST", f"/api/v1/practice/{practice_id}/challenges/{challenge_id}/submit/",
-            json={"flag": flag})
+            json=payload, headers=headers)
         return body.get("data") or body
 
     async def destroy_target(self, practice_id: str, challenge_id: str) -> dict:

@@ -43,6 +43,8 @@ CTF_TOOL_SCHEMAS = [
             "targetUrl": {"type": "string", "description": "DASCTF target access URL"},
             "flag": {"type": "string"},
             "practiceId": {"type": "string", "description": "Optional; defaults to DASCTF_PRACTICE_ID"},
+            "riskToken": {"type": "string", "description": "Optional gocaptcha/risk token from human verification"},
+            "captchaCode": {"type": "string", "description": "Optional human captcha code"},
         }, "required": ["targetUrl", "flag"]}}},
 ]
 
@@ -110,7 +112,9 @@ async def ctf_dasctf_submit(args: dict, user_id: int = 0, task_id: str = "") -> 
         challenge_id = str(target.get("challenge_id") or "")
         if not challenge_id:
             return {"error": "challenge_id not resolved", "target": target}
-        result = await client.submit_flag(practice_id, challenge_id, flag)
+        risk_token = str(args.get("riskToken") or args.get("captchaCode") or "").strip()
+        result = await client.submit_flag(
+            practice_id, challenge_id, flag, risk_token=risk_token)
         return {"ok": True, "target": target, "result": result}
     except Exception as exc:  # noqa: BLE001
         text = str(exc)

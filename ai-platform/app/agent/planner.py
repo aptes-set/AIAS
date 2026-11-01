@@ -704,6 +704,8 @@ async def run_agent(
                     for key in ("captchaCode", "captchaToken", "riskToken", "cookie"):
                         if resume_payload.get(key):
                             retry_args[key] = resume_payload[key]
+                    if resume_payload.get("input") and not retry_args.get("riskToken"):
+                        retry_args["riskToken"] = resume_payload["input"]
                     retry_result = None
                     if any(retry_args.get(k) for k in
                            ("captchaCode", "captchaToken", "riskToken", "cookie")):
