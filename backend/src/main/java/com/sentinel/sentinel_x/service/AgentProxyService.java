@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
@@ -13,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -296,6 +299,28 @@ public class AgentProxyService {
         return proxyJson("GET",
                 "/api/v1/agent/users/" + userId + "/tasks/" + taskId + "/tree",
                 null, userId);
+    }
+
+    /** 证据 artifact 原文件；只代理 AI 侧 task-scoped artifact 接口。 */
+    public ResponseEntity<byte[]> getArtifact(String taskId, String path, Long userId) {
+        try {
+            String encoded = URLEncoder.encode(path == null ? "" : path, StandardCharsets.UTF_8);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(aiServiceUrl + "/api/v1/agent/users/" + userId
+                            + "/tasks/" + taskId + "/artifact?path=" + encoded))
+                    .header("X-Internal-Token", internalToken == null ? "" : internalToken)
+                    .header("X-User-Id", String.valueOf(userId))
+                    .timeout(Duration.ofSeconds(60))
+                    .GET().build();
+            HttpResponse<byte[]> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
+            String contentType = resp.headers().firstValue("content-type").orElse("application/octet-stream");
+            return ResponseEntity.status(resp.statusCode())
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .body(resp.body());
+        } catch (Exception e) {
+            log.error("getArtifact 失败 task={} path={}", taskId, path, e);
+            return ResponseEntity.status(502).body(("artifact proxy failed: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     /** 删任务 */

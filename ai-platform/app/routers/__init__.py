@@ -21,3 +21,4 @@ from .knowledge import router as knowledge
 from .plan import router as plan
 from .domains import router as domains
 from .ctf import router as ctf
+from .artifact import router as artifact

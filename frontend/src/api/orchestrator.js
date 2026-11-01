@@ -43,6 +43,11 @@ export function getTaskTree(taskId) {
   return request.get(`/ai/pentest/${taskId}/tree`)
 }
 
+/** 浏览器 artifact 目录/文件 */
+export function getTaskArtifact(taskId, path = '') {
+  return request.get(`/ai/pentest/${taskId}/artifact`, { params: { path } })
+}
+
 /** 运行中向 LLM 注入用户干预（不是重启、不是换方向） */
 export function interveneOrchestratorTask(taskId, message) {
   return request.post(`/ai/pentest/${taskId}/intervene`, { message })

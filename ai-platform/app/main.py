@@ -325,6 +325,7 @@ def _register_routers(app: FastAPI):
         plan,
         domains,
         ctf,
+        artifact,
 
     )
 
@@ -363,6 +364,7 @@ def _register_routers(app: FastAPI):
         plan,
         domains,
         ctf,
+        artifact,
 
     ]
 
