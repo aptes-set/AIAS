@@ -561,7 +561,7 @@ async def run_agent(
             if not tool_calls:
                 blob = json.dumps(messages, ensure_ascii=False, default=str)
                 got_flag = bool(re.search(
-                    r"(?i)(?:DASCTF|CTF2)\{[A-Za-z0-9_\-+=]{4,}\}"
+                    r"(?i)(?:DASCTF|CTF2|SXLAB)\{[A-Za-z0-9_\-+=]{4,}\}"
                     r"|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}",
                     blob,
                 ))
@@ -666,10 +666,16 @@ async def run_agent(
                     yield {"type": "tree", "tree": tree}
 
                 # 记录尝试与树状态（控制面，不只是展示）
+                attempt_ok = (
+                    isinstance(result, dict)
+                    and not result.get("error")
+                    and not result.get("blocked")
+                    and not result.get("pending_approval")
+                    and "__pause__" not in result
+                )
                 record_attempt(tree, name, args, hypothesis_id=hyp_id,
                                result=result if isinstance(result, dict) else None,
-                               status="success" if isinstance(result, dict)
-                               and not result.get("error") else "failed")
+                               status="success" if attempt_ok else "failed")
                 yield {"type": "tree", "tree": tree}
 
                 # 感知增强：JS 源码一到手，就自动做一次确定性反混淆，把结果作为证据回填。

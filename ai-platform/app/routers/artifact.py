@@ -12,6 +12,16 @@ ARTIFACT_ROOT = Path("/app/data/artifacts")
 
 @router.get("/api/v1/agent/users/{user_id}/tasks/{task_id}/artifact")
 async def get_artifact(user_id: int, task_id: str, path: str = Query(default="")):
+    try:
+        from app.agent.task_registry import get_registry
+
+        task = get_registry().get(task_id)
+        if task is not None and task.user_id != user_id:
+            raise HTTPException(status_code=403, detail="artifact belongs to another user")
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001
+        pass
     root = (ARTIFACT_ROOT / task_id).resolve()
     target = (root / path).resolve()
     try:
