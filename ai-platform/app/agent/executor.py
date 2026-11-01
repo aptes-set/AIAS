@@ -418,6 +418,52 @@ async def _dispatch_captcha_submit(args: dict, task_id: str = "") -> dict:
     return {"ok": True, "resumed": True, "task_id": task_id}
 
 
+def _legacy_task_id(task_id: str) -> int:
+    hexstr = str(task_id or "").replace("-", "")
+    if len(hexstr) >= 15 and all(c in "0123456789abcdefABCDEF" for c in hexstr):
+        return int(hexstr[:15], 16)
+    try:
+        return int(task_id)
+    except (TypeError, ValueError):
+        return 0
+
+
+async def _dispatch_finding_create(args: dict, user_id: int, task_id: str) -> dict:
+    import httpx
+
+    tid = _legacy_task_id(task_id)
+    if not tid:
+        return {"error": "invalid task_id"}
+    payload = {
+        "title": args.get("title") or "(untitled)",
+        "vulnType": args.get("vulnType") or "unknown",
+        "severity": args.get("severity") or "medium",
+        "confidence": args.get("confidence"),
+        "locationUrl": args.get("locationUrl") or "unknown",
+        "locationMethod": args.get("locationMethod") or "GET",
+        "locationMethod": args.get("locationMethod"),
+        "locationParam": args.get("locationParam"),
+        "description": args.get("description"),
+        "pocCurl": args.get("pocCurl"),
+        "fixSuggestion": args.get("fixSuggestion"),
+        "evidenceIds": args.get("evidenceIds") or [],
+        "attackChain": args.get("attackChain") or [],
+    }
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        r = await client.post(
+            f"{BACKEND_URL}/api/internal/finding/{tid}",
+            headers={"X-User-Id": str(user_id),
+                     "X-Internal-Token": os.getenv("INTERNAL_API_TOKEN", "")},
+            json={k: v for k, v in payload.items() if v is not None},
+        )
+    if r.status_code >= 400:
+        return {"error": f"finding_create HTTP {r.status_code}: {r.text[:300]}"}
+    try:
+        return {"ok": True, "finding": r.json().get("data")}
+    except ValueError:
+        return {"ok": True, "raw": r.text[:500]}
+
+
 
 async def _dispatch_browser_capture(args: dict, user_id: int, task_id: str) -> dict:
     from app.collector.browser_engine import get_browser_engine
@@ -1159,6 +1205,9 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec("captcha_submit", _dispatch_captcha_submit, extra=("task_id",),
              side_effects="write", risk="low", domains=("auth",),
              description="人工验证码恢复暂停的 LLM-Core 任务"),
+    ToolSpec("finding_create", _dispatch_finding_create, extra=("user_id", "task_id"),
+             side_effects="write", risk="low", domains=("evidence",),
+             description="把确认的发现持久化为 Finding"),
     ToolSpec("browser_capture", _dispatch_browser_capture, extra=("user_id", "task_id"),
              primitives=("can_control_input",), risk="medium", domains=("web",),
              description="浏览器采集（HAR/JS/XHR/截图）"),

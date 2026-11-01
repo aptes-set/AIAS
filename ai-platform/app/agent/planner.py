@@ -53,7 +53,7 @@ CORE_TOOL_NAMES = {
     "cve_search", "cve_get", "cpe_search", "kev_lookup", "epss_lookup",
     "web_search", "advisory_search", "exploit_search",
     "tree_update",
-    "attack_chain_build",
+    "attack_chain_build", "finding_create",
     "session_create", "session_switch", "mutate_compare",
     "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
     "ctf_submit_flag", "ctf_dasctf_submit",
@@ -170,6 +170,7 @@ Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `web_search` / `advisory_search` / `exploit_search` — live external research with URLs/citations; use for current advisories/forums, never as proof without target verification
 - `tree_update` — update TargetModel/hypotheses after reading evidence; the tree is the control plane, not a trophy
 - `attack_chain_build` — compose confirmed findings into an evidence-backed chain; write the chain nodes into the tree
+- `finding_create` — persist a confirmed finding with evidence IDs; only after verification, never for guesses
 - For DASCTF targets, after a verified flag use `ctf_dasctf_submit` (targetUrl + flag); it resolves the correct challenge_id.
 - For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; pass the full script as `js_code` so keys and arrays are paired automatically. Only use execute_code for logic that cannot be expressed deterministically.
 
@@ -541,6 +542,20 @@ async def run_agent(
                     yield {"type": "tree", "tree": tree}
                 else:
                     result = await execute_tool(name, args, user_id=user_id, task_id=agent_id)
+
+                if name == "attack_chain_build" and isinstance(result, dict) and result.get("ok"):
+                    chain = result.get("chain") or {}
+                    from app.agent.tree import add_hypothesis
+
+                    for step in (chain.get("steps") or [])[:20]:
+                        add_hypothesis(
+                            tree,
+                            f"[链] {step.get('tactic_name') or step.get('tactic')}: "
+                            f"{step.get('title') or step.get('vuln_type')}",
+                            dimension="attack_chain",
+                            confidence=float(step.get("confidence") or 0.5),
+                        )
+                    yield {"type": "tree", "tree": tree}
 
                 if name == "tree_update" and isinstance(result, dict) and result.get("ok"):
                     if isinstance(result.get("target"), dict):

@@ -418,6 +418,33 @@ TOOL_CAPTCHA_SUBMIT = {
 }
 
 
+TOOL_FINDING_CREATE = {
+    "type": "function",
+    "function": {
+        "name": "finding_create",
+        "description": "Persist a confirmed, evidence-backed finding for this task.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "vulnType": {"type": "string"},
+                "severity": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
+                "confidence": {"type": "number"},
+                "locationUrl": {"type": "string"},
+                "locationMethod": {"type": "string"},
+                "locationParam": {"type": "string"},
+                "description": {"type": "string"},
+                "pocCurl": {"type": "string"},
+                "fixSuggestion": {"type": "string"},
+                "evidenceIds": {"type": "array", "items": {"type": "string"}},
+                "attackChain": {"type": "array", "items": {"type": "object"}}
+            },
+            "required": ["title", "vulnType", "severity"]
+        }
+    }
+}
+
+
 TOOL_BROWSER_CAPTURE = {
     "type": "function",
     "function": {
@@ -773,6 +800,7 @@ ALL_TOOLS = [
     TOOL_SESSION_SWITCH,
     TOOL_EVIDENCE_GET,
     TOOL_CAPTCHA_SUBMIT,
+    TOOL_FINDING_CREATE,
     TOOL_BROWSER_CAPTURE,
     TOOL_MUTATE_COMPARE,
     TOOL_NUCLEI_SCAN,
