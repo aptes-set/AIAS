@@ -496,6 +496,9 @@ async def _domestic_search(query: str, top_k: int, *, sites: list[str] | None = 
         for raw_url, title in links[:max(1, min(top_k, 20))]:
             title = re.sub(r"<[^>]+>", "", html.unescape(title)).strip()
             clean_url = html.unescape(raw_url)
+            if clean_url.startswith("/"):
+                clean_url = ("https://www.sogou.com" + clean_url
+                             if source == "sogou" else "https://www.baidu.com" + clean_url)
             out.append({
                 "title": title[:300],
                 "url": clean_url,
