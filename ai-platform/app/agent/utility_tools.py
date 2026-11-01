@@ -332,26 +332,26 @@ async def decode_js_strings(args: dict) -> dict:
         for decoded in dict.fromkeys(variants):
             if not decoded:
                 continue
-            flag_re = re.compile(r"(?i)(?:DASCTF|CTF2)\{[A-Za-z0-9_\-+=]{4,}\}|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}")
-            if flag_re.search(decoded) or any(
+            from app.agent.flags import extract_flags
+
+            if extract_flags(decoded) or any(
                     s in decoded.lower() for s in ("coin", "score", "flag", "password", "secret")):
                 results.append({"input": item[:80], "decoded": decoded[:4000]})
-    flag_re = re.compile(r"(?i)(?:DASCTF|CTF2)\{[A-Za-z0-9_\-+=]{4,}\}|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}")
+    from app.agent.flags import extract_flags
+
     joined = "".join(r["decoded"].strip("\n\r ") for r in results)
-    flags = list(dict.fromkeys(
-        flag_re.findall("\n".join(r["decoded"] for r in results)) + flag_re.findall(joined)
-    ))
-    # 分段 flag：flag1 = "DASCTF{abc..."，flag2 = "def}"，需要按出现顺序拼回
+    flags = extract_flags("\n".join(r["decoded"] for r in results) + "\n" + joined)
+    # 分段 flag：前缀可能不是 DASCTF/FLAG/CTF，不能写死品牌。
     prefixes = []
     suffixes = []
     for r in results:
         decoded = r["decoded"]
-        prefixes += re.findall(r"(?i)((?:DASCTF|FLAG|CTF)\{[A-Za-z0-9_]+)$", decoded)
+        prefixes += re.findall(r"(?i)([A-Za-z][A-Za-z0-9_]{1,31}\{[A-Za-z0-9_]+)$", decoded)
         suffixes += re.findall(r"(?i)([A-Za-z0-9_]{4,}\})", decoded)
     for prefix in prefixes:
         for suffix in suffixes:
             candidate = prefix + suffix
-            if flag_re.fullmatch(candidate):
+            if extract_flags(candidate):
                 flags.append(candidate)
     flags = list(dict.fromkeys(flags))
     return {"ok": True, "keys": keys, "results": results, "flags": flags}

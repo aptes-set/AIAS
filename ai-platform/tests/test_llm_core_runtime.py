@@ -1,4 +1,5 @@
 from app.agent.report import finalize_from_task
+from app.agent.flags import extract_flags, has_flag_candidate
 from app.agent.tree import (
     add_hypothesis, fingerprint, initial_tree, next_hypothesis, record_attempt,
 )
@@ -111,3 +112,18 @@ def test_success_resets_failure_count():
     h1 = next(h for h in tree["hypotheses"] if h["id"] == "H1")
     assert h1["failure_count"] == 0
     assert h1["status"] == "verifying"
+
+
+def test_flag_extraction_is_brand_agnostic():
+    text = "SXLAB1{abcd} SXLAC{defg} DASCTF{ghij} flag{jklm}"
+    flags = extract_flags(text)
+    assert "SXLAB1{abcd}" in flags
+    assert "SXLAC{defg}" in flags
+    assert "DASCTF{ghij}" in flags
+    assert "flag{jklm}" in flags
+    assert has_flag_candidate("NEWBRAND{1234}") is True
+
+
+def test_flag_extraction_uses_hint_prefix():
+    assert extract_flags("SXLAC{abcd}", "请找 SXLAC{...}")[0].startswith("SXLAC")
+    assert extract_flags("no braces here", "SXLAC{...}") == []

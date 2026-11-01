@@ -560,11 +560,14 @@ async def run_agent(
             # ---------- 3. 没有 tool_calls → 检查是否真的完成 ----------
             if not tool_calls:
                 blob = json.dumps(messages, ensure_ascii=False, default=str)
-                got_flag = bool(re.search(
-                    r"(?i)(?:DASCTF|CTF2|SXLAB)\{[A-Za-z0-9_\-+=]{4,}\}"
-                    r"|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}",
-                    blob,
-                ))
+                from app.agent.flags import extract_flags
+
+                candidates = extract_flags(blob, user_hint)
+                got_flag = bool(candidates)
+                if candidates:
+                    yield {"type": "flag_candidate", "step": step,
+                           "candidates": candidates[:10],
+                           "note": "结构候选；需证据/LLM确认，不能仅凭规则扩展前缀"}
                 if not got_flag:
                     # 只提醒一次；之后用 tool_choice=required 强制调用工具，
                     # 不再每一步刷“未取得 flag，禁止收工”。

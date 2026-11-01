@@ -43,11 +43,9 @@ def build_lesson(task: Any) -> dict[str, Any]:
     tree = getattr(task, "tree", {}) or {}
     target = tree.get("target") or {}
     text = str(getattr(task, "report", "") or "")
-    flag_re = re.compile(
-        r"(?i)(?:DASCTF|CTF2)\{[A-Za-z0-9_\-+=]{4,}\}"
-        r"|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}"
-    )
-    flags = list(dict.fromkeys(flag_re.findall(text)))
+    from app.agent.flags import extract_flags
+
+    flags = extract_flags(text, getattr(task, "hint", "") or "")
     return {
         "task_id": getattr(task, "task_id", ""),
         "url": getattr(task, "url", ""),

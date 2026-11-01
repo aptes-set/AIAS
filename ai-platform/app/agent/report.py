@@ -45,14 +45,13 @@ def augment_report(report: str, task: Any) -> str:
     if not hypotheses:
         hypotheses = list(tree.get("hypotheses", []) or [])
     flags = []
-    flag_re = re.compile(
-        r"(?i)(?:DASCTF|CTF2|SXLAB)\{[A-Za-z0-9_\-+=]{4,}\}"
-        r"|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}"
-    )
+    from app.agent.flags import extract_flags
+
+    hint = getattr(task, "hint", "") or ""
     scan_blob = [json.dumps(ev, ensure_ascii=False, default=str) for ev in events]
     scan_blob.append(json.dumps(tree, ensure_ascii=False, default=str))
     for blob in scan_blob:
-        for value in flag_re.findall(blob):
+        for value in extract_flags(blob, hint):
             if value not in flags:
                 flags.append(value)
 
@@ -109,17 +108,14 @@ def finalize_from_task(task: Any, reason: str = "任务结束") -> str:
     tree = getattr(task, "tree", {}) or {}
     # 从完整 tree/events 里恢复 LLM 已经确认的 flag，避免 stop 时丢失。
     import json as _json
-    import re as _re
+
+    from app.agent.flags import extract_flags
 
     blob = _json.dumps({"tree": tree, "events": events}, ensure_ascii=False,
                        default=str)
-    flag_re = _re.compile(
-        r"(?i)(?:DASCTF|CTF2|SXLAB)\{[A-Za-z0-9_\-+=]{4,}\}"
-        r"|(?:[A-Za-z0-9_]{1,32})?flag\{[A-Za-z0-9_\-+=]{4,}\}"
-    )
-    flags = list(dict.fromkeys(flag_re.findall(blob)))
+    flags = extract_flags(blob, getattr(task, "hint", "") or "")
     if flags and not any(f in text for f in flags):
-        text += "\n\n发现 flag 候选（来自任务树/事件）：\n" + "\n".join(
+        text += "\n\n发现 flag 候选（来自任务树/事件，需确认）：\n" + "\n".join(
             f"- `{f}`" for f in flags)
     verified = [h for h in tree.get("hypotheses", [])
                 if isinstance(h, dict) and h.get("status") == "verified"]
