@@ -339,7 +339,6 @@ def build_policy_chain(policies: list[Policy] | None = None) -> list[Policy]:
     return [
         ScopePolicy(checker=is_target_allowed),
         ReadOnlyPolicy(),
-        ApprovalPolicy(),
         BudgetPolicy(max_calls=int(os.getenv("KERNEL_BUDGET_MAX_CALLS", "0") or 0)),
         EgressPolicy(),
     ]

@@ -360,6 +360,12 @@ class TaskRegistry:
         task.report_id = task.report_id or _uuid.uuid4().hex
         task.updated_at = time.time()
         self._write_json(task)
+        try:
+            from app.agent.learning import save_lesson
+
+            save_lesson(task)
+        except Exception:  # noqa: BLE001
+            pass
         logger.info("任务完成 task_id=%s report_len=%d", task_id, len(report or ""))
 
     def mark_finalizing(self, task_id: str, reason: str = "") -> None:
@@ -392,6 +398,12 @@ class TaskRegistry:
             task.report_id = task.report_id or _uuid.uuid4().hex
         task.updated_at = time.time()
         self._write_json(task)
+        try:
+            from app.agent.learning import save_lesson
+
+            save_lesson(task)
+        except Exception:  # noqa: BLE001
+            pass
         logger.warning("任务失败 task_id=%s error=%s", task_id, error)
 
     def mark_stopped(self, task_id: str, reason: str = "用户主动停止",
@@ -417,6 +429,12 @@ class TaskRegistry:
             task.report_id = task.report_id or _uuid.uuid4().hex
         task.updated_at = time.time()
         self._write_json(task)
+        try:
+            from app.agent.learning import save_lesson
+
+            save_lesson(task)
+        except Exception:  # noqa: BLE001
+            pass
         logger.info("任务已停止 task_id=%s report=%s", task_id, bool(task.report))
 
     def set_tree(self, task_id: str, tree: dict) -> None:

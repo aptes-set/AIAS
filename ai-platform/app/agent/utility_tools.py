@@ -92,6 +92,12 @@ UTILITY_TOOL_SCHEMAS = [
         "cve_id": _s("Optional CVE id"), "limit": {"type": "integer"}}, []),
     _fn("epss_lookup", "Get EPSS score for a CVE.", {
         "cve_id": _s("CVE id")}, ["cve_id"]),
+    _fn("web_search", "Live web search for security research (forums, advisories, blogs). Returns title/url/snippet citations; use official sources and quote them.", {
+        "query": _s("Search query"), "top_k": {"type": "integer"}}, ["query"]),
+    _fn("advisory_search", "Live search for vendor/GitHub/CVE advisories and mitigation.", {
+        "query": _s("Product, version or CVE"), "top_k": {"type": "integer"}}, ["query"]),
+    _fn("exploit_search", "Live search for public exploit/discussion references; does not execute anything.", {
+        "query": _s("Product/version/CVE"), "top_k": {"type": "integer"}}, ["query"]),
 ]
 
 
@@ -431,6 +437,65 @@ async def epss_lookup(args: dict) -> dict:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
+async def _duckduckgo(query: str, top_k: int) -> dict:
+    """Small live-search connector.
+
+    It intentionally returns citations instead of raw scraped content.
+    """
+    import asyncio
+    import httpx
+
+    if not query.strip():
+        return {"error": "query required"}
+    headers = {"User-Agent": "Mozilla/5.0 (AIAS security research)"}
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True,
+                                 headers=headers) as client:
+        resp = await client.get("https://html.duckduckgo.com/html/",
+                                params={"q": query, "kl": "wt-wt"})
+    if resp.status_code >= 400:
+        return {"error": f"search HTTP {resp.status_code}", "query": query}
+    htmlbody = resp.text
+    # 标题与 URL
+    links = re.findall(
+        r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+        htmlbody, flags=re.I | re.S,
+    )
+    snippets = re.findall(
+        r'<a[^>]+class="result__snippet"[^>]*>(.*?)</a>',
+        htmlbody, flags=re.I | re.S,
+    )
+    out = []
+    for i, (url, title) in enumerate(links[:max(1, min(top_k, 20))]):
+        title = re.sub(r"<[^>]+>", "", html.unescape(title)).strip()
+        snippet = ""
+        if i < len(snippets):
+            snippet = re.sub(r"<[^>]+>", "", html.unescape(snippets[i])).strip()
+        out.append({"title": title[:300], "url": html.unescape(url),
+                    "snippet": snippet[:500], "source": "web_search",
+                    "fetched_at": __import__("time").time()})
+    return {"ok": True, "query": query, "count": len(out),
+            "results": out, "refused": not bool(out)}
+
+
+async def web_search(args: dict) -> dict:
+    try:
+        return await _duckduckgo(str(args.get("query") or ""),
+                                int(args.get("top_k") or 8))
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+async def advisory_search(args: dict) -> dict:
+    q = str(args.get("query") or "")
+    return await _duckduckgo(f"{q} security advisory CVE mitigation",
+                             int(args.get("top_k") or 8))
+
+
+async def exploit_search(args: dict) -> dict:
+    q = str(args.get("query") or "")
+    return await _duckduckgo(f"{q} exploit proof of concept", int(args.get("top_k") or 8))
+
+
 UTILITY_HANDLERS = {
     "decode_jwt": decode_jwt, "decode_base64": decode_base64,
     "encode_base64": encode_base64, "hash_text": hash_text,
@@ -443,6 +508,8 @@ UTILITY_HANDLERS = {
     "tool_search": tool_search,
     "cve_search": cve_search, "cve_get": cve_get, "cpe_search": cpe_search,
     "kev_lookup": kev_lookup, "epss_lookup": epss_lookup,
+    "web_search": web_search, "advisory_search": advisory_search,
+    "exploit_search": exploit_search,
 }
 
 

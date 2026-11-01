@@ -51,6 +51,7 @@ CORE_TOOL_NAMES = {
     "analyze_js", "analyze_crypto", "analyze_dataflow", "analyze_dev_mindset",
     "analyze_psychology", "evidence_get", "search_knowledge",
     "cve_search", "cve_get", "cpe_search", "kev_lookup", "epss_lookup",
+    "web_search", "advisory_search", "exploit_search",
     "session_create", "session_switch", "mutate_compare",
     "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
     "ctf_submit_flag", "ctf_dasctf_submit",
@@ -163,6 +164,8 @@ Five-dimension analysis (hypothesis generators, NOT conclusions):
 - `analyze_js` / `analyze_crypto` / `analyze_dev_mindset` / `analyze_psychology` / `analyze_dataflow`
 - `decode_js_strings` — deterministic base64/atob + optional RC4 decoder for `_0x`/obfuscated arrays
 - `tool_search` — discover/enable any of the full tool catalog (cloud, binary, crypto, network, etc.) only when needed
+- `cve_search` / `cve_get` / `cpe_search` / `kev_lookup` / `epss_lookup` — local NVD/CPE/KEV/EPSS knowledge
+- `web_search` / `advisory_search` / `exploit_search` — live external research with URLs/citations; use for current advisories/forums, never as proof without target verification
 - For DASCTF targets, after a verified flag use `ctf_dasctf_submit` (targetUrl + flag); it resolves the correct challenge_id.
 - For `_0x`/`atob` arrays, call `decode_js_strings` BEFORE `execute_code`; pass the full script as `js_code` so keys and arrays are paired automatically. Only use execute_code for logic that cannot be expressed deterministically.
 
@@ -346,7 +349,17 @@ async def run_agent(
     from app.agent.tree import initial_tree, record_attempt, mark_hypothesis, summary as tree_summary
 
     tree = initial_tree(seed_url, user_hint)
-    tree_message = {"role": "system", "content": "[业务模型/假设树]\n" + tree_summary(tree)}
+    from app.agent.learning import retrieve_lessons
+
+    lessons = retrieve_lessons(seed_url, user_hint, limit=3)
+    lesson_text = ""
+    if lessons:
+        lesson_text = "\n[历史经验（假设，不是事实；必须用当前目标验证）]\n" + "\n".join(
+            f"- {l.get('url')} / {l.get('outcome')} / {str(l.get('report_excerpt',''))[:240]}"
+            for l in lessons
+        )
+    tree_message = {"role": "system",
+                    "content": "[业务模型/假设树]\n" + tree_summary(tree) + lesson_text}
     messages.append(tree_message)
     yield {"type": "tree", "tree": tree}
 
@@ -371,7 +384,7 @@ async def run_agent(
 
     try:
         for step in _step_iter:
-            tree_message["content"] = "[业务模型/假设树]\n" + tree_summary(tree)
+            tree_message["content"] = "[业务模型/假设树]\n" + tree_summary(tree) + lesson_text
             # ---------- 0. 时间兜底 ----------
             if _time_limit and time.time() - started > _time_limit:
                 yield {
