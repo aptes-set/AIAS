@@ -127,5 +127,8 @@ def finalize_from_task(task: Any, reason: str = "任务结束") -> str:
         text += "\n\n### 已验证假设\n" + "\n".join(
             f"- {h.get('claim')}（证据：{', '.join(h.get('evidence_ids') or []) or '未绑定'}）"
             for h in verified)
-    header = f"> 收尾原因：{reason}\n\n"
+    header = (
+        f"> 收尾原因：{reason}\n"
+        "> 报告类型：未完成收尾（不是 LLM 最终报告；仅保留最后一次思考与证据）\n\n"
+    )
     return header + augment_report(text, task)

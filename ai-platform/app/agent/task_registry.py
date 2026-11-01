@@ -88,6 +88,7 @@ class AgentTask:
     events: list = field(default_factory=list)
     report: Optional[str] = None
     report_id: Optional[str] = None
+    report_kind: str = ""          # final | incomplete
     error: Optional[str] = None
     events_flushed: int = 0
     tree: dict = field(default_factory=dict)
@@ -143,6 +144,7 @@ class AgentTask:
             playbook_cursor=d.get("playbook_cursor", 1),
             report=d.get("report"),
             report_id=d.get("report_id"),
+            report_kind=d.get("report_kind", ""),
             error=d.get("error"),
             events_flushed=d.get("events_flushed", 0),
             tree=d.get("tree", {}),
@@ -358,6 +360,7 @@ class TaskRegistry:
         import uuid as _uuid
 
         task.report_id = task.report_id or _uuid.uuid4().hex
+        task.report_kind = "final"
         task.updated_at = time.time()
         self._write_json(task)
         try:
@@ -396,6 +399,7 @@ class TaskRegistry:
             import uuid as _uuid
 
             task.report_id = task.report_id or _uuid.uuid4().hex
+            task.report_kind = "incomplete"
         task.updated_at = time.time()
         self._write_json(task)
         try:
@@ -427,6 +431,7 @@ class TaskRegistry:
             import uuid as _uuid
 
             task.report_id = task.report_id or _uuid.uuid4().hex
+            task.report_kind = "incomplete"
         task.updated_at = time.time()
         self._write_json(task)
         try:

@@ -1,5 +1,7 @@
 from app.agent.report import finalize_from_task
-from app.agent.tree import fingerprint, initial_tree, record_attempt
+from app.agent.tree import (
+    add_hypothesis, fingerprint, initial_tree, next_hypothesis, record_attempt,
+)
 from app.agent.utility_tools import dispatch
 from types import SimpleNamespace
 import pytest
@@ -86,3 +88,26 @@ async def test_attack_chain_tool_returns_steps():
     })
     assert r["ok"] is True
     assert r["chain"]["steps"]
+
+
+def test_three_failures_mark_hypothesis_dead_and_pick_next():
+    tree = initial_tree("http://target/", "find flag")
+    h2 = add_hypothesis(tree, "try the second attack surface", dimension="pivot")
+    for i in range(3):
+        record_attempt(tree, "http_request", {"url": f"http://target/{i}"},
+                       hypothesis_id="H1", status="failed")
+    h1 = next(h for h in tree["hypotheses"] if h["id"] == "H1")
+    assert h1["status"] == "dead"
+    assert h1["failure_count"] == 3
+    assert next_hypothesis(tree)["id"] == h2["id"]
+
+
+def test_success_resets_failure_count():
+    tree = initial_tree("http://target/", "find flag")
+    record_attempt(tree, "http_request", {"url": "http://target/a"},
+                   hypothesis_id="H1", status="failed")
+    record_attempt(tree, "http_request", {"url": "http://target/b"},
+                   hypothesis_id="H1", status="success")
+    h1 = next(h for h in tree["hypotheses"] if h["id"] == "H1")
+    assert h1["failure_count"] == 0
+    assert h1["status"] == "verifying"

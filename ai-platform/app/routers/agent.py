@@ -181,6 +181,8 @@ async def get_task(user_id: int, task_id: str):
             "updated_at": task.updated_at,
             "events_count": len(task.events),
             "report": task.report,
+            "report_kind": task.report_kind,
+            "report_id": task.report_id,
             "error": task.error,
             "hypotheses": task.hypotheses,
             "playbook": task.playbook,

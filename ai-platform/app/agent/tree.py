@@ -56,6 +56,7 @@ def initial_tree(seed_url: str, hint: str = "") -> dict[str, Any]:
                 "confidence": 0.5,
                 "evidence_ids": [],
                 "attempts": [],
+                "failure_count": 0,
                 "created_at": now(),
             }
         ],
@@ -90,7 +91,11 @@ def find_hypothesis(tree: dict[str, Any], hypothesis_id: str) -> dict[str, Any] 
 
 def add_hypothesis(tree: dict[str, Any], claim: str, *, dimension: str = "business",
                    parent_id: str = "", confidence: float = 0.5) -> dict[str, Any]:
-    n = len(tree.get("hypotheses") or []) + 1
+    hyps = tree.setdefault("hypotheses", [])
+    used = {str(h.get("id") or "") for h in hyps}
+    n = 1
+    while f"H{n}" in used:
+        n += 1
     item = {
         "id": f"H{n}",
         "parent_id": parent_id,
@@ -100,11 +105,25 @@ def add_hypothesis(tree: dict[str, Any], claim: str, *, dimension: str = "busine
         "confidence": confidence,
         "evidence_ids": [],
         "attempts": [],
+        "failure_count": 0,
         "created_at": now(),
     }
-    tree.setdefault("hypotheses", []).append(item)
+    hyps.append(item)
     recompute_stats(tree)
     return item
+
+
+def next_hypothesis(tree: dict[str, Any]) -> dict[str, Any] | None:
+    """Pick the next hypothesis the planner is allowed to work on."""
+    candidates = [
+        h for h in (tree.get("hypotheses") or [])
+        if h.get("status") in (STATUS_OPEN, STATUS_VERIFYING)
+    ]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda h: (len(h.get("attempts") or []),
+                                   h.get("created_at") or 0))
+    return candidates[0]
 
 
 def record_attempt(tree: dict[str, Any], tool: str, args: dict | None,
@@ -131,9 +150,21 @@ def record_attempt(tree: dict[str, Any], tool: str, args: dict | None,
         hyp.setdefault("attempts", []).append(attempt["id"])
         if duplicate:
             hyp["status"] = STATUS_DEAD
+            hyp["failure_count"] = int(hyp.get("failure_count") or 0) + 1
             tree["stats"]["duplicates"] = int(tree["stats"].get("duplicates", 0)) + 1
+        elif status == "success":
+            hyp["failure_count"] = 0
+            if hyp.get("status") == STATUS_OPEN:
+                hyp["status"] = STATUS_VERIFYING
+        else:
+            hyp["failure_count"] = int(hyp.get("failure_count") or 0) + 1
+            # Three failed attempts on the same hypothesis means the direction is dead.
+            if hyp["failure_count"] >= 3:
+                hyp["status"] = STATUS_DEAD
+        attempt["failure_count"] = int(hyp.get("failure_count") or 0)
     recompute_stats(tree)
     return attempt
+
 
 
 def mark_hypothesis(tree: dict[str, Any], hypothesis_id: str, status: str,
@@ -171,16 +202,28 @@ def summary(tree: dict[str, Any] | None) -> str:
         return "目标模型尚未建立。"
     target = tree.get("target") or {}
     hyps = tree.get("hypotheses") or []
+    active = next_hypothesis(tree)
     lines = [
         f"目标：{target.get('url', '')}",
         f"应用类型：{target.get('app_type', 'unknown')}",
+        (f"当前活动假设：{active.get('id')} [{active.get('status')}] "
+         f"{active.get('claim', '')[:160]}" if active else
+         "当前没有 open 假设：必须提出一个新的、不同攻击面的假设"),
         "已建假设：",
     ]
     for h in hyps[:20]:
-        lines.append(f"- {h.get('id')} [{h.get('status')}] {h.get('claim', '')[:160]}")
+        lines.append(
+            f"- {h.get('id')} [{h.get('status')}] "
+            f"failures={h.get('failure_count', 0)} {h.get('claim', '')[:160]}")
     dead = [h for h in hyps if h.get("status") == STATUS_DEAD]
     if dead:
         lines.append("已排除方向（禁止重复）：")
         for h in dead[:20]:
             lines.append(f"- {h.get('id')} {h.get('claim', '')[:120]}")
+        dead_tools = sorted({
+            str(a.get("tool")) for h in dead for a in (tree.get("attempts") or [])
+            if a.get("hypothesis_id") == h.get("id")
+        })
+        if dead_tools:
+            lines.append("已排除方向使用过的工具（禁止原样重试）：" + ", ".join(dead_tools))
     return "\n".join(lines)
