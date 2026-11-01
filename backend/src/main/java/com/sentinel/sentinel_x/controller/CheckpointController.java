@@ -31,7 +31,12 @@ public class CheckpointController {
         Long tid = TaskIdAlias.toLong(taskId);
         if (tid == null) return Result.success(Map.of());
         Long userId = getCurrentUserId();
-        return Result.success(checkpointService.getTaskCheckpoints(tid, userId));
+        try {
+            return Result.success(checkpointService.getTaskCheckpoints(tid, userId));
+        } catch (com.sentinel.sentinel_x.common.BusinessException e) {
+            // LLM-Core UUID 任务没有旧 scan_task 行：返回空检查点，不报 500/不存在。
+            return Result.success(Map.of());
+        }
     }
 
     /**
@@ -43,7 +48,11 @@ public class CheckpointController {
         Long tid = TaskIdAlias.toLong(taskId);
         if (tid == null) return Result.error(400, "invalid taskId");
         Long userId = getCurrentUserId();
-        checkpointService.retryShard(tid, userId, shardKey);
+        try {
+            checkpointService.retryShard(tid, userId, shardKey);
+        } catch (com.sentinel.sentinel_x.common.BusinessException e) {
+            return Result.success("LLM-Core 任务无分片检查点，忽略重试");
+        }
         return Result.success("重试指令已发送");
     }
 
