@@ -41,8 +41,9 @@ SOURCE_MAP_RE = re.compile(r"sourceMappingURL=([^\s*]+)")
 
 
 def _wants_flag(hint: str) -> bool:
-    low = (hint or "").lower()
-    return any(k in low for k in ("flag", "ctf", "夺旗", "拿flag", "找flag", "靶场"))
+    from app.intent.taxonomy import explicit_ctf_signals
+
+    return bool(explicit_ctf_signals(hint))
 
 
 def _extract(text: str) -> str | None:

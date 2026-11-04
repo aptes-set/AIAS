@@ -46,7 +46,7 @@ FOCUS = {
     "graphql": ["graphql", "introspection", "内省"],
     "business": ["业务逻辑", "逻辑漏洞", "支付", "优惠券", "金额", "并发", "竞态", "race", "状态机"],
     "auth": ["认证", "登录", "爆破", "弱口令", "密码", "mfa", "验证码"],
-    "authz": ["授权", "权限", "rbac", "未授权", "管理员"],
+    "authz": ["授权", "权限", "rbac", "未授权", "管理员", "authz"],
     "info": ["信息泄露", "敏感信息", "源码泄露", "备份", ".git", "swagger"],
     "rce": ["rce", "命令执行", "代码执行", "getshell", "拿 shell", "shell"],
     "cloud": ["容器逃逸", "k8s", "rbac", "kubelet", "etcd", "云凭证", "metadata"],
@@ -55,7 +55,7 @@ FOCUS = {
     "pwn": ["栈溢出", "格式化字符串", "uaf", "堆溢出", "ret2libc", "rop"],
     "reverse": ["逆向", "反编译", "脱壳", "混淆", "jadx", "ida"],
     "stego": ["隐写", "stego", "图片", "音频", "盲水印", "lsb"],
-    "forensics": ["取证", "流量分析", "pcap", "内存镜像", "磁盘", "日志分析"],
+    "forensics": ["取证", "流量分析", "pcap", "内存镜像", "磁盘", "日志分析", "forensics"],
 }
 
 # ---------------------------------------------------------------------------
@@ -76,8 +76,29 @@ CTF_KEYWORDS = {
     "blockchain": ["区块链", "solidity", "合约", "以太坊", "reentrancy", "web3"],
 }
 
-CTF_SIGNALS = ["ctf", "flag", "靶场", "题目", "challenge", "解题", "writeup", "附件",
-               "签到题", "夺旗", "比赛", "awd", "靶机"]
+CTF_SIGNALS = ["ctf", "capture the flag", "flag", "夺旗", "解题", "writeup",
+               "签到题", "awd"]
+
+# Explicit negations win over any keyword above.  A normal authorized assessment
+# often mentions a "靶场/靶机/题目/附件"; those words alone must NOT make it CTF.
+CTF_NEGATIONS = (
+    "不是ctf", "不是 ctf", "并非ctf", "并非 ctf", "不算ctf", "不算 ctf",
+    "非ctf", "非 ctf", "not ctf", "not a ctf",
+    "不是夺旗", "非夺旗", "不做ctf", "不做 ctf",
+)
+
+
+def explicit_ctf_signals(text: str) -> list[str]:
+    """Return CTF keywords only when the user explicitly asked for CTF.
+
+    Deliberately excludes 靶场/靶机/题目/挑战/附件/比赛: these are commonly
+    used by authorized pentest labs and were the source of false CTF routing.
+    """
+    low = (text or "").lower()
+    if any(neg in low for neg in CTF_NEGATIONS):
+        return []
+    return [signal for signal in CTF_SIGNALS if signal in low]
+
 
 GOAL_PATTERNS = [
     ("flag", ["flag", "拿 flag", "拿flag", "夺旗", "get flag", "找 flag"]),

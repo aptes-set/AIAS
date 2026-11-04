@@ -490,9 +490,9 @@ async def _execute(
                 hint=run.hint or "",
             )
             stats = await orch.run(run.url, max_exploits=max_exploits)
-            # 穷尽模式：确定性编排结束后仍未拿 flag，继续用全部工具让 Agent 自主迭代。
-            # 不设步数上限；只有用户停止 / 拿到 flag / 目标不可达才结束。
-            if not run.stop_event.is_set() and not (
+            # 穷尽 flag 模式只属于显式 CTF；授权渗透/审计任务不能继续找 flag。
+            mission_mode = str((stats.get("mission") or {}).get("mode") or "")
+            if mission_mode == "ctf" and not run.stop_event.is_set() and not (
                     (stats.get("objective") or {}).get("found")):
                 from app.ctf.solver import AgentSolver, ALL_TOOL_NAMES
 

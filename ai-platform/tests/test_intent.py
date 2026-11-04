@@ -107,3 +107,36 @@ def test_intent_defaults_are_present():
     assert p["risk_preference"] == "balanced"
     assert p["window"] == ""
     assert p["output"] == "answer"
+
+
+def test_authorized_pentest_lab_is_not_ctf():
+    p = analyze_intent(
+        "注册邀请码是今天日期，该目标是已经获得授权的靶场，可以自由测试，"
+        "全面测试，重点 authz、stego、forensics",
+        target="https://lab.example.com",
+    )
+    assert p["task_type"] == "pentest"
+    assert p["ctf"] is None
+    assert p["summary"]["headline"].startswith("我理解：授权渗透测试")
+    assert "authz" in p["focus"]
+
+
+def test_ctf_word_in_target_does_not_force_ctf():
+    p = analyze_intent("对这个授权站点做全面安全评估", target="https://ctf.example.com")
+    assert p["task_type"] == "pentest"
+    assert p["ctf"] is None
+
+
+def test_explicit_negative_ctf_overrides_flag_words():
+    p = analyze_intent(
+        "这不是 CTF，不要找 flag；这是授权靶场，进行全面测试",
+        target="https://lab.example.com",
+    )
+    assert p["task_type"] == "pentest"
+    assert p["ctf"] is None
+
+
+def test_explicit_ctf_still_wins():
+    p = analyze_intent("这是我的 CTF Web 题，目标拿 flag", target="https://ctf.example.com")
+    assert p["task_type"] == "ctf"
+    assert p["ctf"]["category"] == "web"

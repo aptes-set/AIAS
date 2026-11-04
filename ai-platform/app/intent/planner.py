@@ -188,13 +188,11 @@ def analyze_intent(text: str, *, target: str = "", mode: str = "auto",
     combined = raw + " " + (target or "")
     low = combined.lower()
 
-    ctf_hits = [s for s in taxonomy.CTF_SIGNALS if s in low]
+    ctf_hits = taxonomy.explicit_ctf_signals(raw)
     ctf_cls = ctf_mod.classify_ctf(combined)
-    # CTF requires either explicit signals or a strong category match with
-    # challenge-like context ("附件/源码/拿到").
-    is_ctf = bool(ctf_hits) or (
-        ctf_cls["confidence"] >= 70 and any(
-            k in low for k in ("题目", "附件", "拿到", "解题", "挑战")))
+    # No implicit CTF: "靶场/靶机/题目/challenge/附件" are ordinary pentest-lab
+    # vocabulary.  CTF is only selected when the user explicitly says CTF/flag.
+    is_ctf = bool(ctf_hits)
     target_type = _target_type(combined, taxonomy.detect_targets(combined), ctf_cls["category"] if is_ctf else "")
     task_type = _task_type(raw, is_ctf)
     ctf_category = ctf_cls["category"] if is_ctf else ""

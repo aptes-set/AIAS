@@ -23,7 +23,6 @@ from app.research.surface import build_surface
 SOURCE_HINTS = ("源码", "审计", "0day", "0-day", "补丁", "patch", "diff", "反序列化",
                 "phar", "代码", "audit", "source")
 ENGINE_HINTS = ("nuclei", "sqlmap", "nikto", "引擎", "poc", "cve")
-FLAG_HINTS = ("flag", "夺旗", "ctf", "拿flag", "找flag")
 
 
 def _headers_text(baseline: dict) -> str:
@@ -78,7 +77,7 @@ def build_mission(hint: str, url: str, baseline: dict | None = None) -> dict:
     profile = analyze_intent(hint or "授权渗透测试", target=url, mode="auto")
     task_type = profile.get("task_type") or "pentest"
     low = signal.lower()
-    is_flag = any(k in (hint or "").lower() for k in FLAG_HINTS) or task_type == "ctf"
+    is_flag = task_type == "ctf"
     is_source = task_type in ("research", "audit") or any(k in low for k in SOURCE_HINTS)
     mode = "ctf" if is_flag else ("research" if is_source else "pentest")
 

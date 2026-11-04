@@ -24,6 +24,7 @@ from app.agents.review import ReviewAgent
 from app.agents.verification import VerificationOrchestrator
 from app.clients import backend as backend_client
 from app.config import settings
+from app.intent.taxonomy import explicit_ctf_signals
 from app.kernel.context import (
     reset_approved_actions,
     reset_ctf,
@@ -106,9 +107,8 @@ class Orchestrator:
         approved_token = None
         once_token = None
         try:
-            # P1 Step 5：CTF 任务启用无题解护栏（解法词拦截）
-            hint_low = (self._hint or "").lower()
-            is_ctf = any(k in hint_low for k in ("ctf", "flag", "夺旗", "靶场", "题目"))
+            # P1 Step 5：仅在用户显式要求 CTF 时启用无题解护栏。
+            is_ctf = bool(explicit_ctf_signals(self._hint or ""))
             ctf_token = set_ctf(is_ctf)
             # P1 Step 3b：把"本任务已批准的动作"装进上下文（审批通过后恢复执行用）
             approved_token, once_token = await self._enter_approved_actions()
