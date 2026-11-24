@@ -140,3 +140,25 @@ def test_explicit_ctf_still_wins():
     p = analyze_intent("这是我的 CTF Web 题，目标拿 flag", target="https://ctf.example.com")
     assert p["task_type"] == "ctf"
     assert p["ctf"]["category"] == "web"
+
+
+def test_llm_cannot_make_authorized_lab_ctf():
+    from app.intent.llm_planner import _merge
+
+    fallback = analyze_intent("授权靶场全面测试", target="https://lab.example.com")
+    merged = _merge({"task_type": "ctf", "target_type": "web",
+                     "goals": ["flag"], "focus": ["stego"]}, fallback,
+                    "授权靶场全面测试")
+    assert merged["task_type"] == "pentest"
+    assert merged["ctf"] is None
+
+
+def test_llm_cannot_erase_explicit_ctf():
+    from app.intent.llm_planner import _merge
+
+    fallback = analyze_intent("CTF Web 题，拿 flag", target="https://ctf.example.com")
+    merged = _merge({"task_type": "pentest", "target_type": "web",
+                     "goals": ["assess"], "focus": ["authz"]}, fallback,
+                    "CTF Web 题，拿 flag")
+    assert merged["task_type"] == "ctf"
+    assert merged["ctf"] is not None

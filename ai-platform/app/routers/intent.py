@@ -5,13 +5,14 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.intent import freeze as freeze_mod
-from app.intent.planner import analyze_intent, plan_hash
+from app.intent.llm_planner import classify_intent
+from app.intent.planner import plan_hash
 
 router = APIRouter(prefix="/api/v1", tags=["Intent"])
 
 
 class IntentRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=8000, description="自然语言需求/CTF 题面")
+    text: str = Field(..., min_length=1, max_length=8000, description="自然语言需求")
     target: str = Field(default="", max_length=2048)
     mode: str = Field(default="auto", max_length=20)
     maxExploits: int | None = Field(default=None, ge=1, le=10)
@@ -21,12 +22,9 @@ class IntentRequest(BaseModel):
 
 @router.post("/intent/analyze")
 async def intent_analyze(req: IntentRequest):
-    """把自然语言解析为目标类型/CTF 类别/目标/约束/预算/可执行计划。
-
-    `taskId` 非空时：计划首次生成即冻结；同一任务提交不同计划返回 409。
-    """
-    profile = analyze_intent(req.text, target=req.target, mode=req.mode,
-                             max_exploits=req.maxExploits)
+    """LLM 主导意图分类；规则只做显式约束 guardrail/故障兜底。"""
+    profile = await classify_intent(req.text, target=req.target, mode=req.mode,
+                                    max_exploits=req.maxExploits)
     if req.taskId:
         try:
             freeze_mod.freeze(req.taskId, profile["plan"])

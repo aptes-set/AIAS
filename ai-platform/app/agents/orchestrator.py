@@ -24,6 +24,7 @@ from app.agents.review import ReviewAgent
 from app.agents.verification import VerificationOrchestrator
 from app.clients import backend as backend_client
 from app.config import settings
+from app.intent.llm_planner import classify_intent
 from app.intent.taxonomy import explicit_ctf_signals
 from app.kernel.context import (
     reset_approved_actions,
@@ -380,7 +381,12 @@ class Orchestrator:
                         f"目标不可用（status={_status}, body={_body[:80]!r}），快速结束，避免空转",
                     )
             # 统一能力编排：意图/CTF/策略/机制/攻击面/预算/工具权限
-            mission = build_mission(self._hint, url, baseline_data)
+            # LLM 先判断任务性质；本地规则只在 LLM 不可用时兜底。
+            intent_profile = await classify_intent(
+                self._hint or "授权渗透测试", target=url, mode="auto"
+            )
+            mission = build_mission(self._hint, url, baseline_data,
+                                    intent_profile=intent_profile)
             plan_token = set_plan_hash(mission.get("plan_hash", ""))
             stats["mission"] = mission
             if self._event_bus is not None:

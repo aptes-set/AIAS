@@ -69,12 +69,15 @@ def _fingerprints(headers: dict, body: str) -> list[dict]:
     return [f for f in out if not (f["product"] in seen or seen.add(f["product"]))]
 
 
-def build_mission(hint: str, url: str, baseline: dict | None = None) -> dict:
+def build_mission(hint: str, url: str, baseline: dict | None = None,
+                  intent_profile: dict | None = None) -> dict:
     baseline = baseline or {}
     body = str(baseline.get("body") or "")
     headers = baseline.get("headers") or {}
     signal = "\n".join([hint or "", url, _headers_text(baseline), body[:6000]])
-    profile = analyze_intent(hint or "授权渗透测试", target=url, mode="auto")
+    # The orchestrator passes the LLM-first profile; direct callers/tests keep
+    # the deterministic fallback.
+    profile = intent_profile or analyze_intent(hint or "授权渗透测试", target=url, mode="auto")
     task_type = profile.get("task_type") or "pentest"
     low = signal.lower()
     is_flag = task_type == "ctf"
