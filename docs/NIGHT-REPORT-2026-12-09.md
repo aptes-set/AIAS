@@ -166,16 +166,19 @@ Get-ChildItem docs\evidence\acceptance\*.json | Sort-Object LastWriteTime -Desce
 
 ```text
 AIAS (v8-clean)
+  80db7db  fix(acceptance): evidence JSON must be BOM-free and never silently empty
+  074b452  docs(night): NIGHT-REPORT-2026-12-09 + consolidated evidence + acceptance command rules
   2d8e276  feat(p5): report nine sections + PoC store + replay + PDF + resume; acceptance all green
   9906a62  feat(p4.5/p6/p12a): sandbox multilang + stagnation/critic/projection + OOB service + authz tools
-  → pushed: b255f63..2d8e276  v8-clean
+  → pushed: b255f63..80db7db  v8-clean
 
 AIAS-docker (main)
+  f2e788f  docs(env): explain RUNTIME_WORKER_ENABLED acceptance override
   3103dd4  feat(compose): scripts mount + OOB env for P5/P6 acceptance
-  → pushed: 41af674..3103dd4  main
+  → pushed: 41af674..f2e788f  main
 ```
 
-工作区状态：两个仓库 `git status` 干净（除本文与最终清理提交）。
+工作区状态：两个仓库 `git status` 干净；主库 `task=0`；容器 `aias-ai / aias-backend / aias-sandbox / aias-lab-l1` 均 healthy。
 
 ---
 
