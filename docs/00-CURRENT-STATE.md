@@ -20,6 +20,18 @@
 > **强制规则**：[00-RULES.md](00-RULES.md)。P 系列是唯一主线；CP 已封存
 > （CP 已拆解进 [00-PLAN.md](00-PLAN.md)，不再单独维护）；禁止两套控制面与旧版本残留。
 
+> 2026-12-09 夜跑（P4.5 收尾 + P6 + P12-A，证据 `docs/evidence/acceptance/`）：
+> - **P4.5 9/9 PASS**：沙箱装 Temurin JDK17 / PHP 8.4 / Node 20 并新增 `/v1/capabilities` 实测端点；
+>   停滞检测（事件+提示，不终止）、critic（仅 confirmed 前审证据）、上下文投影（有界 4000 字符）上线；
+>   另修真栈缺陷 `worker.enabled` 缺失（此前 `RUNTIME_WORKER_ENABLED=1` 根本不启动 worker）。
+> - **P6 4/4 PASS**：OOB 服务（Redis token/callback + TTL + 跨任务 403；DNS 监听 5353；HTTP 回调）
+>   + `oob_probe`/`oob_poll` 工具；L1 盲 SSRF 靶场真实回连 → `task_evidence(oob_callback)`。
+> - **P12-A 5/5 PASS**：`graphql_schema_dump` / `jwt_inspect` / `jwt_forge` / `oauth_flow_map` /
+>   `js_api_extract` 五个感知工具 + L1 变体靶场（`labs/L1`，variant a/b）首杀率 **4/4**。
+> - 工具目录 97 → **106**（+OOB 2、+P12-A 5、+报告 2）；AI 全量 **1672 passed / 27 known-red**（无新增红）。
+> - 实现契约：[docs/contracts/v8/P5-P6-P12A-CONTRACT.md](contracts/v8/P5-P6-P12A-CONTRACT.md)；
+>   P5 明细与未完成项见 `docs/NIGHT-REPORT-2026-12-09.md`。
+
 ---
 
 ## 1. 一句话结论
@@ -73,7 +85,7 @@ Java       305 个文件 / 22,059 行
 Python     649 个文件 / 105,815 行（AI 中台 app+tests、engine、scripts）
 Vue         32 个文件 / 12,045 行
 SQL         19 个文件 / 1,539 行
-工具 schema 97 个，首轮核心工具 35 个
+工具 schema 106 个，首轮核心工具 40 个
 ```
 
 说明：旧 README 的“143,000 行 / 651 Python 文件 / 1455 测试”是历史口径；本文件以当前代码统计为准。
@@ -199,7 +211,7 @@ backend → RabbitMQ scan_task_queue → engine
 |---|---|---|
 | 前端 | **31 passed / 7 files** | `npm test`；`npm run build` 通过；含任务流、AUTH 面板、决策板/攻击链 |
 | AI（本轮相关） | **141 passed** | runtime 契约 63 + auth 78；另有真实 DeepSeek 8/8 探针 |
-| AI（全量） | **1566 passed / 27 failed / 33 skipped** | 27 failed 全部是已删除旧路由的旧测试（cp4/cp5/cp6/pentest/api-strategy），归 P10 改成 404 契约或归档；skipped 是需要 compose 内网/真实 Redis/playwright 浏览器的集成用例 |
+| AI（全量） | **1672 passed / 27 failed / 36 skipped** | 27 failed 全部是 known-red（cp4/cp5/cp6/pentest/ai_strategy/cve_planner 旧路由测试），归 P10；skipped 是需要 compose 内网/真实 Redis/playwright 浏览器的集成用例 |
 | Java | **249 passed / 0 failed** | 独立测试库 `aias_test`（Flyway 自动建表）；新增 finding/reaper/JWT 契约用例 |
 | Engine | **293 passed / 0 failed** | `engine/pytest.ini` 固定 importlib 模式；SMB/指纹/数据流用例对齐现状 |
 | 真实栈 E2E | **54/54** | `scripts/e2e/verify_stack.py`：P2-03/04/06/08/09/10/11、P2-07 全流程、P4-12 |

@@ -13,6 +13,8 @@ import contextlib
 import hmac
 import logging
 import os
+import subprocess
+import sys
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -69,6 +71,47 @@ class HttpRequest(BaseModel):
     body: str = ""
     timeout: int = 30
     allow_hosts: list[str] | None = None
+
+
+# P4.5：沙箱多语言自检。runner 镜像里 java/php/node 是否真的可用，
+# 不能靠"镜像构建时装过"这种口头保证 —— 由调用方（ai 的 sandbox client）
+# 和验收脚本直接查这个端点，拿到的是进程内实测版本号。
+_LANG_PROBES: dict[str, list[str]] = {
+    "python": [sys.executable, "--version"],
+    "java": ["java", "-version"],
+    "javac": ["javac", "-version"],
+    "php": ["php", "-v"],
+    "node": ["node", "-v"],
+    "bwrap": ["/usr/bin/bwrap", "--version"],
+}
+
+_capabilities_cache: dict | None = None
+
+
+def _probe_versions() -> dict:
+    """实测各语言运行时版本（失败不抛异常，标记 available=false）。"""
+    global _capabilities_cache
+    if _capabilities_cache is not None:
+        return _capabilities_cache
+    out: dict = {}
+    for key, cmd in _LANG_PROBES.items():
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            blob = (proc.stdout or "") + (proc.stderr or "")
+            first = next((line.strip() for line in blob.splitlines() if line.strip()), "")
+            out[key] = {
+                "available": proc.returncode == 0 and bool(first),
+                "version": first[:160],
+            }
+        except Exception as exc:  # noqa: BLE001 缺命令就是不可用，不是服务错误
+            out[key] = {"available": False, "version": f"error:{type(exc).__name__}"}
+    languages = [name for name in ("python", "java", "php", "node")
+                 if out.get(name, {}).get("available")]
+    out["languages"] = languages
+    out["multi_language"] = all(
+        out.get(name, {}).get("available") for name in ("java", "php", "node"))
+    _capabilities_cache = out
+    return out
 
 
 def _manager_from_env() -> TaskSandboxManager:
@@ -138,6 +181,11 @@ def create_app(manager: TaskSandboxManager | None = None) -> FastAPI:
     @app.get("/v1/health", dependencies=[Depends(require_token)])
     async def health() -> dict:
         return mgr.health()
+
+    @app.get("/v1/capabilities", dependencies=[Depends(require_token)])
+    async def capabilities() -> dict:
+        # 子进程探测放线程池，避免阻塞事件循环
+        return await asyncio.to_thread(_probe_versions)
 
     @app.post("/v1/exec", dependencies=[Depends(require_token)])
     async def exec_code(body: ExecRequest) -> dict:

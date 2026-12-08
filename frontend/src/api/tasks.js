@@ -72,6 +72,18 @@ export function getTaskReport(taskId, config = {}) {
   return request.get(`${BASE}/${taskId}/report`, { silent: true, ...config })
 }
 
+/**
+ * P5：报告 PDF 导出。
+ * 后端返回 application/pdf 字节流（鉴权 + 归属校验在后端做），浏览器直接落盘。
+ */
+export function getTaskReportPdf(taskId) {
+  return request.get(`${BASE}/${taskId}/report/pdf`, {
+    responseType: 'blob',
+    silent: true,
+    timeout: 60000
+  })
+}
+
 /* ---------------- AUTH（按任务的人工登录） ---------------- */
 
 export function getTaskAuthAdapters(taskId) {

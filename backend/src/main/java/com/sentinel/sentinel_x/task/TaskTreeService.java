@@ -54,6 +54,8 @@ public class TaskTreeService {
     private final TaskAttemptRecordMapper attemptMapper;
     private final TaskEvidenceRecordMapper evidenceMapper;
     private final TaskFindingRecordMapper findingMapper;
+    /** P5-05：confirmed finding 必须挂在 verified=1 的 PoC 上。 */
+    private final TaskPocService pocService;
 
     @Transactional
     public Map<String, Object> getOrCreate(String taskId) {
@@ -353,20 +355,34 @@ public class TaskTreeService {
     }
 
     /**
-     * P1-2：AI 侧 finding_create 的落库入口（新表 task_finding）。
+     * P4 兼容入口：只有 evidence 门禁（{@code confirmed} 必须有 evidence）。
      *
-     * <p>规则：</p>
-     * <ul>
-     *   <li>evidence 必须属于当前任务（跨任务取证直接 40002）；</li>
-     *   <li>{@code confirmed} 必须有 evidence（“无证据不确认”是硬门禁）；</li>
-     *   <li>hypothesis_id 可空（V24 放宽）：有假设时按 (task_id, hypothesis_id) 幂等，
-     *       无假设时按 (task_id, title) 幂等，避免同一发现重复刷屏。</li>
-     * </ul>
+     * <p>保留它是为了不改变 P1-2 已验收的行为与既有测试；P5-05 的 PoC 硬门禁在
+     * {@link #addFinding(String, String, String, String, String, List, String)}，
+     * HTTP 入口（internal {@code /tree/finding}）一律走那一个。</p>
      */
     @Transactional
     public Map<String, Object> addFinding(String taskId, String hypothesisId, String title,
                                           String severity, String status,
                                           List<String> evidenceIds) {
+        return addFindingInternal(taskId, hypothesisId, title, severity, status, evidenceIds, null, false);
+    }
+
+    /**
+     * P5-05 入口：{@code status=confirmed} 时，{@code poc_id} 必须指向本任务
+     * verified=1 的 PoC，否则 409 {@code POC_REQUIRED}。
+     */
+    @Transactional
+    public Map<String, Object> addFinding(String taskId, String hypothesisId, String title,
+                                          String severity, String status,
+                                          List<String> evidenceIds, String pocId) {
+        return addFindingInternal(taskId, hypothesisId, title, severity, status, evidenceIds, pocId, true);
+    }
+
+    private Map<String, Object> addFindingInternal(String taskId, String hypothesisId, String title,
+                                                   String severity, String status,
+                                                   List<String> evidenceIds, String pocId,
+                                                   boolean pocGate) {
         requireTask(taskId);
         String normalizedStatus = status == null || status.isBlank()
                 ? "candidate" : status.trim().toLowerCase();
@@ -378,6 +394,10 @@ public class TaskTreeService {
         if ("confirmed".equals(normalizedStatus) && ids.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "confirmed finding 必须有 evidence（无证据不确认）");
+        }
+        if (pocGate && "confirmed".equals(normalizedStatus)) {
+            // P5-05：无 PoC / PoC verified=0 / PoC 属于其它任务 → 409 POC_REQUIRED
+            pocService.assertConfirmedAllowed(taskId, pocId);
         }
         String safeTitle = title == null || title.isBlank() ? "(untitled)" : title.trim();
         String safeHypothesis = hypothesisId == null || hypothesisId.isBlank() ? null : hypothesisId.trim();
@@ -392,6 +412,7 @@ public class TaskTreeService {
         }
         query.last("LIMIT 1");
         TaskFindingRecord finding = findingMapper.selectOne(query);
+        String safePocId = pocId == null || pocId.isBlank() ? null : pocId.trim();
         if (finding == null) {
             finding = new TaskFindingRecord();
             finding.setId(UUID.randomUUID().toString());
@@ -401,6 +422,7 @@ public class TaskTreeService {
             finding.setSeverity(safeSeverity);
             finding.setStatus(normalizedStatus);
             finding.setEvidenceIds(write(ids));
+            finding.setPocId(safePocId);
             finding.setCreatedAt(LocalDateTime.now());
             findingMapper.insert(finding);
         } else {
@@ -408,6 +430,9 @@ public class TaskTreeService {
             finding.setSeverity(safeSeverity);
             finding.setStatus(normalizedStatus);
             finding.setEvidenceIds(write(mergeIds(finding.getEvidenceIds(), ids)));
+            if (safePocId != null) {
+                finding.setPocId(safePocId);
+            }
             findingMapper.updateById(finding);
         }
         return findingView(finding);
@@ -742,6 +767,7 @@ public class TaskTreeService {
         view.put("severity", record.getSeverity());
         view.put("status", record.getStatus());
         view.put("evidence_ids", readValue(record.getEvidenceIds(), List.of()));
+        view.put("poc_id", record.getPocId());
         view.put("created_at", record.getCreatedAt().toString());
         return view;
     }

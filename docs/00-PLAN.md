@@ -62,15 +62,15 @@ R5 不做“阉割版”：P7（内网）、P8（RAG）、P12（检测深度）�
 | P0 部署/契约（空 volume、404、engine-tools、init.sql） | ✅ 完成 | 16/16 空 volume、实栈 404、engine-tools healthy |
 | P1 缺陷（SMB/finding/tree_update/回收/egress/备份/authorization_ref/能力枚举） | ✅ 完成 | AI 1559 passed（27 旧路由归 P10）、后端 249、引擎 293 |
 | P2 TaskRuntime / P3 工具契约 / P4 决策树 / P2-07 AUTH | ✅ 完成 | 见归档验收报告 |
-| **P4.5 循环与预算** | 🟡 **进行中（已完成大部分）** | 见下 |
-| P5 报告/PoC/Claim/RunPolicy/上下文投影 | ⬜ 未开始 | — |
-| P6 OOB | ⬜ 未开始 | — |
+| **P4.5 循环与预算** | ✅ **完成（2026-12-09 夜跑收口）** | `acceptance.ps1 -Stage P4.5` **9/9 PASS**（L3 + 2 条 L4 负向）：沙箱 JDK17/PHP/Node + `/v1/capabilities`、停滞检测、critic、上下文投影 |
+| P5 报告/PoC/Claim/RunPolicy/上下文投影 | 🟡 **进行中（夜间跑批）** | 后端 V27 + ReportFinalizer/PocStore/PDF 与 AI 九段合成已落地，验收见 `docs/NIGHT-REPORT` |
+| **P6 OOB** | ✅ **完成（2026-12-09 夜跑）** | `acceptance.ps1 -Stage P6` **4/4 PASS**：Redis token/callback + DNS 5353 + 盲 SSRF 回连 → task_evidence（L4） |
 | P7 认证/内网/pivot/资产图 | ⬜ 未开始（AUTH 部分已完成） | — |
 | P8 RAG/经验库可信 | ⬜ 未开始 | — |
 | P9 前端收口 | ⬜ 未开始（大部分页面已在） | — |
 | P10 清债与品牌 | ⬜ 未开始 | — |
 | P11 全量验收 | ⬜ 未开始 | — |
-| P12 检测深度（A 感知 / B 构造 / C 验证 / D 机制库） | ⬜ 未开始 | — |
+| P12 检测深度（A 感知 / B 构造 / C 验证 / D 机制库） | 🟡 **A 完成（2026-12-09 夜跑）**；B/C/D 未开始 | `acceptance.ps1 -Stage P12A` **5/5 PASS**：graphql_schema_dump / jwt_inspect / jwt_forge / oauth_flow_map / js_api_extract + L1 变体靶场首杀 4/4 |
 | P13 治理/合规/实战准备 | ⬜ 未开始 | — |
 
 P4.5 明细：
@@ -82,10 +82,15 @@ P4.5 明细：
 已完成  token 记账：Reasoner 累计 usage → worker 写 tokens_spent（真实消耗）
 已完成  decision 映射：blocked → waiting_user；ready_to_report → 事件（P5 收尾）
 已完成  沙箱默认出网：任务有目标时 execute_code network=true，白名单=任务目标+镜像源
-待完成  停滞检测（连续 N 步无新证据 → 事件+建议换假设，不终止）
-待完成  critic（只在准备 confirmed 时审证据，不做决策）
-待完成  上下文投影（按预算裁剪 target/tree/机制/打开实验，依赖 P5 表）
-待完成  沙箱多语言（JDK/PHP/Node，gadget 构造前提）
+已完成  停滞检测（2026-12-09）：连续 N 步无新证据 → 事件 stagnation + 换假设提示，不终止；
+        计数落 task_context.context.stagnation（重启续算）
+已完成  critic（2026-12-09）：只在“准备 confirmed”时审证据，缺证据降级 candidate + 事件 critic_rejected
+已完成  上下文投影（2026-12-09）：按 task_context.context 生成有界投影（默认 4000 字符），
+        六段固定 + 懒加载详情，超限按优先级裁剪
+已完成  沙箱多语言（2026-12-09）：runner 装 Temurin JDK17 + PHP 8.4 + Node 20，
+        `/v1/capabilities` 进程内实测版本（不是镜像构建时的口头保证）
+已完成  worker.enabled 缺失修复：真栈 `RUNTIME_WORKER_ENABLED=1` 时 worker 真的会启动
+        （此前 ImportError 被 except 吞掉，形同虚设）
 ```
 
 ```text

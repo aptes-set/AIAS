@@ -40,6 +40,17 @@ public final class AiastestCleanup {
             "task"
     );
 
+    /**
+     * P5（V27）新增/扩展的任务域表：清理时必须一并删，但不参与
+     * {@link #taskTables()} 的"每张表都应有行"断言（并非每个用例都会造 claim/poc）。
+     */
+    private static final List<String> P5_TABLES = List.of(
+            "task_claim",
+            "task_experiment",
+            "task_poc",
+            "task_context"
+    );
+
     private AiastestCleanup() {
     }
 
@@ -71,6 +82,10 @@ public final class AiastestCleanup {
             }
         }
         Map<String, Integer> deleted = new LinkedHashMap<>();
+        for (String table : P5_TABLES) {
+            deleted.put(table, jdbc.update(
+                    "DELETE FROM " + table + " WHERE task_id = ?", taskId));
+        }
         for (String table : TASK_TABLES) {
             deleted.put(table, jdbc.update(
                     "DELETE FROM " + table + " WHERE " + keyColumn(table) + " = ?", taskId));

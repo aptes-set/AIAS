@@ -87,6 +87,34 @@ public class GlobalExceptionHandler {
                 "请求方法不支持：" + (request == null ? "" : request.getMethod()), traceId, details));
     }
 
+    /**
+     * P5 契约错误：HTTP 状态码 + **字符串**错误码。
+     *
+     * <p>契约（P5-P6-P12A-CONTRACT §2）要求 {@code HTTP 409 code=POC_REQUIRED}、
+     * {@code HTTP 409 code=SCOPE_DENIED}、{@code HTTP 503 code=PDF_UNAVAILABLE}；
+     * 这些是传输层语义，不能像 {@link BusinessException} 那样包成 200。
+     * 响应体保持既有 {@code code / message / data} 形状（code 为字符串），
+     * 便于验收脚本直接匹配，而不是从 message 里猜。</p>
+     */
+    @ExceptionHandler(ContractException.class)
+    public ResponseEntity<Map<String, Object>> handleContract(ContractException e) {
+        String traceId = newTraceId();
+        MDC.put(TRACE_ID_KEY, traceId);
+        try {
+            log.warn("契约错误 trace_id={} status={} code={} message={}",
+                    traceId, e.getStatus(), e.getCode(), e.getMessage());
+        } finally {
+            MDC.remove(TRACE_ID_KEY);
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", e.getCode());
+        body.put("message", e.getMessage());
+        body.put("data", null);
+        body.put("trace_id", traceId);
+        body.put("details", e.getDetails());
+        return ResponseEntity.status(e.getStatus()).body(body);
+    }
+
     @ExceptionHandler(BusinessException.class)
     public Result<Object> handleBusiness(BusinessException e) {
         String traceId = newTraceId();

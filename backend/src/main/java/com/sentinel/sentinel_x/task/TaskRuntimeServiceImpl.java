@@ -102,6 +102,8 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
     private final TaskTreeRecordMapper treeMapper;
     private final TaskFindingRecordMapper findingMapper;
     private final TaskEvidenceRecordMapper evidenceMapper;
+    /** P5：确定性九段报告定稿（独立事务 + 重试，失败不阻断任务终态）。 */
+    private final ReportFinalizerService reportFinalizerService;
 
     @Override
     @Transactional
@@ -453,74 +455,41 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
     }
 
     private void finalizeIncomplete(TaskRecord task, String reason) {
-        TaskReportRecord existing = findReport(task.getId());
+        TaskReportRecord existing = reportFinalizerService.findReport(task.getId());
         if (existing == null) {
-            String content = buildIncompleteReport(task, reason);
-            RuntimeException last = null;
-            for (int attempt = 0; attempt < 3 && existing == null; attempt++) {
+            // P5：报告正文走独立的 REQUIRES_NEW 事务（内部 3 次重试），
+            // 但 report_finalized 事件写在本事务里：REQUIRES_NEW 与刚插入的
+            // task_event 会在 (task_id, seq) 唯一索引上互相等锁（实测会 Lock wait timeout）。
+            // 报告失败也绝不回滚任务终态——只记一条 report_failed。
+            try {
+                Map<String, Object> finalized =
+                        reportFinalizerService.finalizeForTerminalTask(task, reason);
+                appendEvent(task.getId(), "report_finalized", Map.of(
+                        "kind", String.valueOf(finalized.getOrDefault("kind", "incomplete")),
+                        "report_id", String.valueOf(finalized.getOrDefault("report_id", "")),
+                        "section_count", ReportFinalizerService.SECTION_COUNT,
+                        "final_reason", reason == null ? "" : reason,
+                        "report_version", finalized.getOrDefault("report_version",
+                                ReportFinalizerService.REPORT_VERSION_BASE)
+                ));
+            } catch (RuntimeException ex) {
+                log.error("报告定稿失败（不阻断任务终态） taskId={} reason={}: {}",
+                        task.getId(), reason, ex.toString());
                 try {
-                    existing = reportWriter.createIfAbsent(task.getId(), "incomplete", content);
-                } catch (RuntimeException ex) {
-                    last = ex;
-                    try {
-                        Thread.sleep(50L * (attempt + 1));
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                        throw ex;
-                    }
+                    appendEvent(task.getId(), "report_failed", Map.of(
+                            "reason", reason == null ? "" : reason,
+                            "error", String.valueOf(ex.getMessage())
+                    ));
+                } catch (RuntimeException nested) {
+                    log.warn("report_failed 事件也写失败 taskId={}: {}",
+                            task.getId(), nested.toString());
                 }
             }
-            if (existing == null) {
-                throw last == null
-                        ? new BusinessException(ErrorCode.SYSTEM_ERROR, "报告生成失败")
-                        : last;
-            }
-            appendEvent(task.getId(), "report", Map.of(
-                    "kind", "incomplete",
-                    "report_id", existing.getId(),
-                    "reason", reason == null ? "" : reason
-            ));
         }
         if (TaskState.from(task.getState()) == TaskState.FINALIZING) {
             transition(task, TaskState.STOPPED, "system",
                     "incomplete report generated", Map.of("report_kind", "incomplete"));
         }
-    }
-
-    private String buildIncompleteReport(TaskRecord task, String reason) {
-        QueryWrapper<TaskEventRecord> query = new QueryWrapper<>();
-        query.eq("task_id", task.getId()).orderByAsc("seq");
-        List<TaskEventRecord> rows = eventMapper.selectList(query);
-        StringBuilder out = new StringBuilder();
-        out.append("# 渗透测试报告（未完成）\n\n");
-        out.append("## 一、目标与范围\n\n");
-        out.append("- 目标：").append(task.getTargetUrl()).append("\n");
-        out.append("- 任务：").append(task.getId()).append("\n");
-        out.append("- 模式：").append(task.getMode()).append("\n\n");
-        out.append("## 二、执行摘要\n\n");
-        out.append("任务由用户停止，未形成最终验证结论。以下内容来自已记录的运行时事件，不把未验证假设写成 confirmed。\n\n");
-        out.append("## 三、状态与停止原因\n\n");
-        out.append("- 停止原因：").append(reason == null ? "用户停止" : reason).append("\n");
-        out.append("- 事件数：").append(rows.size()).append("\n\n");
-        out.append("## 四、事件时间线\n\n");
-        int shown = 0;
-        for (TaskEventRecord row : rows) {
-            if (shown++ >= 200) {
-                out.append("- …（时间线已截断，完整事件保留在 task_event）\n");
-                break;
-            }
-            out.append("- [").append(row.getSeq()).append("] ")
-                    .append(row.getType()).append(" · ")
-                    .append(row.getCreatedAt()).append("\n");
-            String payload = row.getPayload();
-            if (payload != null && !payload.isBlank()) {
-                out.append("  `").append(payload.replace("`", "'")).append("`\n");
-            }
-        }
-        out.append("\n## 五、未验证假设\n\n");
-        out.append("当前报告没有经过 P5 的证据门禁和 PoC 生成，不包含 confirmed finding。\n\n");
-        out.append("## 六、修复建议\n\ninsufficient_data\n");
-        return out.toString();
     }
 
     private TaskReportRecord findReport(String taskId) {
@@ -537,6 +506,10 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         return report;
     }
 
+    /**
+     * P5：GET /report 返回 P5 视图（markdown/fiveLens/sections/version/finalReason）。
+     * report_id 与 created_at 保持稳定，重复 finalize 不会换 id。
+     */
     private TaskReportView reportView(TaskReportRecord report) {
         TaskReportView view = new TaskReportView();
         view.setReportId(report.getId());
@@ -544,9 +517,39 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         view.setKind(report.getKind());
         view.setContent(report.getContent());
         view.setMarkdown(report.getContent());
-        view.setFiveLens(Map.of());
+        view.setFiveLens(readJsonMap(report.getFiveLens()));
+        view.setSections(readJsonList(report.getSections()));
+        view.setReportVersion(report.getReportVersion());
+        view.setFinalReason(report.getFinalReason());
         view.setCreatedAt(report.getCreatedAt());
+        view.setUpdatedAt(report.getUpdatedAt());
         return view;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> readJsonMap(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            Map<String, Object> parsed = JSON.readValue(json, Map.class);
+            return parsed == null ? Map.of() : parsed;
+        } catch (Exception ignored) {
+            return Map.of();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> readJsonList(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<Map<String, Object>> parsed = JSON.readValue(json, List.class);
+            return parsed == null ? List.of() : parsed;
+        } catch (Exception ignored) {
+            return List.of();
+        }
     }
 
     private TaskRecord requireOwned(Long userId, String taskId) {

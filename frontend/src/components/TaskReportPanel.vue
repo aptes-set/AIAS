@@ -10,6 +10,16 @@
         <el-button size="small" type="primary" :disabled="!source" data-test="report-download" @click="download">
           下载 Markdown
         </el-button>
+        <el-button
+          size="small"
+          type="primary"
+          :loading="pdfLoading"
+          :disabled="!source"
+          data-test="report-pdf"
+          @click="exportPdf"
+        >
+          导出 PDF
+        </el-button>
       </div>
     </header>
 
@@ -47,6 +57,7 @@ import { computed, ref, watch } from 'vue'
 import { Document } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { formatTime } from '@/utils/taskState'
+import { getTaskReportPdf } from '@/api/tasks'
 
 const props = defineProps({
   report: { type: Object, default: null },
@@ -57,6 +68,38 @@ const props = defineProps({
 defineEmits(['retry', 'refresh'])
 
 const html = ref('')
+const pdfLoading = ref(false)
+
+/**
+ * P5：报告 PDF 导出（后端渲染，带鉴权与归属校验）。
+ * 失败时给出明确提示，不静默失败——导出是交付动作，不能"看起来点了"。
+ */
+async function exportPdf() {
+  const taskId = props.taskId || props.report?.taskId
+  if (!taskId || pdfLoading.value) return
+  pdfLoading.value = true
+  try {
+    const data = await getTaskReportPdf(taskId)
+    const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/pdf' })
+    if (!blob.size) {
+      ElMessage.error('报告 PDF 为空，请先生成报告')
+      return
+    }
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `report-${taskId}.pdf`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+    ElMessage.success('已开始导出 PDF')
+  } catch {
+    ElMessage.error('PDF 导出失败：报告可能尚未生成或服务暂不可用')
+  } finally {
+    pdfLoading.value = false
+  }
+}
 
 const source = computed(() => {
   if (!props.report) return ''

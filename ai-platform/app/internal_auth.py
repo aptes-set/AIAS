@@ -23,6 +23,9 @@ EXEMPT_PREFIXES = (
     "/docs",
     "/redoc",
     "/openapi.json",
+    # P6：OOB 回调入口必须对外可达（目标侧发起，不带我方内部 token）。
+    # 鉴权由 URL 里的不可猜 token + TTL 承担，且只落库回连内容、不返回任何数据。
+    "/oob",
 )
 
 

@@ -84,8 +84,11 @@ public class InternalTaskTreeController {
     }
 
     /**
-     * P1-2：AI 的 finding_create 落库入口（新表 task_finding）。
-     * body: {title, severity, status(candidate|confirmed|rejected), hypothesis_id?, evidence_ids[]}
+     * P1-2 + P5-05：AI 的 finding_create 落库入口（新表 task_finding）。
+     * body: {title, severity, status(candidate|confirmed|rejected), hypothesis_id?, evidence_ids[], poc_id?}
+     *
+     * <p>status=confirmed 时走 P5-05 硬门禁：poc_id 必须指向本任务 verified=1 的 PoC，
+     * 否则 HTTP 409 {@code POC_REQUIRED}（AI 没有旁路）。</p>
      */
     @PostMapping("/{taskId}/tree/finding")
     public Result<Map<String, Object>> finding(@PathVariable String taskId,
@@ -96,13 +99,15 @@ public class InternalTaskTreeController {
         @SuppressWarnings("unchecked")
         List<String> evidenceIds = body.get("evidence_ids") instanceof List<?> list
                 ? (List<String>) list : List.of();
+        Object pocId = body.get("poc_id") == null ? body.get("pocId") : body.get("poc_id");
         return Result.success(taskTreeService.addFinding(
                 taskId,
                 body.get("hypothesis_id") == null ? null : String.valueOf(body.get("hypothesis_id")),
                 String.valueOf(body.get("title")),
                 body.get("severity") == null ? "medium" : String.valueOf(body.get("severity")),
                 body.get("status") == null ? "candidate" : String.valueOf(body.get("status")),
-                evidenceIds
+                evidenceIds,
+                pocId == null ? null : String.valueOf(pocId)
         ));
     }
 

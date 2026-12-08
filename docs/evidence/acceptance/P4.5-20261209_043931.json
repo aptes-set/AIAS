@@ -1,0 +1,121 @@
+﻿{
+    "stage":  "P4.5",
+    "generated_at":  "2026-12-09T04:41:43.2221011+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-01",
+                        "title":  "AI 预算语义单测（continuous/ask/auto_extend/off/hard_stop/usage/decision）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_runtime_p45_budget.py -q",
+                        "output_tail":  "..............                                                           [100%]\r\n14 passed in 0.79s\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-02",
+                        "title":  "后端 task_context + resume 追加预算",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B \"-Dtest=TaskContextServiceIntegrationTest\" test",
+                        "output_tail":  "\r\nThis generated password is for development use only. Your security configuration must be updated before running your application in production.\r\n\r\n2026-12-09T04:41:17.699+08:00  INFO 27340 --- [sentinel-x] [           main] r$InitializeUserDetailsManagerConfigurer : Global AuthenticationManager configured with UserDetailsService bean with name inMemoryUserDetailsManager\r\n2026-12-09T04:41:18.699+08:00  INFO 27340 --- [sentinel-x] [           main] b.m.s.MybatisPlusApplicationContextAware : Register ApplicationContext instances org.springframework.web.context.support.GenericWebApplicationContext@3a543f31\r\n2026-12-09T04:41:19.632+08:00  INFO 27340 --- [sentinel-x] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 3 endpoints beneath base path \u0027/actuator\u0027\r\n2026-12-09T04:41:19.811+08:00  INFO 27340 --- [sentinel-x] [           main] .s.s.t.TaskContextServiceIntegrationTest : Started TaskContextServiceIntegrationTest in 14.267 seconds (process running for 15.625)\r\n2026-12-09T04:41:20.018+08:00  INFO 27340 --- [sentinel-x] [           main] c.s.s.config.AdminAccountInitializer     : admin 账号已存在（id=3），跳过自举创建�?\r\n2026-12-09T04:41:20.019+08:00  INFO 27340 --- [sentinel-x] [           main] c.s.s.config.InsecureConfigWarner        : 安全配置自检通过：JWT 密钥已自定义、数据库口令非弱口令、CORS 未全放开�?\r\npowershell.exe : Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because b\r\nootstrap classpath has been appended\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:35 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Java HotSpot(TM...s been appended:String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n2026-12-09T04:41:20.568+08:00  WARN 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=2e6c8d68-0ae5-4e77-be68-b46432bd149e target=https://ctx-resume.example\r\n2026-12-09T04:41:20.621+08:00  INFO 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=2e6c8d68-0ae5-4e77-be68-b46432bd149e userId=1 mode=auto\r\n2026-12-09T04:41:20.765+08:00  WARN 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=81210a05-167f-4afd-ae18-1f94f26b838c target=https://ctx-clamp.example\r\n2026-12-09T04:41:20.782+08:00  INFO 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=81210a05-167f-4afd-ae18-1f94f26b838c userId=1 mode=auto\r\n2026-12-09T04:41:20.815+08:00  WARN 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=2073ed59-7b39-4aca-9c2b-c3bfe6e1b86a target=https://ctx-fresh.example\r\n2026-12-09T04:41:20.832+08:00  INFO 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=2073ed59-7b39-4aca-9c2b-c3bfe6e1b86a userId=1 mode=auto\r\n2026-12-09T04:41:20.861+08:00  WARN 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=0d421fe2-be09-4f5d-826b-856e6104e374 target=https://ctx-extend.example\r\n2026-12-09T04:41:20.875+08:00  INFO 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=0d421fe2-be09-4f5d-826b-856e6104e374 userId=1 mode=auto\r\n2026-12-09T04:41:20.911+08:00  WARN 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=cd96f970-39f6-49d0-826a-f85152bc0ce8 target=https://ctx-save.example\r\n2026-12-09T04:41:20.930+08:00  INFO 27340 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=cd96f970-39f6-49d0-826a-f85152bc0ce8 userId=1 mode=auto\r\n[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.00 s -- in com.sentinel.sentinel_x.task.TaskContextServiceIntegrationTest\r\n[INFO] \r\n[INFO] Results:\r\n[INFO] \r\n[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0\r\n[INFO] \r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] BUILD SUCCESS\r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] Total time:  20.295 s\r\n[INFO] Finished at: 2026-12-09T04:41:21+08:00\r\n[INFO] ------------------------------------------------------------------------\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-03",
+                        "title":  "线上默认 continuous 且额度为 2000/21600/8M",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec aias-ai printenv | Select-String -Pattern \u0027RUNTIME_BUDGET_MODE=continuous|RUNTIME_MAX_STEPS_PER_TASK=2000|RUNTIME_MAX_TOKENS_PER_TASK=8000000\u0027",
+                        "output_tail":  "\r\nRUNTIME_BUDGET_MODE=continuous\r\nRUNTIME_MAX_STEPS_PER_TASK=2000\r\nRUNTIME_MAX_TOKENS_PER_TASK=8000000\r\n\r\n\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-04",
+                        "title":  "负向：旧实现 6 步 finalize 不再发生（单测覆盖）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_runtime_p45_budget.py -q -k six_steps",
+                        "output_tail":  ".                                                                        [100%]\r\n1 passed, 13 deselected in 0.48s\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-05",
+                        "title":  "沙箱多语言：java/php/node 可用（JDK17 temurin + PHP8 + Node20）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_sandbox.ps1 -Part langs",
+                        "output_tail":  "openjdk version \"17.0.21.1\" 2026-11-17\r\njavac 17.0.21.1\r\nPHP 8.4.27 (cli) (built: Oct 21 2026 07:53:46) (NTS)\r\nv20.19.2\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-09",
+                        "title":  "runner 版本自检端点（/v1/capabilities 实测多语言）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "缂哄皯鏈熸湜杈撳嚭: \"multi_language\": true",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_sandbox.ps1 -Part caps",
+                        "output_tail":  "{\"python\":{\"available\":true,\"version\":\"Python 3.11.17\"},\"java\":{\"available\":true,\"version\":\"openjdk version \\\"17.0.21.1\\\" 2026-11-17\"},\"javac\":{\"available\":true,\"version\":\"javac 17.0.21.1\"},\"php\":{\"available\":true,\"version\":\"PHP 8.4.27 (cli) (built: Oct 21 2026 07:53:46) (NTS)\"},\"node\":{\"available\":true,\"version\":\"v20.19.2\"},\"bwrap\":{\"available\":true,\"version\":\"bubblewrap 0.13.1\"},\"languages\":[\"python\",\"java\",\"php\",\"node\"],\"multi_language\":true}\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-06",
+                        "title":  "真栈 E2E 54/54",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_stack.py",
+                        "output_tail":  "[PASS] P2-06 waiting_user resume �� running -\u003e running\r\n[PASS] P2-06 running �� waiting_captcha -\u003e waiting_captcha\r\n[PASS] P2-06 waiting_captcha ���¼�\r\n[PASS] P2-06 waiting_captcha resume �� running -\u003e running\r\n[PASS] P2-06 running �� waiting_credential -\u003e waiting_credential\r\n[PASS] P2-06 waiting_credential ���¼�\r\n[PASS] P2-06 waiting_credential resume �� running -\u003e running\r\n[PASS] P2-06 running �� waiting_approval -\u003e waiting_approval\r\n[PASS] P2-06 waiting_approval ���¼�\r\n[PASS] P2-06 waiting_approval resume �� running -\u003e running\r\n[PASS] P2-06 running �� waiting_login -\u003e waiting_login\r\n[PASS] P2-06 waiting_login ���¼�\r\n[PASS] P2-06 waiting_login resume �� running -\u003e running\r\n[PASS] P2-09 ��Ԥ�ӿڷ����¼� -\u003e intervention_note\r\n[PASS] P2-10 ʱ���߰���״̬��� -\u003e [\u0027intervention_note\u0027, \u0027state_changed\u0027]\r\n[PASS] P2-10 ʱ���߰�����Ԥ -\u003e [\u0027intervention_note\u0027, \u0027state_changed\u0027]\r\n[PASS] P4-12 ֤������ɶ� -\u003e fca53913-0b67-4092-bd51-44e9b03d63e7\r\n[PASS] P2-10 ʱ���ߺϲ�֤�ݱ� -\u003e fca53913-0b67-4092-bd51-44e9b03d63e7\r\n[PASS] P2-07 Adapter �б����д���ֶΣ� -\u003e [\u0027aias-local\u0027, \u0027lab-login\u0027]\r\n[PASS] P2-07 �ಽ�� challenge -\u003e [\u0027credentials\u0027, \u0027verify\u0027]\r\n[PASS] P2-07 ��̬�ֶκ������� -\u003e [\u0027email\u0027, \u0027password\u0027]\r\n[PASS] P2-07 չʾ��¼ҳ URL -\u003e /auth-lab/login\r\n[PASS] P2-07 �ֶκ�ԭʼ label + ���� label\r\n[PASS] P2-07 challenge �󶨻Ự token\r\n[PASS] P2-07 ���� waiting_login -\u003e waiting_login\r\n[PASS] P2-07 ������֤�루�˹������� -\u003e 200\r\n[PASS] P2-07 ��֤�밴ť��ȴʱ�� -\u003e 30\r\n[PASS] P2-07 ��һ��ͨ����������һ�� -\u003e {\u0027ok\u0027: True, \u0027next\u0027: {\u0027id\u0027: \u0027verify\u0027, \u0027title\u0027: \u0027verify\u0027, \u0027fields\u0027: [{\u0027key\u0027: \u0027email_code\u0027, \u0027label\u0027: \u0027������֤��\u0027, \u0027label_orig\u0027: \u0027Email code\u0027, \u0027type\u0027: \u0027sms_code\u0027, \u0027required\u0027: True, \u0027autocomplete\u0027: \u0027one-time-code\u0027}, {\u0027key\u0027: \u0027captchaCode\u0027, \u0027label\u0027: \u0027ͼ����֤��\u0027, \u0027label_orig\u0027: \u0027Captcha\u0027, \u0027type\u0027: \u0027captcha\u0027, \u0027required\u0027: True}, {\u0027key\u0027: \u0027question\u0027, \u0027label\u0027: \u0027��ȫ����\u0027, \u0027label_orig\u0027: \u0027Security question\u0027, \u0027type\u0027: \u0027select\u0027, \u0027required\u0027: True, \u0027options\u0027: [\u0027ĸ�׵�����\u0027, \u0027��һ��ѧУ\u0027, \u0027��ϲ���ĳ���\u0027]}, {\u0027key\u0027: \u0027invite\u0027, \u0027label\u0027: \u0027������\u0027, \u0027label_orig\u0027: \u0027Invite code\u0027, \u0027type\u0027: \u0027text\u0027, \u0027required\u0027: False}, {\u0027key\u0027: \u0027nickname\u0027, \u0027label\u0027: \u0027�ǳ�\u0027, \u0027label_orig\u0027: \u0027Nickname\u0027, \u0027type\u0027: \u0027text\u0027, \u0027required\u0027: False}]}}\r\n[PASS] P2-07 ������֤�뱣�ֿ����� -\u003e ������֤�������ѹ���\r\n[PASS] P2-07 ������֤�����ڵȴ�̬ -\u003e waiting_login\r\n[PASS] P2-07 ��ȷ��֤���¼�ɹ� -\u003e ��¼���\r\n[PASS] P2-07 ���� auth_completed/local_login �¼� -\u003e [\u0027waiting_login\u0027, \u0027auth_step\u0027, \u0027login_failed\u0027, \u0027auth_completed\u0027, \u0027local_login\u0027, \u0027state_changed\u0027]\r\n[PASS] P2-07 д�� session ֤�� -\u003e 1\r\n[PASS] P2-07 �ɹ��� running -\u003e running\r\n[PASS] P2-07 �Ự����ǰ������ã�������ܾ��� -\u003e {\u0027code\u0027: 30001, \u0027message\u0027: \u0027session �����������񣬽�ֹ��������\u0027}\r\n[PASS] P2-07 �������õ��Լ��� token\r\n[PASS] P2-02 ��������ȷ���� -\u003e 0\r\n\r\n54/54 checks passed, evidence -\u003e D:\\projects\\AIAS\\docs\\evidence\\e2e-stack-20261208T204131Z.json\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-07",
+                        "title":  "上下文投影有界（单测 + 真栈函数级）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_runtime.ps1 -What projection",
+                        "output_tail":  "..........                                                               [100%]\r\n10 passed in 0.66s\r\nTrue [\u0027budget\u0027, \u0027mechanism\u0027, \u0027recent_evidence\u0027, \u0027target\u0027, \u0027truncated\u0027]\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-08",
+                        "title":  "停滞检测事件（不终止任务）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_runtime.ps1 -What stagnation",
+                        "output_tail":  ".......                                                                  [100%]\r\n7 passed in 0.88s\r\nstagnation-ok True\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  8,
+                    "fail":  1,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

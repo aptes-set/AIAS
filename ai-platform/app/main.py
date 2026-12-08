@@ -160,6 +160,15 @@ async def lifespan(app: FastAPI):
         logger.exception("ReasoningRuntime worker start failed")
 
 
+    # P6：OOB DNS 回连监听（默认 5353；失败只告警，不阻塞 AI 服务启动）
+    try:
+        from app.oob.dns_server import ensure_dns_server
+        dns_state = await ensure_dns_server()
+        logger.info("OOB dns: %s", dns_state)
+    except Exception:
+        logger.exception("OOB dns server start failed")
+
+
     logger.info(
         "Sentinel-X AI Platform V4 Ready"
     )
@@ -372,6 +381,21 @@ def _register_routers(app: FastAPI):
     for router in routers:
 
         app.include_router(router)
+
+    # P5/P6 新增路由（报告/PDF、OOB）。单独 try：并行开发时少一个模块不应拖垮整个服务。
+    for _module_path in ("app.routers.report_internal", "app.oob.routers"):
+
+        try:
+
+            _module = __import__(_module_path, fromlist=["router"])
+
+            app.include_router(_module.router)
+
+            logger.info("router mounted: %s", _module_path)
+
+        except Exception:
+
+            logger.exception("router not mounted: %s", _module_path)
 
 
 

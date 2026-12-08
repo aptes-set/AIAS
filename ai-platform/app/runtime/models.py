@@ -115,6 +115,12 @@ class TaskContext(BaseModel):
     allowed_capabilities: list[str] = Field(default_factory=list)
     denied_domains: list[str] = Field(default_factory=list)
     approved: list[str] = Field(default_factory=list)
+    # P4.5 stagnation：连续无新证据的计数与提示（只提示，不终止任务）
+    stagnation: dict[str, Any] = Field(default_factory=dict)
+    # P4.5 projection：有界上下文投影（target/tree/mechanism/experiments/evidence/budget）
+    projection: dict[str, Any] = Field(default_factory=dict)
+    # P4.5 critic：上一次被拒的确认态调用理由（让模型看到为什么被降级）
+    critic_note: dict[str, Any] = Field(default_factory=dict)
 
 
 class RoutedTool(BaseModel):

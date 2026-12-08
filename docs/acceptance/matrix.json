@@ -69,14 +69,32 @@
         },
         {
           "id": "P45-05",
-          "title": "沙箱多语言：java/php/node 可用",
+          "title": "沙箱多语言：java/php/node 可用（JDK17 temurin + PHP8 + Node20）",
           "level": "L3",
           "kind": "cmd",
-          "command": "docker exec aias-sandbox sh -c 'java -version 2>&1 | head -1; php -v | head -1; node -v'",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_sandbox.ps1 -Part langs",
           "expect": {
             "exit": 0,
             "contains": [
-              "version"
+              "openjdk version \"17",
+              "javac 17",
+              "PHP 8.4",
+              "v20."
+            ]
+          }
+        },
+        {
+          "id": "P45-09",
+          "title": "runner 版本自检端点（/v1/capabilities 实测多语言）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_sandbox.ps1 -Part caps",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "\"multi_language\":true"
             ]
           }
         },
@@ -96,17 +114,33 @@
         },
         {
           "id": "P45-07",
-          "title": "上下文投影有界（P5 后回填）",
+          "title": "上下文投影有界（单测 + 真栈函数级）",
           "level": "L3",
-          "kind": "todo",
-          "reason": "依赖 P5 的 claim/experiment 表结构；P5 完成后回填命令"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_runtime.ps1 -What projection",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "10 passed",
+              "True ['budget'"
+            ]
+          }
         },
         {
           "id": "P45-08",
-          "title": "停滞检测事件（不终止）",
+          "title": "停滞检测事件（不终止任务）",
           "level": "L3",
-          "kind": "todo",
-          "reason": "P4.5 收尾项，落地后回填命令"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_runtime.ps1 -What stagnation",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "7 passed",
+              "stagnation-ok True"
+            ]
+          }
         }
       ]
     },
@@ -208,31 +242,61 @@
       "items": [
         {
           "id": "P6-01",
-          "title": "oob 服务健康",
+          "title": "oob 服务健康（Redis 存储 + DNS 监听）",
           "level": "L3",
-          "kind": "todo",
-          "reason": "由 P6 实现后接入"
+          "kind": "cmd",
+          "command": "docker exec aias-ai python /app/scripts/e2e/verify_p6_oob.py --only P6-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P6-01 oob",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P6-02",
-          "title": "DNS/HTTP callback 落库",
+          "title": "DNS/HTTP callback 落库（真实请求 + 真实 UDP 查询）",
           "level": "L3",
-          "kind": "todo",
-          "reason": "由 P6 实现后接入"
+          "kind": "cmd",
+          "command": "docker exec aias-ai python /app/scripts/e2e/verify_p6_oob.py --only P6-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P6-02 HTTP callback",
+              "[PASS] P6-02 DNS callback",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P6-03",
-          "title": "盲 SSRF 靶场真实回连 → evidence",
+          "title": "盲 SSRF 靶场真实回连 → task_evidence",
           "level": "L4",
-          "kind": "todo",
-          "reason": "由 P6 + 靶场实现后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p6_ssrf.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P6-03 oob_poll",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P6-04",
-          "title": "负向：跨任务读 callback 必须 403；TTL 过期查不到",
+          "title": "负向：跨任务读 callback 403；TTL 过期查不到",
           "level": "L4",
-          "kind": "todo",
-          "reason": "由 P6 实现后接入"
+          "kind": "cmd",
+          "command": "docker exec aias-ai python /app/scripts/e2e/verify_p6_oob.py --only P6-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P6-04",
+              "FAIL=0"
+            ]
+          }
         }
       ]
     },
@@ -245,36 +309,79 @@
           "id": "P12A-01",
           "title": "新工具注册（schema + handler + manifest）",
           "level": "L1",
-          "kind": "todo",
-          "reason": "由 P12-A 实现后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12a_lab.py --only P12A-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12A-01",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P12A-02",
-          "title": "GraphQL schema dump 靶场",
+          "title": "GraphQL schema dump 靶场（a 开 / b 半盲）",
           "level": "L4",
-          "kind": "todo",
-          "reason": "由 P12-A + L1 靶场实现后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12a_lab.py --only P12A-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12A-02 variant=a introspection",
+              "[PASS] P12A-02 variant=b",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P12A-03",
-          "title": "JWT 结构/伪造靶场",
+          "title": "JWT 结构/伪造靶场（kid 遍历重签 + alg=none）",
           "level": "L4",
-          "kind": "todo",
-          "reason": "同上"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12a_lab.py --only P12A-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12A-03 variant=a kid",
+              "[PASS] P12A-03 variant=b alg=none",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P12A-04",
-          "title": "OAuth 流程映射靶场",
+          "title": "OAuth 流程映射靶场（前缀绕过 + 全开放）",
           "level": "L4",
-          "kind": "todo",
-          "reason": "同上"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12a_lab.py --only P12A-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12A-04 variant=a",
+              "[PASS] P12A-04 variant=b",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P12A-05",
-          "title": "变体靶场首杀率记录",
+          "title": "变体靶场首杀率记录（4/4 flag 全部落入工具判定）",
           "level": "L4",
-          "kind": "todo",
-          "reason": "由 L1 变体靶场实现后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12a_lab.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "kill_rate=4/4",
+              "FAIL=0"
+            ]
+          }
         }
       ]
     },

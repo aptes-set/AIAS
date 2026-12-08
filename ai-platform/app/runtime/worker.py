@@ -32,6 +32,17 @@ DEFAULT_MAX_SECONDS = 7200
 DEFAULT_MAX_TOKENS = 4_000_000
 
 
+def enabled() -> bool:
+    """RUNTIME_WORKER_ENABLED=1 时才在 ai 服务内跑 worker（默认 0，避免测试/演示意外起）。
+
+    `app/main.py` 的 lifespan 直接 `from app.runtime.worker import enabled`：
+    这个函数缺了，真栈里 worker 会因为 ImportError 被 except 吞掉而永远不启动
+    （RUNTIME_WORKER_ENABLED=1 形同虚设），预算/续跑也就不可能生效。
+    """
+    raw = os.getenv("RUNTIME_WORKER_ENABLED", "0").strip().lower()
+    return raw not in ("0", "", "false", "off", "no")
+
+
 class RuntimeWorker:
     def __init__(self, runtime: ReasoningRuntime | None = None, client: TaskRuntimeClient | None = None,
                  interval: float | None = None, max_steps: int | None = None,
@@ -125,6 +136,25 @@ class RuntimeWorker:
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("runtime put_context %s failed: %s", task_id, exc)
+
+    async def _refresh_context(self, task_id: str, state: dict[str, object]) -> None:
+        """P4.5：service 一步内可能已写过 context（停滞计数/机制计数/证据摘要）。
+
+        不刷新就保存，worker 会拿 tick 开始时的旧副本把它覆盖掉 —— 停滞计数
+        重启后归零正是这么来的。这里只取 context（不动 steps/seconds/tokens，
+        那是本进程的账）。
+        """
+        getter = getattr(self.client, "get_context", None)
+        if getter is None:
+            return
+        try:
+            data = await getter(task_id) or {}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime refresh context %s failed: %s", task_id, exc)
+            return
+        context = data.get("context") if isinstance(data, dict) else None
+        if isinstance(context, dict):
+            state["context"] = dict(context)
 
     async def _apply_step_result(self, task_id: str, state: dict[str, object],
                                  result: dict | None) -> None:
@@ -262,6 +292,9 @@ class RuntimeWorker:
                 )
                 state["steps"] = int(state["steps"]) + 1
                 await self._apply_step_result(task_id, state, result)
+                # P4.5：先刷新 service 在这次 step 里写过的 context，再保存计数，
+                # 否则旧副本会把停滞计数/机制计数覆盖掉（重启即失效）。
+                await self._refresh_context(task_id, state)
                 await self._save_state(task_id, state)
                 self.steps[task_id] = int(state["steps"])
             except Exception as exc:

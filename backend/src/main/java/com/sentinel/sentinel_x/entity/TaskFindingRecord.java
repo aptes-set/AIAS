@@ -18,5 +18,7 @@ public class TaskFindingRecord {
     private String severity;
     private String status;
     private String evidenceIds;
+    /** P5-05：confirmed finding 必须挂在 verified=1 的 task_poc 上。 */
+    private String pocId;
     private LocalDateTime createdAt;
 }

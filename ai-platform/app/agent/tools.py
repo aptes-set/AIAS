@@ -845,4 +845,19 @@ ALL_TOOLS.extend(AD_TOOL_SCHEMAS)
 ALL_TOOLS.extend(ENDPOINT_TOOL_SCHEMAS)
 ALL_TOOLS.extend(PRIVACY_TOOL_SCHEMAS)
 
+# P6：OOB 回连（oob_probe / oob_poll）
+from app.agent.oob_tools import OOB_TOOL_SCHEMAS
+
+ALL_TOOLS.extend(OOB_TOOL_SCHEMAS)
+
+# P12-A：认证/授权感知工具（GraphQL / JWT / OAuth / JS 端点提取）
+from app.agent.authz_tools import AUTHZ_TOOL_SCHEMAS
+
+ALL_TOOLS.extend(AUTHZ_TOOL_SCHEMAS)
+
+# P5：报告九段 / PoC（report_finalize / poc_create）
+from app.agent.report_tools import REPORT_TOOL_SCHEMAS
+
+ALL_TOOLS.extend(REPORT_TOOL_SCHEMAS)
+
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}

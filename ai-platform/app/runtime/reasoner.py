@@ -12,6 +12,7 @@ import logging
 from typing import Any
 
 from .models import REASONING_FIELDS, DecisionFrame, DecisionOption, TaskContext
+from .projection import projection_enabled
 from .scope import scope_summary
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,10 @@ PAYLOAD_KEYS: tuple[str, ...] = (
     "tree_digest",
     "target_model",
     "dead_summary",
+    # P4.5：投影（有界摘要，env 可关）/ 停滞提示 / critic 拒绝理由
+    "projection",
+    "stagnation",
+    "critic_note",
 )
 # Hard caps so one long task cannot blow the prompt budget.
 PAYLOAD_LIMITS = {
@@ -41,6 +46,8 @@ PAYLOAD_LIMITS = {
     "model_list": 12,
 }
 PAYLOAD_MAX_BYTES = 12 * 1024
+# P4.5：投影段最多占这么多字符（投影自身已有 4000 字符预算，这里只是二次护栏）。
+PROJECTION_MAX_CHARS = 4400
 # Schema keywords that must never appear in a reasoning payload.
 FORBIDDEN_PAYLOAD_MARKERS: tuple[str, ...] = (
     "input_schema",
@@ -80,6 +87,16 @@ Rules:
 RETRY_NOTE = (
     "\nIMPORTANT RETRY: your previous next_action duplicated the previous frame. "
     "Return a materially different next_action."
+)
+# P4.5：停滞提示与 critic 拒绝理由（都是「提示」，不改任务状态、不终止任务）。
+STAGNATION_NOTE = (
+    "\nSTAGNATION: recent steps produced no new evidence (see payload.stagnation). "
+    "Change the hypothesis, the mechanism or the tool family; do not repeat the last action. "
+    "Do NOT stop the task."
+)
+CRITIC_NOTE = (
+    "\nCRITIC REJECTED a confirmed/verified claim for missing evidence (see payload.critic_note). "
+    "Cite evidence ids that already exist in this task, or keep the claim as candidate."
 )
 
 
@@ -124,6 +141,88 @@ def _decision_item(item: dict[str, Any]) -> dict[str, Any]:
         "decision": _text(item.get("decision"), 30),
         "hypothesis": _text(item.get("hypothesis"), 80),
     }
+
+
+def _bound_value(value: Any, *, depth: int = 0, item_limit: int = 12,
+                 text_limit: int = 240) -> Any:
+    """二次护栏：外部构造的上下文也不能把投影撑爆。"""
+    if isinstance(value, str):
+        return value[:text_limit]
+    if value is None or isinstance(value, (int, float, bool)):
+        return value
+    if depth >= 4:
+        return {} if isinstance(value, dict) else []
+    if isinstance(value, dict):
+        return {
+            str(key)[:60]: _bound_value(child, depth=depth + 1,
+                                        item_limit=item_limit, text_limit=text_limit)
+            for key, child in list(value.items())[:item_limit]
+        }
+    if isinstance(value, (list, tuple)):
+        return [
+            _bound_value(child, depth=depth + 1, item_limit=item_limit, text_limit=text_limit)
+            for child in list(value)[:item_limit]
+        ]
+    return _text(value, text_limit)
+
+
+def _projection_item(projection: dict[str, Any] | None) -> dict[str, Any]:
+    """P4.5 上下文投影段；关闭开关时整段不出现（不注入）。"""
+    if not projection_enabled():
+        return {}
+    if not isinstance(projection, dict) or not projection:
+        return {}
+    bounded = _bound_value(projection)
+    if len(json.dumps(bounded, ensure_ascii=False, default=str)) > PROJECTION_MAX_CHARS:
+        return {"truncated": True}
+    return bounded
+
+
+def _stagnation_item(stagnation: dict[str, Any] | None) -> dict[str, Any]:
+    """停滞段：只在真的连续无新证据时出现（计数与提示）。"""
+    if not isinstance(stagnation, dict):
+        return {}
+    try:
+        consecutive = int(stagnation.get("consecutive_steps") or 0)
+    except (TypeError, ValueError):
+        consecutive = 0
+    if consecutive <= 0:
+        return {}
+    item: dict[str, Any] = {"consecutive_steps": consecutive}
+    hint = _text(stagnation.get("hint"), 400)
+    if hint:
+        item["hint"] = hint
+    try:
+        item["limit"] = int(stagnation.get("limit") or 0) or None
+    except (TypeError, ValueError):
+        pass
+    return {key: value for key, value in item.items() if value is not None}
+
+
+def _critic_item(note: dict[str, Any] | None) -> dict[str, Any]:
+    """critic 拒绝理由段：让模型下一步看得到为什么被降级。"""
+    if not isinstance(note, dict) or not note:
+        return {}
+    out: dict[str, Any] = {}
+    for key, limit in (("tool", 60), ("claimed_status", 30), ("reason", 400),
+                       ("downgraded_to", 30), ("advice", 300)):
+        text = _text(note.get(key), limit)
+        if text:
+            out[key] = text
+    missing = _bounded_list(note.get("missing"), 6, 80)
+    if missing:
+        out["missing"] = missing
+    return out
+
+
+def guard_note(context: TaskContext) -> str:
+    """停滞/critic 的系统提示补充（无提示时返回空串，保持原 prompt 结构）。"""
+    parts: list[str] = []
+    if (context.stagnation or {}).get("hint"):
+        parts.append(STAGNATION_NOTE)
+    if context.critic_note:
+        parts.append(CRITIC_NOTE)
+    return "".join(parts)
 
 
 def _target_model_summary(model: dict[str, Any] | None) -> dict[str, Any]:
@@ -195,6 +294,16 @@ def build_prompt_payload(context: TaskContext) -> dict[str, Any]:
             context.dead_summary or [], PAYLOAD_LIMITS["dead_summary"], 240
         ),
     }
+    # P4.5：三段都是「有数据才出现」，空上下文不会让 payload 变形。
+    projection = _projection_item(context.projection)
+    if projection:
+        payload["projection"] = projection
+    stagnation = _stagnation_item(context.stagnation)
+    if stagnation:
+        payload["stagnation"] = stagnation
+    critic_note = _critic_item(context.critic_note)
+    if critic_note:
+        payload["critic_note"] = critic_note
     return {key: payload[key] for key in PAYLOAD_KEYS if key in payload}
 
 
@@ -273,7 +382,7 @@ class Reasoner:
         try:
             payload = build_prompt_payload(context)
             self.last_call["payload_bytes"] = payload_bytes(payload)
-            raw = await self.llm.chat_json(SYSTEM_PROMPT + note, payload)
+            raw = await self.llm.chat_json(SYSTEM_PROMPT + guard_note(context) + note, payload)
             self._accumulate_usage()
             clean, stripped = strip_reasoning_fields(raw)
             if stripped:

@@ -31,6 +31,9 @@ from app.agent.ics_tools import ICS_HANDLERS, ICS_TOOL_SCHEMAS
 from app.agent.ad_endpoint_tools import (
     AD_HANDLERS, AD_TOOL_SCHEMAS, ENDPOINT_HANDLERS, ENDPOINT_TOOL_SCHEMAS)
 from app.agent.privacy_tools import PRIVACY_HANDLERS, PRIVACY_TOOL_SCHEMAS
+from app.agent.oob_tools import OOB_HANDLERS, OOB_TOOL_SCHEMAS
+from app.agent.authz_tools import AUTHZ_HANDLERS, AUTHZ_TOOL_SCHEMAS
+from app.agent.report_tools import REPORT_HANDLERS, REPORT_TOOL_SCHEMAS
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
@@ -1516,11 +1519,42 @@ _PRIVACY_TOOL_SPECS = tuple(
     for name, handler in PRIVACY_HANDLERS.items()
 )
 
+# P6：OOB 工具需要 task_id 才能分配 token / 写证据，属于"写证据"类动作
+_OOB_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                     for s in OOB_TOOL_SCHEMAS}
+_OOB_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, extra=("user_id", "task_id"),
+             side_effects="write", risk="low", domains=("evidence", "oob"),
+             description=_OOB_DESCRIPTIONS.get(name, ""))
+    for name, handler in OOB_HANDLERS.items()
+)
+
+# P12-A：认证/授权感知（只读探测，证据来自响应本身；不产生写副作用）
+_AUTHZ_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                       for s in AUTHZ_TOOL_SCHEMAS}
+_AUTHZ_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, extra=("user_id", "task_id"),
+             side_effects="read", risk="medium", domains=("web", "authz"),
+             description=_AUTHZ_DESCRIPTIONS.get(name, ""))
+    for name, handler in AUTHZ_HANDLERS.items()
+)
+
+# P5：报告九段 / PoC（写报告与 PoC 实体，需要 user_id + task_id 才能落到任务上）
+_REPORT_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                        for s in REPORT_TOOL_SCHEMAS}
+_REPORT_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, extra=("user_id", "task_id"),
+             side_effects="write", risk="low", domains=("report", "evidence"),
+             description=_REPORT_DESCRIPTIONS.get(name, ""))
+    for name, handler in REPORT_HANDLERS.items()
+)
+
 _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + (_TREE_UPDATE_SPEC,) + _CTF_TOOL_SPECS
                + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS
                + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS + _NETWORK_TOOL_SPECS
                + _WEB3_TOOL_SPECS + _ICS_TOOL_SPECS + _AD_TOOL_SPECS
-               + _ENDPOINT_TOOL_SPECS + _PRIVACY_TOOL_SPECS)
+               + _ENDPOINT_TOOL_SPECS + _PRIVACY_TOOL_SPECS + _OOB_TOOL_SPECS
+               + _AUTHZ_TOOL_SPECS + _REPORT_TOOL_SPECS)
 
 
 def _register_tools() -> None:

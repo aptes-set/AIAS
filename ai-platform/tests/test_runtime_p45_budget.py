@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app.runtime.worker import RuntimeWorker
+from app.runtime.worker import RuntimeWorker, enabled
 
 
 class _FakeClient:
@@ -247,3 +247,28 @@ def test_state_is_persisted_every_step():
     assert client.put_calls[0]["steps"] == 1
     assert client.put_calls[1]["steps"] == 2
     assert client.put_calls[-1]["seconds_spent"] is not None
+
+
+def test_worker_gate_is_importable():
+    """app/main.py 的 lifespan 直接 `from app.runtime.worker import enabled`。
+
+    这个符号缺了 → ImportError 被 except 吞掉 → 真栈里 RUNTIME_WORKER_ENABLED=1
+    也永远起不来 worker（预算/续跑在真栈不生效）。
+    """
+    from app.runtime import worker as worker_module
+
+    assert callable(worker_module.enabled)
+    assert callable(enabled)
+
+
+def test_worker_gate_reads_the_env(monkeypatch):
+    monkeypatch.delenv("RUNTIME_WORKER_ENABLED", raising=False)
+    assert enabled() is False, "默认必须是关的，避免测试/演示意外起 worker"
+
+    for value in ("0", "false", "False", "off", ""):
+        monkeypatch.setenv("RUNTIME_WORKER_ENABLED", value)
+        assert enabled() is False, value
+
+    for value in ("1", "true", "TRUE", "on"):
+        monkeypatch.setenv("RUNTIME_WORKER_ENABLED", value)
+        assert enabled() is True, value

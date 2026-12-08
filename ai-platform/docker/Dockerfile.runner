@@ -3,8 +3,10 @@
 # 为什么单独一个镜像：它必须以 root + privileged 运行（创建命名空间、挂 overlayfs），
 # 而 ai 服务必须保持 appuser + 无特权。两者代码同源，权限不同。
 #
-# 基础镜像来自本地（Docker Hub 不可达）：先构建 sentinel-x/ai-platform:4.0，再构建本镜像。
-FROM sentinel-x/ai-platform:4.0
+# 基础镜像来自本地（Docker Hub 不可达）：先构建 aias/ai-platform:7.0，再构建本镜像。
+# P4.5 夜跑变更：原 sentinel-x/ai-platform:4.0 已被品牌清理改名，本机只剩 aias/ai-platform:7.0，
+# 二者同为 python:3.11-slim + 同一套 app 依赖，改用现名（见 NIGHT-REPORT DECISIONS）。
+FROM aias/ai-platform:7.0
 
 USER root
 WORKDIR /app
@@ -26,6 +28,47 @@ RUN rm -f /etc/apt/sources.list.d/*.sources \
 
 # 出站代理专用 uid：iptables 只给这个 uid 放行，沙箱（uid 0）除了代理端口出不去
 RUN useradd --uid 1500 --user-group --no-create-home --shell /usr/sbin/nologin sxproxy
+
+# ---------------------------------------------------------------
+# P4.5：沙箱多语言运行时（JDK17 / PHP / Node）
+#
+# 为什么需要：反序列化 gadget 构造（Java）、Web 侧 POP 链（PHP）、
+# 前端/Node 原型链与打包产物复现（Node）都必须能在沙箱内本地跑；
+# 之前只有 python，导致这类验证只能"看起来像"。
+#
+# JDK 版本：Debian 13(trixie) 只提供 openjdk-21/25，没有 17。
+# 先尝试 Adoptium 官方 apt 源装 temurin-17（契约要求的版本），
+# 源不可达则退到 trixie 自带的 openjdk-21（同样可跑 gadget，版本记录在 /v1/capabilities）。
+# 构建期可用 HTTP_PROXY/HTTPS_PROXY 覆盖网络（见 docs/NIGHT-RUN-PROMPT §4）。
+ARG HTTP_PROXY=""
+ARG HTTPS_PROXY=""
+ARG NO_PROXY=""
+ENV HTTP_PROXY=${HTTP_PROXY} HTTPS_PROXY=${HTTPS_PROXY} NO_PROXY=${NO_PROXY}
+
+RUN set -eu; \
+    mkdir -p /usr/share/keyrings /etc/apt/keyrings; \
+    apt-get -o Acquire::https::Timeout=60 update -qq; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        wget gpg ca-certificates php-cli nodejs; \
+    if wget -qO /tmp/adoptium.key https://packages.adoptium.net/artifactory/api/gpg/key/public \
+        && gpg --dearmor -o /etc/apt/keyrings/adoptium.gpg /tmp/adoptium.key \
+        && echo "deb [signed-by=/etc/apt/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb trixie main" \
+            > /etc/apt/sources.list.d/adoptium.list \
+        && apt-get -o Acquire::https::Timeout=60 update -qq \
+        && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends temurin-17-jdk; then \
+        echo "JDK: temurin-17 (adoptium)"; \
+    else \
+        echo "JDK: adoptium unavailable -> fallback openjdk-21"; \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openjdk-21-jdk-headless; \
+    fi; \
+    rm -f /tmp/adoptium.key; \
+    rm -rf /var/lib/apt/lists/*; \
+    java -version 2>&1 | head -1; \
+    javac -version; \
+    php -v | head -1; \
+    node -v
+
+ENV HTTP_PROXY="" HTTPS_PROXY="" NO_PROXY=""
 
 # 任务卷挂载点（overlay upperdir 必须落在卷上，见 ADR-007）
 ENV SANDBOX_ROOT=/var/lib/sentinel/tasks \

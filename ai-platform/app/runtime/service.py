@@ -17,6 +17,9 @@ from .models import AttemptRecord, DecisionFrame, TaskContext
 from .reasoner import Reasoner
 from .scope import normalize_scope
 from .target_model import extract_target_model
+from . import critic as critic_module
+from . import projection as projection_module
+from . import stagnation as stagnation_module
 from app.security.egress import task_targets
 from .tool_router import ToolRouter
 
@@ -414,6 +417,10 @@ class ReasoningRuntime:
         event_page = await self.client.get_events(task_id, 0)
         events = event_page.get("events") or []
         tree = await self.client.get_tree(task_id)
+        # P4.5：停滞计数落 task_context.context（重启后仍有效），这里先读回来。
+        runtime_context = await self._load_runtime_context(task_id)
+        stagnation_state = stagnation_module.load_state(runtime_context)
+        limit = stagnation_module.stagnation_limit()
         context = self._build_context(
             task,
             events,
@@ -422,6 +429,15 @@ class ReasoningRuntime:
             budget=budget or {},
             read_only=read_only,
             max_risk=max_risk,
+        )
+        self._attach_p45(
+            context,
+            task=task,
+            tree=tree,
+            budget=budget or {},
+            runtime_context=runtime_context,
+            stagnation_state=stagnation_state,
+            stagnation_limit=limit,
         )
         frame = await self.reasoner.decide(context)
         outcome = self.router.route_detailed(frame, context, history=_history(tree))
@@ -432,6 +448,20 @@ class ReasoningRuntime:
             reason = outcome.empty_reason or "no tool satisfies scope/risk/preconditions"
             raise ValueError(f"no routed tool available: {reason}")
         args = tool_args or self._default_args(chosen, task, len(tree.get("attempts") or []))
+        # P4.5 critic：只在「准备 confirmed/verified」时审证据；不选工具、不改路线。
+        # 证据不齐 → 降级 args（status=candidate/verifying）+ 写 critic_rejected 事件；
+        # 证据齐全 → 原样放行且不写事件。
+        critic_outcome = critic_module.review(
+            chosen, args, index=self._known_evidence(context, runtime_context)
+        )
+        if critic_outcome.checked and not critic_outcome.allowed:
+            args = critic_outcome.args
+            try:
+                await self.client.append_event(
+                    task_id, "critic_rejected", critic_outcome.event_payload()
+                )
+            except Exception as exc:
+                logger.warning("record critic_rejected failed: %s", exc)
         fingerprint = _fingerprint(chosen, args, task.get("target"))
         args_hash = _hash_json(args)
         result_hash = None
@@ -470,6 +500,12 @@ class ReasoningRuntime:
                  "duplicate_of": attempt.duplicate_of},
             )
             await self.client.append_event(task_id, "attempt", attempt.model_dump(mode="json"))
+            # 重复动作没有新证据：推进停滞计数（只记事件 + 提示，不终止任务）。
+            await self._record_progress(
+                task_id, runtime_context, stagnation_state, limit=limit,
+                evidence_ids=[], tool=chosen, observation={"ok": False},
+                tree=tree, critic_outcome=critic_outcome,
+            )
             return {
                 "task_id": task_id,
                 "frame": frame.model_dump(mode="json"),
@@ -524,7 +560,11 @@ class ReasoningRuntime:
 
         # P4 evidence: a tool result becomes a real task evidence row before
         # it can be attached to a hypothesis or used by a confirmed chain.
+        # P4.5 stagnation：这里先记下「工具自己报出来」的 evidence id —— 运行时为记账
+        # 补写的 tool_result 行不算新证据，否则每步都"有产出"，停滞检测永远不触发。
+        tool_evidence_ids = [str(item) for item in (observation.get("evidence_ids") or []) if item]
         evidence_ids = list(observation.get("evidence_ids") or [])
+        created_ids: list[str] = []
         if not evidence_ids:
             try:
                 evidence = await self.client.add_evidence(
@@ -535,10 +575,31 @@ class ReasoningRuntime:
                     _bounded_observation(observation),
                 )
                 evidence_ids = [str(evidence.get("id"))]
+                created_ids = list(evidence_ids)
                 observation["evidence_ids"] = evidence_ids
                 await self.client.append_event(task_id, "evidence", evidence)
             except Exception as exc:
                 logger.warning("record evidence failed: %s", exc)
+
+        # P4.5 critic：模型/工具自述 verified 时同样要审证据 id 是否真实存在。
+        # 只有「本步刚由 backend 建出来的」id 能被直接信任；工具自己报的 id 必须
+        # 在本任务证据里出现过，否则不升级（按 candidate 处理）。
+        if observation.get("verified"):
+            verified_outcome = critic_module.review_verified_claim(
+                evidence_ids,
+                index=self._known_evidence(context, runtime_context) | set(created_ids),
+                tool=chosen,
+            )
+            if verified_outcome.checked and not verified_outcome.allowed:
+                critic_outcome = verified_outcome
+                try:
+                    await self.client.append_event(
+                        task_id, "critic_rejected", verified_outcome.event_payload()
+                    )
+                except Exception as exc:
+                    logger.warning("record critic_rejected (verified) failed: %s", exc)
+                observation["verified"] = False
+                observation["critic"] = verified_outcome.note()
 
         try:
             patch = extract_target_model(observation, str(task.get("target") or ""))
@@ -628,6 +689,13 @@ class ReasoningRuntime:
             except Exception as exc:
                 logger.warning("auto verify failed: %s", exc)
 
+        # P4.5：推进停滞计数并落 task_context.context（只写事件+提示，绝不 finalize/waiting_user）。
+        await self._record_progress(
+            task_id, runtime_context, stagnation_state, limit=limit,
+            evidence_ids=tool_evidence_ids, tool=chosen, observation=observation,
+            tree=tree, critic_outcome=critic_outcome,
+        )
+
         if task.get("state") == "planning":
             try:
                 await self.client.transition(
@@ -651,6 +719,157 @@ class ReasoningRuntime:
             "observation": observation,
             "tree": tree,
         }
+
+    # ---------------------------------------------------------------- P4.5 护栏
+
+    async def _load_runtime_context(self, task_id: str) -> dict[str, Any]:
+        """读 task_context.context（V26）；测试桩没有这个接口时按空处理。"""
+        getter = getattr(self.client, "get_context", None)
+        if getter is None:
+            return {}
+        try:
+            data = await getter(task_id) or {}
+        except Exception as exc:  # 后端抖动不是终止任务的理由
+            logger.warning("runtime get_context %s failed: %s", task_id, exc)
+            return {}
+        context = data.get("context") if isinstance(data, dict) else {}
+        return dict(context) if isinstance(context, dict) else {}
+
+    async def _save_runtime_context(self, task_id: str, context: dict[str, Any]) -> None:
+        """只写 context，不动 steps/seconds/tokens（那是 worker 的账）。"""
+        setter = getattr(self.client, "put_context", None)
+        if setter is None:
+            return
+        try:
+            await setter(task_id, context=context)
+        except Exception as exc:
+            logger.warning("runtime put_context %s failed: %s", task_id, exc)
+
+    @staticmethod
+    def _known_evidence(context: TaskContext,
+                        runtime_context: dict[str, Any] | None) -> set[str]:
+        extra: list[str] = []
+        for entry in (runtime_context or {}).get("recent_evidence") or []:
+            if isinstance(entry, dict):
+                extra.append(str(entry.get("id") or ""))
+            else:
+                extra.append(str(entry or ""))
+        return critic_module.evidence_index(context, extra=extra)
+
+    @staticmethod
+    def _projection_source(task: dict[str, Any], tree: dict[str, Any] | None,
+                           context: TaskContext, runtime_context: dict[str, Any] | None,
+                           budget: dict[str, Any] | None) -> dict[str, Any]:
+        source = dict(runtime_context or {})
+        tree = tree or {}
+        model = tree.get("target") if isinstance(tree.get("target"), dict) else {}
+        source.setdefault("target", {
+            "summary": str(task.get("target") or ""),
+            "tech_stack": model.get("tech_stack") or [],
+            "attack_surface": model.get("attack_surface") or [],
+        })
+        source.setdefault("scope", dict(context.scope or {}))
+        if not source.get("tree"):
+            source["tree"] = [
+                {"id": str(item.get("id") or ""), "claim": str(item.get("claim") or ""),
+                 "status": str(item.get("status") or "")}
+                for item in (tree.get("hypotheses") or []) if isinstance(item, dict)
+            ][:20]
+        if not source.get("recent_evidence"):
+            source["recent_evidence"] = [
+                {"id": str(item.get("id") or ""), "type": str(item.get("type") or "")}
+                for item in (context.evidence_digest or []) if item.get("id")
+            ]
+        source.setdefault("budget", dict(budget or {}))
+        return source
+
+    @staticmethod
+    def _attach_p45(context: TaskContext, *, task: dict[str, Any],
+                    tree: dict[str, Any] | None, budget: dict[str, Any],
+                    runtime_context: dict[str, Any] | None,
+                    stagnation_state: dict[str, Any] | None,
+                    stagnation_limit: int) -> TaskContext:
+        consecutive = int((stagnation_state or {}).get("consecutive_steps") or 0)
+        context.stagnation = {
+            "consecutive_steps": consecutive,
+            "limit": int(stagnation_limit),
+            "hint": stagnation_module.hint_active(stagnation_state, stagnation_limit),
+        }
+        note = (runtime_context or {}).get("critic_last")
+        context.critic_note = dict(note) if isinstance(note, dict) else {}
+        if projection_module.projection_enabled():
+            source = ReasoningRuntime._projection_source(
+                task, tree, context, runtime_context, budget
+            )
+            context.projection = projection_module.project(
+                source, max_chars=projection_module.projection_max_chars()
+            )
+        else:
+            context.projection = {}
+        return context
+
+    async def _record_progress(
+        self,
+        task_id: str,
+        runtime_context: dict[str, Any] | None,
+        stagnation_state: dict[str, Any] | None,
+        *,
+        limit: int,
+        evidence_ids: list[str] | None,
+        tool: str = "",
+        observation: dict[str, Any] | None = None,
+        tree: dict[str, Any] | None = None,
+        critic_outcome: Any | None = None,
+    ) -> dict[str, Any]:
+        """推进停滞计数 + 机制/证据摘要，并落 task_context.context。
+
+        只写事件与上下文，**不做任何终止动作**（不 finalize、不转 waiting_user）。
+        """
+        state, event = stagnation_module.observe(stagnation_state, evidence_ids, limit=limit)
+        if event:
+            try:
+                await self.client.append_event(task_id, "stagnation", event)
+            except Exception as exc:
+                logger.warning("record stagnation event %s failed: %s", task_id, exc)
+
+        merged = stagnation_module.merge(runtime_context, state)
+
+        mechanism = merged.get("mechanism") if isinstance(merged.get("mechanism"), dict) else {}
+        if tool:
+            try:
+                mechanism[tool] = int(mechanism.get(tool) or 0) + 1
+            except (TypeError, ValueError):
+                mechanism[tool] = 1
+            ordered = sorted(
+                mechanism.items(),
+                key=lambda item: -int(item[1] if isinstance(item[1], int) else 0),
+            )
+            merged["mechanism"] = {str(k): int(v) for k, v in ordered[:30]}
+
+        recent = merged.get("recent_evidence")
+        recent = list(recent) if isinstance(recent, list) else []
+        new_ids = [str(item) for item in (evidence_ids or []) if item]
+        new_ids += [str(item) for item in ((observation or {}).get("evidence_ids") or []) if item]
+        for evidence_id in dict.fromkeys(new_ids):
+            entry = {"id": evidence_id, "type": _evidence_type_for(tool or "tool")}
+            recent = [item for item in recent
+                      if not (isinstance(item, dict) and str(item.get("id")) == evidence_id)]
+            recent.append(entry)
+        if recent:
+            merged["recent_evidence"] = recent[-20:]
+
+        hypotheses = [
+            {"id": str(item.get("id") or ""), "claim": str(item.get("claim") or "")}
+            for item in ((tree or {}).get("hypotheses") or []) if isinstance(item, dict)
+        ]
+        if hypotheses:
+            merged["tree"] = hypotheses[:20]
+
+        if critic_outcome is not None and getattr(critic_outcome, "checked", False):
+            merged["critic_last"] = {} if critic_outcome.allowed else critic_outcome.note()
+
+        await self._save_runtime_context(task_id, merged)
+        return merged
 
     @staticmethod
     def _default_args(tool: str, task: dict[str, Any], attempt_index: int = 0) -> dict[str, Any]:

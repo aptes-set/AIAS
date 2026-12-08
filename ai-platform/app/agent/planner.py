@@ -58,6 +58,10 @@ CORE_TOOL_NAMES = {
     "session_create", "session_switch", "mutate_compare",
     "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
     "ctf_submit_flag", "ctf_dasctf_submit",
+    # P6：盲漏洞必须能拿到回连通道；P12-A：认证/授权感知是首轮就该在手里的能力
+    "oob_probe", "oob_poll",
+    "graphql_schema_dump", "jwt_inspect", "jwt_forge", "oauth_flow_map",
+    "js_api_extract",
 }
 
 

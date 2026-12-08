@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.dockerignore
+README.md
+docker-compose.lab-l1.yml
+.verify-output.txt

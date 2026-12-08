@@ -29,7 +29,9 @@ def sample_for(schema: dict):
 def test_all_97_tool_contracts_have_valid_minimal_fixtures():
     names = registered_names()
     schemas = schema_map()
-    assert len(names) == 97
+    # 97 是 P3 基线数；P6 加了 oob_probe/oob_poll，P12-A 加了认证感知 5 个。
+    # 这里守的是"每个注册工具都有可校验的 manifest + 最小 fixture"，不是那个数字。
+    assert len(names) >= 97, f"工具数少于 P3 基线 97：{len(names)}"
     for name in names:
         manifest = manifest_for(name)
         assert manifest, name

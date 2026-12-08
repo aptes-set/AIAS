@@ -1,0 +1,46 @@
+# AIAS L1 变体靶场 — 单容器（FastAPI/uvicorn，端口 18100）
+#
+# 启动：docker compose -f docker-compose.lab-l1.yml up -d --build
+# 停止：docker compose -f docker-compose.lab-l1.yml down
+# 注意：**故意有漏洞**，只用于本地/ sentinel-net 验收；flag 是运行时随机串。
+#
+# 网络：
+#   - default（compose 默认 bridge）：仅宿主机端口映射 18100:18100 用；
+#   - sentinel-net（external）：aias-ai / aias-backend 通过服务名 `lab-l1` 或
+#     容器名 `aias-lab-l1` 访问（容器内解析见 README §5）。
+name: aias-lab-l1
+
+services:
+  lab-l1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # 需要镜像源时在宿主设置 PIP_INDEX_URL 后重跑 build
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    image: aias/lab-l1:local
+    container_name: aias-lab-l1
+    hostname: lab-l1
+    environment:
+      LAB_PORT: "18100"
+      LAB_DIR: "/lab"
+    ports:
+      # 契约要求 18100:18100；靶场只在本机使用，禁止挂到公网。
+      - "18100:18100"
+    networks:
+      - default
+      - sentinel-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18100/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+networks:
+  default:
+    name: aias-lab-l1_default
+  sentinel-net:
+    external: true
+    name: sentinel-net
