@@ -20,10 +20,11 @@
 | P6 OOB | **PASS 4 / FAIL 0 / TODO 0** | L3 + 2 条 L4 | `P6-20261209_044339.json` |
 | P12-A 感知 | **PASS 5 / FAIL 0 / TODO 0** | L1 + 4 条 L4 | `P12A-20261209_044339.json` |
 | GLOBAL 门禁 | **PASS 6 / FAIL 0** | L0–L3 | `GLOBAL-20261209_050523.json` |
-| **全阶段快照（同一次运行）** | **PASS 34 / FAIL 0 / TODO 4（范围外阶段）/ PENDING-HUMAN 3** | — | `all-20261209_051029.json` |
+| **全阶段快照（同一次运行）** | **PASS 34 / FAIL 0 / TODO 4（范围外阶段）/ PENDING-HUMAN 3** | — | `all-20261209_052130.json` |
 
 > 最后一行是收尾时用 `-Stage all -AllowManual -AllowTodo` 跑的一次**单进程连续快照**：34 项 PASS、0 FAIL；
 > 4 条 TODO 全部来自 P7/P8/P10/P13（本夜明确不做），3 条 PENDING-HUMAN 是 P5-11 / P9-00 / P11-00（需人眼/签字）。
+> 逐阶段：P4.5 9/0、P5 10/0（+1 human）、P6 4/0、P12A 5/0、GLOBAL 6/0。
 > 它不是新的判定口径，只是证明"同一时刻、同一环境下所有在范围内的阶段同时是绿的"。
 
 ---
@@ -82,6 +83,7 @@
 | 5 | P5-10 第一版失败（attempt 未落库 / 续跑不前进） | fixture 的 hypothesis 不在树里（后端拒"假设不存在"）；killed worker 的 Redis 租约未过期 | 先 seed 真假设；等租约 TTL（测试里 5s）后新进程接管 | PASS（steps 2→4、duplicate=3、evidence=1） |
 | 6 | G-06 FAIL | matrix 命令内联 SQL 的引号被二次解析 | 新增 `scripts/e2e/check_main_db_clean.ps1` | PASS（`task_rows=0`） |
 | 7 | 沙箱镜像构建 `FROM sentinel-x/ai-platform:4.0` 不存在 | P10 品牌清理后旧 tag 已消失 | 改 `FROM aias/ai-platform:7.0`（同源同依赖） | 构建成功 |
+| 8 | 收尾时证据 JSON 突然变 0 字节（`P12A-*.json` 4 个空文件） | `acceptance.ps1` 里有中文注释但**无 UTF-8 BOM**：Windows PowerShell 5.1 按 GBK 解码，多字节字符吞掉了下一行（`$jsonText = ...` 被并进注释），于是序列化结果为空；`WriteAllText` 静默写出 0 字节 | ① 脚本存成 **UTF-8 BOM**（PS 5.1 才会正确按 UTF-8 读）；② 证据 JSON 用 `WriteAllBytes` 写**无 BOM** UTF-8；③ 内容为空时**显式抛错**而不是写空文件；④ 顺手给 `scripts/preflight.ps1`（同样问题）补 BOM | 复跑 P12A 写出 9500 字节可解析 JSON；全阶段快照 34/0 一致 |
 
 ---
 

@@ -1,4 +1,4 @@
-# CP-10 实战前 Preflight：部署、密钥、DB、健康、镜像、磁盘
+﻿# CP-10 实战前 Preflight：部署、密钥、DB、健康、镜像、磁盘
 # 用法: powershell -File D:\projects\AIAS\scripts\preflight.ps1
 # 退出码 0=全部通过；1=有失败项（输出 [FAIL]）
 

@@ -1,4 +1,4 @@
-# =============================================================
+﻿# =============================================================
 # 验收执行器：按 docs/acceptance/matrix.json 跑某个阶段
 #
 # 用法：
@@ -133,7 +133,14 @@ $payload = [pscustomobject]@{
         manual = @($results | Where-Object { $_.status -eq "PENDING-HUMAN" }).Count
     }
 }
-$payload | ConvertTo-Json -Depth 6 | Set-Content -Path $outPath -Encoding UTF8
+# 证据必须是无 BOM 的 UTF-8：PowerShell 5.1 的 Set-Content -Encoding UTF8 会写 BOM，
+# 导致 python json.load / jq 等严格解析器直接报 "Unexpected UTF-8 BOM"。
+# 用 WriteAllBytes（不用 WriteAllText）：空内容会显式抛错，而不是静默产出 0 字节证据。
+$jsonText = [string]($payload | ConvertTo-Json -Depth 6)
+if ([string]::IsNullOrEmpty($jsonText)) {
+    throw "evidence serialization produced empty JSON for $Stage (refusing to write an empty evidence file)"
+}
+[System.IO.File]::WriteAllBytes($outPath, [System.Text.Encoding]::UTF8.GetBytes($jsonText))
 
 $s = $payload.summary
 Write-Host "`n结果: PASS=$($s.pass) FAIL=$($s.fail) TODO=$($s.todo) PENDING-HUMAN=$($s.manual) -> $outPath"
