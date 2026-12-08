@@ -63,7 +63,7 @@ R5 不做“阉割版”：P7（内网）、P8（RAG）、P12（检测深度）�
 | P1 缺陷（SMB/finding/tree_update/回收/egress/备份/authorization_ref/能力枚举） | ✅ 完成 | AI 1559 passed（27 旧路由归 P10）、后端 249、引擎 293 |
 | P2 TaskRuntime / P3 工具契约 / P4 决策树 / P2-07 AUTH | ✅ 完成 | 见归档验收报告 |
 | **P4.5 循环与预算** | ✅ **完成（2026-12-09 夜跑收口）** | `acceptance.ps1 -Stage P4.5` **9/9 PASS**（L3 + 2 条 L4 负向）：沙箱 JDK17/PHP/Node + `/v1/capabilities`、停滞检测、critic、上下文投影 |
-| P5 报告/PoC/Claim/RunPolicy/上下文投影 | 🟡 **进行中（夜间跑批）** | 后端 V27 + ReportFinalizer/PocStore/PDF 与 AI 九段合成已落地，验收见 `docs/NIGHT-REPORT` |
+| P5 报告/PoC/Claim/RunPolicy/上下文投影 | ✅ **完成（2026-12-09 夜跑收口）** | `acceptance.ps1 -Stage P5 -AllowManual` **10/10 PASS** + P5-11 PENDING-HUMAN：V27 claim/experiment/poc、ReportFinalizer 九段+five_lens、手动/stop 出报告、PoC 回放与越界拒绝、PDF（WeasyPrint+CJK，pypdf 抽检）、断点续跑 |
 | **P6 OOB** | ✅ **完成（2026-12-09 夜跑）** | `acceptance.ps1 -Stage P6` **4/4 PASS**：Redis token/callback + DNS 5353 + 盲 SSRF 回连 → task_evidence（L4） |
 | P7 认证/内网/pivot/资产图 | ⬜ 未开始（AUTH 部分已完成） | — |
 | P8 RAG/经验库可信 | ⬜ 未开始 | — |

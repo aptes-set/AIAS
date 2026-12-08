@@ -1,0 +1,73 @@
+{
+  "stage": "P5-10",
+  "generated_at": "2026-12-08T20:50:37.140744+00:00",
+  "note": "model layer = deterministic reasoner fixture (no LLM key at night); runtime/tools/persistence are real",
+  "results": [
+    {
+      "check": "P5-10 创建续跑任务",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "check": "P5-10 第一轮 worker 被杀（exit 137，非优雅退出）",
+      "ok": true,
+      "detail": {
+        "rc": 137,
+        "payload": {
+          "raw_stderr": null,
+          "raw_stdout": null
+        }
+      }
+    },
+    {
+      "check": "P5-10 第一轮已落库步数（task_context.steps>=2）",
+      "ok": true,
+      "detail": {
+        "steps": 2,
+        "seconds_spent": 0,
+        "tokens_spent": "0"
+      }
+    },
+    {
+      "check": "P5-10 新进程从同一 frontier 继续（起始 steps>=2，不是 0）",
+      "ok": true,
+      "detail": {
+        "context_before": {
+          "steps": 2,
+          "seconds_spent": 0,
+          "tokens_spent": "0"
+        },
+        "payload": {
+          "raw_stderr": null
+        }
+      }
+    },
+    {
+      "check": "P5-10 续跑后步数继续累加（steps>=4）",
+      "ok": true,
+      "detail": {
+        "context": {
+          "steps": 4,
+          "seconds_spent": 9,
+          "tokens_spent": "0"
+        },
+        "rc": 0
+      }
+    },
+    {
+      "check": "P5-10 四次动作全部入库（attempts=4）",
+      "ok": false,
+      "detail": "0"
+    },
+    {
+      "check": "P5-10 续跑后重复动作只记账不执行（duplicate 行 >=1，新证据不增）",
+      "ok": false,
+      "detail": {
+        "duplicates": "0",
+        "evidence": "4"
+      }
+    }
+  ],
+  "pass": 5,
+  "fail": 2
+}

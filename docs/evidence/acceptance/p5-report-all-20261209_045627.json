@@ -1,0 +1,163 @@
+{
+  "stage": "P5",
+  "only": "all",
+  "generated_at": "2026-12-08T20:56:27.932191+00:00",
+  "base": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "item": "P5-03",
+      "check": "运行中任务可手动出报告（HTTP 200）",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "item": "P5-03",
+      "check": "手动报告带 report_id/markdown",
+      "ok": true,
+      "detail": {
+        "report_id": "1702f52e-4919-4934-bd7e-d50d7eb8e0d6",
+        "chars": 1363
+      }
+    },
+    {
+      "item": "P5-04",
+      "check": "报告九段齐全（固定中文标题）",
+      "ok": true,
+      "detail": "9/9"
+    },
+    {
+      "item": "P5-04",
+      "check": "five_lens 五视角齐全",
+      "ok": true,
+      "detail": [
+        "attack_surface",
+        "business",
+        "code_audit",
+        "dataflow",
+        "evidence_chain"
+      ]
+    },
+    {
+      "item": "P5-04",
+      "check": "thinking/推理草稿不进报告正文",
+      "ok": true,
+      "detail": {
+        "markdown_chars": 1363
+      }
+    },
+    {
+      "item": "P5-06",
+      "check": "重复 finalize 返回同一 report_id",
+      "ok": true,
+      "detail": {
+        "first": "1702f52e-4919-4934-bd7e-d50d7eb8e0d6",
+        "again": "1702f52e-4919-4934-bd7e-d50d7eb8e0d6"
+      }
+    },
+    {
+      "item": "P5-06",
+      "check": "regenerate 仍是同一 report_id（内容重写）",
+      "ok": true,
+      "detail": "1702f52e-4919-4934-bd7e-d50d7eb8e0d6"
+    },
+    {
+      "item": "P5-06",
+      "check": "库中只有一份报告",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "item": "P5-05",
+      "check": "confirmed 无 PoC 被拒绝（409 POC_REQUIRED）",
+      "ok": true,
+      "detail": {
+        "status": 409,
+        "code": "POC_REQUIRED"
+      }
+    },
+    {
+      "item": "P5-05",
+      "check": "verified PoC 创建成功",
+      "ok": true,
+      "detail": "1f5ee157-e880-4d14-bac2-201d60196578"
+    },
+    {
+      "item": "P5-05",
+      "check": "带 verified PoC 的 confirmed finding 放行",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{'code': 200, 'data': {'id': '23d27052-d86d-477a-bb4d-0fc9c41c5428', 'task_id': '203007e3-293c-47de-9863-49a8d31a2432', 'hypothesis_id': None, 'title': 'confirm"
+      }
+    },
+    {
+      "item": "P5-07",
+      "check": "按 PoC 真发请求并匹配 expected_result",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "matchedExpected": true,
+        "url": "http://lab-l1:18100/healthz",
+        "elapsedMs": "6"
+      }
+    },
+    {
+      "item": "P5-07",
+      "check": "越界目标 replay 被拒（409 SCOPE_DENIED）",
+      "ok": true,
+      "detail": {
+        "status": 409,
+        "code": "SCOPE_DENIED"
+      }
+    },
+    {
+      "item": "P5-02",
+      "check": "stop 后 ≤10s 生成报告（kind=incomplete）",
+      "ok": true,
+      "detail": {
+        "kind": "incomplete",
+        "state": "stopped",
+        "wait_s": 0.0
+      }
+    },
+    {
+      "item": "P5-02",
+      "check": "stop 报告仍为九段",
+      "ok": true,
+      "detail": "9/9"
+    },
+    {
+      "item": "P5-08",
+      "check": "PDF 端点返回真 PDF（%PDF + >5KB）",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bytes": 450320,
+        "path": "D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-20261209_045626.pdf"
+      }
+    },
+    {
+      "item": "P5-08",
+      "check": "pypdf 抽取到中文段落标题「执行摘要/发现详情/结论与后续动作」",
+      "ok": true,
+      "detail": {
+        "pages": 2,
+        "chars": 1343
+      }
+    },
+    {
+      "item": "P5-09",
+      "check": "无 token 取 PDF → 401",
+      "ok": true,
+      "detail": 401
+    },
+    {
+      "item": "P5-09",
+      "check": "他人任务取 PDF → 404",
+      "ok": true,
+      "detail": 404
+    }
+  ],
+  "pass": 19,
+  "fail": 0
+}

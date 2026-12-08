@@ -1,0 +1,26 @@
+{
+  "stage": "P5",
+  "only": "P5-08",
+  "generated_at": "2026-12-08T20:53:24.501055+00:00",
+  "base": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "item": "P5-08",
+      "check": "PDF 端点返回真 PDF（%PDF + >5KB）",
+      "ok": false,
+      "detail": {
+        "status": 404,
+        "bytes": 0,
+        "path": "D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-20261209_045322.pdf"
+      }
+    },
+    {
+      "item": "P5-08",
+      "check": "pypdf 抽取中文段落标题",
+      "ok": false,
+      "detail": "FileNotFoundError: [Errno 2] No such file or directory: 'D:\\\\projects\\\\AIAS\\\\docs\\\\evidence\\\\acceptance\\\\p5-report-20261209_045322.pdf'"
+    }
+  ],
+  "pass": 0,
+  "fail": 2
+}

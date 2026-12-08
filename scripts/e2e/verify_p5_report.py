@@ -147,9 +147,26 @@ def create_task(api: Api, target: str) -> str:
     return task_id
 
 
+def pick(data: dict, *keys: str):
+    """POST /report 返回 snake_case（report_id/five_lens），GET 返回 camelCase（reportId/fiveLens）。"""
+    for key in keys:
+        if isinstance(data, dict) and data.get(key) not in (None, "", [], {}):
+            return data.get(key)
+    return None
+
+
 def report_markdown(api: Api, task_id: str) -> str:
     data = api.data(api.get(f"/api/v1/tasks/{task_id}/report")) or {}
-    return data.get("markdown") or data.get("content") or ""
+    return pick(data, "markdown", "content") or ""
+
+
+def ensure_report(api: Api, task_id: str) -> str:
+    """单项验收（--only）时也要先有一份报告：GET 拿不到就手动定稿一次。"""
+    markdown = report_markdown(api, task_id)
+    if markdown:
+        return markdown
+    api.post(f"/api/v1/tasks/{task_id}/report", {"reason": "acceptance preflight"})
+    return report_markdown(api, task_id)
 
 
 def sections_present(markdown: str) -> dict[str, bool]:
@@ -178,17 +195,17 @@ def run(api: Api, only: str) -> None:
         data = api.data((status, body)) or {}
         markdown = data.get("markdown") or ""
         check("P5-03", "运行中任务可手动出报告（HTTP 200）", status == 200, status)
-        check("P5-03", "手动报告带 report_id/markdown", bool(data.get("reportId")) and bool(markdown),
-              {"reportId": data.get("reportId"), "chars": len(markdown)})
+        check("P5-03", "手动报告带 report_id/markdown", bool(pick(data, "report_id", "reportId")) and bool(markdown),
+              {"report_id": pick(data, "report_id", "reportId"), "chars": len(markdown)})
 
     # ---------------------------------------------------------------- P5-04 九段 + five_lens
     if only in ("ALL", "P5-04"):
-        markdown = report_markdown(api, task_id)
+        markdown = ensure_report(api, task_id)
         present = sections_present(markdown)
         check("P5-04", "报告九段齐全（固定中文标题）", all(present.values()),
               {k: v for k, v in present.items() if not v} or "9/9")
         data = api.data(api.get(f"/api/v1/tasks/{task_id}/report")) or {}
-        five = data.get("fiveLens") or data.get("five_lens") or {}
+        five = pick(data, "fiveLens", "five_lens") or {}
         expected = {"attack_surface", "dataflow", "code_audit", "business", "evidence_chain"}
         check("P5-04", "five_lens 五视角齐全", expected <= set(five or {}), sorted(five or {}))
         blob = json.dumps(data, ensure_ascii=False).lower()
@@ -198,17 +215,21 @@ def run(api: Api, only: str) -> None:
 
     # ---------------------------------------------------------------- P5-06 幂等
     if only in ("ALL", "P5-06"):
+        ensure_report(api, task_id)
         first = api.data(api.get(f"/api/v1/tasks/{task_id}/report")) or {}
         status, body = api.post(f"/api/v1/tasks/{task_id}/report", {"reason": "repeat"})
         again = api.data((status, body)) or {}
         check("P5-06", "重复 finalize 返回同一 report_id",
-              bool(first.get("reportId")) and first.get("reportId") == again.get("reportId"),
-              {"first": first.get("reportId"), "again": again.get("reportId")})
+              bool(pick(first, "report_id", "reportId"))
+              and pick(first, "report_id", "reportId") == pick(again, "report_id", "reportId"),
+              {"first": pick(first, "report_id", "reportId"),
+                                                "again": pick(again, "report_id", "reportId")})
         status2, body2 = api.post(f"/api/v1/tasks/{task_id}/report",
                                   {"reason": "regen", "regenerate": True})
         regen = api.data((status2, body2)) or {}
         check("P5-06", "regenerate 仍是同一 report_id（内容重写）",
-              regen.get("reportId") == first.get("reportId"), regen.get("reportId"))
+              pick(regen, "report_id", "reportId") == pick(first, "report_id", "reportId"),
+              pick(regen, "report_id", "reportId"))
         count = mysql(f"SELECT COUNT(*) FROM task_report WHERE task_id='{task_id}';")
         check("P5-06", "库中只有一份报告", count == "1", count)
 
@@ -257,6 +278,16 @@ def run(api: Api, only: str) -> None:
         if not poc_id:
             listed = api.data(api.get(f"/api/v1/tasks/{task_id}/pocs")) or []
             poc_id = str((listed[0] if listed else {}).get("id") or "")
+        if not poc_id:
+            created = api.data(api.post(f"/api/v1/tasks/{task_id}/pocs", {
+                "name": "replay preflight",
+                "request_raw": json.dumps({"method": "GET",
+                                           "url": "http://lab-l1:18100/healthz",
+                                           "headers": {}}),
+                "expected_result": "200",
+                "confidence": "high",
+            })) or {}
+            poc_id = str(created.get("id") or "")
         replay = api.data(api.post(f"/api/v1/tasks/{task_id}/pocs/{poc_id}/replay")) or {}
         check("P5-07", "按 PoC 真发请求并匹配 expected_result",
               replay.get("status") == 200 and replay.get("matchedExpected") is True,
@@ -284,7 +315,7 @@ def run(api: Api, only: str) -> None:
         markdown = ""
         while time.time() < deadline:
             data = api.data(api.get(f"/api/v1/tasks/{task_id}/report")) or {}
-            kind = str(data.get("kind") or "")
+            kind = str(pick(data, "kind") or "")
             markdown = data.get("markdown") or ""
             if kind == "incomplete" and markdown:
                 break
@@ -298,6 +329,7 @@ def run(api: Api, only: str) -> None:
 
     # ---------------------------------------------------------------- P5-08 PDF 抽取
     if only in ("ALL", "P5-08"):
+        ensure_report(api, task_id)
         status, body = api.get(f"/api/v1/tasks/{task_id}/report/pdf")
         blob = body if isinstance(body, (bytes, bytearray)) else b""
         pdf_path = EVIDENCE_DIR / f"p5-report-{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"

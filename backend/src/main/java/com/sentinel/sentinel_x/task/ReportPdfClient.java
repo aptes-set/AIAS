@@ -61,6 +61,7 @@ public class ReportPdfClient {
 
         try {
             HttpClient client = HttpClient.newBuilder()
+                    .version(HttpClient.Version.HTTP_1_1)
                     .connectTimeout(Duration.ofMillis(Math.max(500, connectTimeoutMs)))
                     .build();
             HttpRequest request = HttpRequest.newBuilder(uri)
@@ -74,6 +75,12 @@ public class ReportPdfClient {
             int status = response.statusCode();
             byte[] body = response.body();
             if (status < 200 || status >= 300) {
+                String preview = body == null ? "" : new String(body, StandardCharsets.UTF_8);
+                if (preview.length() > 300) {
+                    preview = preview.substring(0, 300) + "…";
+                }
+                log.warn("AI PDF 渲染返回非 2xx taskId={} url={} status={} body={}",
+                        taskId, uri, status, preview);
                 throw ContractException.pdfUnavailable("AI 渲染返回 HTTP " + status);
             }
             if (body == null || body.length == 0) {

@@ -1,0 +1,25 @@
+{
+  "stage": "P5",
+  "only": "P5-03",
+  "generated_at": "2026-12-08T20:59:31.246830+00:00",
+  "base": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "item": "P5-03",
+      "check": "运行中任务可手动出报告（HTTP 200）",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "item": "P5-03",
+      "check": "手动报告带 report_id/markdown",
+      "ok": true,
+      "detail": {
+        "report_id": "359a1782-f2f5-4178-b27f-33e49d714ef8",
+        "chars": 1363
+      }
+    }
+  ],
+  "pass": 2,
+  "fail": 0
+}

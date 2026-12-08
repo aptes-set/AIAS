@@ -31,15 +31,22 @@ X-7  人脸/活体绕过（blocked_biometric 只做人工接管）
 ## 3. 已知未完成（在 P 系列里的位置）
 
 ```text
-N-1  P5  报告/PoC/Claim/Experiment/PDF 导出（今晚目标是核心 + PDF）
-N-2  P6  OOB 服务与工具（今晚目标）
+N-1  P5  报告/PoC/Claim/Experiment/PDF 导出 —— **2026-12-09 夜跑已落地并通过自动验收**
+         （P5-02..P5-09 + P5-10 断点续跑；P5-11「报告可读性」仍是 PENDING-HUMAN，见 §1）
+N-2  P6  OOB 服务与工具 —— **2026-12-09 夜跑已完成**（P6-01..P6-04，含盲 SSRF L4）
 N-3  P7  内网/pivot/资产图（未开始）
 N-4  P8  RAG/经验库可信（未开始）
-N-5  P9  前端正式收口（未开始，大部分页面已在）
+N-5  P9  前端正式收口（未开始，大部分页面已在；PDF 导出按钮已加）
 N-6  P10 旧控制面/旧表/旧品牌清理 + 27 条旧路由测试（未开始）
 N-7  P11 全量 L6 验收（未开始）
-N-12 P12 检测深度 B/C/D（今晚只做 A 的感知工具与 L1 靶场）
+N-12 P12 检测深度 A（感知）已完成；**B（构造）/C（验证）/D（机制库）未开始**
 N-13 P13 治理/合规/实战准备（未开始）
+N-14 P5  PDF 渲染依赖 AI 服务在线（WeasyPrint 在 AI 镜像内）：AI 不可用 → 503 PDF_UNAVAILABLE，
+     不在 backend 本地做第二套渲染（避免两套字体/模板实现漂移）
+N-15 P6  OOB DNS 监听在容器内 5353（非 root 绑不了 53）；生产需要前置 DNAT 53→5353 或
+     把 `<token>.oob.<domain>` 解析到该端口，本夜只验证了 `dig @host -p 5353` 与 HTTP 回连
+N-16 夜跑环境无 LLM key：运行时用 deterministic reasoner fixture 驱动真组件
+     （真 router/executor/持久化/记账），**不是真模型推理的端到端证据**；报告里已按此口径标注
 ```
 
 ## 4. 已知风险与缓解

@@ -167,64 +167,136 @@
           "id": "P5-02",
           "title": "stop → 基于当前内容生成报告",
           "level": "L3",
-          "kind": "todo",
-          "reason": "由 P5 实现后接入 e2e 脚本"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p5_report.py --only P5-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P5-02",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P5-03",
           "title": "手动出报告：POST /api/v1/tasks/{id}/report",
           "level": "L3",
-          "kind": "todo",
-          "reason": "由 P5 实现后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p5_report.py --only P5-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P5-03",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P5-04",
           "title": "final 报告九段结构",
-          "level": "L2",
-          "kind": "todo",
-          "reason": "由 P5 实现后接入"
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p5_report.py --only P5-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P5-04",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P5-05",
           "title": "负向：confirmed 无 PoC 必须被拒",
           "level": "L4",
-          "kind": "todo",
-          "reason": "由 P5 实现后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p5_report.py --only P5-05",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P5-05",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P5-06",
           "title": "重复 finalize 幂等（同一 report_id）",
-          "level": "L1",
-          "kind": "todo",
-          "reason": "由 P5 实现后接入"
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p5_report.py --only P5-06",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P5-06",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P5-07",
           "title": "PoC 可回放（按报告重放请求）",
           "level": "L4",
-          "kind": "todo",
-          "reason": "由 P5 实现后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p5_report.py --only P5-07",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P5-07",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P5-08",
           "title": "PDF 中文与章节可抽取（pypdf）",
           "level": "L4",
-          "kind": "todo",
-          "reason": "由 P5 实现 + 安装 fonts-noto-cjk 后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p5_report.py --only P5-08",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P5-08",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P5-09",
           "title": "PDF 负向：无 token 401 / 他人任务 404",
           "level": "L4",
-          "kind": "todo",
-          "reason": "由 P5 实现后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p5_report.py --only P5-09",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P5-09",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P5-10",
           "title": "断点续跑：杀 worker 后从同一 frontier 继续，重复动作=0",
           "level": "L3",
-          "kind": "todo",
-          "reason": "由 P5 实现后接入"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p5_resume.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P5-10",
+              "FAIL=0"
+            ]
+          }
         },
         {
           "id": "P5-11",
@@ -454,11 +526,11 @@
           "title": "主库无测试残留",
           "level": "L2",
           "kind": "cmd",
-          "command": "docker exec aias-mysql mysql -uroot -plocal_root_123 -N -B -e \"SELECT COUNT(*) FROM task;\" aias",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_main_db_clean.ps1",
           "expect": {
             "exit": 0,
             "contains": [
-              "0"
+              "task_rows=0"
             ]
           }
         }

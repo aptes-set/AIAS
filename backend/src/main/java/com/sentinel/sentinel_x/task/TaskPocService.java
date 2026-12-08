@@ -287,6 +287,9 @@ public class TaskPocService {
         long startedAt = System.currentTimeMillis();
         try {
             HttpClient client = HttpClient.newBuilder()
+                    // 显式 HTTP/1.1：JDK 默认 HTTP_2 会在明文请求里加 h2c upgrade 头，
+                    // uvicorn/h11 一类服务端会直接回 "Invalid HTTP request received"（400）。
+                    .version(HttpClient.Version.HTTP_1_1)
                     .connectTimeout(Duration.ofSeconds(5))
                     .followRedirects(HttpClient.Redirect.NEVER)
                     .build();

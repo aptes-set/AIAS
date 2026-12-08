@@ -212,7 +212,7 @@ backend → RabbitMQ scan_task_queue → engine
 | 前端 | **31 passed / 7 files** | `npm test`；`npm run build` 通过；含任务流、AUTH 面板、决策板/攻击链 |
 | AI（本轮相关） | **141 passed** | runtime 契约 63 + auth 78；另有真实 DeepSeek 8/8 探针 |
 | AI（全量） | **1672 passed / 27 failed / 36 skipped** | 27 failed 全部是 known-red（cp4/cp5/cp6/pentest/ai_strategy/cve_planner 旧路由测试），归 P10；skipped 是需要 compose 内网/真实 Redis/playwright 浏览器的集成用例 |
-| Java | **249 passed / 0 failed** | 独立测试库 `aias_test`（Flyway 自动建表）；新增 finding/reaper/JWT 契约用例 |
+| Java | **270 passed / 0 failed** | 独立测试库 `aias_test`（Flyway 自动建表）；P5 新增 ReportFinalizer/TaskPoc/FindingPocGate/PDF 契约（+21） |
 | Engine | **293 passed / 0 failed** | `engine/pytest.ini` 固定 importlib 模式；SMB/指纹/数据流用例对齐现状 |
 | 真实栈 E2E | **54/54** | `scripts/e2e/verify_stack.py`：P2-03/04/06/08/09/10/11、P2-07 全流程、P4-12 |
 | 空 volume 部署 | **16/16** | `scripts/verify-fresh-deploy.ps1`：空库 → Flyway V1..V25 + admin 自举 + 404 契约 |
