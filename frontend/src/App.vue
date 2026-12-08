@@ -1,5 +1,4 @@
 <template>
-  <CursorGlow />
   <router-view v-slot="{ Component }">
     <transition name="page-fade" mode="out-in">
       <component :is="Component" />
@@ -10,7 +9,6 @@
 <script setup>
 import { onMounted, onBeforeUnmount } from 'vue'
 import { useUserStore } from '@/store/user'
-import CursorGlow from '@/components/CursorGlow.vue'
 
 const userStore = useUserStore()
 

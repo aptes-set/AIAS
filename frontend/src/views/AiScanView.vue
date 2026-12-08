@@ -1,0 +1,266 @@
+<template>
+  <section>
+    <header class="page-head">
+      <div class="page-head__main">
+        <p class="page-kicker">工作区</p>
+        <h1 class="page-title">AI 扫描</h1>
+        <p class="page-sub">创建一个 8.0 TaskRuntime 任务，由 ReasoningRuntime 在后台执行。</p>
+      </div>
+      <div class="page-head__actions">
+        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      </div>
+    </header>
+
+    <div class="scan-layout">
+      <section class="surface surface-pad">
+        <h2 class="section-title">新建扫描</h2>
+        <p class="section-sub">目标必须是 http(s) 地址，且你有权测试。</p>
+        <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="scan-form">
+          <el-form-item label="目标" prop="target">
+            <el-input v-model="form.target" placeholder="https://example.com" />
+          </el-form-item>
+          <el-form-item label="提示（可选）">
+            <el-input v-model="form.hint" type="textarea" :rows="2" placeholder="例如：只测试 /api，不碰支付" />
+          </el-form-item>
+          <el-button type="primary" class="scan-start" :loading="starting" @click="start">开始扫描</el-button>
+          <el-button class="scan-start" plain :loading="starting" @click="startLoginOnly">仅登录测试 / 人工验证码</el-button>
+        </el-form>
+        <p class="small" style="margin-top: 12px">
+          任务会先进入 planning，ReasoningRuntime worker 接管后转为 running。
+        </p>
+      </section>
+
+      <section class="surface surface-pad">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">扫描任务</h2>
+            <p class="section-sub">最近创建的 8.0 任务</p>
+          </div>
+        </div>
+        <div v-if="!tasks.length" class="empty-state" style="min-height: 160px">
+          <span class="empty-state__icon"><el-icon><MagicStick /></el-icon></span>
+          <p class="empty-state__title">还没有 AI 扫描</p>
+          <p class="empty-state__text">在左侧填写目标，开始第一次扫描。</p>
+        </div>
+        <button
+          v-for="item in tasks"
+          :key="item.taskId"
+          type="button"
+          class="scan-row"
+          :class="{ 'is-active': selectedId === item.taskId }"
+          @click="select(item)"
+        >
+          <span class="scan-row__main">
+            <strong>{{ item.target || '未命名目标' }}</strong>
+            <span>{{ item.taskId }} · {{ item.mode || 'auto' }}</span>
+          </span>
+          <span class="status" :class="`status--${stateKind(item.state)}`">
+            <i class="status__dot"></i>{{ stateLabel(item.state) }}
+          </span>
+        </button>
+      </section>
+    </div>
+
+    <section v-if="selectedId" class="surface surface-pad scan-detail">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">{{ selected?.target || '扫描详情' }}</h2>
+          <p class="section-sub">{{ selectedId }} · {{ stateLabel(selected?.state) }}</p>
+        </div>
+        <div class="section-head__actions">
+          <el-button v-if="selected && !isTerminal(selected.state)" plain type="danger" :loading="stopping" @click="stop">停止</el-button>
+        </div>
+      </div>
+
+      <div v-if="!events.length" class="empty-state" style="min-height: 160px">
+        <span class="empty-state__icon"><el-icon><Clock /></el-icon></span>
+        <p class="empty-state__title">等待执行事件</p>
+        <p class="empty-state__text">ReasoningRuntime 产生动作后，事件会显示在这里。</p>
+      </div>
+      <div v-else class="scan-events">
+        <article v-for="event in events.slice(-100)" :key="event.seq" class="scan-event">
+          <span class="scan-event__type">{{ event.type }}</span>
+          <div class="scan-event__body">
+            <p>{{ eventSummary(event) }}</p>
+            <span class="small">{{ formatTime(event.createdAt) }}</span>
+          </div>
+        </article>
+      </div>
+    </section>
+  </section>
+</template>
+
+<script setup>
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { Clock, MagicStick, Refresh } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { createTask, fetchLocalLoginCaptcha, getTaskEvents, listTasks, stopTask } from '@/api/tasks'
+import { formatTime, isTerminal, normalizeTaskPage, parsePayload, stateKind, stateLabel } from '@/utils/taskState'
+
+const formRef = ref(null)
+const form = reactive({ target: '', hint: '' })
+const rules = { target: [{ required: true, message: '请输入目标 URL', trigger: 'blur' }] }
+const router = useRouter()
+const tasks = ref([])
+const selectedId = ref('')
+const selected = ref(null)
+const events = ref([])
+const loading = ref(false)
+const starting = ref(false)
+const stopping = ref(false)
+let timer = null
+
+function eventSummary(event) {
+  const p = parsePayload(event.payload)
+  return p.message || p.text || p.summary || JSON.stringify(p).slice(0, 220)
+}
+
+async function load() {
+  loading.value = true
+  try {
+    const res = await listTasks({ page: 1, size: 50 })
+    tasks.value = normalizeTaskPage(res.data, { page: 1, size: 50 }).items
+    if (selectedId.value) selected.value = tasks.value.find((t) => t.taskId === selectedId.value) || null
+  } catch (e) {
+    tasks.value = []
+    ElMessage.error(e?.message || '扫描任务加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function start() {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+  starting.value = true
+  try {
+    const res = await createTask({ target: form.target.trim(), hint: form.hint.trim(), mode: 'auto' })
+    ElMessage.success('扫描已创建')
+    await load()
+    if (res.data?.taskId) select({ taskId: res.data.taskId, target: form.target, mode: 'auto', state: 'planning' })
+  } catch (e) {
+    ElMessage.error(e?.message || '扫描启动失败')
+  } finally {
+    starting.value = false
+  }
+}
+
+async function startLoginOnly() {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+  starting.value = true
+  let taskId = ''
+  try {
+    const res = await createTask({
+      target: form.target.trim(),
+      hint: '仅执行本地登录验证码人工交接，不执行扫描',
+      mode: 'login'
+    })
+    taskId = res.data?.taskId || ''
+    if (!taskId) throw new Error('任务创建失败')
+    // Direct handoff: fetch captcha -> waiting_captcha -> TaskDetail shows image.
+    await fetchLocalLoginCaptcha(taskId)
+    ElMessage.success('已进入人工验证码交接')
+    await router.push(`/tasks/${taskId}`)
+  } catch (e) {
+    ElMessage.error(e?.message || '登录测试启动失败')
+    if (taskId) await load()
+  } finally {
+    starting.value = false
+  }
+}
+
+async function select(item) {
+  selectedId.value = item.taskId
+  selected.value = item
+  events.value = []
+  await poll()
+  stopPolling()
+  timer = window.setInterval(poll, 2000)
+}
+
+async function poll() {
+  if (!selectedId.value) return
+  try {
+    const [taskRes, eventRes] = await Promise.all([
+      listTasks({ page: 1, size: 50 }),
+      getTaskEvents(selectedId.value, 0)
+    ])
+    const list = normalizeTaskPage(taskRes.data, { page: 1, size: 50 }).items
+    tasks.value = list
+    selected.value = list.find((t) => t.taskId === selectedId.value) || selected.value
+    events.value = eventRes.data?.events || []
+    if (selected.value && isTerminal(selected.value.state)) stopPolling()
+  } catch {
+    // keep the current snapshot; the row state is the source of truth
+  }
+}
+
+async function stop() {
+  if (!selectedId.value) return
+  stopping.value = true
+  try {
+    await stopTask(selectedId.value)
+    ElMessage.success('已停止任务')
+    await poll()
+  } catch (e) {
+    ElMessage.error(e?.message || '停止失败')
+  } finally {
+    stopping.value = false
+  }
+}
+
+function stopPolling() {
+  if (timer) window.clearInterval(timer)
+  timer = null
+}
+
+onMounted(load)
+onBeforeUnmount(stopPolling)
+</script>
+
+<style scoped>
+.scan-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 16px;
+  align-items: start;
+}
+.scan-form { margin-top: 18px; }
+.scan-start { width: 100%; height: 40px; margin-top: 8px; }
+.scan-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 6px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.scan-row:hover, .scan-row.is-active { background: var(--fill); }
+.scan-row__main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.scan-row__main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
+.scan-row__main span { color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
+.scan-detail { margin-top: 16px; }
+.scan-events { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.scan-event {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.scan-event__type { color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
+.scan-event__body p { margin: 0 0 3px; color: var(--text); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 900px) {
+  .scan-layout { grid-template-columns: 1fr; }
+  .scan-event { grid-template-columns: 92px minmax(0, 1fr); }
+}
+</style>

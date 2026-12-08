@@ -1,0 +1,108 @@
+# AIAS 8.0 当前缺陷清单（2026-12-09，P0 + P1 收口版）
+
+- 口径：**以代码 + 运行态为准**，不以历史文档的“已完成”声明为准
+- 规则：[00-RULES.md](00-RULES.md)（P 系列唯一主线，禁止双控制面/旧残留）
+- 审计底稿：[archive/2026-12/CP-AUDIT-2026-12-08.md](archive/2026-12/CP-AUDIT-2026-12-08.md)（归档）
+- CP 状态：已拆解进 [00-PLAN.md](00-PLAN.md)（原封存结论在 archive/2026-12/CP任务计划现状总结.md）
+
+> 2026-12-08 23:2x 更新：**P0-1 / P0-2 / P0-3 / P0-4 已修复并实测通过**。
+> 证据见 [archive/2026-12/P0-DEPLOY-CONTRACT-2026-12-08.md](archive/2026-12/P0-DEPLOY-CONTRACT-2026-12-08.md)。
+> 下面是修复后的现状与剩余项。
+
+---
+
+## P0（已全部收口）
+
+| # | 缺陷 | 状态 | 修复方式 | 验收证据 |
+|---|---|---|---|---|
+| P0-1 | 空 volume 部署启动失败（init.sql 无 `task_*` → Flyway baseline 21 → V22 `Table 'task_event' doesn't exist`） | **已修复** | 删掉 `mysql/init.sql`，MySQL 容器不再建表；schema 唯一来源是 backend Flyway（V1..V25）；admin 由 `AdminAccountInitializer` 在 Flyway 之后自举 | `scripts/verify-fresh-deploy.ps1` 16/16：空库 → Flyway 应用 9 个迁移（V1、V18..V25）→ task_* 9 表 + V22 索引 + admin 可登录 |
+| P0-2 | 已删 API 返回 HTTP 200 + `code:50000`，不是 404 | **已修复** | `GlobalExceptionHandler` 新增 `NoResourceFoundException`/`NoHandlerFoundException` → HTTP 404 + `code=40400` + `details.path`；`HttpRequestMethodNotSupportedException` → HTTP 405 + `code=40500` | 单测 `NotFoundContractTest`（5 项）；实栈：`/api/ai/orchestrator/start`、`/api/ai/pentest/start`、`/api/v1/agent/users/1/pentest/start` 均 404 |
+| P0-3 | 默认部署缺 engine-tools（nuclei/sqlmap/nikto/protocol_probe 开箱断） | **已修复** | `engine-tools` 并入 `docker-compose.yml`（含 healthcheck + build context），`quickstart.ps1`/`deploy.ps1`/`deploy.sh` 只跑基础 compose 即可；`docker-compose.engine-tools.yml` 降级为空壳兼容旧命令行 | `docker compose config --services` 含 engine-tools；`aias-engine-tools` healthy；从 ai 容器 `GET engine-tools:8081/internal/tool/health` 返回 nuclei/sqlmap/nikto/nmap/trivy/kube-bench |
+| P0-4 | init.sql 破坏性（硬编码 `USE aias` + 大量 `DROP TABLE`） | **已修复** | `mysql/init.sql` 与 `mysql/90-admin-user.sh` 直接删除，改为 `mysql/README.md` 说明；同时删除第二条迁移路径 `scripts/apply-migrations.ps1` + `scripts/check-schema-parity.ps1` | `check-no-legacy.ps1` 通过；部署链只剩 Flyway |
+
+补充修复（同一根因）：
+
+```text
+quickstart.ps1            MYSQL_DATABASE=sentinel_x → aias（否则空机装出 sentinel_x 库，Flyway 与文档全对不上）
+deploy.ps1 / deploy.sh     去掉 6.5/9 的 apply-migrations 调用，改为“Flyway 接管”说明；停止等待列表加 aias-engine-tools
+bootstrap.ps1              只跑基础 compose；数据库检查改为 task 表 + flyway_schema_history + admin 自举；backend 探活端口 8080 → 18082
+backend AdminAccountInitializer  新类，Flyway 之后自举 admin（ADMIN_PASSWORD_HASH 优先，其次 ADMIN_PASSWORD，都无则随机并提示重置；must_change_password=1）
+```
+
+---
+
+## P1（2026-12-09 收口：除“旧控制面”外全部修复）
+
+> 本轮修复证据与逐项说明见 [archive/2026-12/P1-FIX-REPORT-2026-12-09.md](archive/2026-12/P1-FIX-REPORT-2026-12-09.md)。
+> 归 P10 的部分（旧 `app/agents/**`、旧路由测试、旧表退役、旧品牌）在下表用 **[P10]** 标注。
+
+```text
+P1-1  SMB 弱口令静默跳过           已修：impacket 导入写错（compute_lm_hash 不存在）→ 只导
+                                   SMBConnection/SMB3；缺依赖时结果带 capability_gap
+P1-2  finding 双轨 / UUID 截断      已修：AI finding_create 改走 /api/internal/v1/tasks/{uuid}/tree/finding
+                                   → task_finding；V24 放宽 hypothesis_id；confirmed 必须有 evidence
+P1-3  tree_update no-op            已修：真实调用 /tree/target、/tree/hypothesis、PATCH 状态，回读树摘要
+P1-4  新 task 无超时回收            已修：TaskRuntimeReaperTask（默认 30 分钟 → finalizeExternal → incomplete）
+P1-5  runtime 未登记 egress 白名单  已修：每步 with task_targets(task.target + scope.allowed_targets)
+P1-6  CP-4/5 检测器无入口          [P10/能力缺口] 归 P12“检测深度补齐”讨论（见 P1 报告 §9）
+P1-7  TDG/state_space 无入口       [P10/能力缺口] 同上
+P1-8  trivy/kube-bench 未工具化    部分：engine-tools 默认在栈 + k8s 自签名 TLS 已修（tls_verified 标注）；
+                                   trivy/kube-bench 工具化与 MCP 接线仍是能力缺口（P12）
+P1-9  测试与 CI 口径               部分：浏览器 hooks UnboundLocal、跨平台路径白名单、引擎 pytest 收集、
+                                   环境依赖测试显式 skip 已修；AI 全量剩 27 failed 全是旧路由测试，
+                                   CI workflow 路径仍 sentinel-x → [P10]
+P1-10 备份/回滚脚本旧名            已修：backup-db.ps1 重写、backup-db.sh 读 .env/探测容器、
+                                   rollback.sh 快照缺失可读报错、health-check.sh 用 18082
+P1-11 authorization_ref 三层不一致  已修：TaskCreateRequest.authorizationRef → task_scope.scope →
+                                   TaskView.authorizationRef；缺失只 WARN；V25 补 scan_task 等 8 列
+P2-4  reasoner 能力枚举不足         已修：prompt 补全 30+ capability；router 补规则/域/boost；
+                                   弱匹配强制补 tool_search/execute_code；domains=["any"] 不再被域过滤
+```
+
+新增（本轮发现的同族漂移，已修）：`V25__scan_task_http_exchange_drift.sql`
+补齐新装库缺失的 8 列（scan_task 预算/授权 5 列 + http_exchange 3 列）。
+另修 AUTH 竞态：改密后同秒重登必 401（JWT iat 秒精度 vs 撤销时间毫秒）。
+
+## P4.5 新发现并已修（2026-12-09）
+
+```text
+[已修] worker 6 步硬上限        → 预算=询问用户：超线转 waiting_user + 事件，不 finalize；
+                                  用户 resume 追加 chunk 继续；auto_extend/off 可选；
+                                  计数落 task_context(V26)，重启可续
+[已修] 预算计数不落库           → task_context.steps/seconds_spent/tokens_spent，worker 每步读写
+[已修] 沙箱默认不出网           → execute_code 在有任务目标时默认 network=true，
+                                  allow_hosts=任务目标+镜像源（不再要求模型显式传参）
+[待做] token 记账接 LLM usage   → 当前 tokens_spent 只累加已有值，P5 接 usage 后生效
+[待做] 停滞检测/critic/上下文投影 → 随 P5/P12 落地
+```
+
+## P2（文档/命名/死代码，归 P10 或随阶段顺手）
+
+```text
+P2-1  品牌残留：Docker 网络 sentinel-net、包名 com.sentinel.sentinel_x、
+      MYSQL_USER=sentinel、frontend package name sentinel-x-frontend、镜像 tag 7.0、
+      index.html “AIAS 7.0” vs AppShell “AIAS 8.0”
+P2-2  sentinel_x(39 表) 与 aias(48 表) 同实例并存，备份/回滚/表数口径歧义
+      （P0-1 之后新装只有 aias 一套；历史实例仍需 P10 处理）
+P2-3  死代码：ai-platform/app/agents/**（67 文件/11,729 行）+ AgentProxyService（23 方法）
+      无产品入口；app/llm.py 仍 import app.agents.rate_limiter，启动加载旧包
+P2-5  文档：CP 文档已删除/封存；p0 能力台账部分条目反向漂移（如“无 Modbus”实际已有）
+```
+
+---
+
+## 与 P 系列的关系（P0 + P1 收口后）
+
+```text
+P5 报告/PoC      P0-1/P0-2、P1-2（finding 落 task_finding）、P1-3（tree_update 真落库）已解决 → 可开工
+P6 OOB           P0-3、P1-5（egress 白名单）已解决 → 可开工
+P7 内网/pivot    P1-5 已解决；P1-8 的 k8s TLS 已修，pivot/tunnel 本体仍是 P7 的活
+P8 RAG           独立，但需避开旧 app/knowledge 与 app/agents 混用
+P9 前端          P1-10（报告下载）不在本轮范围；P2-1 品牌归 P10
+P10 清理         P2-3、P1-9（27 项旧路由测试 + CI 路径）、P2-1、P2-2
+P11 验收         P0/P1 门禁已回归；仍需 P10 清完旧路由测试后再全绿
+```
+
+下一步建议：**P5（报告/PoC）→ P6（OOB）→ P7 → P8 → P9 → P10 → P11**；
+P5 之前不再有硬阻塞。能力缺口（CP-4/5/6/7 的检测深度）建议新开 **P12「检测深度补齐」**，
+不要复活 CP。

@@ -1,0 +1,130 @@
+# AIAS 项目硬规则（2026-12-08 定版）
+
+> 本文件是 P 系列（P5–P11）及后续所有工作的**准入规则**。
+> 与 `docs/00-CURRENT-STATE.md`、`docs/00-PLAN.md` 冲突时，以本文件为准（计划口径以 00-PLAN 为准）。
+> 违反任意一条 = 该次改动/收口不通过，不允许合并或宣称完成。
+
+---
+
+## R1 唯一主线：P 系列
+
+```text
+- P5–P11 是唯一产品主线；CP 系列已封存，只读、不实现、不接线、不作为验收依据。
+- 任何“补 CP”需求，必须先写成新的 P 阶段需求（含入口/契约/测试），再动代码。
+- 不允许用“CP 文档说做过”作为完成证据。
+```
+
+## R2 禁止两套控制面
+
+```text
+唯一允许的控制面：
+  backend  /api/v1/tasks/**          （TaskRuntime）
+  ai       /api/v1/runtime/**        （ReasoningRuntime）
+
+禁止新增或恢复：
+  backend  /api/ai/pentest/**、/api/ai/orchestrator/**
+  ai       /api/v1/agent/users/{id}/pentest/**、/api/v1/agent/run
+  任何把旧 Orchestrator / 四 Agent / branches / verification 接回产品的改动
+
+新功能必须具备：
+  - 任务状态只写 task / task_transition / task_event
+  - 树/证据只写 task_tree / task_attempt / task_evidence / task_finding
+  - 对外只暴露 /api/v1/tasks/**（或明确版本化的新前缀）
+```
+
+## R3 禁止旧版本残留
+
+```text
+代码：
+  禁止 import app.agents.* 旧栈（orchestrator/runner/branches/attack_tree/verification/
+  reflection/branch_integrator/planner_agent/authz/web/business planners 等）
+  禁止调用 AgentProxyService 的 pentest/orchestrator 方法
+  禁止前端引用 /api/ai/orchestrator、/api/v1/agent、旧 orchestrator.js
+
+命名：
+  新增容器/镜像/网络/库/包名一律用 aias / AIAS，不再新增 sentinel*
+  旧名清理统一归 P10，不在功能改动里顺手改
+
+数据：
+  不新增第二套任务/证据表；不再写旧表 finding / attack_state
+  finding 只写 task_finding（AI 工具侧同规则）
+```
+
+## R4 每次收口四项检查（缺一不可）
+
+```text
+[ ] 无旧路由：openapi/路由表里没有 /api/v1/agent/*、/api/ai/orchestrator/*、/api/ai/pentest/*
+[ ] 无旧前端调用：frontend/src 搜不到 orchestrator / pentest / agent/users
+[ ] 无旧测试红：全量测试 0 failed；旧 API 测试要么改 404 契约，要么移入 archive
+[ ] 无旧文档“现行”表述：被改动涉及的文档必须同步；历史文档只能出现在 archive/ 且标注历史
+```
+
+补充门槛：
+
+```text
+- Backend 全量测试绿（当前基线 222）
+- AI 本轮相关子集绿；全量失败清单必须显式登记（当前 56 项历史失败）
+- Frontend npm test + npm run build 绿（当前 31 tests）
+- 真实栈 E2E 绿（scripts/e2e/verify_stack.py，当前 54/54）
+- 空 volume 部署可启动（P0-1 修复后纳入）
+```
+
+## R5 CP 已拆解 / P10 清理
+
+```text
+- CP 作为阶段计划已永久退役（能力已拆进 00-PLAN 的 P5–P13）；CP 代码、旧表、旧品牌清理统一归 P10。
+- 已删除的 CP 文档/脚本不允许恢复；如需历史，只看 docs/archive/2026-12/CP-AUDIT-2026-12-08.md（归档，不作现状）。
+- P10 清理完成的判定：旧栈不再被构建/导入/调用，旧表无写入，旧名只在兼容说明里出现。
+```
+
+---
+
+## 违规判定示例
+
+| 行为 | 判定 |
+|---|---|
+| 为了让某个 GraphQL 功能“先跑起来”，把 `routers/agent.py` 重新 include | 违反 R2/R3，不通过 |
+| 新增 `/api/ai/pentest/start` 兼容层 | 违反 R2，不通过 |
+| 前端为了旧页面方便，继续调 `/api/v1/agent/*` | 违反 R2/R3，不通过 |
+| 引用已删除的 `cp4_verify.ps1` 作为验收证据 | 违反 R1/R4，不通过 |
+| 只跑单元测试就宣称 P5 完成 | 违反 R4，不通过 |
+| 在功能 PR 里顺手把 `sentinel-net` 改名 | 允许，但必须单独标注并回归；默认归 P10 |
+
+---
+
+## 新会话启动检查（每次开工先做）
+
+```powershell
+cd D:\projects\AIAS
+# 1) 当前状态与规则
+Get-Content docs\00-CURRENT-STATE.md
+Get-Content docs\00-RULES.md
+Get-Content docs\00-PLAN.md
+
+# 2) 旧控制面/旧残留门禁（必须 exit 0）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-no-legacy.ps1
+
+# 3) 测试门禁
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\with-mvn-lock.ps1 -B test
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-fresh-deploy.ps1
+python scripts\e2e\verify_stack.py
+```
+
+部署链硬约束（P0-1/P0-4 之后）：
+
+```text
+- 库结构唯一来源 = backend Flyway（classpath:db/migration）。禁止再引入 init.sql /
+  apply-migrations.ps1 之类的第二条建库路径。
+- admin 账号由 backend AdminAccountInitializer 自举；禁止把建账号逻辑塞回 MySQL 初始化脚本。
+- engine-tools 属于默认 compose；不要把工具侧车再拆回 overlay。
+```
+
+`check-no-legacy.ps1` 的已知例外（P10 待清理，当前不影响产品路径）：
+
+```text
+ai-platform/app/routers/agent.py        旧 pentest 路由文件（未挂载）
+ai-platform/app/routers/ai_security.py  从 app.agents.ai_security 导入（CP-8 活代码，物理位置待迁）
+ai-platform/app/llm.py                  import app.agents.rate_limiter（旧限流桶）
+```
+
+除上述三项外，出现任何 `app.agents` import、旧路由映射、前端旧调用、CP 脚本残留，门禁直接失败。

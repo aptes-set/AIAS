@@ -1,0 +1,1177 @@
+<template>
+  <section v-if="task" class="task-detail">
+    <header class="page-head">
+      <div class="page-head__main">
+        <button type="button" class="back-link" @click="router.push('/tasks')">
+          <el-icon><ArrowLeft /></el-icon> 任务
+        </button>
+        <h1 class="page-title">{{ task.target || '未命名目标' }}</h1>
+        <div class="task-detail__meta">
+          <span class="status" :class="`status--${stateKind(task.state)}`">
+            <i class="status__dot"></i>{{ stateLabel(task.state) }}
+          </span>
+          <span class="mono">{{ shortId(task.taskId) }}</span>
+          <span>{{ task.mode || 'auto' }}</span>
+          <span>树版本 {{ treeVersion }}</span>
+          <span>发现 {{ findingCount }}</span>
+          <span>{{ formatTime(task.createdAt) }}</span>
+        </div>
+      </div>
+      <div class="page-head__actions">
+        <el-button :icon="Refresh" :loading="loading" @click="loadAll">刷新</el-button>
+        <el-button v-if="task.state === 'stopped'" type="primary" :loading="resuming" @click="resumeStopped">
+          恢复任务
+        </el-button>
+        <el-button v-else-if="isWaiting(task.state) && !showAuth" :loading="resuming" @click="resumeWaiting">
+          继续任务
+        </el-button>
+        <el-button v-if="!isTerminal(task.state)" type="danger" plain :loading="stopping" @click="stop">
+          停止任务
+        </el-button>
+      </div>
+    </header>
+
+    <div v-if="error" class="inline-error" role="alert">
+      <span>{{ error }}</span>
+      <el-button link type="primary" @click="loadAll">重试</el-button>
+    </div>
+
+    <AuthPanel
+      v-if="showAuth"
+      :task-id="taskId"
+      :state="task.state"
+      :mode="task.mode"
+      :target="task.target"
+      :preferred-adapter="authAdapterId"
+      data-test="auth-panel"
+      @refresh="loadAll"
+    />
+
+    <section v-else-if="isWaiting(task.state)" class="waiting-panel surface" data-test="waiting-panel">
+      <div class="waiting-panel__main">
+        <span class="waiting-panel__icon"><el-icon><Warning /></el-icon></span>
+        <div>
+          <h2 class="section-title">{{ waiting.title }}</h2>
+          <p class="section-sub">{{ waiting.text }}</p>
+        </div>
+      </div>
+      <div class="waiting-panel__actions">
+        <el-input v-model="interventionMessage" placeholder="补充说明（可选）" style="width: 260px" />
+        <el-button :loading="resuming" @click="resumeWaiting">继续任务</el-button>
+      </div>
+    </section>
+
+    <div v-if="task.state === 'finalizing'" class="finalizing-bar">
+      <span class="status status--running"><i class="status__dot"></i>正在生成报告</span>
+      <span class="small">任务已结束推理，正在整理证据和最终报告。</span>
+    </div>
+
+    <div class="detail-layout">
+      <section class="detail-main surface">
+        <div class="detail-tabs" role="tablist" aria-label="任务详情分区">
+          <button
+            v-for="item in tabs"
+            :key="item.key"
+            type="button"
+            class="detail-tab"
+            :class="{ 'is-active': tab === item.key }"
+            role="tab"
+            :aria-selected="tab === item.key"
+            @click="tab = item.key"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+
+        <div v-if="tab === 'overview'" class="tab-pane">
+          <div class="overview-grid" data-test="task-facts">
+            <div class="overview-fact">
+              <span class="overview-fact__label">目标</span>
+              <span class="overview-fact__value">{{ task.target || '—' }}</span>
+            </div>
+            <div class="overview-fact">
+              <span class="overview-fact__label">状态</span>
+              <span class="overview-fact__value">{{ stateLabel(task.state) }}</span>
+            </div>
+            <div class="overview-fact">
+              <span class="overview-fact__label">模式</span>
+              <span class="overview-fact__value">{{ task.mode || 'auto' }}</span>
+            </div>
+            <div class="overview-fact">
+              <span class="overview-fact__label">范围</span>
+              <span class="overview-fact__value" :title="scopeText">{{ scopeText }}</span>
+            </div>
+            <div class="overview-fact">
+              <span class="overview-fact__label">树版本</span>
+              <span class="overview-fact__value">{{ treeVersion }}</span>
+            </div>
+            <div class="overview-fact">
+              <span class="overview-fact__label">报告类型</span>
+              <span class="overview-fact__value">{{ reportKind }}</span>
+            </div>
+            <div class="overview-fact">
+              <span class="overview-fact__label">发现数</span>
+              <span class="overview-fact__value">{{ findingCount }}</span>
+            </div>
+            <div class="overview-fact">
+              <span class="overview-fact__label">事件</span>
+              <span class="overview-fact__value">{{ events.length }}</span>
+            </div>
+          </div>
+
+          <div v-if="task.finalizeReason" class="note-line">
+            <strong>结束原因</strong>
+            <span>{{ task.finalizeReason }}</span>
+          </div>
+
+          <section class="intervention" data-test="intervention">
+            <div class="row-between">
+              <h3 class="subhead">人工干预</h3>
+              <span class="small">note / hint 写入事件，pause / resume 走状态机。</span>
+            </div>
+            <el-input
+              v-model="interventionMessage"
+              type="textarea"
+              :rows="2"
+              placeholder="给任务补充说明或提示；不会伪造任务状态"
+              data-test="intervention-input"
+            />
+            <div class="intervention__actions">
+              <el-button :loading="intervening" data-test="intervene-note" @click="intervene('note')">发送说明</el-button>
+              <el-button :loading="intervening" @click="intervene('hint')">发送提示</el-button>
+              <el-button :loading="intervening" @click="intervene('pause')">暂停</el-button>
+              <el-button :loading="intervening" @click="intervene('resume')">恢复</el-button>
+            </div>
+          </section>
+
+          <h3 class="subhead">最近活动</h3>
+          <div v-if="!events.length" class="empty-state" style="min-height: 140px">
+            <span class="empty-state__icon"><el-icon><Clock /></el-icon></span>
+            <p class="empty-state__title">还没有事件</p>
+            <p class="empty-state__text">任务开始执行后，推理和动作会按时间显示在这里。</p>
+          </div>
+          <div v-else class="timeline">
+            <div v-for="event in recentEvents" :key="event.seq" class="timeline__item">
+              <span class="timeline__dot" :class="`is-${eventTone(event.type)}`"></span>
+              <div class="timeline__body">
+                <div class="row-between">
+                  <strong>{{ eventLabel(event.type) }}</strong>
+                  <span class="small">{{ formatTime(event.createdAt) }}</span>
+                </div>
+                <p class="small">{{ eventSummary(event) }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="tab === 'timeline'" class="tab-pane">
+          <TaskTimeline
+            :items="timeline"
+            :loading="timelineLoading"
+            :error="timelineError"
+            @retry="loadTimeline"
+            @refresh="loadTimeline"
+          />
+        </div>
+
+        <div v-else-if="tab === 'events'" class="tab-pane">
+          <TaskEventStream
+            :events="events"
+            :state="streamState"
+            :loading="eventLoading"
+            :error="eventError"
+            @retry="retryEvents"
+            @refresh="refreshEvents"
+          />
+        </div>
+
+        <div v-else-if="tab === 'tree'" class="tab-pane">
+          <div v-if="nextHypotheses.length" class="tree-next">
+            <span class="tree-next__label">下一步</span>
+            <strong>{{ nextHypotheses[0].claim || nextHypotheses[0].id }}</strong>
+            <span class="small">
+              {{ nextHypotheses.length }} 个待验证分支 · 置信度 {{ Math.round((nextHypotheses[0].confidence || 0) * 100) }}%
+            </span>
+          </div>
+          <TaskTree :graph="treeGraph" />
+        </div>
+
+        <div v-else-if="tab === 'decision'" class="tab-pane">
+          <DecisionBoard :tree="treeData" :chain="attackChain" :task-id="taskId" />
+        </div>
+
+        <div v-else-if="tab === 'attack'" class="tab-pane">
+          <AttackChainView :chain="attackChain" :task-id="taskId" />
+        </div>
+
+        <div v-else-if="tab === 'evidence'" class="tab-pane">
+          <div class="row-between">
+            <div>
+              <h3 class="section-title">证据</h3>
+              <p class="section-sub">来自 /evidence 接口；点击查看来源与载荷。</p>
+            </div>
+            <el-button size="small" :loading="evidenceLoading" @click="loadEvidence">刷新</el-button>
+          </div>
+          <div v-if="!evidence.length" class="empty-state" data-test="evidence-empty">
+            <span class="empty-state__icon"><el-icon><Collection /></el-icon></span>
+            <p class="empty-state__title">还没有证据</p>
+            <p class="empty-state__text">确认后的请求、响应、截图和 PoC 会出现在这里。</p>
+          </div>
+          <div v-else class="evidence-list" data-test="evidence-list">
+            <button
+              v-for="(item, index) in evidence"
+              :key="item.id || index"
+              type="button"
+              class="evidence-card"
+              @click="openEvidence(item, index)"
+            >
+              <span class="row-between">
+                <strong>{{ item.type || `证据 ${index + 1}` }}</strong>
+                <span class="mono small">{{ shortId(item.id) }}</span>
+              </span>
+              <span v-if="item.source" class="small evidence-source mono">{{ item.source }}</span>
+              <span class="evidence-summary">{{ item.summary || '（无摘要）' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-else class="tab-pane">
+          <TaskReportPanel
+            :report="report"
+            :loading="reportLoading"
+            :error="reportError"
+            :task-id="taskId"
+            @retry="loadReport"
+            @refresh="loadReport"
+          />
+        </div>
+      </section>
+
+      <aside class="detail-side surface surface-pad">
+        <h2 class="section-title">任务信息</h2>
+        <dl class="fact-list">
+          <div><dt>状态</dt><dd>{{ stateLabel(task.state) }}</dd></div>
+          <div><dt>模式</dt><dd>{{ task.mode || 'auto' }}</dd></div>
+          <div><dt>树版本</dt><dd>{{ treeVersion }}</dd></div>
+          <div><dt>报告类型</dt><dd>{{ reportKind }}</dd></div>
+          <div><dt>发现数</dt><dd>{{ findingCount }}</dd></div>
+          <div><dt>创建</dt><dd>{{ formatTime(task.createdAt) }}</dd></div>
+          <div><dt>更新</dt><dd>{{ formatTime(task.updatedAt) }}</dd></div>
+          <div><dt>结束</dt><dd>{{ formatTime(task.finishedAt) }}</dd></div>
+        </dl>
+
+        <hr class="divider" />
+        <h3 class="subhead">范围</h3>
+        <p class="scope-text mono">{{ scopeText }}</p>
+
+        <hr class="divider" />
+        <div class="side-actions">
+          <el-button @click="copyId">复制任务 ID</el-button>
+          <el-button @click="router.push('/tasks')">返回任务列表</el-button>
+        </div>
+      </aside>
+    </div>
+
+    <EvidenceDrawer
+      :open="evidenceDrawerOpen"
+      :node="evidenceNode"
+      :task-id="taskId"
+      :edges="attackChain.edges || []"
+      :nodes="evidenceNodes"
+      @close="evidenceDrawerOpen = false"
+    />
+  </section>
+
+  <section v-else-if="loading" class="surface surface-pad">
+    <div class="skeleton-row"></div>
+    <div class="skeleton-row" style="margin-top: 10px"></div>
+  </section>
+
+  <section v-else class="surface surface-pad">
+    <div class="empty-state">
+      <span class="empty-state__icon"><el-icon><Warning /></el-icon></span>
+      <p class="empty-state__title">任务不存在或没有权限</p>
+      <p class="empty-state__text">{{ error || '请检查任务 ID，或返回任务列表。' }}</p>
+      <div class="empty-state__actions">
+        <el-button @click="router.push('/tasks')">返回任务列表</el-button>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowLeft, Clock, Collection, Refresh, Warning } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  getTask,
+  getTaskAttackChain,
+  getTaskEvidence,
+  getTaskEvents,
+  getTaskReport,
+  getTaskTimeline,
+  getTaskTree,
+  resumeTask,
+  sendTaskIntervention,
+  stopTask
+} from '@/api/tasks'
+import {
+  eventLabel,
+  eventTone,
+  formatTime,
+  isTerminal,
+  isWaiting,
+  parsePayload,
+  stateKind,
+  stateLabel,
+  waitingPrompt
+} from '@/utils/taskState'
+import { createTaskEventStream } from '@/utils/taskStream'
+import { toTreeGraph } from '@/utils/taskTree'
+import TaskTree from '@/components/TaskTree.vue'
+import DecisionBoard from '@/components/DecisionBoard.vue'
+import AttackChainView from '@/components/AttackChainView.vue'
+import AuthPanel from '@/components/AuthPanel.vue'
+import TaskEventStream from '@/components/TaskEventStream.vue'
+import TaskTimeline from '@/components/TaskTimeline.vue'
+import TaskReportPanel from '@/components/TaskReportPanel.vue'
+import EvidenceDrawer from '@/components/EvidenceDrawer.vue'
+
+const AUTH_STATES = ['waiting_login', 'waiting_captcha', 'waiting_credential', 'blocked_biometric']
+
+const route = useRoute()
+const router = useRouter()
+
+const task = ref(null)
+const events = ref([])
+const eventsCursor = ref(0)
+const streamState = ref('idle')
+const eventLoading = ref(false)
+const eventError = ref('')
+const timeline = ref([])
+const timelineLoading = ref(false)
+const timelineError = ref('')
+const treeGraph = ref({ nodes: [], edges: [] })
+const treeData = ref({})
+const attackChain = ref({ candidate: [], confirmed: [], dead: [], edges: [] })
+const evidence = ref([])
+const evidenceLoading = ref(false)
+const report = ref(null)
+const reportLoading = ref(false)
+const reportError = ref('')
+const loading = ref(false)
+const stopping = ref(false)
+const resuming = ref(false)
+const intervening = ref(false)
+const error = ref('')
+const tab = ref('overview')
+const interventionMessage = ref('')
+const evidenceDrawerOpen = ref(false)
+const evidenceNode = ref(null)
+
+let stream = null
+let pollTimer = null
+let refreshTimer = null
+let sseFailures = 0
+
+const tabs = [
+  { key: 'overview', label: '概览' },
+  { key: 'timeline', label: '时间线' },
+  { key: 'events', label: '事件' },
+  { key: 'tree', label: '树' },
+  { key: 'decision', label: '决策' },
+  { key: 'attack', label: '攻击链' },
+  { key: 'evidence', label: '证据' },
+  { key: 'report', label: '报告' }
+]
+
+const waiting = computed(() => waitingPrompt(task.value?.state))
+const taskId = computed(() => String(route.params.taskId || ''))
+const showAuth = computed(() => {
+  if (!task.value) return false
+  if (AUTH_STATES.includes(task.value.state)) return true
+  return task.value.mode === 'login' && !isTerminal(task.value.state)
+})
+
+/**
+ * 人工登录面板应该回到“当前任务正在用的 Adapter”。
+ * 事件里的 waiting_login / auth_step / browser_required 都带 adapter_id，
+ * 取最后一条即可，避免每次都默认选到列表第一个（例如 AIAS 自身登录）。
+ */
+const authAdapterId = computed(() => {
+  const types = ['waiting_login', 'waiting_captcha', 'auth_step', 'browser_required', 'blocked_biometric']
+  for (let index = events.value.length - 1; index >= 0; index -= 1) {
+    const event = events.value[index]
+    if (!types.includes(event?.type)) continue
+    const payload = parsePayload(event.payload)
+    if (payload?.adapter_id) return String(payload.adapter_id)
+  }
+  return ''
+})
+const treeVersion = computed(() => task.value?.treeVersion ?? task.value?.tree_version ?? '—')
+const reportKind = computed(() => task.value?.reportKind ?? task.value?.report_kind ?? '—')
+const findingCount = computed(() => {
+  const value = task.value?.findingCount ?? task.value?.finding_count
+  return Number.isFinite(Number(value)) ? Number(value) : 0
+})
+const scopeText = computed(() => {
+  const scope = task.value?.scope
+  if (!scope || (typeof scope === 'object' && !Object.keys(scope).length)) return '—'
+  if (Array.isArray(scope.allow_hosts) && scope.allow_hosts.length) return scope.allow_hosts.join(', ')
+  if (typeof scope === 'string') return scope
+  try {
+    return JSON.stringify(scope)
+  } catch {
+    return '—'
+  }
+})
+const recentEvents = computed(() => events.value.slice(-8).reverse())
+const nextHypotheses = computed(() =>
+  (treeGraph.value?.nodes || []).filter((node) => ['pending', 'running'].includes(node.status))
+)
+const evidenceNodes = computed(() => [
+  ...(attackChain.value?.candidate || []),
+  ...(attackChain.value?.confirmed || []),
+  ...(attackChain.value?.dead || [])
+])
+
+function shortId(id) {
+  return String(id || '').slice(0, 10)
+}
+
+function eventSummary(event) {
+  const payload = parsePayload(event.payload)
+  if (payload?.to) return `${payload.from || '—'} → ${payload.to}${payload.reason ? ` · ${payload.reason}` : ''}`
+  return payload?.message || payload?.text || JSON.stringify(payload).slice(0, 140)
+}
+
+function mergeEvents(incoming) {
+  const list = (incoming || []).filter((item) => item && item.seq != null)
+  if (!list.length) return
+  const map = new Map(events.value.map((item) => [item.seq, item]))
+  for (const item of list) map.set(item.seq, { ...map.get(item.seq), ...item })
+  events.value = [...map.values()].sort((a, b) => Number(a.seq) - Number(b.seq))
+  const last = events.value[events.value.length - 1]
+  if (last?.seq != null) eventsCursor.value = Math.max(eventsCursor.value, Number(last.seq) + 1)
+}
+
+async function loadTask() {
+  try {
+    const res = await getTask(taskId.value)
+    task.value = res?.data || null
+    if (!task.value) error.value = '任务不存在或没有权限'
+    return task.value
+  } catch (e) {
+    error.value = e?.message || '任务加载失败'
+    return null
+  }
+}
+
+async function loadEvents(since = eventsCursor.value) {
+  eventLoading.value = true
+  eventError.value = ''
+  try {
+    const res = await getTaskEvents(taskId.value, since)
+    const data = res?.data || {}
+    mergeEvents(data.events || [])
+    if (Number.isFinite(Number(data.nextSince))) {
+      eventsCursor.value = Math.max(eventsCursor.value, Number(data.nextSince))
+    }
+    if (data.state && task.value) task.value = { ...task.value, state: data.state }
+    return data
+  } catch (e) {
+    eventError.value = e?.message || '事件加载失败'
+    return null
+  } finally {
+    eventLoading.value = false
+  }
+}
+
+async function loadTimeline() {
+  timelineLoading.value = true
+  timelineError.value = ''
+  try {
+    const res = await getTaskTimeline(taskId.value)
+    const data = res?.data
+    timeline.value = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
+  } catch (e) {
+    timeline.value = []
+    timelineError.value = e?.message || '时间线加载失败'
+  } finally {
+    timelineLoading.value = false
+  }
+}
+
+async function loadTree() {
+  try {
+    const res = await getTaskTree(taskId.value)
+    treeData.value = res?.data || {}
+    treeGraph.value = toTreeGraph(treeData.value)
+  } catch {
+    treeData.value = {}
+    treeGraph.value = { nodes: [], edges: [] }
+  }
+}
+
+async function loadAttack() {
+  try {
+    const res = await getTaskAttackChain(taskId.value)
+    attackChain.value = res?.data || { candidate: [], confirmed: [], dead: [], edges: [] }
+  } catch {
+    attackChain.value = { candidate: [], confirmed: [], dead: [], edges: [] }
+  }
+}
+
+async function loadEvidence() {
+  evidenceLoading.value = true
+  try {
+    const res = await getTaskEvidence(taskId.value)
+    const data = res?.data
+    evidence.value = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
+  } catch {
+    evidence.value = []
+  } finally {
+    evidenceLoading.value = false
+  }
+}
+
+async function loadReport() {
+  reportLoading.value = true
+  reportError.value = ''
+  try {
+    const res = await getTaskReport(taskId.value)
+    report.value = res?.data || null
+  } catch (e) {
+    report.value = null
+    reportError.value = e?.message || '报告尚未生成'
+  } finally {
+    reportLoading.value = false
+  }
+}
+
+async function loadAll() {
+  loading.value = true
+  error.value = ''
+  await loadTask()
+  await loadEvents(eventsCursor.value)
+  loading.value = false
+  if (task.value && !isTerminal(task.value.state) && !stream) connectStream()
+}
+
+function scheduleTaskRefresh() {
+  if (refreshTimer) return
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = null
+    loadTask()
+  }, 400)
+}
+
+function connectStream() {
+  stopStream()
+  if (!taskId.value) return
+  sseFailures = 0
+  streamState.value = 'connecting'
+  stream = createTaskEventStream({
+    taskId: taskId.value,
+    since: eventsCursor.value,
+    onOpen() {
+      sseFailures = 0
+      streamState.value = 'open'
+      stopPolling()
+    },
+    onEvent(event) {
+      mergeEvents([event])
+      if (event.type === 'state_changed') scheduleTaskRefresh()
+    },
+    onDone(state) {
+      streamState.value = 'done'
+      stopPolling()
+      stopStream()
+      if (state && task.value) task.value = { ...task.value, state }
+      loadTask()
+      loadEvents(eventsCursor.value)
+      if (tab.value === 'report') loadReport()
+    },
+    onError() {
+      sseFailures += 1
+      streamState.value = 'retrying'
+      if (sseFailures >= 2) startPolling()
+    }
+  })
+  stream.start()
+}
+
+function stopStream() {
+  if (stream) {
+    stream.stop()
+    stream = null
+  }
+}
+
+function startPolling() {
+  if (pollTimer) return
+  streamState.value = 'polling'
+  pollTimer = window.setInterval(async () => {
+    const data = await loadEvents(eventsCursor.value)
+    if (data?.state && task.value) task.value = { ...task.value, state: data.state }
+    if (isTerminal(task.value?.state)) {
+      stopPolling()
+      stopStream()
+      streamState.value = 'done'
+    }
+  }, 3000)
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    window.clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+function retryEvents() {
+  loadEvents(eventsCursor.value)
+  if (!stream) connectStream()
+}
+
+function refreshEvents() {
+  loadTask()
+  loadEvents(eventsCursor.value)
+}
+
+async function stop() {
+  try {
+    await ElMessageBox.confirm('停止后任务会进入 finalizing，并尽量用已有证据生成报告。', '停止任务', {
+      confirmButtonText: '停止',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+  } catch {
+    return
+  }
+  stopping.value = true
+  try {
+    const res = await stopTask(taskId.value)
+    task.value = res?.data || task.value
+    ElMessage.success('任务已停止')
+  } catch (e) {
+    ElMessage.error(e?.message || '停止失败')
+  } finally {
+    stopping.value = false
+  }
+}
+
+async function resumeStopped() {
+  resuming.value = true
+  try {
+    const res = await resumeTask(taskId.value, { type: 'user', payload: {} })
+    task.value = res?.data || task.value
+    ElMessage.success('任务已恢复')
+    if (!isTerminal(task.value?.state) && !stream) connectStream()
+  } catch (e) {
+    ElMessage.error(e?.message || '恢复失败')
+  } finally {
+    resuming.value = false
+  }
+}
+
+async function resumeWaiting() {
+  resuming.value = true
+  try {
+    const type = String(task.value?.state || '').replace('waiting_', '') || 'user'
+    const res = await resumeTask(taskId.value, {
+      type,
+      payload: { message: interventionMessage.value.trim() }
+    })
+    task.value = res?.data || task.value
+    interventionMessage.value = ''
+    ElMessage.success('已继续任务')
+  } catch (e) {
+    ElMessage.error(e?.message || '继续失败')
+  } finally {
+    resuming.value = false
+  }
+}
+
+async function intervene(action) {
+  const message = interventionMessage.value.trim()
+  if ((action === 'note' || action === 'hint') && !message) {
+    ElMessage.warning('请先输入要提交的内容')
+    return
+  }
+  intervening.value = true
+  try {
+    const res = await sendTaskIntervention(taskId.value, { action, message })
+    if (res?.data?.seq != null) mergeEvents([res.data])
+    ElMessage.success('已提交干预')
+    interventionMessage.value = ''
+    await loadTask()
+  } catch (e) {
+    ElMessage.error(e?.message || '干预失败')
+  } finally {
+    intervening.value = false
+  }
+}
+
+function openEvidence(item, index) {
+  const id = item?.id
+  evidenceNode.value = {
+    id: id || `evidence-${index}`,
+    claim: item?.summary || item?.type || `证据 ${index + 1}`,
+    dimension: item?.type || 'evidence',
+    status: 'evidence',
+    confidence: null,
+    evidence_ids: id ? [id] : []
+  }
+  evidenceDrawerOpen.value = true
+}
+
+async function copyId() {
+  try {
+    await navigator.clipboard.writeText(task.value?.taskId || '')
+    ElMessage.success('已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选择')
+  }
+}
+
+watch(tab, (value) => {
+  if (value === 'timeline') loadTimeline()
+  if (value === 'tree') loadTree()
+  if (value === 'decision') {
+    loadTree()
+    loadAttack()
+  }
+  if (value === 'attack') loadAttack()
+  if (value === 'evidence') loadEvidence()
+  if (value === 'report') loadReport()
+})
+
+watch(taskId, (next, prev) => {
+  if (!next || next === prev) return
+  stopStream()
+  stopPolling()
+  task.value = null
+  events.value = []
+  eventsCursor.value = 0
+  tab.value = 'overview'
+  loadAll()
+})
+
+onMounted(async () => {
+  await loadAll()
+})
+
+onBeforeUnmount(() => {
+  stopStream()
+  stopPolling()
+  if (refreshTimer) window.clearTimeout(refreshTimer)
+  refreshTimer = null
+})
+</script>
+
+<style scoped>
+.task-detail__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.back-link:hover {
+  color: var(--text);
+}
+
+.waiting-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+  border-color: rgba(178, 80, 0, 0.24);
+  background: var(--surface);
+}
+
+.waiting-panel__main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.waiting-panel__icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: rgba(178, 80, 0, 0.1);
+  color: var(--orange);
+}
+
+.waiting-panel__actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.finalizing-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+
+.detail-main {
+  min-width: 0;
+  min-height: 520px;
+  overflow: hidden;
+}
+
+.detail-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 8px 8px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.detail-tab {
+  flex: none;
+  padding: 10px 12px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.detail-tab:hover {
+  color: var(--text);
+}
+
+.detail-tab.is-active {
+  border-bottom-color: var(--blue);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tab-pane {
+  padding: 22px;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.overview-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.overview-fact__label {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.overview-fact__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.note-line {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+
+.subhead {
+  margin: 22px 0 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.intervention {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.intervention .subhead {
+  margin: 0;
+}
+
+.intervention__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.timeline {
+  border-left: 1px solid var(--line);
+  margin-left: 6px;
+}
+
+.timeline__item {
+  display: flex;
+  gap: 12px;
+  padding: 0 0 18px 16px;
+  position: relative;
+}
+
+.timeline__dot {
+  position: absolute;
+  left: -4px;
+  top: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.timeline__dot.is-done { background: var(--green); }
+.timeline__dot.is-failed { background: var(--red); }
+.timeline__dot.is-waiting { background: var(--orange); }
+.timeline__dot.is-running { background: var(--blue); }
+
+.timeline__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.timeline__body strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tree-next {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.tree-next__label {
+  flex: none;
+  color: var(--blue);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tree-next strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-next .small {
+  margin-left: auto;
+  flex: none;
+}
+
+.evidence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.evidence-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 220ms ease, background-color 220ms ease;
+}
+
+.evidence-card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.evidence-card strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.evidence-source {
+  color: var(--text-3);
+  font-size: 10.5px;
+  word-break: break-all;
+}
+
+.evidence-summary {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.fact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 16px 0 0;
+}
+
+.fact-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fact-list dt {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.fact-list dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  text-align: right;
+}
+
+.scope-text {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.side-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.side-actions .el-button {
+  margin-left: 0;
+}
+
+.inline-error {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(215, 0, 21, 0.18);
+  border-radius: 8px;
+  background: rgba(215, 0, 21, 0.05);
+  color: var(--red);
+  font-size: 12.5px;
+}
+
+.skeleton-row {
+  height: 52px;
+  border-radius: 8px;
+  background: var(--fill);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% { opacity: 0.55; }
+}
+
+@media (max-width: 1000px) {
+  .detail-layout {
+    grid-template-columns: 1fr;
+  }
+  .detail-side {
+    order: -1;
+  }
+  .overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .waiting-panel {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .waiting-panel__actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 600px) {
+  .overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tab-pane {
+    padding: 16px;
+  }
+  .detail-tabs {
+    padding-left: 4px;
+  }
+  .detail-tab {
+    padding: 9px 9px 11px;
+    font-size: 12px;
+  }
+}
+</style>

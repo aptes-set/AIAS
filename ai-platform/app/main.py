@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 # strong reference: a bare create_task() can be garbage-collected
 _cleanup_task = None
+_runtime_worker = None
 
 
 async def _init_ai_components():
@@ -45,16 +46,8 @@ async def _init_ai_components():
     # 初始化缓存（放在最前面，确保基础组件可用）
     await init_cache()
 
-    # 初始化 Agent 任务注册表（加载历史任务 + 启动清理协程）
-    try:
-        from app.agent.task_registry import init_registry, get_registry
-        from app.config import settings as _settings
-        await init_registry(_settings.agent_data_dir)
-        global _cleanup_task
-        _cleanup_task = asyncio.create_task(get_registry().cleanup_loop())
-        logger.info("Agent 任务注册表已初始化")
-    except Exception:
-        logger.exception("Agent 任务注册表初始化失败")
+    # Legacy TaskRegistry is no longer the runtime source of truth.
+    # P2 backend TaskRuntime owns task state; P3/P4 use app.runtime.
 
     # P4-4：ToolForge 注册表（按代码哈希校验后恢复临时工具）
     try:
@@ -131,13 +124,7 @@ async def _shutdown_ai_components():
     V4关闭处理
     """
 
-    # 落盘所有内存任务
-    try:
-        from app.agent.task_registry import get_registry
-        await get_registry().flush_all()
-        logger.info("Agent 任务已全部落盘")
-    except Exception:
-        logger.exception("Agent 任务落盘失败")
+    # Legacy TaskRegistry no longer initialized; backend TaskRuntime is canonical.
 
     try:
 
@@ -155,6 +142,7 @@ async def _shutdown_ai_components():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
+    global _runtime_worker
     install_logging_filter()
     logger.info(
         "Starting Sentinel-X AI Platform V4..."
@@ -162,6 +150,14 @@ async def lifespan(app: FastAPI):
 
 
     await _init_ai_components()
+
+    try:
+        from app.runtime.worker import RuntimeWorker, enabled as runtime_worker_enabled
+        if runtime_worker_enabled():
+            _runtime_worker = RuntimeWorker()
+            _runtime_worker.start()
+    except Exception:
+        logger.exception("ReasoningRuntime worker start failed")
 
 
     logger.info(
@@ -173,6 +169,10 @@ async def lifespan(app: FastAPI):
 
 
     await _shutdown_ai_components()
+
+    if _runtime_worker is not None:
+        await _runtime_worker.stop()
+        _runtime_worker = None
 
 
     logger.info(
@@ -316,7 +316,6 @@ def _register_routers(app: FastAPI):
         contribution,
 
         models,
-        agent,
         cve,
         ai_security,
         intent,
@@ -325,7 +324,8 @@ def _register_routers(app: FastAPI):
         plan,
         domains,
         ctf,
-        artifact,
+        runtime,
+        auth,
 
     )
 
@@ -355,7 +355,6 @@ def _register_routers(app: FastAPI):
         contribution,
 
         models,
-        agent,
         cve,
         ai_security,
         intent,
@@ -364,7 +363,8 @@ def _register_routers(app: FastAPI):
         plan,
         domains,
         ctf,
-        artifact,
+        runtime,
+        auth,
 
     ]
 

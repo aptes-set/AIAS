@@ -1,0 +1,121 @@
+import request from '@/utils/request'
+
+const BASE = '/v1/tasks'
+
+/**
+ * 任务列表（分页）。
+ * 契约：{ code, data: { items, total, page, size } }
+ */
+export function listTasks(params = {}) {
+  const page = Number(params.page) > 0 ? Number(params.page) : 1
+  const size = Number(params.size) > 0 ? Number(params.size) : 20
+  return request.get(BASE, { params: { ...params, page, size } })
+}
+
+export function createTask(payload) {
+  return request.post(BASE, payload)
+}
+
+export function getTask(taskId) {
+  return request.get(`${BASE}/${taskId}`)
+}
+
+/* ---------------- 事件 / 时间线 / 干预 ---------------- */
+
+export function getTaskEvents(taskId, since = 0) {
+  return request.get(`${BASE}/${taskId}/events`, { params: { since } })
+}
+
+export function getTaskTimeline(taskId) {
+  return request.get(`${BASE}/${taskId}/timeline`, { silent: true })
+}
+
+export function sendTaskIntervention(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/interventions`, payload)
+}
+
+export function stopTask(taskId, reason = 'user requested') {
+  return request.post(`${BASE}/${taskId}/stop`, { reason })
+}
+
+export function resumeTask(taskId, payload = {}) {
+  return request.post(`${BASE}/${taskId}/resume`, payload)
+}
+
+/* ---------------- 树 / 攻击链 / 证据 / 报告 ---------------- */
+
+export function getTaskTree(taskId, config = {}) {
+  return request.get(`${BASE}/${taskId}/tree`, { silent: true, ...config })
+}
+
+export function getTaskFrontier(taskId, config = {}) {
+  return request.get(`${BASE}/${taskId}/frontier`, { silent: true, ...config })
+}
+
+export function getTaskAttackChain(taskId, config = {}) {
+  return request.get(`${BASE}/${taskId}/attack-chain`, { silent: true, ...config })
+}
+
+export function getTaskEvidence(taskId, config = {}) {
+  return request.get(`${BASE}/${taskId}/evidence`, { silent: true, ...config })
+}
+
+export function getTaskEvidenceItem(taskId, evidenceId, config = {}) {
+  return request.get(`${BASE}/${taskId}/evidence/${evidenceId}`, { silent: true, ...config })
+}
+
+export function getTaskFindings(taskId, config = {}) {
+  return request.get(`${BASE}/${taskId}/findings`, { silent: true, ...config })
+}
+
+export function getTaskReport(taskId, config = {}) {
+  return request.get(`${BASE}/${taskId}/report`, { silent: true, ...config })
+}
+
+/* ---------------- AUTH（按任务的人工登录） ---------------- */
+
+export function getTaskAuthAdapters(taskId) {
+  return request.get(`${BASE}/${taskId}/auth/adapters`)
+}
+
+export function createTaskAuthChallenge(taskId, adapterId) {
+  return request.post(`${BASE}/${taskId}/auth/challenge`, { adapter_id: adapterId })
+}
+
+export function refreshTaskAuthCaptcha(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/auth/captcha/refresh`, payload)
+}
+
+export function sendTaskAuthCode(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/auth/send-code`, payload)
+}
+
+export function submitTaskAuth(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/auth/submit`, payload)
+}
+
+export function openTaskBrowser(taskId, url) {
+  return request.post(`${BASE}/${taskId}/browser/open`, { url })
+}
+
+/* ---------------- 旧 local-login 交接（保留兼容） ---------------- */
+
+export function fetchLocalLoginCaptcha(taskId) {
+  return request.post(`${BASE}/${taskId}/local-login/captcha`)
+}
+
+export function submitLocalLogin(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/local-login/submit`, payload)
+}
+
+export function openBrowserHandoff(taskId, url) {
+  return request.post(`${BASE}/${taskId}/browser/open`, { url })
+}
+
+export function browserHandoffStatus(taskId, sessionId) {
+  return request.post(`${BASE}/${taskId}/browser/status`, { session_id: sessionId })
+}
+
+export function closeBrowserHandoff(taskId, sessionId) {
+  return request.post(`${BASE}/${taskId}/browser/close`, { session_id: sessionId })
+}

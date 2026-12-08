@@ -44,6 +44,7 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**", "/api/captcha/**").permitAll()
+                        .requestMatchers("/auth-lab/**").permitAll()
                         // 健康检查供容器 healthcheck 使用；指标端点仅供内网 Prometheus 抓取
                         //（backend 在 compose 中仅绑定 127.0.0.1:8080，不暴露公网）
                         .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll()
@@ -51,6 +52,10 @@ public class SecurityConfig {
                         // 由 InternalTokenFilter 校验；此处 permitAll 交由 filter 处理
                         .requestMatchers("/api/crawler/sync-crawl", "/api/crawler/fetch-js").permitAll()
                         .requestMatchers("/api/internal/**").permitAll()
+                        // SSE uses async dispatch after the controller returns; permit
+                        // the endpoint at the security layer and keep the ownership
+                        // check in TaskRuntimeController.stream().
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tasks/*/events/stream").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .anyRequest().authenticated()
                 )

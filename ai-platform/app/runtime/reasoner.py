@@ -1,0 +1,396 @@
+"""Reasoner: one structured DecisionFrame at a time.
+
+The LLM is asked for a compact auditable frame, never for hidden reasoning, and
+it never receives the full tool catalogue (P3-09). When no provider is
+configured, a deterministic frame keeps the runtime usable and testable (the
+Executor still has to produce real evidence).
+"""
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from .models import REASONING_FIELDS, DecisionFrame, DecisionOption, TaskContext
+from .scope import scope_summary
+
+logger = logging.getLogger(__name__)
+
+# P3-09: the payload is a whitelist. Nothing else from the context is forwarded.
+# dead_summary is included because P3-07 makes it a Reasoner input; the previous
+# next_action is visible through recent_decisions[-1] (and kept in the context
+# for the repeat check, not duplicated into the prompt).
+PAYLOAD_KEYS: tuple[str, ...] = (
+    "task_id",
+    "target",
+    "user_intent",
+    "scope",
+    "frontier",
+    "evidence_digest",
+    "recent_decisions",
+    "tree_digest",
+    "target_model",
+    "dead_summary",
+)
+# Hard caps so one long task cannot blow the prompt budget.
+PAYLOAD_LIMITS = {
+    "frontier": 5,
+    "evidence_digest": 10,
+    "recent_decisions": 8,
+    "dead_summary": 10,
+    "model_list": 12,
+}
+PAYLOAD_MAX_BYTES = 12 * 1024
+# Schema keywords that must never appear in a reasoning payload.
+FORBIDDEN_PAYLOAD_MARKERS: tuple[str, ...] = (
+    "input_schema",
+    "output_schema",
+    "properties",
+    "additionalProperties",
+)
+
+SYSTEM_PROMPT = """You are the reasoning phase of a security testing runtime.
+Return ONE JSON object only. Do not include chain-of-thought, markdown or prose.
+
+Schema:
+{
+  "current_hypothesis": "H1",
+  "claim": "one falsifiable claim",
+  "evidence": ["evidence id"],
+  "gap": "missing evidence",
+  "required_capability": "recon.http|recon.browser|recon.js|auth.login|auth.jwt|auth.oauth|authz.idor|authz.bfla|web.sqli|web.xss|web.ssrf|web.upload|web.lfi|web.deserialization|web.command_injection|business.logic|business.race|network.pivot|internal.ad|oob.dns|oob.http|cloud.aws|cloud.k8s|ics.ot|web3.chain|ctf.flag|crypto.attack|binary.exploit|forensics.evidence|endpoint.host|privacy.scan|tool.discover|code.exec|report.poc",
+  "options": [{"action": "...", "expected": "..."}],
+  "next_action": "one concrete next action",
+  "expected_result": "observable result",
+  "risk": "low|medium|high|critical",
+  "stop_condition": "when to stop this hypothesis",
+  "decision": "continue|need_more_evidence|need_new_hypothesis|ready_to_report|blocked"
+}
+
+Rules:
+- exactly one current_hypothesis
+- next_action must differ from the previous frame's next_action and from recent actions
+- if user_intent explicitly names a capability (for example authz.idor), required_capability must be that capability
+- respect read_only and max_risk
+- do not claim a vulnerability without evidence
+- use `tool.discover` when you need a tool you have not seen yet (it routes to tool_search)
+- use `code.exec` only when a dedicated tool cannot produce the evidence
+"""
+
+RETRY_NOTE = (
+    "\nIMPORTANT RETRY: your previous next_action duplicated the previous frame. "
+    "Return a materially different next_action."
+)
+
+
+def _text(value: Any, limit: int) -> str:
+    return str(value or "")[:limit]
+
+
+def _bounded_list(values: Any, limit: int, item_limit: int = 200) -> list[str]:
+    out: list[str] = []
+    for item in values or []:
+        text = _text(item, item_limit).strip()
+        if text:
+            out.append(text)
+    return out[:limit]
+
+
+def _frontier_item(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": _text(item.get("id"), 80),
+        "dimension": _text(item.get("dimension"), 40),
+        "claim": _text(item.get("claim"), 240),
+        "status": _text(item.get("status"), 20),
+        "confidence": item.get("confidence"),
+        "impact": item.get("impact"),
+        "cost": item.get("cost"),
+    }
+
+
+def _evidence_item(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": _text(item.get("id"), 80),
+        "type": _text(item.get("type"), 40),
+        "tool": _text(item.get("tool"), 60),
+        "summary": _text(item.get("summary"), 240),
+    }
+
+
+def _decision_item(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "next_action": _text(item.get("next_action"), 240),
+        "required_capability": _text(item.get("required_capability"), 60),
+        "decision": _text(item.get("decision"), 30),
+        "hypothesis": _text(item.get("hypothesis"), 80),
+    }
+
+
+def _target_model_summary(model: dict[str, Any] | None) -> dict[str, Any]:
+    model = model or {}
+    limit = PAYLOAD_LIMITS["model_list"]
+    sources = model.get("sources") if isinstance(model.get("sources"), dict) else {}
+    source_kinds: dict[str, list[str]] = {}
+    for field, entries in sources.items():
+        kinds: list[str] = []
+        for entry in entries or []:
+            if isinstance(entry, dict):
+                kind = _text(entry.get("source"), 20)
+                if kind and kind not in kinds:
+                    kinds.append(kind)
+        if kinds:
+            source_kinds[str(field)] = kinds
+    summary = {
+        "tech_stack": _bounded_list(model.get("tech_stack"), limit, 60),
+        "actors": _bounded_list(model.get("actors"), limit, 60),
+        "objects": _bounded_list(model.get("objects"), limit, 120),
+        "workflows": _bounded_list(model.get("workflows"), limit, 120),
+        "attack_surface": _bounded_list(model.get("attack_surface"), limit, 160),
+        "trust_boundaries": _bounded_list(model.get("trust_boundaries"), limit, 80),
+        "needs_browser": bool(model.get("needs_browser")),
+    }
+    if source_kinds:
+        summary["sources"] = source_kinds
+    return summary
+
+
+def build_prompt_payload(context: TaskContext) -> dict[str, Any]:
+    """Assemble the only thing the Reasoner is allowed to send (P3-09).
+
+    Only frontier / evidence / recent decisions / tree digest / target model
+    summaries are included. Tool schemas are never part of this payload.
+    """
+    frontier = [_frontier_item(item) for item in (context.frontier or [])[: PAYLOAD_LIMITS["frontier"]]]
+    evidence = [
+        _evidence_item(item) for item in (context.evidence_digest or [])[: PAYLOAD_LIMITS["evidence_digest"]]
+    ]
+    decisions = [
+        _decision_item(item) for item in (context.recent_decisions or [])[: PAYLOAD_LIMITS["recent_decisions"]]
+    ]
+    digest = {
+        key: context.tree_digest.get(key)
+        for key in (
+            "total", "open", "verifying", "verified", "dead", "candidate",
+            "rejected", "attempts", "duplicates", "duplicate_rate",
+            "unknown_attempts", "frontier_top1",
+        )
+        if key in (context.tree_digest or {})
+    }
+    payload: dict[str, Any] = {
+        "task_id": context.task_id,
+        "target": context.target,
+        "user_intent": _text(context.user_intent, 600),
+        "scope": scope_summary(context.scope or {
+            "read_only": context.read_only,
+            "allowed_capabilities": context.allowed_capabilities,
+            "denied_domains": context.denied_domains,
+            "max_risk": context.max_risk,
+        }),
+        "frontier": frontier,
+        "evidence_digest": evidence,
+        "recent_decisions": decisions,
+        "tree_digest": digest,
+        "target_model": _target_model_summary(context.target_model),
+        "dead_summary": _bounded_list(
+            context.dead_summary or [], PAYLOAD_LIMITS["dead_summary"], 240
+        ),
+    }
+    return {key: payload[key] for key in PAYLOAD_KEYS if key in payload}
+
+
+def payload_bytes(payload: dict[str, Any]) -> int:
+    return len(json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8"))
+
+
+def strip_reasoning_fields(raw: Any) -> tuple[dict[str, Any], list[str]]:
+    """Drop chain-of-thought style keys from a provider response (P3 contract)."""
+    if not isinstance(raw, dict):
+        return {}, []
+    stripped: list[str] = []
+    clean: dict[str, Any] = {}
+    lowered = {field.lower() for field in REASONING_FIELDS}
+    compressed = {field.replace("_", "") for field in lowered}
+    for key, value in raw.items():
+        token = str(key).lower().replace(" ", "_")
+        if token in lowered or token.replace("_", "") in compressed:
+            stripped.append(str(key))
+            continue
+        clean[str(key)] = value
+    return clean, stripped
+
+
+def normalize_action(action: Any) -> str:
+    return " ".join(str(action or "").split()).strip().lower()
+
+
+class Reasoner:
+    def __init__(self, llm: Any | None = None):
+        self.llm = llm
+        # Audit trail of the last call: what the provider returned, what the
+        # runtime stripped and whether a retry happened.
+        self.last_call: dict[str, Any] = {}
+
+    async def decide(self, context: TaskContext) -> DecisionFrame:
+        self.last_call = {"retried": False, "stripped": [], "fallback": False}
+        self.last_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        frame = await self._from_provider(context)
+        if frame is None:
+            frame = self._fallback(context, avoid=context.previous_next_action)
+            self.last_call["fallback"] = True
+        if self.repeats(frame, context):
+            logger.warning(
+                "reasoner next_action repeated (%r); requesting a different action once",
+                frame.next_action,
+            )
+            retry = await self._from_provider(context, note=RETRY_NOTE)
+            self.last_call["retried"] = True
+            if retry is not None and not self.repeats(retry, context):
+                return retry
+            logger.warning("reasoner retry still repeated; falling back to deterministic frame")
+            self.last_call["fallback"] = True
+            return self._fallback(context, avoid=context.previous_next_action)
+        return frame
+
+    def _accumulate_usage(self) -> None:
+        """P4.5：把 LLM 的 usage 累计到本次 decide（token 预算靠它才有意义）。"""
+        usage = getattr(self.llm, "last_usage", None) or {}
+        try:
+            prompt = int(usage.get("prompt_tokens") or 0)
+            completion = int(usage.get("completion_tokens") or 0)
+            total = int(usage.get("total_tokens") or (prompt + completion))
+        except (TypeError, ValueError):
+            return
+        current = getattr(self, "last_usage", None) or {}
+        self.last_usage = {
+            "prompt_tokens": int(current.get("prompt_tokens") or 0) + prompt,
+            "completion_tokens": int(current.get("completion_tokens") or 0) + completion,
+            "total_tokens": int(current.get("total_tokens") or 0) + total,
+        }
+
+    async def _from_provider(self, context: TaskContext, *, note: str = "") -> DecisionFrame | None:
+        if self.llm is None or not getattr(self.llm, "available", False):
+            return None
+        try:
+            payload = build_prompt_payload(context)
+            self.last_call["payload_bytes"] = payload_bytes(payload)
+            raw = await self.llm.chat_json(SYSTEM_PROMPT + note, payload)
+            self._accumulate_usage()
+            clean, stripped = strip_reasoning_fields(raw)
+            if stripped:
+                self.last_call["stripped"] = stripped
+                logger.warning("reasoner stripped non-contract fields: %s", ",".join(stripped))
+            clean["task_id"] = context.task_id
+            return DecisionFrame.model_validate(clean)
+        except Exception as exc:  # provider failure is not a task failure
+            logger.warning("reasoner provider failed, using deterministic frame: %s", exc)
+            return None
+
+    def repeats(self, frame: DecisionFrame, context: TaskContext) -> bool:
+        """Any decision must not reuse the previous frame's next_action."""
+        previous = normalize_action(context.previous_next_action)
+        if not previous:
+            recent = [
+                normalize_action(item.get("next_action"))
+                for item in (context.recent_decisions or [])[-1:]
+            ]
+            previous = next((item for item in recent if item), "")
+        return bool(previous) and normalize_action(frame.next_action) == previous
+
+    def _fallback(self, context: TaskContext, *, avoid: str = "") -> DecisionFrame:
+        steps = int(context.budget.get("steps", 0) or 0)
+        max_steps = int(context.budget.get("max_steps", 0) or 0)
+        if max_steps and steps >= max_steps:
+            return self._report_frame(context, "预算已用尽，整理现有证据")
+
+        forbidden = {
+            normalize_action(item.get("next_action"))
+            for item in context.recent_decisions or []
+        }
+        forbidden.add(normalize_action(avoid))
+        forbidden.discard("")
+        capability = self._infer_capability(context)
+        frontier = context.frontier[0] if context.frontier else None
+        hypothesis = str((frontier or {}).get("id") or "H1")
+        claim = str((frontier or {}).get("claim") or f"{context.target} 存在可验证的授权边界问题")
+        action = self._distinct_action(self._next_action(capability, context.target), forbidden)
+
+        return DecisionFrame(
+            task_id=context.task_id,
+            current_hypothesis=hypothesis,
+            claim=claim,
+            evidence=[str(x.get("id")) for x in context.evidence_digest[:5] if x.get("id")],
+            gap="缺少可复现的请求/响应差异",
+            required_capability=capability,
+            options=[
+                DecisionOption(action=action, expected="得到状态码、长度或内容差异"),
+                DecisionOption(action="补充对照请求", expected="区分基线行为与异常行为"),
+            ],
+            next_action=action,
+            expected_result="存在可记录的差异或明确排除该假设",
+            risk="medium" if capability.startswith(("web.", "authz.")) else "low",
+            stop_condition="拿到证据或确认不可利用",
+            decision="need_more_evidence",
+        )
+
+    @staticmethod
+    def _distinct_action(action: str, forbidden: set[str]) -> str:
+        base = str(action).strip()
+        if normalize_action(base) not in forbidden:
+            return base
+        for index in range(1, 10):
+            candidate = f"{base}（变体 {index}）"
+            if normalize_action(candidate) not in forbidden:
+                return candidate
+        return f"{base}（换一个端点与参数）"
+
+    def _report_frame(self, context: TaskContext, reason: str) -> DecisionFrame:
+        return DecisionFrame(
+            task_id=context.task_id,
+            current_hypothesis="REPORT",
+            claim="当前证据足以整理报告",
+            evidence=[str(x.get("id")) for x in context.evidence_digest[:10] if x.get("id")],
+            gap="",
+            required_capability="report.poc",
+            next_action="整理证据并生成报告",
+            expected_result="报告包含发现与复现步骤",
+            risk="low",
+            stop_condition="报告完成",
+            decision="ready_to_report",
+        )
+
+    @staticmethod
+    def _infer_capability(context: TaskContext) -> str:
+        model = context.target_model or {}
+        model_blob = " ".join([
+            " ".join(map(str, model.get("tech_stack") or [])),
+            " ".join(map(str, model.get("actors") or [])),
+            " ".join(map(str, model.get("workflows") or [])),
+            " ".join(map(str, model.get("attack_surface") or [])),
+        ])
+        blob = f"{context.target} {context.user_intent} {model_blob}".lower()
+        if any(k in blob for k in ("jwt", "token", "oauth", "登录", "认证")):
+            return "auth.login"
+        if any(k in blob for k in ("idor", "越权", "用户", "profile", "account")):
+            return "authz.idor"
+        if any(k in blob for k in ("sql", "注入")):
+            return "web.sqli"
+        if any(k in blob for k in ("xss", "脚本")):
+            return "web.xss"
+        if "上传" in blob or "upload" in blob:
+            return "web.upload"
+        if "ssrf" in blob or "内网" in blob:
+            return "web.ssrf"
+        return "recon.http"
+
+    @staticmethod
+    def _next_action(capability: str, target: str) -> str:
+        actions = {
+            "auth.login": "检查登录响应与会话边界",
+            "authz.idor": "用两个身份访问同一对象并对照响应",
+            "web.sqli": "在参数上做布尔/报错基线对照",
+            "web.xss": "在反射点注入无害标记并观察输出上下文",
+            "web.upload": "检查上传类型与返回路径",
+            "web.ssrf": "用回连地址验证服务端请求",
+            "recon.http": f"采集 {target} 的响应头、路由和 JS 端点",
+        }
+        return actions.get(capability, f"采集 {target} 的基线响应")

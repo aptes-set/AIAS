@@ -42,7 +42,7 @@ DOCKER_FILES = [
     "docker-compose.yml",
     "docker-compose.monitoring.yml",
     "deploy.sh", "deploy.ps1", "rollback.sh", "health-check.sh",
-    "mysql/init.sql", "mysql/90-admin-user.sh",
+    "mysql/README.md",   # P0-1: schema 由 backend Flyway 拥有，不再有 init.sql
     "prometheus/prometheus.yml", "prometheus/alerts.yml",
     "nginx/nginx.conf", "env/.env.example", "README.md",
 ]

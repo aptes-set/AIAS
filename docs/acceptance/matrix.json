@@ -1,0 +1,445 @@
+{
+  "updated_at": "2026-12-09",
+  "levels": [
+    "L0",
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6"
+  ],
+  "stages": [
+    {
+      "name": "P4.5",
+      "title": "循环与预算（continuous + 续跑 + 沙箱出网 + 多语言）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P45-01",
+          "title": "AI 预算语义单测（continuous/ask/auto_extend/off/hard_stop/usage/decision）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": "ai-platform",
+          "command": "python -m pytest tests/test_runtime_p45_budget.py -q",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "passed"
+            ]
+          }
+        },
+        {
+          "id": "P45-02",
+          "title": "后端 task_context + resume 追加预算",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": "backend",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B \"-Dtest=TaskContextServiceIntegrationTest\" test",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "BUILD SUCCESS"
+            ]
+          }
+        },
+        {
+          "id": "P45-03",
+          "title": "线上默认 continuous 且额度为 2000/21600/8M",
+          "level": "L3",
+          "kind": "cmd",
+          "command": "docker exec aias-ai printenv | Select-String -Pattern 'RUNTIME_BUDGET_MODE=continuous|RUNTIME_MAX_STEPS_PER_TASK=2000|RUNTIME_MAX_TOKENS_PER_TASK=8000000'",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "RUNTIME_BUDGET_MODE=continuous"
+            ]
+          }
+        },
+        {
+          "id": "P45-04",
+          "title": "负向：旧实现 6 步 finalize 不再发生（单测覆盖）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": "ai-platform",
+          "command": "python -m pytest tests/test_runtime_p45_budget.py -q -k six_steps",
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "P45-05",
+          "title": "沙箱多语言：java/php/node 可用",
+          "level": "L3",
+          "kind": "cmd",
+          "command": "docker exec aias-sandbox sh -c 'java -version 2>&1 | head -1; php -v | head -1; node -v'",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "version"
+            ]
+          }
+        },
+        {
+          "id": "P45-06",
+          "title": "真栈 E2E 54/54",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_stack.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "54/54"
+            ]
+          }
+        },
+        {
+          "id": "P45-07",
+          "title": "上下文投影有界（P5 后回填）",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "依赖 P5 的 claim/experiment 表结构；P5 完成后回填命令"
+        },
+        {
+          "id": "P45-08",
+          "title": "停滞检测事件（不终止）",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "P4.5 收尾项，落地后回填命令"
+        }
+      ]
+    },
+    {
+      "name": "P5",
+      "title": "报告 / Claim / Experiment / PoC / PDF",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P5-01",
+          "title": "V27 claim/experiment 迁移可重复（空库 + 重复启动）",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": "backend",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B \"-Dtest=FlywayFreshDatabaseTest\" test",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "BUILD SUCCESS"
+            ]
+          }
+        },
+        {
+          "id": "P5-02",
+          "title": "stop → 基于当前内容生成报告",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "由 P5 实现后接入 e2e 脚本"
+        },
+        {
+          "id": "P5-03",
+          "title": "手动出报告：POST /api/v1/tasks/{id}/report",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "由 P5 实现后接入"
+        },
+        {
+          "id": "P5-04",
+          "title": "final 报告九段结构",
+          "level": "L2",
+          "kind": "todo",
+          "reason": "由 P5 实现后接入"
+        },
+        {
+          "id": "P5-05",
+          "title": "负向：confirmed 无 PoC 必须被拒",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "由 P5 实现后接入"
+        },
+        {
+          "id": "P5-06",
+          "title": "重复 finalize 幂等（同一 report_id）",
+          "level": "L1",
+          "kind": "todo",
+          "reason": "由 P5 实现后接入"
+        },
+        {
+          "id": "P5-07",
+          "title": "PoC 可回放（按报告重放请求）",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "由 P5 实现后接入"
+        },
+        {
+          "id": "P5-08",
+          "title": "PDF 中文与章节可抽取（pypdf）",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "由 P5 实现 + 安装 fonts-noto-cjk 后接入"
+        },
+        {
+          "id": "P5-09",
+          "title": "PDF 负向：无 token 401 / 他人任务 404",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "由 P5 实现后接入"
+        },
+        {
+          "id": "P5-10",
+          "title": "断点续跑：杀 worker 后从同一 frontier 继续，重复动作=0",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "由 P5 实现后接入"
+        },
+        {
+          "id": "P5-11",
+          "title": "报告可读性（人眼）",
+          "level": "L5",
+          "kind": "manual",
+          "reason": "视觉/语义需人工确认"
+        }
+      ]
+    },
+    {
+      "name": "P6",
+      "title": "OOB（DNS/HTTP 回连）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P6-01",
+          "title": "oob 服务健康",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "由 P6 实现后接入"
+        },
+        {
+          "id": "P6-02",
+          "title": "DNS/HTTP callback 落库",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "由 P6 实现后接入"
+        },
+        {
+          "id": "P6-03",
+          "title": "盲 SSRF 靶场真实回连 → evidence",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "由 P6 + 靶场实现后接入"
+        },
+        {
+          "id": "P6-04",
+          "title": "负向：跨任务读 callback 必须 403；TTL 过期查不到",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "由 P6 实现后接入"
+        }
+      ]
+    },
+    {
+      "name": "P12A",
+      "title": "检测深度 A：感知（GraphQL/JWT/OAuth/JS）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P12A-01",
+          "title": "新工具注册（schema + handler + manifest）",
+          "level": "L1",
+          "kind": "todo",
+          "reason": "由 P12-A 实现后接入"
+        },
+        {
+          "id": "P12A-02",
+          "title": "GraphQL schema dump 靶场",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "由 P12-A + L1 靶场实现后接入"
+        },
+        {
+          "id": "P12A-03",
+          "title": "JWT 结构/伪造靶场",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "同上"
+        },
+        {
+          "id": "P12A-04",
+          "title": "OAuth 流程映射靶场",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "同上"
+        },
+        {
+          "id": "P12A-05",
+          "title": "变体靶场首杀率记录",
+          "level": "L4",
+          "kind": "todo",
+          "reason": "由 L1 变体靶场实现后接入"
+        }
+      ]
+    },
+    {
+      "name": "GLOBAL",
+      "title": "全局门禁（每阶段收口必跑）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "G-01",
+          "title": "无旧控制面残留",
+          "level": "L0",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-no-legacy.ps1",
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "G-02",
+          "title": "后端全量测试",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": "backend",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B test",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "BUILD SUCCESS"
+            ]
+          }
+        },
+        {
+          "id": "G-03",
+          "title": "空 volume 部署 16/16",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-fresh-deploy.ps1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "16 passed"
+            ]
+          }
+        },
+        {
+          "id": "G-04",
+          "title": "AI 全量：只允许 known-red 失败",
+          "level": "L3",
+          "kind": "knownred",
+          "cwd": "ai-platform",
+          "command": "python -m pytest -q --no-header",
+          "allowlist": "docs/acceptance/known-red.json"
+        },
+        {
+          "id": "G-05",
+          "title": "前端测试与构建",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": "frontend",
+          "command": "npm test; npm run build",
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "G-06",
+          "title": "主库无测试残留",
+          "level": "L2",
+          "kind": "cmd",
+          "command": "docker exec aias-mysql mysql -uroot -plocal_root_123 -N -B -e \"SELECT COUNT(*) FROM task;\" aias",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "P7",
+      "title": "认证/内网/pivot/资产图（今晚不做）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P7-00",
+          "title": "未开始（需授权内网靶场）",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "PENDING-HUMAN / 需要授权环境"
+        }
+      ]
+    },
+    {
+      "name": "P8",
+      "title": "RAG/经验库可信（今晚不做）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P8-00",
+          "title": "未开始",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "后续阶段"
+        }
+      ]
+    },
+    {
+      "name": "P9",
+      "title": "前端收口（今晚不做）",
+      "min_level": "L5",
+      "items": [
+        {
+          "id": "P9-00",
+          "title": "未开始（视觉需人眼）",
+          "level": "L5",
+          "kind": "manual",
+          "reason": "PENDING-HUMAN"
+        }
+      ]
+    },
+    {
+      "name": "P10",
+      "title": "清债与品牌（今晚不做）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P10-00",
+          "title": "未开始（破坏性，需你确认窗口）",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "后续阶段"
+        }
+      ]
+    },
+    {
+      "name": "P11",
+      "title": "全量验收 L6（今晚不做）",
+      "min_level": "L6",
+      "items": [
+        {
+          "id": "P11-00",
+          "title": "未开始（需人签字）",
+          "level": "L6",
+          "kind": "manual",
+          "reason": "PENDING-HUMAN"
+        }
+      ]
+    },
+    {
+      "name": "P13",
+      "title": "治理/合规（今晚不做）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P13-00",
+          "title": "未开始（合规需人工评审）",
+          "level": "L3",
+          "kind": "todo",
+          "reason": "后续阶段"
+        }
+      ]
+    }
+  ]
+}

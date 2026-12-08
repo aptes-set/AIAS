@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -116,6 +117,11 @@ public class AiServiceClient {
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 服务返回格式异常");
             }
             return node;
+        } catch (HttpClientErrorException e) {
+            // 4xx 是业务语义（会话不属于当前任务 / 冷却中 / 步骤不存在），不能统一报“服务不可用”。
+            String detail = aiErrorMessage(e);
+            log.warn("AI 服务拒绝调用：path={}, status={}, detail={}", path, e.getStatusCode(), detail);
+            throw new BusinessException(mapClientError(e), detail);
         } catch (RestClientException e) {
             log.warn("AI 服务调用失败：path={}, err={}", path, e.getMessage());
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 服务暂不可用，请稍后重试或联系管理员");
@@ -125,6 +131,29 @@ public class AiServiceClient {
             log.warn("AI 服务响应解析失败：path={}, err={}", path, e.getMessage());
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 服务返回格式异常");
         }
+    }
+
+    /** 提取 FastAPI 的 {"detail": "..."} 错误文案，去掉内部堆栈。 */
+    private String aiErrorMessage(HttpClientErrorException e) {
+        try {
+            JsonNode body = objectMapper.readTree(e.getResponseBodyAsString());
+            String detail = body == null ? null : body.path("detail").asText(null);
+            if (detail != null && !detail.isBlank()) {
+                return detail.length() > 200 ? detail.substring(0, 200) + "…" : detail;
+            }
+        } catch (Exception ignored) {
+            // 保留下面的兜底文案
+        }
+        return "AI 服务拒绝了本次请求（HTTP " + e.getStatusCode().value() + "）";
+    }
+
+    private Integer mapClientError(HttpClientErrorException e) {
+        int status = e.getStatusCode().value();
+        return switch (status) {
+            case 403 -> ErrorCode.NO_PERMISSION;
+            case 404, 410, 400, 422, 429 -> ErrorCode.PARAM_ERROR;
+            default -> ErrorCode.SYSTEM_ERROR;
+        };
     }
 
     private String safe(String v) { return v == null ? "" : v; }

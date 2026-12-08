@@ -71,7 +71,8 @@ def scan_iac(text: str) -> dict:
     return {"findings": findings, "count": len(findings)}
 
 
-async def _request(method: str, url: str, *, headers: dict | None = None) -> httpx.Response:
+async def _request(method: str, url: str, *, headers: dict | None = None,
+                   verify: bool = True) -> httpx.Response:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("url must be http(s)")
@@ -79,7 +80,9 @@ async def _request(method: str, url: str, *, headers: dict | None = None) -> htt
         check_egress(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
     except EgressBlocked as exc:
         raise PermissionError(str(exc)) from exc
-    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False) as client:
+    # P1-8：k8s / registry 这类内网集群常用自签名证书。verify 由调用方按需放宽，
+    # 但结果里必须显式标注 tls_verified=False，不能静默“连不上就算了”。
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False, verify=verify) as client:
         return await client.request(method, url, headers=headers or {})
 
 
@@ -103,15 +106,25 @@ async def k8s_api_check(args: dict) -> dict:
     base = str(args.get("baseUrl") or "").rstrip("/")
     if not base:
         return {"error": "baseUrl required"}
+    insecure = bool(args.get("insecureTls"))
     responses: dict[str, int] = {}
+    tls_verified = not insecure
     try:
         for path in ("/version", "/api/v1/namespaces", "/api/v1/pods"):
-            resp = await _request("GET", base + path)
+            try:
+                resp = await _request("GET", base + path, verify=not insecure)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                # 自签名集群：先用校验证书探一次，失败再放宽并标记 tls_verified=False。
+                if insecure or "CERTIFICATE_VERIFY_FAILED" not in str(exc):
+                    raise
+                tls_verified = False
+                resp = await _request("GET", base + path, verify=False)
             responses[path] = resp.status_code
     except (ValueError, PermissionError, httpx.HTTPError) as exc:
-        return {"error": str(exc), "responses": responses}
+        return {"error": str(exc), "responses": responses, "tls_verified": tls_verified}
     out = analyze_k8s(responses)
     out["baseUrl"] = base
+    out["tls_verified"] = tls_verified
     return out
 
 
@@ -140,9 +153,13 @@ CLOUD_TOOL_SCHEMAS = [
             "url": {"type": "string"}, "bucket": {"type": "string"}}}}},
     {"type": "function", "function": {
         "name": "k8s_api_check",
-        "description": "Probe K8s API /version, namespaces, pods anonymously.",
-        "parameters": {"type": "object", "properties": {"baseUrl": {"type": "string"}},
-                       "required": ["baseUrl"]}}},
+        "description": ("Probe K8s API /version, namespaces, pods anonymously. "
+                        "Self-signed clusters: retries without TLS verification and "
+                        "reports tls_verified=false."),
+        "parameters": {"type": "object", "properties": {
+            "baseUrl": {"type": "string"},
+            "insecureTls": {"type": "boolean"}},
+            "required": ["baseUrl"]}}},
     {"type": "function", "function": {
         "name": "registry_check",
         "description": "Check container registry /v2/ anonymous catalog.",

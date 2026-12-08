@@ -1,0 +1,65 @@
+{
+  "id": "lab-login",
+  "label": "Auth Lab 多步骤登录（靶场）",
+  "login_url": "/auth-lab/login",
+  "version": 2,
+  "browser": {
+    "fallback": true,
+    "mode": "host",
+    "biometric_markers": ["刷脸", "人脸", "人脸识别", "face", "liveness", "活体"]
+  },
+  "steps": [
+    {
+      "id": "credentials",
+      "title": "账号密码",
+      "fields": [
+        {"key": "email", "label": "邮箱", "label_orig": "Email", "type": "email", "required": true, "autocomplete": "email"},
+        {"key": "password", "label": "密码", "label_orig": "Password", "type": "password", "required": true, "autocomplete": "current-password"}
+      ]
+    },
+    {
+      "id": "verify",
+      "title": "二次验证",
+      "fields": [
+        {"key": "email_code", "label": "邮箱验证码", "label_orig": "Email code", "type": "sms_code", "required": true, "autocomplete": "one-time-code"},
+        {"key": "captchaCode", "label": "图形验证码", "label_orig": "Captcha", "type": "captcha", "required": true},
+        {"key": "question", "label": "安全问题", "label_orig": "Security question", "type": "select", "required": true,
+          "options": ["母亲的名字", "第一所学校", "最喜欢的城市"]},
+        {"key": "invite", "label": "邀请码", "label_orig": "Invite code", "type": "text", "required": false},
+        {"key": "nickname", "label": "昵称", "label_orig": "Nickname", "type": "text", "required": false}
+      ]
+    }
+  ],
+  "captcha": {
+    "endpoint": "/auth-lab/captcha",
+    "id_field": "captcha_id",
+    "image_field": "image",
+    "refreshable": true
+  },
+  "send_code": {
+    "label": "发送邮箱验证码",
+    "endpoint": "/auth-lab/send-code",
+    "method": "POST",
+    "mapping": {"email": "values.email"},
+    "cooldown_seconds": 30
+  },
+  "submit": {
+    "endpoint": "/auth-lab/login",
+    "method": "POST",
+    "step_param": "step",
+    "mapping": {
+      "email": "values.email",
+      "password": "values.password",
+      "email_code": "values.email_code",
+      "captchaId": "captcha.id",
+      "captchaCode": "values.captchaCode",
+      "question": "values.question",
+      "invite": "values.invite",
+      "nickname": "values.nickname"
+    },
+    "success": {"path": "ok", "equals": true},
+    "transitions": [
+      {"from": "credentials", "when": {"path": "next", "equals": "verify"}, "to": "verify"}
+    ]
+  }
+}

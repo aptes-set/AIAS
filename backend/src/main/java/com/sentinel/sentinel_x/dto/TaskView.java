@@ -1,0 +1,28 @@
+package com.sentinel.sentinel_x.dto;
+
+import lombok.Data;
+
+import java.time.LocalDateTime;
+import java.util.Map;
+
+@Data
+public class TaskView {
+    private String taskId;
+    private String target;
+    private String mode;
+    private String state;
+    private Boolean stopRequested;
+    private String finalizeReason;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+    private LocalDateTime startedAt;
+    private LocalDateTime finishedAt;
+    private Integer version;
+    private Map<String, Object> scope;
+    /** P1-11：来自 scope.authorization_ref；没填就是 null（只提示不拦截）。 */
+    private String authorizationRef;
+    private Integer treeVersion;
+    private String reportId;
+    private String reportKind;
+    private Long findingCount;
+}

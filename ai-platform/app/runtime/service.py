@@ -1,0 +1,707 @@
+"""One auditable ReasoningRuntime step.
+
+Reasoner -> DecisionFrame -> ToolRouter -> Executor -> Observation.
+The backend remains the system of record: every frame and observation is
+appended to task_event, and the state transition is explicit.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from typing import Any
+
+from .client import TaskRuntimeClient
+from .executor import Executor
+from .models import AttemptRecord, DecisionFrame, TaskContext
+from .reasoner import Reasoner
+from .scope import normalize_scope
+from .target_model import extract_target_model
+from app.security.egress import task_targets
+from .tool_router import ToolRouter
+
+logger = logging.getLogger(__name__)
+
+FRONTIER_LIMIT = 5
+DEAD_SUMMARY_LIMIT = 10
+EVIDENCE_DIGEST_LIMIT = 10
+RECENT_DECISION_LIMIT = 8
+DEAD_STATUSES = ("dead", "rejected")
+KNOWN_STATUSES = ("open", "verifying", "verified", "dead", "rejected")
+
+# Evidence kind per tool family; used by routing preconditions and the LLM
+# payload. Tool manifests carry richer evidence_types, but the runtime needs a
+# deterministic answer even for an observation without a manifest.
+_EVIDENCE_TYPES: dict[str, str] = {
+    "http_request": "http_exchange",
+    "sandbox_http": "http_exchange",
+    "raw_http": "http_exchange",
+    "mutate_compare": "http_exchange",
+    "crawl_website": "http_exchange",
+    "sqlmap_scan": "http_exchange",
+    "browser_capture": "har",
+    "session_create": "session",
+    "session_switch": "session",
+    "credential_use": "session",
+    "finding_create": "finding",
+    "attack_chain_build": "finding",
+}
+
+
+def _frontier(tree: dict[str, Any] | None) -> list[dict[str, Any]]:
+    hypotheses = (tree or {}).get("hypotheses") or []
+    candidates = [
+        h for h in hypotheses
+        if h.get("status") in ("open", "verifying")
+    ]
+    candidates.sort(
+        key=lambda h: (-float(h.get("confidence") or 0), int(h.get("failure_count") or 0))
+    )
+    return candidates[:FRONTIER_LIMIT]
+
+
+def _frontier_top1(tree: dict[str, Any] | None) -> dict[str, Any] | None:
+    top = _frontier(tree)
+    if not top:
+        return None
+    head = top[0]
+    return {
+        "id": str(head.get("id") or ""),
+        "claim": str(head.get("claim") or ""),
+        "dimension": str(head.get("dimension") or ""),
+        "confidence": head.get("confidence"),
+    }
+
+
+def _pivot_reason(tree: dict[str, Any] | None) -> dict[str, str]:
+    """Map dead hypothesis id -> pivot edge effect/precondition."""
+    reasons: dict[str, str] = {}
+    for edge in (tree or {}).get("edges") or []:
+        if not isinstance(edge, dict) or str(edge.get("type")) != "pivot":
+            continue
+        source = str(edge.get("from") or "")
+        if not source:
+            continue
+        reasons[source] = str(edge.get("effect") or edge.get("precondition") or "")
+    return reasons
+
+
+def _dead_reason(hypothesis: dict[str, Any], pivot: str) -> str:
+    if pivot:
+        return f"pivot: {pivot}"
+    failures = int(hypothesis.get("failure_count") or 0)
+    no_evidence = int(hypothesis.get("no_evidence_rounds") or 0)
+    if no_evidence >= 3:
+        return f"连续 {no_evidence} 轮无 evidence"
+    if failures >= 3:
+        return f"连续失败 {failures} 次"
+    if no_evidence:
+        return f"无新证据 {no_evidence} 轮"
+    return "已排除"
+
+
+def _dead_summary(tree: dict[str, Any] | None, limit: int = DEAD_SUMMARY_LIMIT) -> list[str]:
+    """Dead/rejected claims plus why the branch was abandoned (P3-07)."""
+    pivots = _pivot_reason(tree)
+    out: list[str] = []
+    for hypothesis in (tree or {}).get("hypotheses") or []:
+        if not isinstance(hypothesis, dict):
+            continue
+        status = str(hypothesis.get("status") or "")
+        if status not in DEAD_STATUSES:
+            continue
+        claim = str(hypothesis.get("claim") or "").strip()[:160]
+        if not claim:
+            continue
+        reason = _dead_reason(hypothesis, pivots.get(str(hypothesis.get("id") or ""), ""))
+        out.append(f"[{status}] {claim} — 原因: {reason}")
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _tree_digest(tree: dict[str, Any] | None) -> dict[str, Any]:
+    """Status counts + total + frontier_top1 for the Reasoner (P3-07).
+
+    ``candidate`` counts hypotheses whose status is outside the five canonical
+    states (unknown/custom status): the attack-chain view already treats
+    open/verifying as candidate nodes, so counting them twice here would make the
+    digest self-contradictory.
+    """
+    tree = tree or {}
+    hypotheses = [h for h in (tree.get("hypotheses") or []) if isinstance(h, dict)]
+    counts = {status: 0 for status in KNOWN_STATUSES}
+    candidate = 0
+    for hypothesis in hypotheses:
+        status = str(hypothesis.get("status") or "")
+        if status in counts:
+            counts[status] += 1
+        else:
+            candidate += 1
+    attempts = [a for a in (tree.get("attempts") or []) if isinstance(a, dict)]
+    duplicates = sum(1 for a in attempts if str(a.get("status")) == "duplicate")
+    unknown = sum(1 for a in attempts if str(a.get("status")) == "unknown")
+    stats = tree.get("stats") if isinstance(tree.get("stats"), dict) else {}
+    duplicate_rate = (
+        stats["duplicate_rate"] if "duplicate_rate" in stats and attempts
+        else (round(duplicates / len(attempts), 4) if attempts else 0.0)
+    )
+    return {
+        "total": len(hypotheses),
+        "open": counts["open"],
+        "verifying": counts["verifying"],
+        "verified": counts["verified"],
+        "dead": counts["dead"],
+        "rejected": counts["rejected"],
+        "candidate": candidate,
+        "attempts": len(attempts),
+        "duplicates": duplicates,
+        "duplicate_rate": duplicate_rate,
+        "unknown_attempts": unknown,
+        "frontier_top1": _frontier_top1(tree),
+    }
+
+
+def _payload_of(event: dict[str, Any]) -> dict[str, Any]:
+    payload = event.get("payload")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except Exception:
+            payload = {"text": payload}
+    return payload if isinstance(payload, dict) else {"value": payload}
+
+
+def _evidence_type_for(tool: str) -> str:
+    return _EVIDENCE_TYPES.get(tool, "tool_result")
+
+
+def _evidence_digest(
+    events: list[dict[str, Any]], limit: int = EVIDENCE_DIGEST_LIMIT
+) -> list[dict[str, Any]]:
+    """Bounded evidence view for the Reasoner (ids + type + tool + summary)."""
+    digest: list[dict[str, Any]] = []
+    for event in events:
+        event_type = event.get("type")
+        if event_type not in ("evidence", "observation"):
+            continue
+        payload = _payload_of(event)
+        if event_type == "evidence":
+            evidence_id = str(payload.get("id") or f"EV-{event.get('seq')}")
+            digest.append({
+                "id": evidence_id,
+                "type": str(payload.get("type") or "tool_result"),
+                "tool": str(payload.get("source") or ""),
+                "summary": str(payload.get("summary") or "")[:240],
+            })
+            continue
+        observation = payload.get("observation") if isinstance(payload.get("observation"), dict) else {}
+        tool = str(payload.get("tool") or observation.get("tool") or "")
+        summary = str(observation.get("summary") or "")[:240]
+        if not summary and not observation:
+            continue
+        digest.append({
+            "id": f"EV-{event.get('seq')}",
+            "type": _evidence_type_for(tool),
+            "tool": tool,
+            "summary": summary,
+        })
+    return digest[-limit:]
+
+
+def _decision_entry(event: dict[str, Any]) -> dict[str, Any]:
+    payload = _payload_of(event)
+    return {
+        "frame_id": str(payload.get("frame_id") or ""),
+        "next_action": str(payload.get("next_action") or ""),
+        "required_capability": str(payload.get("required_capability") or ""),
+        "decision": str(payload.get("decision") or ""),
+        "hypothesis": str(payload.get("current_hypothesis") or ""),
+        "seq": event.get("seq"),
+    }
+
+
+def _recent_decisions(
+    events: list[dict[str, Any]], limit: int = RECENT_DECISION_LIMIT
+) -> list[dict[str, Any]]:
+    """Dedupe by (next_action, required_capability), keep the latest N (P3-07).
+
+    A repeated key is moved to the end so the list stays ordered by the *last*
+    occurrence: ``recent_decisions[-1]`` must be the latest frame.
+    """
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    order: list[tuple[str, str]] = []
+    for event in events:
+        if event.get("type") != "decision_frame":
+            continue
+        entry = _decision_entry(event)
+        if not entry["next_action"]:
+            continue
+        key = (entry["next_action"], entry["required_capability"])
+        if key in latest:
+            order.remove(key)
+        order.append(key)
+        latest[key] = entry
+    ordered = [latest[key] for key in order]
+    return ordered[-limit:]
+
+
+def _previous_next_action(events: list[dict[str, Any]]) -> str:
+    previous = ""
+    for event in events:
+        if event.get("type") != "decision_frame":
+            continue
+        action = str(_payload_of(event).get("next_action") or "").strip()
+        if action:
+            previous = action
+    return previous
+
+
+def _session_digest(tree: dict[str, Any] | None, events: list[dict[str, Any]]) -> dict[str, Any]:
+    """Session state used by manifest preconditions (requires_session)."""
+    sessions: list[dict[str, str]] = []
+    for attempt in (tree or {}).get("attempts") or []:
+        if not isinstance(attempt, dict):
+            continue
+        if str(attempt.get("tool")) not in ("session_create", "session_switch", "credential_use"):
+            continue
+        if str(attempt.get("status")) != "success":
+            continue
+        sessions.append({
+            "session_id": str(attempt.get("id") or attempt.get("fingerprint") or ""),
+            "tool": str(attempt.get("tool")),
+        })
+    cookies = False
+    for event in events[-40:]:
+        if event.get("type") != "observation":
+            continue
+        blob = json.dumps(_payload_of(event), ensure_ascii=False, default=str).lower()
+        if "set-cookie" in blob or "session_id" in blob:
+            cookies = True
+    return {
+        "sessions": sessions[:8],
+        "count": len(sessions),
+        "active": bool(sessions),
+        "cookies_seen": cookies,
+    }
+
+
+def _egress_targets(task: dict[str, Any]) -> list[str]:
+    """任务级 egress 目标：task.target + scope 里显式允许的目标（去重、保序）。"""
+    targets: list[str] = []
+    target = str(task.get("target") or "").strip()
+    if target:
+        targets.append(target)
+    scope = task.get("scope") if isinstance(task.get("scope"), dict) else {}
+    for key in ("allowed_targets", "targets", "allowed_hosts"):
+        value = scope.get(key)
+        if isinstance(value, list):
+            for item in value:
+                text_value = str(item or "").strip()
+                if text_value and text_value not in targets:
+                    targets.append(text_value)
+    return targets
+
+def _fingerprint(tool: str, args: dict[str, Any], target: Any) -> str:
+    canonical = json.dumps(
+        {"tool": tool, "args": args or {}, "target": str(target or "")},
+        ensure_ascii=False, sort_keys=True, default=str, separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _hash_json(value: Any) -> str:
+    canonical = json.dumps(value, ensure_ascii=False, sort_keys=True,
+                           default=str, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _history(tree: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    history: dict[str, dict[str, Any]] = {}
+    for attempt in (tree or {}).get("attempts") or []:
+        tool = str(attempt.get("tool") or "")
+        if not tool:
+            continue
+        item = history.setdefault(tool, {"total": 0, "success": 0})
+        item["total"] += 1
+        if attempt.get("status") == "success":
+            item["success"] += 1
+    return history
+
+
+# Timeouts and interrupted transports are undecidable, not "failed": a dead
+# branch must be caused by evidence, never by the network (P3-05).
+_FAILED_MARKERS = (
+    "invalid_args",
+    "output_schema_invalid",
+    "approval_required",
+    "blocked",
+    "denied",
+    "not in the routed",
+)
+_UNKNOWN_MARKERS = (
+    "timeout",
+    "timed out",
+    "time-out",
+    "connection reset",
+    "connection aborted",
+    "connection refused",
+    "connection closed",
+    "broken pipe",
+    "no response",
+    "temporarily unavailable",
+    "temporarily_unavailable",
+    "ambiguous",
+    "inconclusive",
+    "undetermined",
+    "unknown result",
+    "unexpected eof",
+    "remotedisconnected",
+)
+
+
+def _attempt_status(observation: dict[str, Any]) -> str:
+    if observation.get("ok"):
+        return "success"
+    if observation.get("undetermined") is True or observation.get("unknown") is True:
+        return "unknown"
+    error = str(observation.get("error") or "").lower()
+    if any(token in error for token in _FAILED_MARKERS):
+        return "failed"
+    if any(token in error for token in _UNKNOWN_MARKERS):
+        return "unknown"
+    return "failed"
+
+
+def _bounded_observation(observation: dict[str, Any]) -> dict[str, Any]:
+    """Stable result shape for result_hash; large/raw fields stay bounded."""
+    return {
+        "tool": observation.get("tool"),
+        "ok": observation.get("ok"),
+        "error": observation.get("error"),
+        "summary": str(observation.get("summary") or "")[:4000],
+        "data": observation.get("data") or {},
+        "artifacts": observation.get("artifacts") or [],
+    }
+
+
+class ReasoningRuntime:
+    def __init__(
+        self,
+        *,
+        reasoner: Reasoner | None = None,
+        router: ToolRouter | None = None,
+        executor: Executor | None = None,
+        client: TaskRuntimeClient | None = None,
+    ):
+        self.reasoner = reasoner or Reasoner()
+        self.router = router or ToolRouter()
+        self.executor = executor or Executor()
+        self.client = client or TaskRuntimeClient()
+
+    async def step(
+        self,
+        task_id: str,
+        *,
+        tool_name: str | None = None,
+        tool_args: dict[str, Any] | None = None,
+        user_intent: str = "",
+        budget: dict[str, Any] | None = None,
+        read_only: bool = False,
+        max_risk: str = "high",
+    ) -> dict[str, Any]:
+        task = await self.client.get_task(task_id)
+        event_page = await self.client.get_events(task_id, 0)
+        events = event_page.get("events") or []
+        tree = await self.client.get_tree(task_id)
+        context = self._build_context(
+            task,
+            events,
+            tree=tree,
+            user_intent=user_intent,
+            budget=budget or {},
+            read_only=read_only,
+            max_risk=max_risk,
+        )
+        frame = await self.reasoner.decide(context)
+        outcome = self.router.route_detailed(frame, context, history=_history(tree))
+        routed = outcome.tools
+
+        chosen = tool_name or (routed[0].name if routed else None)
+        if chosen is None:
+            reason = outcome.empty_reason or "no tool satisfies scope/risk/preconditions"
+            raise ValueError(f"no routed tool available: {reason}")
+        args = tool_args or self._default_args(chosen, task, len(tree.get("attempts") or []))
+        fingerprint = _fingerprint(chosen, args, task.get("target"))
+        args_hash = _hash_json(args)
+        result_hash = None
+
+        # P4: the same action under the same target is rejected before execution.
+        duplicate = next(
+            (a for a in (tree.get("attempts") or [])
+             if str(a.get("fingerprint")) == fingerprint),
+            None,
+        )
+        if duplicate:
+            duplicate_id = str(duplicate.get("id") or "")
+            attempt = AttemptRecord(
+                task_id=task_id,
+                hypothesis_id=frame.current_hypothesis,
+                tool=chosen,
+                fingerprint=fingerprint,
+                status="duplicate",
+                args_hash=args_hash,
+                result_hash=None,
+                duplicate_of=duplicate_id or "unknown-duplicate",
+                evidence_ids=[],
+            )
+            try:
+                await self.client.record_attempt(
+                    task_id, frame.current_hypothesis, chosen, fingerprint,
+                    "duplicate", [], args_hash, None, duplicate_of=duplicate_id or None,
+                )
+            except Exception as exc:
+                logger.warning("record duplicate attempt failed: %s", exc)
+            await self.client.append_event(
+                task_id,
+                "duplicate_attempt",
+                {"frame_id": frame.frame_id, "tool": chosen,
+                 "fingerprint": fingerprint, "attempt_id": duplicate.get("id"),
+                 "duplicate_of": attempt.duplicate_of},
+            )
+            await self.client.append_event(task_id, "attempt", attempt.model_dump(mode="json"))
+            return {
+                "task_id": task_id,
+                "frame": frame.model_dump(mode="json"),
+                "usage": getattr(self.reasoner, "last_usage", {}) or {},
+                "routed": [item.model_dump(mode="json") for item in routed],
+                "filtered_reasons": list(outcome.filtered_reasons),
+                "tool": chosen,
+                "attempt": attempt.model_dump(mode="json"),
+                "observation": {"ok": False, "error": "duplicate fingerprint",
+                                "summary": "同一动作已执行过，已拒绝重复"},
+                "duplicate": True,
+            }
+
+        await self.client.append_event(task_id, "decision_frame", frame.model_dump(mode="json"))
+        await self.client.append_event(
+            task_id,
+            "tool_route",
+            {
+                "frame_id": frame.frame_id,
+                "capability": frame.required_capability,
+                "candidates": [item.model_dump(mode="json") for item in routed],
+                "filtered_reasons": list(outcome.filtered_reasons),
+            },
+        )
+        await self.client.append_event(
+            task_id,
+            "tool_call",
+            {"frame_id": frame.frame_id, "tool": chosen, "args": args,
+             "fingerprint": fingerprint},
+        )
+
+        # P1-5：把 task.target（以及 scope 里显式声明的目标）登记进 egress 白名单。
+        # 不登记的话 app/security/egress.py 会把内网/本地靶场判成越界，P4 的自测、
+        # P6 的 OOB 回连、P7 的 pivot 全部会被自己的策略挡住。
+        with task_targets(_egress_targets(task)):
+            observation = await self.executor.execute(
+                frame,
+                routed,
+                chosen,
+                args,
+                approved=set(context.approved),
+            )
+        result_hash = _hash_json(_bounded_observation(observation))
+        schema_warn = observation.get("output_schema_warn") or []
+        if schema_warn:
+            await self.client.append_event(
+                task_id,
+                "schema_warn",
+                {"frame_id": frame.frame_id, "tool": chosen,
+                 "output_schema_ok": False, "warn": list(schema_warn)[:20]},
+            )
+
+        # P4 evidence: a tool result becomes a real task evidence row before
+        # it can be attached to a hypothesis or used by a confirmed chain.
+        evidence_ids = list(observation.get("evidence_ids") or [])
+        if not evidence_ids:
+            try:
+                evidence = await self.client.add_evidence(
+                    task_id,
+                    "tool_result",
+                    chosen,
+                    str(observation.get("summary") or "")[:1200],
+                    _bounded_observation(observation),
+                )
+                evidence_ids = [str(evidence.get("id"))]
+                observation["evidence_ids"] = evidence_ids
+                await self.client.append_event(task_id, "evidence", evidence)
+            except Exception as exc:
+                logger.warning("record evidence failed: %s", exc)
+
+        try:
+            patch = extract_target_model(observation, str(task.get("target") or ""))
+            if evidence_ids:
+                patch["evidence_ids"] = evidence_ids
+            await self.client.update_target_model(task_id, patch)
+            await self.client.append_event(task_id, "target_model", patch)
+        except Exception as exc:
+            logger.warning("update target model failed: %s", exc)
+
+        # Grow the tree from evidence-derived target semantics. The first step
+        # must not leave a permanent one-node tree.
+        try:
+            current_tree = await self.client.get_tree(task_id)
+            if len(current_tree.get("hypotheses") or []) <= 1:
+                from .hypotheses import seed_hypotheses
+                root_id = str((current_tree.get("hypotheses") or [{}])[0].get("id") or "")
+                seeded = []
+                for candidate in seed_hypotheses(current_tree.get("target") or {}):
+                    item = await self.client.add_hypothesis(
+                        task_id, candidate["claim"],
+                        dimension=candidate["dimension"],
+                        parent_id=root_id,
+                        confidence=0.5,
+                        impact=candidate["impact"],
+                        cost=candidate["cost"],
+                        precondition=candidate["precondition"],
+                        effect=candidate["effect"],
+                    )
+                    seeded.append(item)
+                if seeded:
+                    await self.client.append_event(task_id, "hypotheses_seeded", {
+                        "count": len(seeded),
+                        "dimensions": [item.get("dimension") for item in seeded],
+                    })
+        except Exception as exc:
+            logger.warning("hypothesis seeding failed: %s", exc)
+
+        await self.client.append_event(
+            task_id,
+            "observation",
+            {"frame_id": frame.frame_id, "tool": chosen, "observation": observation},
+        )
+
+        status = _attempt_status(observation)
+        attempt = AttemptRecord(
+            task_id=task_id,
+            hypothesis_id=frame.current_hypothesis,
+            tool=chosen,
+            fingerprint=fingerprint,
+            status=status,
+            args_hash=args_hash,
+            result_hash=result_hash,
+            duplicate_of=None,
+            evidence_ids=evidence_ids,
+        )
+        try:
+            await self.client.record_attempt(
+                task_id,
+                frame.current_hypothesis,
+                chosen,
+                fingerprint,
+                status,
+                evidence_ids,
+                args_hash,
+                result_hash,
+            )
+        except Exception as exc:
+            logger.warning("record tree attempt failed: %s", exc)
+        await self.client.append_event(task_id, "attempt", attempt.model_dump(mode="json"))
+
+        # P4 evidence gate: a tool may explicitly assert a verified result.
+        # Never promote a finding on "ok=true" alone; it needs evidence + an
+        # explicit verification signal from the tool result.
+        if observation.get("verified") and evidence_ids:
+            try:
+                verification = observation.get("verification") or {}
+                finding = await self.client.verify_hypothesis(
+                    task_id,
+                    frame.current_hypothesis,
+                    evidence_ids,
+                    title=str(verification.get("title")
+                              or observation.get("summary") or frame.claim)[:240],
+                    severity=str(verification.get("severity") or "medium"),
+                )
+                await self.client.append_event(task_id, "verified", finding)
+            except Exception as exc:
+                logger.warning("auto verify failed: %s", exc)
+
+        if task.get("state") == "planning":
+            try:
+                await self.client.transition(
+                    task_id,
+                    "running",
+                    actor="runtime",
+                    reason="reasoning runtime step",
+                    metadata={"frame_id": frame.frame_id},
+                )
+            except Exception as exc:  # a stale state is not a reason to lose the step
+                logger.warning("task transition planning->running failed: %s", exc)
+
+        return {
+            "task_id": task_id,
+            "frame": frame.model_dump(mode="json"),
+            "routed": [item.model_dump(mode="json") for item in routed],
+            "filtered_reasons": list(outcome.filtered_reasons),
+            "tool": chosen,
+            "fingerprint": fingerprint,
+            "attempt": attempt.model_dump(mode="json"),
+            "observation": observation,
+            "tree": tree,
+        }
+
+    @staticmethod
+    def _default_args(tool: str, task: dict[str, Any], attempt_index: int = 0) -> dict[str, Any]:
+        target = str(task.get("target") or "")
+        if tool in ("http_request", "sandbox_http", "browser_capture", "crawl_website",
+                    "fetch_js_content", "security_headers_check", "sqlmap_scan"):
+            url = target
+            if attempt_index > 0 and tool in ("http_request", "sandbox_http"):
+                url += ("&" if "?" in url else "?") + f"aias_probe={attempt_index}"
+            return {"url": url, "method": "GET", "timeout": 10}
+        if tool == "dns_lookup":
+            return {"host": target.replace("https://", "").replace("http://", "").split("/")[0]}
+        if tool == "port_scan":
+            host = target.replace("https://", "").replace("http://", "").split("/")[0]
+            return {"host": host, "ports": [80, 443, 8080, 8443]}
+        if tool in ("session_create", "credential_use"):
+            return {"target": target}
+        if tool in ("mutate_compare", "open_redirect_check"):
+            return {"url": target}
+        return {}
+
+    @staticmethod
+    def _build_context(
+        task: dict[str, Any],
+        events: list[dict[str, Any]],
+        *,
+        tree: dict[str, Any] | None = None,
+        user_intent: str,
+        budget: dict[str, Any],
+        read_only: bool,
+        max_risk: str,
+    ) -> TaskContext:
+        tree = tree or {}
+        # P3-07: scope comes from the backend task, never from an empty default.
+        scope = normalize_scope(task.get("scope"), read_only=read_only, max_risk=max_risk)
+        return TaskContext(
+            task_id=str(task.get("taskId") or task.get("task_id") or ""),
+            target=str(task.get("target") or ""),
+            user_intent=user_intent,
+            scope=scope,
+            allowed_capabilities=list(scope["allowed_capabilities"]),
+            denied_domains=list(scope["denied_domains"]),
+            read_only=bool(scope["read_only"]),
+            max_risk=scope["max_risk"],
+            tree_digest=_tree_digest(tree),
+            target_model=tree.get("target") or {},
+            frontier=_frontier(tree),
+            dead_summary=_dead_summary(tree),
+            evidence_digest=_evidence_digest(events),
+            recent_decisions=_recent_decisions(events),
+            previous_next_action=_previous_next_action(events),
+            session=_session_digest(tree, events),
+            budget=budget,
+        )

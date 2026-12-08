@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import os
 import asyncio
 import logging
 import uuid
@@ -17,6 +18,12 @@ import pytest
 
 from app.agents.redis_factory import make_lease_backend
 from app.agents.tool_lock import ToolLock, ToolLockTimeout
+
+
+pytestmark = pytest.mark.skipif(
+    not os.getenv("REDIS_URL"),
+    reason="真实 Redis 契约测试：需设置 REDIS_URL（容器内默认 redis://redis:6379/1）",
+)
 
 
 def setUpModule() -> None:

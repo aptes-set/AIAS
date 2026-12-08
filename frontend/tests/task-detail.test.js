@@ -1,0 +1,169 @@
+import { mount, flushPromises } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import ElementPlus from 'element-plus'
+import TaskDetailView from '@/views/TaskDetailView.vue'
+
+const { api, streamOptions, streamStart, streamStop } = vi.hoisted(() => {
+  const fn = () => vi.fn()
+  return {
+    api: {
+      getTask: fn(),
+      getTaskEvents: fn(),
+      getTaskTimeline: fn(),
+      getTaskTree: fn(),
+      getTaskAttackChain: fn(),
+      getTaskEvidence: fn(),
+      getTaskReport: fn(),
+      getTaskEvidenceItem: fn(),
+      sendTaskIntervention: fn(),
+      stopTask: fn(),
+      resumeTask: fn(),
+      getTaskAuthAdapters: fn(),
+      createTaskAuthChallenge: fn(),
+      refreshTaskAuthCaptcha: fn(),
+      sendTaskAuthCode: fn(),
+      submitTaskAuth: fn(),
+      openTaskBrowser: fn()
+    },
+    streamOptions: [],
+    streamStart: fn(),
+    streamStop: fn()
+  }
+})
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ params: { taskId: 't1' }, query: {} }),
+  useRouter: () => ({ push: vi.fn() })
+}))
+
+vi.mock('@/api/tasks', () => ({
+  getTask: (...args) => api.getTask(...args),
+  getTaskEvents: (...args) => api.getTaskEvents(...args),
+  getTaskTimeline: (...args) => api.getTaskTimeline(...args),
+  getTaskTree: (...args) => api.getTaskTree(...args),
+  getTaskAttackChain: (...args) => api.getTaskAttackChain(...args),
+  getTaskEvidence: (...args) => api.getTaskEvidence(...args),
+  getTaskReport: (...args) => api.getTaskReport(...args),
+  getTaskEvidenceItem: (...args) => api.getTaskEvidenceItem(...args),
+  sendTaskIntervention: (...args) => api.sendTaskIntervention(...args),
+  stopTask: (...args) => api.stopTask(...args),
+  resumeTask: (...args) => api.resumeTask(...args),
+  getTaskAuthAdapters: (...args) => api.getTaskAuthAdapters(...args),
+  createTaskAuthChallenge: (...args) => api.createTaskAuthChallenge(...args),
+  refreshTaskAuthCaptcha: (...args) => api.refreshTaskAuthCaptcha(...args),
+  sendTaskAuthCode: (...args) => api.sendTaskAuthCode(...args),
+  submitTaskAuth: (...args) => api.submitTaskAuth(...args),
+  openTaskBrowser: (...args) => api.openTaskBrowser(...args)
+}))
+
+vi.mock('@/utils/taskStream', () => ({
+  createTaskEventStream: (options) => {
+    streamOptions.push(options)
+    return { start: streamStart, stop: streamStop, cursor: 0, finished: false }
+  }
+}))
+
+const TASK = {
+  taskId: 't1',
+  target: 'https://target.test',
+  mode: 'auto',
+  state: 'running',
+  scope: { allow_hosts: ['target.test', 'api.target.test'] },
+  treeVersion: 7,
+  reportId: 'r1',
+  reportKind: 'final',
+  findingCount: 3,
+  createdAt: '2026-01-01T00:00:00',
+  updatedAt: '2026-01-01T00:10:00'
+}
+
+function mountDetail() {
+  return mount(TaskDetailView, { global: { plugins: [ElementPlus] }, attachTo: document.body })
+}
+
+beforeEach(() => {
+  Object.values(api).forEach((mock) => mock.mockReset())
+  streamOptions.length = 0
+  streamStart.mockReset()
+  streamStop.mockReset()
+
+  api.getTask.mockResolvedValue({ code: 200, data: { ...TASK } })
+  api.getTaskEvents.mockResolvedValue({
+    code: 200,
+    data: {
+      events: [{ seq: 1, type: 'thinking', payload: '{"text":"推理一下"}', createdAt: '2026-01-01T00:00:01' }],
+      nextSince: 2,
+      total: 1,
+      state: 'running'
+    }
+  })
+  api.getTaskTimeline.mockResolvedValue({ code: 200, data: [] })
+  api.getTaskTree.mockResolvedValue({ code: 200, data: { hypotheses: [], edges: [] } })
+  api.getTaskAttackChain.mockResolvedValue({
+    code: 200,
+    data: { candidate: [], confirmed: [], dead: [], edges: [] }
+  })
+  api.getTaskEvidence.mockResolvedValue({ code: 200, data: [] })
+  api.getTaskReport.mockResolvedValue({
+    code: 200,
+    data: { reportId: 'r1', taskId: 't1', kind: 'final', markdown: '# 结论\n\n测试报告正文' }
+  })
+  api.sendTaskIntervention.mockResolvedValue({ code: 200, data: { seq: 9, type: 'intervention', payload: '{}' } })
+  document.body.innerHTML = ''
+})
+
+describe('TaskDetailView 任务闭环', () => {
+  it('renders the contract facts and opens the event stream', async () => {
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    const facts = wrapper.find('[data-test="task-facts"]')
+    expect(facts.exists()).toBe(true)
+    expect(facts.text()).toContain('https://target.test')
+    expect(facts.text()).toContain('target.test, api.target.test')
+    expect(facts.text()).toContain('7')
+    expect(facts.text()).toContain('final')
+    expect(facts.text()).toContain('3')
+    expect(api.getTaskEvents).toHaveBeenCalledWith('t1', 0)
+    expect(streamOptions).toHaveLength(1)
+    expect(streamStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops reconnecting after the stream reports done', async () => {
+    mountDetail()
+    await flushPromises()
+    expect(streamOptions).toHaveLength(1)
+
+    api.getTask.mockResolvedValue({ code: 200, data: { ...TASK, state: 'done' } })
+    streamOptions[0].onDone('done')
+    await flushPromises()
+
+    expect(streamStop).toHaveBeenCalled()
+    expect(api.getTask).toHaveBeenCalled()
+  })
+
+  it('sends a note intervention from the overview form', async () => {
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('优先看 /admin')
+    await wrapper.find('[data-test="intervene-note"]').trigger('click')
+    await flushPromises()
+
+    expect(api.sendTaskIntervention).toHaveBeenCalledWith('t1', { action: 'note', message: '优先看 /admin' })
+  })
+
+  it('loads the report when the report tab is opened', async () => {
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    const reportTab = wrapper.findAll('.detail-tab').find((tab) => tab.text() === '报告')
+    expect(reportTab).toBeTruthy()
+    await reportTab.trigger('click')
+    await flushPromises()
+
+    expect(api.getTaskReport).toHaveBeenCalledWith('t1')
+    expect(wrapper.find('[data-test="report-body"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="report-body"]').text()).toContain('测试报告正文')
+  })
+})

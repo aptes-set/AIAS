@@ -1,0 +1,14 @@
+﻿{
+    "stage":  "@{title=循环与预算（continuous + 续跑 + 沙箱出网 + 多语言）; min_level=L3; items=System.Object[]}",
+    "generated_at":  "2026-12-09T04:22:28.2397508+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+
+                ],
+    "summary":  {
+                    "pass":  0,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

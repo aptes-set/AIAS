@@ -310,6 +310,9 @@ class BrowserEngine:
         page_title = ""
         dom_html = ""
         error_msg = None
+        # P1-9：必须在任何 try 之前初始化——浏览器启动/goto 抛异常时会直接跳到
+        # 外层 except，再引用 hooks_data 就是 UnboundLocalError（真实 bug）。
+        hooks_data = None
 
         try:
             pw = await self._ensure_playwright()
@@ -428,7 +431,7 @@ class BrowserEngine:
             except Exception:
                 page_title = ""
 
-            # M6.10: 取出 Hook 采集结果
+            # M6.10: 取出 Hook 采集结果（在 try 外先置 None：异常路径也不会 UnboundLocal）
             hooks_data = None
             try:
                 hooks_data = await page.evaluate("() => window.__sentinel_hooks || null")

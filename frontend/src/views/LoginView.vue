@@ -1,41 +1,46 @@
 <template>
-  <div class="login-container">
-    <div class="bg-grid" aria-hidden="true"></div>
-    <div class="bg-glow" aria-hidden="true"></div>
-    <el-card class="login-card glass-card">
-      <h2 class="auth-title">AIAS 安全运营平台</h2>
-      <el-form :model="form" :rules="rules" ref="formRef" label-width="0">
-        <el-form-item prop="username">
-          <el-input v-model="form.username" placeholder="用户名" />
+  <div class="login-page">
+    <main class="login-card">
+      <div class="login-brand">
+        <span class="login-brand__mark">A</span>
+        <div>
+          <div style="font-size: 14px; font-weight: 650">AIAS</div>
+          <div class="small">安全运营工作台 · 8.0</div>
+        </div>
+      </div>
+
+      <h1 class="login-title">登录</h1>
+      <p class="login-sub">使用你的账户继续。</p>
+
+      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="handleLogin">
+        <el-form-item label="用户名" prop="username">
+          <el-input v-model="form.username" placeholder="用户名" autocomplete="username" />
         </el-form-item>
-        <el-form-item prop="password">
-          <el-input v-model="form.password" type="password" placeholder="密码" show-password />
+        <el-form-item label="密码" prop="password">
+          <el-input v-model="form.password" type="password" placeholder="密码" show-password autocomplete="current-password" @keyup.enter="handleLogin" />
         </el-form-item>
-        <el-form-item prop="captchaCode">
-          <div class="captcha-row">
-            <el-input v-model="form.captchaCode" placeholder="验证码" />
-            <img v-if="captchaImage" :src="captchaImage" alt="验证码" class="captcha-img" @click="fetchCaptcha" />
+        <el-form-item label="验证码" prop="captchaCode">
+          <div class="login-captcha">
+            <el-input v-model="form.captchaCode" placeholder="验证码" @keyup.enter="handleLogin" />
+            <img v-if="captchaImage" :src="captchaImage" alt="验证码" @click="fetchCaptcha" />
           </div>
         </el-form-item>
-        <div class="remember-row">
-          <el-checkbox v-model="form.remember">记住我（7 天内免登录）</el-checkbox>
+        <el-checkbox v-model="form.remember">记住我（7 天）</el-checkbox>
+        <div class="login-actions">
+          <el-button type="primary" :loading="loading" @click="handleLogin">登录</el-button>
         </div>
-        <el-button type="primary" class="login-btn" :loading="loading" @click="handleLogin">
-          登录
-        </el-button>
       </el-form>
-      <div class="register-link">
-        <router-link to="/register">注册账号</router-link>
+
+      <div class="login-links">
+        <router-link to="/welcome">返回首页</router-link>
+        <router-link v-if="showRegister" to="/register">注册账号</router-link>
       </div>
-      <div class="back-home-link">
-        <router-link to="/welcome">← 返回首页</router-link>
-      </div>
-    </el-card>
+    </main>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
 import { useUserStore } from '@/store/user'
@@ -45,6 +50,7 @@ import router from '@/router'
 const formRef = ref(null)
 const loading = ref(false)
 const captchaImage = ref('')
+const showRegister = false
 
 const form = reactive({
   username: '',
@@ -62,174 +68,140 @@ const rules = {
 
 const userStore = useUserStore()
 
-onMounted(() => {
-  fetchCaptcha()
-})
+onMounted(fetchCaptcha)
 
 async function fetchCaptcha() {
   try {
     const res = await request.get('/captcha')
-    // 后端 /captcha 返回裸 JSON：{ captchaId, image }
     if (res.captchaId && res.image) {
       form.captchaId = res.captchaId
-      captchaImage.value = 'data:image/png;base64,' + res.image
-    } else {
-      ElMessage.error('验证码数据格式错误')
+      captchaImage.value = `data:image/png;base64,${res.image}`
     }
-  } catch (e) {
-    ElMessage.error('验证码加载失败')
+  } catch {
+    // The login form remains usable; the error is shown by the request layer.
   }
 }
 
 async function handleLogin() {
-  formRef.value.validate(async (valid) => {
-    if (!valid) return
-    loading.value = true
-    try {
-      const res = await request.post('/auth/login', form)
-      if (res.code === 200) {
-        const data = res.data
-        // access 放 sessionStorage，refresh 按“记住我”放 localStorage/sessionStorage
-        saveSession({
-          accessToken: data.accessToken,
-          refreshToken: data.refreshToken,
-          username: data.username
-        }, form.remember)
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+  loading.value = true
+  try {
+    const res = await request.post('/auth/login', form)
+    if (res.code === 200) {
+      const data = res.data
+      saveSession({
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+        username: data.username
+      }, form.remember)
 
-        // 获取当前用户权限列表
-        try {
-          const permRes = await request.get('/user/permissions')
-          if (permRes.code === 200) {
-            userStore.setUser({
-              username: data.username,
-              permissions: permRes.data
-            })
-          } else {
-            userStore.setUser({ username: data.username, permissions: [] })
-          }
-        } catch (e) {
-          // 权限获取失败，仍登录成功但权限为空
-          userStore.setUser({ username: data.username, permissions: [] })
-        }
-
-        // 首次登录/被管理员重置密码：强制跳转用户中心修改密码
-        if (data.mustChangePassword) {
-          sessionStorage.setItem('must_change_password', '1')
-          ElMessage.warning('首次登录（或密码被重置），请先修改密码')
-          router.push('/user-center')
-        } else {
-          sessionStorage.setItem('must_change_password', '0')
-          ElMessage.success('登录成功')
-          router.push('/')
-        }
-      } else {
-        ElMessage.error(res.message || '登录失败')
-        fetchCaptcha()
+      try {
+        const permRes = await request.get('/user/permissions')
+        userStore.setUser({ username: data.username, permissions: permRes.data || [] })
+      } catch {
+        userStore.setUser({ username: data.username, permissions: [] })
       }
-    } catch (e) {
+
+      if (data.mustChangePassword) {
+        sessionStorage.setItem('must_change_password', '1')
+        ElMessage.warning('请先修改密码')
+        router.push('/settings/account')
+      } else {
+        sessionStorage.setItem('must_change_password', '0')
+        ElMessage.success('登录成功')
+        router.push('/')
+      }
+    } else {
+      ElMessage.error(res.message || '登录失败')
       fetchCaptcha()
-    } finally {
-      loading.value = false
     }
-  })
+  } catch {
+    fetchCaptcha()
+  } finally {
+    loading.value = false
+  }
 }
 </script>
 
 <style scoped>
-.login-container {
-  position: relative;
-  height: 100vh;
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+}
+.login-card {
+  width: min(400px, 100%);
+  padding: 32px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.login-brand {
   display: flex;
   align-items: center;
-  justify-content: center;
-  overflow: auto;
-  padding: 16px;
-  background: #0b0f1a;
+  gap: 10px;
+  margin-bottom: 28px;
 }
-/* 毛玻璃卡片（不支持 backdrop-filter 时 theme.css 会降级为纯色） */
-.login-card {
-  position: relative;
-  z-index: 1;
-  width: min(400px, calc(100vw - 32px));
-  padding: 28px;
-  background: rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+.login-brand__mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
 }
-.auth-title {
-  margin: 0 0 24px;
-  text-align: center;
-  font-size: 20px;
-  letter-spacing: 0.5px;
-  background: linear-gradient(90deg, #4f8cf7, #00d4ff);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.login-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
 }
-/* 登录按钮套用全局渐变主样式，这里补充发光 */
-.login-btn {
-  width: 100%;
-  margin-top: 4px;
-  border: none;
+.login-sub {
+  margin: 6px 0 24px;
+  color: var(--text-2);
+  font-size: 13px;
 }
-.remember-row {
-  display: flex;
-  justify-content: flex-start;
-  margin: 2px 0 10px;
+.login-card :deep(.el-form-item) {
+  margin-bottom: 16px;
 }
-.captcha-row {
+.login-card :deep(.el-form-item__label) {
+  padding-bottom: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.login-captcha {
   display: flex;
   gap: 8px;
+  width: 100%;
 }
-.captcha-img {
+.login-captcha img {
+  width: 112px;
   height: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  object-fit: cover;
 }
-.register-link {
-  margin-top: 12px;
-  text-align: center;
-  color: #94a3b8;
-}
-.register-link a {
-  color: #4f8cf7;
-  text-decoration: none;
-  transition: color 0.2s ease, text-shadow 0.2s ease;
-}
-.register-link a:hover {
-  color: #00d4ff;
-  text-shadow: 0 0 8px rgba(0, 212, 255, 0.5);
-}
-.back-home-link {
+.login-actions {
   margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  text-align: center;
 }
-.back-home-link a {
-  color: #64748b;
-  font-size: 13px;
-  text-decoration: none;
-  transition: color 0.2s ease;
+.login-actions .el-button {
+  width: 100%;
+  height: 40px;
 }
-.back-home-link a:hover {
-  color: #00d4ff;
-}
-</style>
-
-<style>
-/* 输入框聚焦发光（登录/注册页共用）：:deep 不适用于此处的全局表单，走全局选择器 */
-.login-container .el-input__wrapper,
-.register-container .el-input__wrapper {
-  border-radius: 8px;
-}
-.login-container .el-input__wrapper.is-focus,
-.register-container .el-input__wrapper.is-focus {
-  box-shadow:
-    0 0 0 1px rgba(79, 140, 247, 0.6) inset,
-    0 0 14px rgba(79, 140, 247, 0.35);
+.login-links {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 20px;
+  color: var(--text-3);
+  font-size: 12px;
 }
 </style>

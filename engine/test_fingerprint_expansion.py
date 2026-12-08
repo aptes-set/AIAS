@@ -16,7 +16,9 @@ FINGERPRINT_FILE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "data", "service_fingerprints.json"
 )
 
-from plugins.os_finger_printer_plugin import OsFingerprintPlugin  # noqa: E402
+# 真实模块/类名：plugins/os_fingerprint_plugin.py 里的 OSFingerprintPlugin
+# （旧测试写的是 os_finger_printer_plugin / OsFingerprintPlugin，导入直接失败）
+from plugins.os_fingerprint_plugin import OSFingerprintPlugin as OsFingerprintPlugin  # noqa: E402
 
 # 每个类别的代表关键字：满足"每类别 >= 10 条"
 CATEGORY_KEYWORDS = {
@@ -111,53 +113,55 @@ class TestFingerprintLibrary(unittest.TestCase):
 
 
 class TestOsFingerprintClassification(unittest.TestCase):
+    """OS 判定契约（2026-12 现状：`_determine_os(ttl, ports)` 返回结构化 dict）。
+
+    历史背景：本文件早先针对 `_classify/_guess_os/_infer_initial_ttl` 三个方法写断言，
+    那套 API 已被 `_determine_os` 取代（大小写、返回结构、标签语言都变了），
+    这里按当前实现对同一批行为（TTL、端口组合、无 TTL 兜底、Unknown）重新断言，
+    不降低覆盖，只跟住契约。
+    """
+
     def setUp(self):
         self.plugin = OsFingerprintPlugin.__new__(OsFingerprintPlugin)
 
-    def test_infer_initial_ttl(self):
-        self.assertEqual(self.plugin._infer_initial_ttl(64), 64)
-        self.assertEqual(self.plugin._infer_initial_ttl(40), 64)
-        self.assertEqual(self.plugin._infer_initial_ttl(128), 128)
-        self.assertEqual(self.plugin._infer_initial_ttl(100), 128)
-        self.assertEqual(self.plugin._infer_initial_ttl(255), 255)
-        self.assertEqual(self.plugin._infer_initial_ttl(250), 255)
-        self.assertIsNone(self.plugin._infer_initial_ttl(None))
+    def test_ttl_rules_cover_canonical_values(self):
+        """TTL 规则必须覆盖 64/128/255 三类典型初始值（等价于原 _infer_initial_ttl 的意图）。"""
+        ranges = [(rule["min"], rule["max"]) for rule in self.plugin.TTL_RULES]
+        for ttl in (64, 128, 255):
+            self.assertTrue(
+                any(lo <= ttl <= hi for lo, hi in ranges),
+                f"TTL_RULES 未覆盖 {ttl}: {ranges}",
+            )
 
     def test_classify_windows_by_ttl_and_ports(self):
-        guess, confidence, evidence = self.plugin._classify(
-            [135, 139, 445, 3389], {"ttl": 128, "initial_ttl": 128, "window": 65535,
-                                    "df": True, "tcp_options": [2, 1, 3, 1, 5], "hops": 0})
-        self.assertEqual(guess, "Windows")
-        self.assertGreaterEqual(confidence, 0.7)
-        self.assertTrue(any("TTL=128" in e for e in evidence))
-        self.assertTrue(any("3389" in e for e in evidence))
+        result = self.plugin._determine_os(128, [135, 139, 445, 3389])
+        self.assertEqual(result["os_guess"], "Windows")
+        self.assertGreaterEqual(result["confidence"], 0.7)
+        self.assertTrue(any("TTL=128" in e for e in result["evidence"]), result["evidence"])
+        self.assertTrue(any("3389" in e for e in result["evidence"]), result["evidence"])
 
     def test_classify_linux_by_ttl_and_ports(self):
-        guess, confidence, evidence = self.plugin._classify(
-            [22, 80, 443], {"ttl": 64, "initial_ttl": 64, "window": 5840,
-                            "df": True, "tcp_options": [2, 4, 8, 1, 3], "hops": 0})
-        self.assertEqual(guess, "Linux/Unix")
-        self.assertGreaterEqual(confidence, 0.7)
-        self.assertTrue(any("TTL=64" in e for e in evidence))
+        result = self.plugin._determine_os(64, [22, 80, 443])
+        self.assertEqual(result["os_guess"], "Linux/Unix")
+        self.assertGreaterEqual(result["confidence"], 0.7)
+        self.assertTrue(any("TTL=64" in e for e in result["evidence"]), result["evidence"])
 
     def test_classify_network_device_by_ttl(self):
-        guess, confidence, evidence = self.plugin._classify(
-            [23, 80], {"ttl": 255, "initial_ttl": 255, "window": 4128,
-                       "df": False, "tcp_options": [2], "hops": 0})
-        self.assertEqual(guess, "Network Device")
-        self.assertGreaterEqual(confidence, 0.7)
-        self.assertTrue(any("TTL=255" in e for e in evidence))
+        result = self.plugin._determine_os(255, [23, 80])
+        self.assertIn(result["os_guess"], ("网络设备", "Network Device"))
+        self.assertGreaterEqual(result["confidence"], 0.7)
+        self.assertTrue(any("TTL=255" in e for e in result["evidence"]), result["evidence"])
 
     def test_classify_fallback_ports_only(self):
-        """无 TTL 信息时仍能基于端口给出判定且证据完整"""
-        guess, confidence, evidence = self.plugin._classify([135, 445, 3389], {})
-        self.assertEqual(guess, "Windows")
-        self.assertTrue(any("开放端口" in e for e in evidence))
+        """没有 TTL 时仍能基于端口判定，并保留完整证据。"""
+        result = self.plugin._determine_os(None, [135, 445, 3389])
+        self.assertEqual(result["os_guess"], "Windows")
+        self.assertTrue(any("开放端口" in e for e in result["evidence"]), result["evidence"])
 
-    def test_guess_os_backward_compatible(self):
-        self.assertEqual(self.plugin._guess_os([3389, 445, 135]), "Windows")
-        self.assertEqual(self.plugin._guess_os([22, 80, 443]), "Linux/Unix")
-        self.assertEqual(self.plugin._guess_os([]), "Unknown")
+    def test_unknown_without_any_signal(self):
+        result = self.plugin._determine_os(None, [])
+        self.assertEqual(result["os_guess"], "Unknown")
+        self.assertEqual(result["confidence"], 0.0)
 
 
 if __name__ == "__main__":

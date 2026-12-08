@@ -122,14 +122,17 @@ async def linux_persistence_scan(args: dict) -> dict:
     return scan_linux_persistence(str(args.get("text") or ""))
 
 
-_ENDPOINT_ROOTS = ("/app/data", "/tmp", "/var/tmp", "/etc", "/root", "/home")
+from app.agent.path_roots import allowed_roots, within_roots
+
+# P1-9：跨平台白名单（容器行为不变，Windows/macOS 也能读本地样本）
+_ENDPOINT_ROOTS = allowed_roots()
 
 
 def _endpoint_path(raw: str):
     from pathlib import Path
 
     path = Path(str(raw or "")).expanduser().resolve()
-    if not any(path == root or str(path).startswith(root + "/") for root in _ENDPOINT_ROOTS):
+    if not within_roots(path, _ENDPOINT_ROOTS):
         raise PermissionError("path outside endpoint roots")
     if not path.is_file():
         raise FileNotFoundError(str(path))

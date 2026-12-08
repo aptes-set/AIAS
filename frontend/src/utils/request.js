@@ -67,8 +67,9 @@ request.interceptors.response.use(
             if (res.code === 200) {
                 return res
             }
-            // 业务错误（非 401）
-            ElMessage.error(res.message || res.msg || '请求失败')
+            if (!response.config?.silent) {
+                ElMessage.error(res.message || res.msg || '请求失败')
+            }
             return Promise.reject(new Error(res.message || '业务错误'))
         }
 
@@ -96,6 +97,11 @@ request.interceptors.response.use(
                 redirectToLogin()
                 return Promise.reject(refreshError)
             }
+        }
+
+        // Optional endpoints (tree/report/evidence) can fail without a toast.
+        if (originalRequest?.silent) {
+            return Promise.reject(error)
         }
 
         // 其他错误处理

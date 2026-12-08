@@ -7,6 +7,8 @@
 注入 → AuthorizedPentestEngine.ai_blackbox_test 全链路验证 IDOR。
 """
 import asyncio
+
+import pytest
 import sys
 from typing import Any, Dict, List
 
@@ -204,6 +206,7 @@ def test_prioritize_by_psychology_reorders():
 # 集成测试：mock 站点 + 授权会话 + AI 建议注入 → 黑盒执行全链路
 # ------------------------------------------------------------------
 
+@pytest.mark.asyncio
 async def test_integration_blackbox_end_to_end():
     """数据流捕获（离线注入）→ 数据流图 → AI 建议注入 → 黑盒执行验证 IDOR。"""
     owner_phone, other_phone = "13800000001", "13900000002"

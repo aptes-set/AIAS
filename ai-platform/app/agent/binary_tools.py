@@ -10,16 +10,18 @@ import re
 import struct
 from pathlib import Path
 
+from app.agent.path_roots import allowed_roots, within_roots
+
 MAX_BYTES = 32 * 1024 * 1024
-_ALLOWED_ROOTS = [Path(p).resolve() for p in (
-    os.getenv("CTF_ATTACHMENT_DIR", "/app/data/ctf_attachments"),
-    "/app/data", "/tmp", "/var/tmp")]
+# P1-9：白名单改用跨平台版本（Windows 的 temp / 用户目录也要能读，否则本地靶场全挂）
+_ALLOWED_ROOTS = [Path(p) for p in allowed_roots(
+    extra=(os.getenv("CTF_ATTACHMENT_DIR", "/app/data/ctf_attachments"),))]
 _STRINGS = re.compile(rb"[\x20-\x7e]{4,}")
 
 
 def _safe_path(raw: str) -> Path:
     path = Path(str(raw or "")).expanduser().resolve()
-    if not any(path == root or root in path.parents for root in _ALLOWED_ROOTS):
+    if not within_roots(path, tuple(str(root) for root in _ALLOWED_ROOTS)):
         raise PermissionError("path outside allowed roots")
     if not path.is_file():
         raise FileNotFoundError(str(path))

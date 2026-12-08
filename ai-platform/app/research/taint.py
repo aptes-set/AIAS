@@ -9,7 +9,7 @@ whole-program analyser.  It deliberately favours explainability:
 * SQL sinks understand placeholders: ``query("... ?", [id])`` is safe while
   ``query("..." + id)`` is a finding.
 
-Known limits (documented in docs/ZERO-DAY-RESEARCH.md): no inter-procedural
+Known limits (tracked in docs/00-DEFECTS.md as capability gaps): no inter-procedural
 analysis, no alias/field sensitivity, no path feasibility.  It is the static
 half of the research loop; the dynamic oracle in ``oracle.py`` confirms.
 """

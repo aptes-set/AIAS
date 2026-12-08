@@ -422,7 +422,11 @@ TOOL_FINDING_CREATE = {
     "type": "function",
     "function": {
         "name": "finding_create",
-        "description": "Persist a confirmed, evidence-backed finding for this task.",
+        "description": (
+            "Persist a finding for this task into task_finding. A finding with "
+            "status=confirmed MUST carry evidenceIds from this task; otherwise it is "
+            "stored as candidate."
+        ),
         "parameters": {
             "type": "object",
             "properties": {
@@ -437,7 +441,9 @@ TOOL_FINDING_CREATE = {
                 "pocCurl": {"type": "string"},
                 "fixSuggestion": {"type": "string"},
                 "evidenceIds": {"type": "array", "items": {"type": "string"}},
-                "attackChain": {"type": "array", "items": {"type": "object"}}
+                "attackChain": {"type": "array", "items": {"type": "object"}},
+                "hypothesisId": {"type": "string"},
+                "status": {"type": "string", "enum": ["candidate", "confirmed", "rejected"]}
             },
             "required": ["title", "vulnType", "severity"]
         }

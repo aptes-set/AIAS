@@ -212,8 +212,10 @@ public class UserAccountServiceImpl implements UserAccountService {
         }
 
         // 14. 更新登录信息
-        existUserAccount.setLastLoginIp(loginContextDTO.getIp());
-        existUserAccount.setDeviceCode(loginContextDTO.getDeviceCode());
+        // 浏览器 UA 可能远超列宽（headless/移动端 UA 常见 200+ 字符），这里按列宽截断，
+        // 避免一次合法登录因为 device_code 截断异常直接 500。
+        existUserAccount.setLastLoginIp(truncate(loginContextDTO.getIp(), 64));
+        existUserAccount.setDeviceCode(truncate(loginContextDTO.getDeviceCode(), 512));
         existUserAccount.setLastLoginTime(LocalDateTime.now());
         userAccountMapper.updateById(existUserAccount);
 
@@ -456,5 +458,13 @@ public class UserAccountServiceImpl implements UserAccountService {
         String revokeKey = REVOKE_KEY_PREFIX + user.getId();
         String revokeVersion = String.valueOf(System.currentTimeMillis());
         redisUtils.set(revokeKey, revokeVersion, 86400L); // 与 access token 24h 对齐，避免旧 token 复活
+    }
+
+    /** 按数据库列宽截断自由文本（IP/UA 均由客户端提供，长度不可信）。 */
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= max ? value : value.substring(0, max);
     }
 }

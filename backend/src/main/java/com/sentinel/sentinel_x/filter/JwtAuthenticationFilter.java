@@ -85,8 +85,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         if (issuedAt != null) {
                             long tokenIssuedTime = issuedAt.getTime();
                             long revokeTime = Long.parseLong(revokeVersion);
-                            // 如果token签发时间早于撤销时间，则token已失效
-                            if (tokenIssuedTime < revokeTime) {
+                            // P1-9（AUTH 竞态）：撤销时间用毫秒、JWT iat 只有秒精度，
+                            // 直接比毫秒会把“同一秒内重新登录拿到的 token”判成已撤销
+                            // （改密后立刻重登必 401）。这里把撤销时间对齐到秒再比较。
+                            long revokeSecond = (revokeTime / 1000L) * 1000L;
+                            // 如果token签发时间早于撤销时间（按秒对齐），则token已失效
+                            if (tokenIssuedTime < revokeSecond) {
                                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                                 response.setContentType("application/json;charset=UTF-8");
                                 response.getWriter().write("{\"code\":401,\"message\":\"token已失效，请重新登录\"}");

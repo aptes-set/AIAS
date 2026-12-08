@@ -40,7 +40,9 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -i ${PIP_INDEX_URL}
 
 # M6: 预下载 Chromium 到 /app/ms-playwright（最后 chown 给 appuser）
-ARG PLAYWRIGHT_DOWNLOAD_HOST=https://playwright.azureedge.net
+# 说明：playwright 的 azureedge 下载域名已下线（返回 400 GatewayExceptionResponse），
+# 必须用 cdn.playwright.dev；国内网络可通过 build-arg 覆盖成镜像站。
+ARG PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.playwright.dev
 RUN PLAYWRIGHT_DOWNLOAD_HOST=${PLAYWRIGHT_DOWNLOAD_HOST} \
     python -m playwright install chromium
 

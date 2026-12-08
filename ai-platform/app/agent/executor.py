@@ -144,19 +144,22 @@ async def _dispatch_execute_code(args: dict, task_id: str = "") -> dict:
     复用哪个任务环境；为空时 runner 建临时环境、跑完即销毁。
     """
     from app.sandbox.client import execute_code
-    allow_hosts = None
-    if args.get("network"):
-        # P4-3：沙箱出网白名单 = 本任务已登记的目标（set_task_targets），
-        # 例如 autoplan.run_chain 的 base URL；镜像源等由 runner 的全局白名单兜底。
-        from app.security.egress import current_task_hosts
-        allow_hosts = sorted(current_task_hosts())
+    # P4.5：任务有目标时，沙箱默认允许出网（不再要求模型显式传 network=true）。
+    # 白名单仍只放“本任务已登记的目标 + runner 全局镜像源”，不是无限制出网。
+    from app.security.egress import current_task_hosts
+
+    task_hosts = sorted(current_task_hosts())
+    network = args.get("network")
+    if network is None:
+        network = bool(task_hosts)
+    allow_hosts = task_hosts if network else None
     return await execute_code(
         task_id=task_id or "",
         language=args.get("language", "python"),
         code=args.get("code", ""),
         timeout=int(args.get("timeout", 60)),
         stdin=args.get("stdin", ""),
-        network=bool(args.get("network")),
+        network=bool(network),
         profile=args.get("profile"),
         snapshot_before=args.get("snapshot_before"),
         allow_hosts=allow_hosts,
@@ -428,41 +431,169 @@ def _legacy_task_id(task_id: str) -> int:
         return 0
 
 
+def _backend_result(resp) -> tuple[bool, object, str, object]:
+    """内部接口统一返回 {code,message,data}：HTTP 200 也可能带业务错误码（如 40002）。"""
+    if resp.status_code >= 400:
+        return False, resp.status_code, resp.text[:200], None
+    try:
+        body = resp.json() or {}
+    except ValueError:
+        return True, 200, "", None
+    code = body.get("code")
+    if code is not None:
+        try:
+            numeric = int(code)
+        except (TypeError, ValueError):
+            numeric = 200
+        if numeric != 200:
+            return False, numeric, str(body.get("message") or "")[:200], None
+    return True, code if code is not None else 200, "", body.get("data")
+
+
 async def _dispatch_finding_create(args: dict, user_id: int, task_id: str) -> dict:
+    """P1-2：Finding 只写 task_finding（经 backend task-tree 内部接口）。
+
+    旧实现把 UUID 任务号截断成 int 再写旧表 finding，导致新 UI（读 task_finding）
+    看不到 AI 产出的 finding、还可能挂到别的任务上。现在：
+ - 任务号原样透传（UUID 不截断）；
+ - 证据必须属于当前任务（backend 侧门禁）；
+ - confirmed 必须有 evidence，否则 backend 直接 40002，绝不静默降级。
+    """
     import httpx
 
-    tid = _legacy_task_id(task_id)
-    if not tid:
-        return {"error": "invalid task_id"}
+    if not task_id:
+        return {"error": "finding_create 需要任务上下文（task_id 缺失）"}
+    evidence_ids = [str(x) for x in (args.get("evidenceIds") or args.get("evidence_ids") or []) if x]
+    status = str(args.get("status") or ("confirmed" if evidence_ids else "candidate")).lower()
     payload = {
         "title": args.get("title") or "(untitled)",
-        "vulnType": args.get("vulnType") or "unknown",
-        "severity": args.get("severity") or "medium",
-        "confidence": args.get("confidence"),
-        "locationUrl": args.get("locationUrl") or "unknown",
-        "locationMethod": args.get("locationMethod") or "GET",
-        "locationMethod": args.get("locationMethod"),
-        "locationParam": args.get("locationParam"),
-        "description": args.get("description"),
-        "pocCurl": args.get("pocCurl"),
-        "fixSuggestion": args.get("fixSuggestion"),
-        "evidenceIds": args.get("evidenceIds") or [],
-        "attackChain": args.get("attackChain") or [],
+        "severity": str(args.get("severity") or "medium").lower(),
+        "status": status,
+        "evidence_ids": evidence_ids,
     }
+    hypothesis_id = args.get("hypothesisId") or args.get("hypothesis_id")
+    if hypothesis_id:
+        payload["hypothesis_id"] = str(hypothesis_id)
+
     async with httpx.AsyncClient(timeout=30.0) as client:
         r = await client.post(
-            f"{BACKEND_URL}/api/internal/finding/{tid}",
-            headers={"X-User-Id": str(user_id),
-                     "X-Internal-Token": os.getenv("INTERNAL_API_TOKEN", "")},
-            json={k: v for k, v in payload.items() if v is not None},
+            f"{BACKEND_URL}/api/internal/v1/tasks/{task_id}/tree/finding",
+            headers={"X-Internal-Token": INTERNAL_API_TOKEN, "X-User-Id": str(user_id)},
+            json=payload,
         )
-    if r.status_code >= 400:
-        return {"error": f"finding_create HTTP {r.status_code}: {r.text[:300]}"}
-    try:
-        return {"ok": True, "finding": r.json().get("data")}
-    except ValueError:
-        return {"ok": True, "raw": r.text[:500]}
+    ok, code, message, data = _backend_result(r)
+    if not ok:
+        return {"error": f"finding_create code={code}: {message}"}
+    data = data or {}
+    return {
+        "ok": True,
+        "finding": data,
+        "finding_id": data.get("id"),
+        "status": data.get("status"),
+        "evidence_ids": data.get("evidence_ids") or evidence_ids,
+    }
 
+
+async def _dispatch_tree_update(args: dict, user_id: int, task_id: str) -> dict:
+    """P1-3：把 target / 假设状态写回 backend 任务树。
+
+    旧实现是把入参原样 `{"ok": True}` 回显（no-op stub），模型以为树更新了、实际没有。
+    现在每一步都真的调用 backend：
+      - target          -> POST /tree/target
+      - 新假设(无 id)    -> POST /tree/hypothesis
+      - 已有假设(有 id)  -> PATCH /tree/hypothesis/{id}（open/verifying/dead/rejected）
+    最后读回真实树做摘要；任何一步失败都会在 errors 里显式返回，不再假装成功。
+    """
+    import httpx
+
+    if not task_id:
+        return {"error": "tree_update 需要任务上下文（task_id 缺失）"}
+
+    base = f"{BACKEND_URL}/api/internal/v1/tasks/{task_id}"
+    headers = {"X-Internal-Token": INTERNAL_API_TOKEN}
+    errors: list[str] = []
+    applied = {"target": False, "created": [], "updated": []}
+
+    target = args.get("target") if isinstance(args.get("target"), dict) else None
+    hypotheses = args.get("hypotheses") if isinstance(args.get("hypotheses"), list) else []
+    default_evidence = [str(x) for x in (args.get("evidence_ids") or []) if x]
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        if target:
+            r = await client.post(f"{base}/tree/target", headers=headers, json=target)
+            ok, code, message, _ = _backend_result(r)
+            if not ok:
+                errors.append(f"target code={code}: {message}")
+            else:
+                applied["target"] = True
+
+        for item in hypotheses[:30]:
+            if not isinstance(item, dict):
+                continue
+            claim = item.get("claim") or item.get("title")
+            hypothesis_id = item.get("id") or item.get("hypothesis_id")
+            status = str(item.get("status") or "").lower()
+            item_evidence = [str(x) for x in (item.get("evidence_ids") or default_evidence) if x]
+            if hypothesis_id and status:
+                if status not in ("open", "verifying", "dead", "rejected"):
+                    errors.append(
+                        "hypothesis %s: 不允许的 status %s（verified 请用 /tree/verify 或 finding_create）"
+                        % (hypothesis_id, status))
+                    continue
+                r = await client.patch(
+                    f"{base}/tree/hypothesis/{hypothesis_id}",
+                    headers=headers,
+                    json={"status": status, "evidence_ids": item_evidence},
+                )
+                ok, code, message, _ = _backend_result(r)
+                if not ok:
+                    errors.append(f"hypothesis {hypothesis_id} code={code}: {message}")
+                else:
+                    applied["updated"].append(str(hypothesis_id))
+            elif claim:
+                confidence = item.get("confidence")
+                payload = {
+                    "dimension": item.get("dimension") or "business",
+                    "claim": str(claim),
+                    "parent_id": item.get("parent_id") or "",
+                    "confidence": confidence if isinstance(confidence, (int, float)) else 0.5,
+                    "precondition": item.get("precondition") or "",
+                    "effect": item.get("effect") or "",
+                }
+                r = await client.post(f"{base}/tree/hypothesis", headers=headers, json=payload)
+                ok, code, message, data = _backend_result(r)
+                if not ok:
+                    errors.append(f"hypothesis create code={code}: {message}")
+                else:
+                    applied["created"].append(str((data or {}).get("id")))
+            else:
+                errors.append("hypothesis 需要 id+status 或 claim")
+
+        tree: dict = {}
+        try:
+            r = await client.get(f"{base}/tree", headers=headers)
+            ok, _code, _message, data = _backend_result(r)
+            if ok:
+                tree = data or {}
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"read tree failed: {exc}")
+
+    hyps = tree.get("hypotheses") or []
+    result = {
+        "ok": not errors,
+        "persisted": True,
+        "applied": applied,
+        "tree": {
+            "version": tree.get("version"),
+            "hypotheses": len(hyps),
+            "open": sum(1 for h in hyps if str(h.get("status")) == "open"),
+            "dead": sum(1 for h in hyps if str(h.get("status")) == "dead"),
+            "verified": sum(1 for h in hyps if str(h.get("status")) == "verified"),
+        },
+    }
+    if errors:
+        result["errors"] = errors[:10]
+    return result
 
 
 async def _dispatch_browser_capture(args: dict, user_id: int, task_id: str) -> dict:
@@ -1239,7 +1370,7 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec("execute_code", _dispatch_execute_code,
              extra=("task_id",),
              side_effects="exec", risk="high", requires_approval=False,
-             domains=("any",), description="沙箱内执行代码（授权测试内自动执行；账号/验证码才暂停）"),
+             domains=("any",), description="沙箱内执行代码（任务有目标时默认允许出网到该目标；账号/验证码才暂停）"),
     ToolSpec("sandbox_http", _dispatch_sandbox_http,
              extra=("task_id",),
              risk="medium", side_effects="read",
@@ -1266,6 +1397,21 @@ _UTILITY_TOOL_SPECS = tuple(
         description=schema["function"]["description"],
     )
     for schema in UTILITY_TOOL_SCHEMAS
+    # P1-3: tree_update 必须拿到 task_id 才能真正落库，走下面单独注册的实现。
+    if schema["function"]["name"] != "tree_update"
+)
+
+_TREE_UPDATE_SPEC = ToolSpec(
+    "tree_update",
+    _dispatch_tree_update,
+    extra=("user_id", "task_id"),
+    side_effects="write",
+    risk="low",
+    domains=("evidence", "tree"),
+    description=(
+        "Update the target model and hypothesis states on the task tree. "
+        "Persisted via backend task-tree API; returns the real tree summary."
+    ),
 )
 
 _CTF_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"] for s in CTF_TOOL_SCHEMAS}
@@ -1370,7 +1516,7 @@ _PRIVACY_TOOL_SPECS = tuple(
     for name, handler in PRIVACY_HANDLERS.items()
 )
 
-_TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + _CTF_TOOL_SPECS
+_TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + (_TREE_UPDATE_SPEC,) + _CTF_TOOL_SPECS
                + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS
                + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS + _NETWORK_TOOL_SPECS
                + _WEB3_TOOL_SPECS + _ICS_TOOL_SPECS + _AD_TOOL_SPECS

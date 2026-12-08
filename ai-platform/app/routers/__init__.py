@@ -12,7 +12,6 @@ from .dataflow import router as dataflow
 from .psychology import router as psychology
 from .contribution import router as contribution
 from .models import router as models
-from .agent import router as agent
 from .cve import router as cve
 from .ai_security import router as ai_security
 from .intent import router as intent
@@ -21,4 +20,5 @@ from .knowledge import router as knowledge
 from .plan import router as plan
 from .domains import router as domains
 from .ctf import router as ctf
-from .artifact import router as artifact
+from .runtime import router as runtime
+from .auth import router as auth

@@ -68,7 +68,7 @@ def check_docker_repo():
     deploy_key = [
         "docker-compose.yml", "docker-compose.monitoring.yml",
         "deploy.sh", "deploy.ps1", "rollback.sh", "health-check.sh",
-        os.path.join("mysql", "init.sql"),
+        os.path.join("mysql", "README.md"),   # P0-1: schema 由 backend Flyway 拥有
         os.path.join("env", ".env.example"),
         "prometheus", "nginx", "README.md", ".gitignore",
     ]

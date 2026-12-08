@@ -1,3 +1,8 @@
+> **历史目录（2026-12-08 起）**：schema 唯一来源已改为 backend Flyway
+> （`backend/src/main/resources/db/migration`，V1..V23）。本目录的 V*.sql 与
+> `scripts/apply-migrations.ps1` 构成第二条迁移路径，会与 Flyway 打架，脚本已删除；
+> 这里的 SQL 只作历史参考，**不要再手工执行**。见 [../docs/00-DEFECTS.md](../docs/00-DEFECTS.md) P0-1。
+
 # Sentinel-X 数据库迁移方案
 
 本项目采用 **按序号编号的 SQL 迁移脚本**（未引入 Flyway 运行时依赖，避免对既有部署产生

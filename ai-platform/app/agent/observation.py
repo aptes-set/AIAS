@@ -27,10 +27,31 @@ def normalize(tool: str, result: Any) -> dict[str, Any]:
         "ok": not bool(doc.get("error")),
         "error": doc.get("error"),
         "summary": _summary(doc),
+        "data": _data(doc),
+        "verified": bool(doc.get("verified") or doc.get("is_verified") or doc.get("confirmed")),
+        "verification": doc.get("verification") if isinstance(doc.get("verification"), dict) else {},
         "evidence_ids": evidence_ids,
         "artifacts": artifacts,
         "hypothesis_id": doc.get("hypothesis_id"),
         "raw_keys": sorted(doc.keys())[:30],
+    }
+
+
+def _data(doc: dict) -> dict:
+    headers = doc.get("headers") or doc.get("response_headers") or {}
+    if not isinstance(headers, dict):
+        headers = {}
+    links = doc.get("links") or doc.get("urls") or []
+    if not isinstance(links, list):
+        links = []
+    return {
+        "status": doc.get("status_code") or doc.get("status"),
+        "url": doc.get("url") or doc.get("final_url"),
+        "headers": {str(k)[:80]: str(v)[:500] for k, v in list(headers.items())[:40]},
+        "body_preview": str(doc.get("body_preview") or doc.get("body") or "")[:4000],
+        "links": [str(x)[:500] for x in links[:100]],
+        "forms": doc.get("forms") if isinstance(doc.get("forms"), list) else [],
+        "title": doc.get("title"),
     }
 
 

@@ -15,10 +15,27 @@ try:
 except ImportError:
     HAS_PYMYSQL = False
 
+# P1-1：SMB 弱口令以前被静默跳过——原因是这里把 impacket 的导入写错成
+# ``from impacket.ntlm import compute_lm_hash, compute_nthash``（这两个名字在 impacket
+# 里根本不存在，本项目也没用到），整个 try 失败 → HAS_IMPACKET=False → 就算装了 impacket
+# 也永远只返回 skipped。现在只导入真正用到的 SMBConnection/SMB3，并额外探测 impacket 版本，
+# 便于日志判断。
+HAS_IMPACKET = False
+IMPACKET_VERSION = ""
 try:
-    from impacket.smbconnection import SMBConnection
-    from impacket.smb3 import SMB3
-    from impacket.ntlm import compute_lm_hash, compute_nthash
+    from impacket.smbconnection import SMBConnection  # noqa: F401
+
+    try:
+        from impacket.smb3 import SMB3  # noqa: F401
+    except ImportError:  # 极旧版本没有 smb3 模块，SMB2 走 smbconnection 即可
+        SMB3 = None  # type: ignore[assignment]
+
+    try:
+        from importlib.metadata import version as _pkg_version
+
+        IMPACKET_VERSION = _pkg_version("impacket")
+    except Exception:  # noqa: BLE001  版本号拿不到不影响能力判断
+        IMPACKET_VERSION = "unknown"
     HAS_IMPACKET = True
 except ImportError:
     HAS_IMPACKET = False
@@ -102,6 +119,7 @@ class WeakPasswordEngine(BaseVulnEngine):
 
         findings = []
         skipped: List[str] = []
+        capability_gaps: List[str] = []
         for port in ports:
             protocol_name = self._get_protocol_name(port)
             if protocol_name not in protocols_to_check:
@@ -123,9 +141,10 @@ class WeakPasswordEngine(BaseVulnEngine):
                 result = await self._check_telnet(host, port, credentials, timeout)
             elif port == 445:
                 if not HAS_IMPACKET:
-                    # G1：能力缺失必须显式暴露，禁止静默跳过（否则等于假覆盖）
+                    # P1-1：能力缺失必须显式暴露成 capability_gap，不能混进“未发现弱口令”
                     skipped.append("smb:impacket_not_installed")
-                    logger.warning("SMB 弱口令检测跳过：impacket 未安装")
+                    capability_gaps.append("smb")
+                    logger.warning("SMB 弱口令检测不可用：impacket 未安装（结果标记 capability_gap）")
                     continue
                 result = await self._check_smb(host, port, options, timeout)
             else:
@@ -138,7 +157,14 @@ class WeakPasswordEngine(BaseVulnEngine):
             detail = "未发现弱口令"
             if skipped:
                 detail += f"（已跳过：{', '.join(skipped)}）"
-            return self.build_result(target, {"skipped": skipped} if skipped else None, 0, detail=detail)
+            evidence: Dict[str, Any] = {}
+            if skipped:
+                evidence["skipped"] = skipped
+            if capability_gaps:
+                # 明确告诉上层：这些协议**没测**，不能当成“安全”
+                evidence["capability_gap"] = capability_gaps
+                evidence["impacket_version"] = IMPACKET_VERSION or "not-installed"
+            return self.build_result(target, evidence or None, 0, detail=detail)
         # 返回第一个发现，或者返回所有发现
         return findings[0] if len(findings) == 1 else self.build_result(
             target, {"findings": findings}, 0.85, detail=f"发现 {len(findings)} 个弱口令"

@@ -20,7 +20,10 @@ set -euo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RETENTION_DAYS="${1:-14}"
-DB_NAME="${MYSQL_DATABASE:-sentinel_x}"
+if [ -z "${MYSQL_DATABASE:-}" ] && [ -f .env ]; then
+  MYSQL_DATABASE=$(grep -E '^MYSQL_DATABASE=' .env | head -n1 | cut -d= -f2-)
+fi
+DB_NAME="${MYSQL_DATABASE:-aias}"
 BACKUP_DIR="backups"
 STAMP="$(date +%Y%m%d_%H%M%S)"
 OUT="$BACKUP_DIR/${DB_NAME}_${STAMP}.sql.gz"
@@ -45,8 +48,16 @@ fi
 
 run_backup() {
   echo "[$(date '+%F %T')] 开始备份 ${DB_NAME} -> ${OUT}"
-  if docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^sentinel-mysql$'; then
-    docker exec sentinel-mysql sh -c "exec mysqldump -uroot -p\"\$MYSQL_ROOT_PASSWORD\" --single-transaction --routines --triggers ${DB_NAME}" | gzip > "$OUT"
+  DB_CONTAINER="${MYSQL_CONTAINER:-}"
+  if [ -z "$DB_CONTAINER" ] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'aias-mysql'; then
+    DB_CONTAINER="aias-mysql"
+  fi
+  if [ -z "$DB_CONTAINER" ] && command -v docker >/dev/null 2>&1; then
+    DB_CONTAINER=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -i 'mysql' | head -n1 || true)
+  fi
+  if [ -n "$DB_CONTAINER" ]; then
+    echo "[backup] 使用容器 ${DB_CONTAINER}（库 ${DB_NAME}）"
+    docker exec "$DB_CONTAINER" sh -c "exec mysqldump -uroot -p\"\$MYSQL_ROOT_PASSWORD\" --single-transaction --routines --triggers --default-character-set=utf8mb4 ${DB_NAME}" | gzip > "$OUT"
   elif command -v mysqldump >/dev/null 2>&1; then
     MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-}" mysqldump -h "${MYSQL_HOST:-127.0.0.1}" \
       -P "${MYSQL_PORT:-3306}" -u "${MYSQL_USERNAME:-root}" \
@@ -61,7 +72,7 @@ run_backup() {
       mysqldump -h host.docker.internal -P "${MYSQL_PORT:-3306}" -u root \
         --single-transaction --routines --triggers "$DB_NAME" | gzip > "$OUT"
   else
-    echo "[backup] 未找到 sentinel-mysql 容器、宿主机 mysqldump 或本地 mysql:8 镜像，无法备份" >&2
+    echo "[backup] 未找到 MySQL 容器（可用 MYSQL_CONTAINER 指定）、宿主机 mysqldump 或本地 mysql:8 镜像，无法备份" >&2
     exit 1
   fi
 }

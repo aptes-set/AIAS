@@ -51,7 +51,10 @@ class RunnerClient:
     async def _request(self, method: str, path: str, payload: dict | None = None,
                        timeout: float | None = None) -> dict:
         try:
-            async with httpx.AsyncClient(timeout=timeout or self.http_timeout) as client:
+            # 内网服务调用不走用户代理：本机 Clash 等代理会把 127.0.0.1 请求接管成 502/403，
+            # 导致“runner 不可用”被误判成“runner 返回错误”。
+            async with httpx.AsyncClient(timeout=timeout or self.http_timeout,
+                                         trust_env=False) as client:
                 resp = await client.request(
                     method, self.base_url + path, json=payload, headers=self._headers()
                 )

@@ -12,7 +12,10 @@ _RULES = (
     ("secret.private_key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"), "critical"),
 )
 
-_ROOTS = ("/app/data", "/tmp", "/var/tmp", "/etc", "/root", "/home")
+from app.agent.path_roots import allowed_roots, within_roots
+
+# P1-9：跨平台白名单（容器行为不变，Windows/macOS 也能读本地样本）
+_ROOTS = allowed_roots()
 
 
 def _mask(value: str) -> str:
@@ -47,7 +50,7 @@ async def privacy_file_scan(args: dict) -> dict:
     out = []
     for raw in paths[:50]:
         path = Path(str(raw or "")).expanduser().resolve()
-        if not any(path == root or str(path).startswith(root + "/") for root in _ROOTS):
+        if not within_roots(path, _ROOTS):
             out.append({"path": str(raw), "error": "path outside privacy roots"})
             continue
         if not path.is_file():

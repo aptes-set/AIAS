@@ -8,6 +8,7 @@ M2 可编程请求引擎测试。
 """
 from __future__ import annotations
 
+import socket
 import asyncio
 
 import pytest
@@ -19,6 +20,21 @@ from app.collector.exporter import to_curl, to_har
 
 
 BACKEND_HEALTH = "http://backend:8080/actuator/health"
+
+
+def _backend_host_resolves() -> bool:
+    """backend 是 compose 服务名，只有容器网络内才解析得到。"""
+    try:
+        socket.getaddrinfo("backend", 8080)
+        return True
+    except OSError:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    not _backend_host_resolves(),
+    reason="需要 compose 内网（backend:8080）；宿主机请用 docker exec aias-ai pytest 跑本文件",
+)
 
 
 @pytest.fixture(scope="module")

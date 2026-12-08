@@ -15,7 +15,10 @@ weasyprint>=62.0
 jinja2>=3.1
 
 # M6: 浏览器采集（HAR/JS/XHR/WebSocket/截图）
-playwright>=1.40
+# 版本锁定：playwright 的浏览器产物随版本变化，`>=1.40` 会漂到尚未同步到 CDN 的
+# Chromium 构建（构建期 `playwright install chromium` 直接失败）。1.64.1 对应
+# Chrome for Testing 156.0.8078.4，镜像内已验证可下载。
+playwright==1.64.1
 
 # P0: execute_code 沙箱预装库
 pycryptodome>=3.20

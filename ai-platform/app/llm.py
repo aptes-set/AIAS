@@ -20,6 +20,7 @@ LLM Gateway
 import asyncio
 import json
 import logging
+import os
 import re
 from typing import Any
 
@@ -122,6 +123,16 @@ class LLMClient:
             )
         )
 
+
+        # P3 real-provider path: DEEPSEEK_API_KEY is a first-class env provider.
+        # The old code only looked at OPENAI_* here, so a correctly configured
+        # DeepSeek deployment silently reported available=False and always fell
+        # back to the deterministic Reasoner.
+        _deepseek = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
+        if _looks_like_api_key(_deepseek):
+            self.base_url = (os.getenv("DEEPSEEK_BASE_URL") or "https://api.deepseek.com/v1").rstrip("/")
+            self.api_key = _deepseek
+            self.model = os.getenv("DEEPSEEK_MODEL") or "deepseek-chat"
 
         # api_key + base_url 已配置即可用；
         # 实例属性，允许测试 monkeypatch，不阻塞测试。

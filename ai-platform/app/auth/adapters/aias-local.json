@@ -1,0 +1,40 @@
+{
+  "id": "aias-local",
+  "label": "AIAS 本地登录",
+  "login_url": "/login",
+  "version": 2,
+  "browser": {
+    "fallback": true,
+    "mode": "host",
+    "biometric_markers": ["刷脸", "人脸", "人脸识别", "face", "liveness", "活体"]
+  },
+  "steps": [
+    {
+      "id": "login",
+      "title": "账号登录",
+      "fields": [
+        {"key": "username", "label": "用户名", "label_orig": "Username", "type": "text", "required": true, "autocomplete": "username"},
+        {"key": "password", "label": "密码", "label_orig": "Password", "type": "password", "required": true, "autocomplete": "current-password"},
+        {"key": "captchaCode", "label": "验证码", "label_orig": "Captcha", "type": "captcha", "required": true}
+      ]
+    }
+  ],
+  "captcha": {
+    "endpoint": "/api/captcha",
+    "id_field": "captchaId",
+    "image_field": "image",
+    "refreshable": true
+  },
+  "submit": {
+    "endpoint": "/api/auth/login",
+    "method": "POST",
+    "mapping": {
+      "username": "values.username",
+      "password": "values.password",
+      "captchaId": "captcha.id",
+      "captchaCode": "values.captchaCode"
+    },
+    "success": {"path": "code", "equals": 200},
+    "transitions": []
+  }
+}

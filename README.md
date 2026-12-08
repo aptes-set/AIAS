@@ -1,13 +1,19 @@
-# AIAS 7.0
+# AIAS（当前代码 7.0，目标 8.0）
 
-AIAS（原 Sentinel-X）是一个面向**授权范围内** Web/API 安全测试的一体化平台：Java 后端负责任务、权限、证据、Finding 与报告；Python AI 中台负责规划、工具调用、假设验证与收尾；Vue 3 控制台负责交互与展示。
+AIAS（原 Sentinel-X）是面向**授权范围内** Web/API 安全测试的一体化平台：Java 后端负责任务、权限、证据、Finding 与报告；Python AI 中台负责规划、工具调用、假设验证与收尾；Vue 3 控制台负责交互与展示。
 
-> 当前定位：**可运行的原型 / 内部演示系统**，不是生产级商业产品。
-> 当前状态以 [`docs/audit/CANONICAL.md`](docs/audit/CANONICAL.md)、[`docs/audit/FULL-SYSTEM-AUDIT-2026-11-01.md`](docs/audit/FULL-SYSTEM-AUDIT-2026-11-01.md) 和 [`docs/audit/AIAS-7.0-REMEDIATION-PLAN.md`](docs/audit/AIAS-7.0-REMEDIATION-PLAN.md) 为准，不以旧交接文档里的“完成”声明作为验收依据。
+> **当前定位：可运行的原型 / 内部演示系统，不是生产级商业产品。**
+>
+> 当前状态、测试基线、已知问题和升级方案只以以下两份文档为准：
+>
+> - [docs/00-CURRENT-STATE.md](docs/00-CURRENT-STATE.md)
+> - [docs/00-IMPLEMENTATION-PLAN.md](docs/00-IMPLEMENTATION-PLAN.md)
+>
+> 旧 CP 报告、旧开发总结、旧路线图已移至外部归档目录（`D:\projects\_AIAS-archive-20261207\docs-superseded`），不再作为当前状态依据。
 
 ---
 
-## 一、当前版本与技术栈
+## 一、技术栈
 
 | 层 | 技术 | 说明 |
 |---|---|---|
@@ -33,11 +39,14 @@ AIAS/
 ├─ frontend/             Vue 3 控制台
 ├─ migration/            数据库迁移
 ├─ docs/
-│  ├─ audit/             审计、PITFALLS、FIX-LOG、能力台账
-│  ├─ upgrade/           版本升级文档
-│  ├─ adr/               架构决策记录
-│  ├─ p0/                P0 基准/契约/守卫
-│  └─ plan/              7.0 任务计划
+│  ├─ 00-CURRENT-STATE.md     当前状态（唯一现状口径）
+│  ├─ 00-IMPLEMENTATION-PLAN.md  AIAS 8.0 最终任务计划
+│  ├─ 00-UPGRADE-PLAN.md        旧链接跳转点
+│  ├─ adr/                    架构决策记录
+│  ├─ audit/                  审计、PITFALLS、FIX-LOG
+│  ├─ p0/                     规格/契约/能力台账
+│  ├─ upgrade/                历史升级资料（保留）
+│  └─ archive/                历史归档（只作追溯）
 └─ README.md
 ```
 
@@ -46,8 +55,6 @@ AIAS/
 ```text
 ../AIAS-docker/
 ```
-
-如果当前仓库在 `D:\projects\AIAS`，部署仓库就是 `D:\projects\AIAS-docker`。
 
 ---
 
@@ -79,35 +86,34 @@ aias-backend (Spring Boot 4.1.2 / Java 17)
 aias-mysql / aias-redis / aias-rabbitmq / aias-qdrant / aias-sandbox
 ```
 
-关键原则：
+当前是 **5 个业务服务 + 4 个基础设施 = 9 个 Compose 服务**：
 
-- AI 负责决策与工具选择，不直接持有明文凭证；
-- 每个结论绑定证据，报告只引用已验证证据；
-- 高风险动作走人工审批；
-- CAPTCHA/WAF/2FA 只做**暂停 → 人工接管 → 恢复**，不做自动绕过；
-- 任务、证据、Finding、报告统一按 `task_id/user_id` 隔离。
+```text
+frontend / backend / ai / engine / sandbox
+MySQL / Redis / RabbitMQ / Qdrant
+```
+
+`migration` 是迁移目录，不是业务服务；Nginx 在 frontend 容器内，不是独立服务。
 
 ---
 
-## 四、7.0 核心变化
+## 四、7.0 已落地
 
-- **LLM-Core 原生工具调用**：使用模型原生 `tool_calls`；首轮加载核心工具，其余通过 `tool_search` 渐进发现。
-- **树突控制面**：TargetModel / Hypothesis / Attempt；记录 action fingerprint，重复动作拒绝，失败累计 DEAD，自动 pivot。
-- **任务状态机**：`planning → running → paused / finalizing → done / stopped / failed`；stop/cancel/error 都走收尾。
-- **证据与报告闭环**：HTTP exchange、HAR、JS、截图按任务隔离；Finding/Evidence/Checkpoint/AttackState 统一 UUID 契约。
-- **知识库**：本地 CVE、CPE、KEV、EPSS，支持离线刷新与国内社区检索。
-- **意图分类**：LLM 主导；本地规则只保留显式约束与故障兜底，避免“靶场/题目”误判为 CTF。
+- **LLM-Core 原生工具调用**：模型原生 `tool_calls`；首轮 35 个核心工具，其余通过 `tool_search` 渐进发现；共 97 个工具 schema。
+- **树突控制面**：TargetModel / Hypothesis / Attempt；action fingerprint、重复动作拒绝、DEAD、pivot。
+- **任务状态机**：`created → planning → running → paused → finalizing → done/stopped/failed`；停止/异常都进 finalizing。
+- **证据与报告闭环**：HTTP exchange、HAR、JS、截图按任务隔离；verified hypothesis 自动落 Finding；报告区分 `final` 与 `incomplete`。
+- **知识库**：CVE 416,408、CPE 2,717,764、KEV 1,762、EPSS 397,508；本地 CVE/CPE/KEV/EPSS 工具。
+- **国内社区检索**：百度/搜狗、先知、安全客、FreeBuf、看雪、CSDN、Gitee。
 - **前端**：任务队列、树突、证据抽屉、报告、Finding、artifact 展示。
 
-当前规模口径：
+当前代码规模（排除缓存/依赖/二进制）：
 
 ```text
-核心代码约 143,000 行
-Java 305 文件 / 22,059 行
-Python 651 文件 / 106,321 行
-Vue 32 文件 / 12,045 行
-数据库表 38
-工具 schema 97
+Java   305 文件 / 22,059 行
+Python 649 文件 / 105,815 行
+Vue     32 文件 / 12,045 行
+SQL     19 文件 / 1,539 行
 ```
 
 ---
@@ -124,7 +130,7 @@ Vue 32 文件 / 12,045 行
 
 ```powershell
 cd D:\projects\AIAS-docker
-copy .env.example .env    # 首次
+Copy-Item .env.example .env    # 首次
 .\quickstart.ps1
 ```
 
@@ -157,54 +163,53 @@ https://localhost/
 docker compose down
 ```
 
-不要删除卷；删除 `mysql_data` 会丢数据库。
+不要删除数据卷；删除 `mysql_data` 会丢数据库。
 
 ---
 
-## 六、测试基线
-
-当前文档口径（以最新全量回归为准）：
-
-```text
-AI：1455 passed（7.0 开发总结；简历/旧文档有 1452 口径，需统一）
-Java：152 passed
-前端：15 passed
-preflight：ALL GREEN
-```
-
-常用命令：
+## 六、测试
 
 ```powershell
 # Java
 cd backend
 .\mvnw.cmd test
 
-# AI（容器内）
-docker exec aias-ai python -m pytest /app/tests/ -m "not slow"
+# AI（本机 Python 环境）
+cd ai-platform
+python -m pytest -q
 
 # 前端
 cd frontend
 npm run test
 ```
 
-注意：LLM-first 意图分类仍可能只跑了相关 31 项测试，**全量回归未完成前不要宣称“全部通过”**。
+最近一次复跑：
+
+```text
+前端：17 passed / 5 files
+AI：未通过（1458 项已收集；-x 复跑 1 failed / 277 passed，首个失败 test_p5_endpoint_real_file_lab）
+Java：159 passed / 0 failed（MySQL 3307 + aias + V18）
+Docker/preflight：本次未复跑
+```
+
+全量测试未全绿前，不能按“测试全部通过 / 可发布”宣传。
 
 ---
 
-## 七、当前已知问题
+## 七、当前已知问题（摘要）
 
 | 优先级 | 问题 | 影响 |
 |---|---|---|
-| P0 | 两套控制面（LLM-Core 与旧 Orchestrator）并存 | 状态/报告可能不一致 |
-| P0 | 报告 `finalizing` 与树突展示仍有断点 | 停止/异常时报告质量不稳定 |
-| P1 | 验证码/WAF/2FA 只完成“暂停/恢复”，未完成 OAuth2/OIDC、Refresh Token、TOTP | 复杂后台资产无法全链路 |
-| P1 | AI-Core 没有统一 OOB 工具 | 盲 SSRF/盲 RCE/Log4j 无法 Agent 级验证 |
-| P1 | 没有目标级 QPS、通用工具并发隔离、完整背压 | 高并发下可能串证据/资源竞争 |
-| P1 | 7.0 全量回归未完成 | 不能按“生产可发布”宣传 |
-| P2 | DeepSeek 402/401 会中断任务 | 需要暂停并提示切换 BYOK/Provider |
-| P2 | Docker 依赖 Hyper-V/VBS | 关闭 VBS 后 Docker/WSL 可能无法启动 |
+| P0 | LLM-Core 与旧 Orchestrator 两套控制面并存 | 状态/报告可能不一致 |
+| P0 | 状态机没有独立 `waiting_*`，只用 paused + reason | 恢复语义不够清晰 |
+| P0 | UUID/Long 兼容层未完全收口 | 部分旧接口仍可能不一致 |
+| P0 | 全量回归未全绿 | 不能按生产可发布宣传 |
+| P1 | 审批能力仍存在（默认关闭），前端无完整入口 | 文档“已删除”口径不准确 |
+| P1 | 无统一 OOB 工具 | 盲 SSRF/RCE 验证受限 |
+| P1 | 目标级 QPS/背压不足 | 高并发可能资源竞争 |
+| P2 | 前端 Router/Element Plus 警告 | 暂不影响测试通过 |
 
-完整清单见 [`docs/audit/PITFALLS.md`](docs/audit/PITFALLS.md)、[`docs/audit/FIX-LOG-20261030.md`](docs/audit/FIX-LOG-20261030.md) 和 [`docs/p0/07-CAPABILITY-LEDGER.md`](docs/p0/07-CAPABILITY-LEDGER.md)。
+完整清单见 [docs/00-CURRENT-STATE.md](docs/00-CURRENT-STATE.md)。
 
 ---
 
@@ -214,52 +219,42 @@ npm run test
 - **授权**：RBAC 四层（User / Role / Permission / Resource），接口级 + 数据级隔离。
 - **内部接口**：`/api/internal/**` 走 `X-Internal-Token`，常量时间比较，不走 JWT。
 - **加密**：`user_ai_config.api_key_enc`、`ai_session.encrypted_data` 使用 AES-256-GCM；主密钥 `AI_CONFIG_ENCRYPT_KEY` 必须 backend/ai-platform 一致。
-- **人工门禁**：高风险工具审批；CAPTCHA/WAF/2FA 暂停，人工完成后恢复。
+- **执行边界**：scope / egress / sandbox / read-only 策略；审批默认关闭但可配置启用。
 - **启动自检**：默认 JWT、弱数据库口令、CORS `*` 检查；`security.enforce-strict-config=true` 可拒绝启动。
 
-安全边界：**只做授权测试**；不提供 WAF/CAPTCHA 绕过、不提供未授权攻击能力。详见 [`SECURITY.md`](SECURITY.md)。
+只做授权测试；真实目标必须先确认授权与范围。
 
 ---
 
-## 九、版本演进
+## 九、文档索引
 
-| 版本 | 重点 | 结果 |
-|---|---|---|
-| 3.0 | 早期 Spring Boot 后端 + Python 引擎 + Vue 3；8 工具、27 插件、9 漏洞引擎 | 打通最小闭环 |
-| 4.0 | 并行重写 ai-platform | 30 项契约/配置/证据破坏；117 测试 36 过/33 败/48 错 |
-| 5.0 | LLM 主循环、请求引擎、多身份会话、浏览器、验证码暂停、证据 | 123 fast + 2 slow |
-| 6.0 | 四 Agent、Fact-Intent DAG、树突、前端产品化 | 仅 CP-1 41/260 人日，未完整交付 |
-| 7.0 | LLM-Core、树突、finalizing、UUID、知识库、97 工具 schema | 可运行原型，仍有两套控制面等遗留 |
-
-4.0 的 30 项问题、5.0 的踩坑、6.0 的规划复盘，分别在：
-
-```text
-docs/audit/AIAS-7.0-REMEDIATION-PLAN.md
-docs/audit/PITFALLS.md
-docs/audit/FIX-LOG-20261030.md
-docs/upgrade/AIAS_7.0_upgrade.md
-```
-
----
-
-## 十、文档索引
+只看 4 个文件就能掌握项目：**规则 → 计划 → 状态 → 缺陷**。
 
 | 文档 | 内容 |
 |---|---|
-| [`docs/audit/CANONICAL.md`](docs/audit/CANONICAL.md) | 当前状态权威口径 |
-| [`docs/audit/FULL-SYSTEM-AUDIT-2026-11-01.md`](docs/audit/FULL-SYSTEM-AUDIT-2026-11-01.md) | 全量审计 |
-| [`docs/audit/AIAS-7.0-REMEDIATION-PLAN.md`](docs/audit/AIAS-7.0-REMEDIATION-PLAN.md) | 7.0 修复计划 |
-| [`docs/p0/07-CAPABILITY-LEDGER.md`](docs/p0/07-CAPABILITY-LEDGER.md) | 能力台账（完成/未完成） |
-| [`docs/audit/PITFALLS.md`](docs/audit/PITFALLS.md) | 踩坑记录 |
-| [`docs/audit/FIX-LOG-20261030.md`](docs/audit/FIX-LOG-20261030.md) | 修复日志 |
-| [`docs/upgrade/AIAS_7.0_upgrade.md`](docs/upgrade/AIAS_7.0_upgrade.md) | 7.0 升级指引 |
-| [`docs/upgrade/5.0-security-review.md`](docs/upgrade/5.0-security-review.md) | 5.0 安全审查（历史） |
-| [`docs/adr/`](docs/adr/) | 架构决策记录 |
-| [`../AIAS-docker/README.md`](../AIAS-docker/README.md) | 部署、回滚、健康检查 |
-| [`SECURITY.md`](SECURITY.md) | 漏洞披露与安全配置 |
+| [docs/00-RULES.md](docs/00-RULES.md) | **项目硬规则**：P 系列唯一主线、禁止双控制面、禁止旧残留、收口四项检查 |
+| [docs/00-PLAN.md](docs/00-PLAN.md) | **唯一现行计划**：P5–P13（已融合 CP 能力拆解），阶段目标/业务价值/验收/工作量 |
+| [docs/00-CURRENT-STATE.md](docs/00-CURRENT-STATE.md) | **当前唯一状态口径**：已落地什么、质量基线、还缺什么 |
+| [docs/00-DEFECTS.md](docs/00-DEFECTS.md) | **当前缺陷台账**（P0/P1/P2 分级与处置状态） |
+
+配套：
+
+| 文档/目录 | 内容 |
+|---|---|
+| [docs/contracts/v8/](docs/contracts/v8/) | 8.0 契约：推理/路由、API、DB、状态机、树、报告/PoC、OOB、测试基线 |
+| [docs/adr/](docs/adr/) | 架构决策记录 |
+| [docs/FRONTEND-APPLE-REDESIGN.md](docs/FRONTEND-APPLE-REDESIGN.md) | 前端 Apple Design 基线（P9 设计依据） |
+| [docs/NETWORK-DEPENDENCIES.md](docs/NETWORK-DEPENDENCIES.md) | 代理/镜像连通性与推荐配置 |
+| [docs/archive/](docs/archive/) | **历史归档（只作工作痕迹，不作为现状依据）** |
+| [docs/evidence/](docs/evidence/) | 真实栈 E2E / 截图证据 |
+| [../AIAS-docker/README.md](../AIAS-docker/README.md) | 部署、回滚、健康检查 |
+| [SECURITY.md](SECURITY.md) | 漏洞披露与安全配置 |
+
+> 口径约定：任何“已完成 / 全绿 / 可用”的说法，如果出自 `docs/archive/`，一律按历史陈述处理，
+> 不作为验收依据（见 docs/00-RULES.md R1）。
 
 ---
 
-## 十一、License
+## 十、License
 
-Apache License 2.0，见 [`LICENSE`](LICENSE)。
+Apache License 2.0，见 [LICENSE](LICENSE)。

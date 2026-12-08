@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Component;
  * 处理完成后 must_change_password 仍为 1（首次登录强制改密）。
  */
 @Component
+@Order(2)
 public class AdminPasswordInitializer implements ApplicationRunner {
 
     public static final String PLAIN_MARKER_PREFIX = "$sentinel-plain$";

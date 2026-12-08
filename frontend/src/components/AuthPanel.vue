@@ -1,0 +1,805 @@
+<template>
+  <section class="auth-panel surface" :class="{ 'is-blocked': showBlocked }">
+    <header class="auth-panel__head">
+      <div class="auth-panel__title">
+        <p class="page-kicker">人工登录</p>
+        <h2 class="section-title">{{ session?.label || '按站点 Adapter 登录' }}</h2>
+        <p class="section-sub">字段由 Adapter 声明，不固定用户名密码。凭据只留在当前页面内存里。</p>
+      </div>
+      <div class="auth-panel__actions">
+        <el-select
+          v-model="adapterId"
+          :disabled="loading || submitting"
+          placeholder="选择 Adapter"
+          class="adapter-select"
+          data-test="adapter-select"
+          @change="loadChallenge"
+        >
+          <el-option v-for="item in adapters" :key="item.id" :label="item.label || item.id" :value="item.id" />
+        </el-select>
+        <el-button :loading="loading" @click="loadChallenge">重新获取</el-button>
+      </div>
+    </header>
+
+    <div v-if="loginUrl" class="auth-url" data-test="login-url">
+      <span class="auth-url__label">登录页</span>
+      <a class="auth-url__value mono" :href="loginUrl" target="_blank" rel="noopener noreferrer">{{ loginUrl }}</a>
+      <span class="auth-url__actions">
+        <el-button size="small" :icon="CopyDocument" @click="copyLoginUrl">复制</el-button>
+        <el-button size="small" :icon="Link" @click="openLoginUrl">新窗口打开</el-button>
+      </span>
+    </div>
+
+    <div v-if="showBlocked" class="auth-banner auth-banner--blocked" role="alert" data-test="biometric-banner">
+      <div>
+        <strong>该站点要求刷脸验证</strong>
+        <p>自动流程不支持刷脸。请改用浏览器接管，在真实窗口中完成验证后任务会继续。</p>
+      </div>
+      <el-button type="primary" :loading="browserLoading" data-test="open-browser" @click="openBrowser">
+        打开浏览器接管
+      </el-button>
+    </div>
+
+    <div v-if="needsBrowser" class="auth-banner" role="status" data-test="needs-browser">
+      <div>
+        <strong>该步骤需要在浏览器中完成</strong>
+        <p>字段无法可靠识别，不在前端硬猜。请用浏览器窗口继续登录。</p>
+      </div>
+      <el-button :loading="browserLoading" @click="openBrowser">打开浏览器接管</el-button>
+    </div>
+
+    <div v-if="browserSession" class="auth-browser" data-test="browser-session">
+      <template v-if="browserSession.mode === 'novnc'">
+        <p class="small">已创建 noVNC 会话，可直接在下方操作，或在新标签页打开。</p>
+        <a :href="browserSession.url" target="_blank" rel="noopener noreferrer" class="mono">{{ browserSession.url }}</a>
+        <iframe :src="browserSession.url" title="浏览器接管（noVNC）" class="auth-browser__frame"></iframe>
+      </template>
+      <p v-else class="small">
+        已在宿主机打开浏览器窗口（会话 {{ browserSession.session_id || '—' }}），请在该窗口中完成登录。
+      </p>
+    </div>
+
+    <div v-if="errorMessage && !session" class="auth-banner" role="alert">
+      <span>{{ errorMessage }}</span>
+      <el-button size="small" @click="loadAdapters">重试</el-button>
+    </div>
+
+    <div v-if="loading && !session" class="auth-skeleton" data-test="auth-skeleton">
+      <div class="skeleton-line"></div>
+      <div class="skeleton-line"></div>
+    </div>
+
+    <div v-else-if="!session" class="empty-state" data-test="auth-empty">
+      <span class="empty-state__icon"><el-icon><Warning /></el-icon></span>
+      <p class="empty-state__title">{{ adapters.length ? '请选择 Adapter' : '这个任务没有可用的登录 Adapter' }}</p>
+      <p class="empty-state__text">没有字段声明时不会硬猜登录表单，可以直接改用浏览器接管。</p>
+      <div class="empty-state__actions">
+        <el-button :loading="browserLoading" @click="openBrowser">打开浏览器接管</el-button>
+      </div>
+    </div>
+
+    <div v-else class="auth-body">
+      <div class="auth-progress">
+        <span class="auth-progress__label" data-test="step-progress">步骤 {{ stepIndex + 1 }}/{{ steps.length }}</span>
+        <div class="auth-progress__dots" aria-hidden="true">
+          <span
+            v-for="(step, index) in steps"
+            :key="step.id || index"
+            class="auth-progress__dot"
+            :class="{ 'is-current': index === stepIndex, 'is-done': index < stepIndex }"
+          ></span>
+        </div>
+        <span class="small">{{ session.step?.title || '填写登录信息' }}</span>
+      </div>
+
+      <form :key="formKey" class="auth-form" novalidate data-test="auth-form" @submit.prevent="submit">
+        <div v-for="field in fields" :key="field.key" class="auth-field" :data-test="`field-${field.key}`">
+          <label class="auth-field__label" :for="`auth-${field.key}`">
+            <span class="auth-field__cn">{{ field.label || field.key }}</span>
+            <span v-if="field.label_orig" class="auth-field__orig">{{ field.label_orig }}</span>
+            <span v-if="field.required" class="auth-field__req">必填</span>
+          </label>
+
+          <el-select
+            v-if="field.type === 'select'"
+            :id="`auth-${field.key}`"
+            v-model="values[field.key]"
+            class="auth-control"
+            :placeholder="field.label || '请选择'"
+          >
+            <el-option v-for="option in field.options || []" :key="option" :label="option" :value="option" />
+          </el-select>
+
+          <el-checkbox
+            v-else-if="field.type === 'checkbox'"
+            :id="`auth-${field.key}`"
+            v-model="values[field.key]"
+            class="auth-checkbox"
+          >
+            {{ field.label || field.key }}
+          </el-checkbox>
+
+          <el-input
+            v-else-if="field.type === 'textarea'"
+            :id="`auth-${field.key}`"
+            v-model="values[field.key]"
+            type="textarea"
+            :rows="3"
+            :placeholder="field.label || ''"
+          />
+
+          <el-input
+            v-else-if="field.type === 'password'"
+            :id="`auth-${field.key}`"
+            v-model="values[field.key]"
+            type="password"
+            show-password
+            autocomplete="new-password"
+            :placeholder="field.label || '密码'"
+            data-test="password-input"
+          />
+
+          <div v-else-if="field.type === 'captcha'" class="auth-captcha">
+            <img
+              v-if="captchaImage"
+              :src="captchaImage"
+              alt="图形验证码"
+              class="auth-captcha__image"
+              data-test="captcha-image"
+            />
+            <span v-else class="auth-captcha__placeholder">验证码图片未加载</span>
+            <el-button
+              size="small"
+              :loading="captchaLoading"
+              :disabled="captcha && captcha.refreshable === false"
+              data-test="captcha-refresh"
+              @click="refreshCaptcha"
+            >
+              刷新验证码
+            </el-button>
+            <el-input
+              :id="`auth-${field.key}`"
+              v-model="values[field.key]"
+              class="auth-captcha__input"
+              :placeholder="field.label || '输入图片中的验证码'"
+              autocomplete="off"
+            />
+          </div>
+
+          <div v-else-if="field.type === 'sms_code'" class="auth-sms">
+            <el-input
+              :id="`auth-${field.key}`"
+              v-model="values[field.key]"
+              :placeholder="field.label || '短信或邮箱验证码'"
+              autocomplete="one-time-code"
+            />
+            <el-button
+              :disabled="cooldown > 0 || sendingCode"
+              :loading="sendingCode"
+              data-test="send-code"
+              @click="sendCode"
+            >
+              {{ cooldown > 0 ? `${cooldown}s 后可重发` : (session.send_code?.label || '发送验证码') }}
+            </el-button>
+          </div>
+
+          <el-input
+            v-else
+            :id="`auth-${field.key}`"
+            v-model="values[field.key]"
+            :type="field.type === 'email' ? 'email' : field.type === 'tel' ? 'tel' : 'text'"
+            :placeholder="field.label || field.key"
+          />
+
+          <p v-if="field.type === 'sms_code'" class="auth-field__hint">验证码只会发往目标站点，需要你手动点击发送。</p>
+        </div>
+
+        <p v-if="errorMessage" class="auth-error" role="alert" data-test="auth-error">{{ errorMessage }}</p>
+        <p v-if="statusMessage" class="auth-status" role="status" data-test="auth-status">{{ statusMessage }}</p>
+
+        <div class="auth-form__actions">
+          <el-button :loading="loading" @click="loadChallenge">重置本步</el-button>
+          <el-button type="primary" native-type="submit" :loading="submitting" data-test="auth-submit">
+            提交
+          </el-button>
+        </div>
+      </form>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { CopyDocument, Link, Warning } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import {
+  createTaskAuthChallenge,
+  getTaskAuthAdapters,
+  openTaskBrowser,
+  refreshTaskAuthCaptcha,
+  sendTaskAuthCode,
+  submitTaskAuth
+} from '@/api/tasks'
+
+const props = defineProps({
+  taskId: { type: String, required: true },
+  state: { type: String, default: '' },
+  mode: { type: String, default: '' },
+  target: { type: String, default: '' },
+  // 任务当前正在用的 Adapter（来自 waiting_login/auth_step 事件），优先于列表第一个
+  preferredAdapter: { type: String, default: '' }
+})
+const emit = defineEmits(['refresh'])
+
+const adapters = ref([])
+const adapterId = ref('')
+const session = ref(null)
+const values = reactive({})
+const loading = ref(false)
+const submitting = ref(false)
+const sendingCode = ref(false)
+const captchaLoading = ref(false)
+const browserLoading = ref(false)
+const browserSession = ref(null)
+const errorMessage = ref('')
+const statusMessage = ref('')
+const blockedBiometric = ref(false)
+const needsBrowser = ref(false)
+const cooldown = ref(0)
+let cooldownTimer = null
+
+const showBlocked = computed(() => blockedBiometric.value || props.state === 'blocked_biometric')
+const fields = computed(() => (Array.isArray(session.value?.fields) ? session.value.fields : []))
+const steps = computed(() => {
+  const list = Array.isArray(session.value?.steps) ? session.value.steps : []
+  if (list.length) return list
+  return session.value?.step ? [session.value.step] : [{ id: 'step', title: '填写登录信息' }]
+})
+const stepIndex = computed(() => {
+  const current = session.value?.step?.id
+  const index = steps.value.findIndex((step) => step.id === current)
+  return index >= 0 ? index : 0
+})
+const formKey = computed(() => `${adapterId.value}-${session.value?.step?.id || 'step'}-${fields.value.length}`)
+const loginUrl = computed(() => {
+  const meta = adapters.value.find((item) => item.id === adapterId.value)
+  return session.value?.login_url || meta?.login_url || props.target || ''
+})
+const captcha = computed(() => session.value?.captcha || null)
+const captchaImage = computed(() => {
+  const image = captcha.value?.image
+  if (!image) return ''
+  return String(image).startsWith('data:') ? String(image) : `data:image/png;base64,${image}`
+})
+
+function seedValues(list, reset = false) {
+  if (reset) {
+    for (const key of Object.keys(values)) delete values[key]
+  }
+  for (const field of list || []) {
+    if (!(field.key in values)) values[field.key] = field.type === 'checkbox' ? false : ''
+  }
+}
+
+function clearPasswordValues() {
+  for (const field of fields.value) {
+    if (field.type === 'password') values[field.key] = ''
+  }
+}
+
+function stopCooldown() {
+  if (cooldownTimer) {
+    clearInterval(cooldownTimer)
+    cooldownTimer = null
+  }
+}
+
+function startCooldown(seconds) {
+  stopCooldown()
+  cooldown.value = Math.max(0, Number(seconds) || 0)
+  if (cooldown.value <= 0) return
+  cooldownTimer = window.setInterval(() => {
+    cooldown.value -= 1
+    if (cooldown.value <= 0) stopCooldown()
+  }, 1000)
+}
+
+async function loadAdapters() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const res = await getTaskAuthAdapters(props.taskId)
+    const data = res?.data
+    adapters.value = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
+    if (!adapterId.value && adapters.value.length) {
+      const preferred = adapters.value.find((item) => item.id === props.preferredAdapter)
+      adapterId.value = preferred?.id || adapters.value[0].id
+      await loadChallenge()
+    } else if (adapterId.value && props.preferredAdapter
+      && adapterId.value !== props.preferredAdapter
+      && adapters.value.some((item) => item.id === props.preferredAdapter)) {
+      // 任务事件里记录的 Adapter 与当前选择不一致时，回到任务实际在用的那个
+      adapterId.value = props.preferredAdapter
+      await loadChallenge()
+    }
+  } catch (e) {
+    errorMessage.value = e?.message || 'Adapter 加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadChallenge() {
+  if (!adapterId.value) return
+  loading.value = true
+  errorMessage.value = ''
+  statusMessage.value = ''
+  needsBrowser.value = false
+  browserSession.value = null
+  stopCooldown()
+  cooldown.value = 0
+  try {
+    const res = await createTaskAuthChallenge(props.taskId, adapterId.value)
+    session.value = res?.data || null
+    seedValues(fields.value, true)
+    if (!session.value) errorMessage.value = 'Adapter 没有返回登录步骤'
+  } catch (e) {
+    session.value = null
+    errorMessage.value = e?.message || '登录步骤加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function refreshCaptcha() {
+  if (!session.value || captchaLoading.value) return
+  captchaLoading.value = true
+  errorMessage.value = ''
+  try {
+    const res = await refreshTaskAuthCaptcha(props.taskId, {
+      adapter_id: adapterId.value,
+      session_token: session.value.session_token
+    })
+    const data = res?.data || {}
+    const next = data.captcha || data
+    if (next && (next.id || next.image)) {
+      session.value = { ...session.value, captcha: next }
+    }
+  } catch (e) {
+    errorMessage.value = e?.message || '验证码刷新失败'
+  } finally {
+    captchaLoading.value = false
+  }
+}
+
+async function sendCode() {
+  if (!session.value || cooldown.value > 0 || sendingCode.value) return
+  sendingCode.value = true
+  errorMessage.value = ''
+  try {
+    const res = await sendTaskAuthCode(props.taskId, {
+      adapter_id: adapterId.value,
+      session_token: session.value.session_token,
+      values: { ...values }
+    })
+    const seconds = Number(
+      res?.data?.cooldown_seconds ?? session.value?.send_code?.cooldown_seconds ?? 60
+    )
+    startCooldown(seconds || 60)
+    statusMessage.value = res?.data?.message || '验证码已发送，请在目标站点查看'
+  } catch (e) {
+    errorMessage.value = e?.message || '发送验证码失败'
+  } finally {
+    sendingCode.value = false
+  }
+}
+
+async function submit() {
+  if (!session.value || submitting.value) return
+  submitting.value = true
+  errorMessage.value = ''
+  statusMessage.value = ''
+  try {
+    const res = await submitTaskAuth(props.taskId, {
+      adapter_id: adapterId.value,
+      session_token: session.value.session_token,
+      step: session.value.step?.id,
+      values: { ...values }
+    })
+    const data = res?.data || {}
+    if (data.blocked_biometric) {
+      blockedBiometric.value = true
+      needsBrowser.value = false
+      errorMessage.value = data.message || '目标站点要求刷脸验证，请改用浏览器接管。'
+      return
+    }
+    if (data.needs_browser) {
+      needsBrowser.value = true
+    }
+    if (!data.ok) {
+      errorMessage.value = data.message || '提交失败，请检查字段后重试'
+      return
+    }
+    if (data.next_step) {
+      session.value = {
+        ...session.value,
+        step: data.next_step,
+        fields: Array.isArray(data.fields) && data.fields.length ? data.fields : session.value.fields,
+        // 下一步可能自带新的图形验证码（AI 在 next_step 时下发），必须一起更新，
+        // 否则第二步会显示“验证码图片未加载”。
+        captcha: data.captcha || session.value.captcha
+      }
+      seedValues(fields.value)
+    } else {
+      statusMessage.value = data.message || '登录完成，任务继续执行'
+      emit('refresh')
+    }
+  } catch (e) {
+    errorMessage.value = e?.message || '提交失败，请重试'
+  } finally {
+    submitting.value = false
+    clearPasswordValues()
+  }
+}
+
+async function openBrowser() {
+  browserLoading.value = true
+  errorMessage.value = ''
+  try {
+    const res = await openTaskBrowser(props.taskId, loginUrl.value || 'about:blank')
+    browserSession.value = res?.data || null
+    if (!browserSession.value) {
+      errorMessage.value = '浏览器接管没有返回会话'
+    } else {
+      ElMessage.success(browserSession.value.mode === 'novnc' ? '已创建 noVNC 会话' : '已在宿主机打开浏览器窗口')
+    }
+  } catch (e) {
+    errorMessage.value = e?.message || '浏览器接管失败'
+  } finally {
+    browserLoading.value = false
+  }
+}
+
+async function copyLoginUrl() {
+  try {
+    await navigator.clipboard.writeText(loginUrl.value)
+    ElMessage.success('登录页地址已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选择地址')
+  }
+}
+
+function openLoginUrl() {
+  if (loginUrl.value) window.open(loginUrl.value, '_blank', 'noopener,noreferrer')
+}
+
+onMounted(loadAdapters)
+onBeforeUnmount(stopCooldown)
+
+// 事件是异步加载的：面板先挂载、随后才知道任务实际在用的 Adapter。
+watch(() => props.preferredAdapter, (next) => {
+  if (!next || next === adapterId.value) return
+  if (!adapters.value.some((item) => item.id === next)) return
+  adapterId.value = next
+  loadChallenge()
+})
+</script>
+
+<style scoped>
+.auth-panel {
+  padding: 20px;
+  margin-bottom: 16px;
+  border-color: rgba(178, 80, 0, 0.22);
+}
+
+.auth-panel.is-blocked {
+  border-color: rgba(215, 0, 21, 0.24);
+}
+
+.auth-panel__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.auth-panel__title {
+  min-width: 0;
+}
+
+.auth-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adapter-select {
+  width: 220px;
+}
+
+.auth-url {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  flex-wrap: wrap;
+}
+
+.auth-url__label {
+  flex: none;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.auth-url__value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--blue);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-url__actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.auth-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  flex-wrap: wrap;
+}
+
+.auth-banner--blocked {
+  border-color: rgba(215, 0, 21, 0.22);
+  background: rgba(215, 0, 21, 0.045);
+}
+
+.auth-banner strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-banner p {
+  max-width: 620px;
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.auth-browser {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.auth-browser__frame {
+  width: 100%;
+  height: 420px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.auth-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 14px;
+}
+
+.auth-progress__label {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.auth-progress__dots {
+  display: flex;
+  gap: 4px;
+}
+
+.auth-progress__dot {
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill);
+  transition: background-color 220ms ease;
+}
+
+.auth-progress__dot.is-current {
+  background: var(--blue);
+}
+
+.auth-progress__dot.is-done {
+  background: color-mix(in srgb, var(--blue) 45%, var(--fill));
+}
+
+.auth-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  animation: auth-step-in 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes auth-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.auth-field__label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.auth-field__orig {
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.auth-field__req {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--text-3);
+  font-size: 9.5px;
+}
+
+.auth-field__hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.auth-checkbox {
+  min-height: 32px;
+}
+
+[data-test='field-captcha'],
+[data-test='field-code'] {
+  grid-column: span 1;
+}
+
+.auth-captcha {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-captcha__image {
+  width: 104px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--surface);
+}
+
+.auth-captcha__placeholder {
+  padding: 0 10px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.auth-captcha__input {
+  min-width: 0;
+}
+
+.auth-sms {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.auth-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid rgba(215, 0, 21, 0.2);
+  border-radius: var(--radius-sm);
+  background: rgba(215, 0, 21, 0.05);
+  color: var(--red);
+  font-size: 12.5px;
+}
+
+.auth-status {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--green);
+  font-size: 12.5px;
+}
+
+.auth-form__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.auth-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.skeleton-line {
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% { opacity: 0.55; }
+}
+
+@media (max-width: 900px) {
+  .auth-form {
+    grid-template-columns: 1fr;
+  }
+  .auth-captcha {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .auth-captcha__image,
+  .auth-captcha__placeholder {
+    grid-column: 1;
+  }
+  .auth-captcha__image {
+    width: 104px;
+  }
+  .auth-captcha__input {
+    grid-column: 1 / -1;
+  }
+  .auth-panel__actions {
+    width: 100%;
+  }
+  .adapter-select {
+    flex: 1;
+    width: auto;
+  }
+}
+</style>

@@ -205,6 +205,11 @@ async def test_p5_privacy_real_file_lab():
     assert report.score == 1.0
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    not __import__("pathlib").Path("/bin/ls").exists(),
+    reason="真实 binary 靶场需要 Linux /bin/ls 样本",
+)
+@pytest.mark.asyncio
 async def test_p5_binary_forensics_crypto_real_labs():
     from app.bench.p5_binary_real import run_binary_real_lab
     from app.bench.p5_crypto_real import run_crypto_real_lab

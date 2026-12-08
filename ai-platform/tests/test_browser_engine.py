@@ -54,7 +54,29 @@ async def test_capture_empty_url():
 # ---------- 真实端到端（慢） ----------
 
 @pytest.mark.slow
+def _playwright_browser_ready() -> bool:
+    """只有装了 playwright 浏览器二进制才能跑真实 capture。"""
+    try:
+        from pathlib import Path
+
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            exe = pw.chromium.executable_path
+            return bool(exe) and Path(exe).exists()
+    except Exception:  # noqa: BLE001  没装浏览器/没装 playwright 都按“不可用”处理
+        return False
+
+
+_PLAYWRIGHT_READY = _playwright_browser_ready()
+
+requires_browser = pytest.mark.skipif(
+    not _PLAYWRIGHT_READY, reason="playwright 浏览器未安装（playwright install chromium）"
+)
+
+
 @pytest.mark.asyncio
+@requires_browser
 async def test_capture_real_backend_health():
     """真实 Chromium 访问 backend actuator health，验证全链路。"""
     eng = BrowserEngine()
@@ -79,6 +101,7 @@ async def test_capture_real_backend_health():
 
 @pytest.mark.slow
 @pytest.mark.asyncio
+@requires_browser
 async def test_capture_real_with_screenshot():
     """真实 Chromium + 截图落盘。"""
     eng = BrowserEngine()

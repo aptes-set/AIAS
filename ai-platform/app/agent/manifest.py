@@ -6,6 +6,20 @@ from __future__ import annotations
 
 from typing import Any
 
+# Machine-checkable preconditions. The router drops tools whose preconditions
+# are not met instead of asking the model to notice it in prose (P3-08).
+PRECONDITIONS: dict[str, dict[str, Any]] = {
+    # 需要已有会话才能构造对照/切换（匿名请求无法证明越权）
+    "session_switch": {"requires_session": True},
+    "mutate_compare": {"requires_session": True},
+    "credential_use": {"requires_session": True},
+    "captcha_submit": {"requires_session": True},
+    # 证据类动作必须建立在已有证据上，禁止凭空造 finding/chain
+    "finding_create": {"requires_evidence": True},
+    "attack_chain_build": {"requires_evidence": True},
+    "evidence_get": {"requires_evidence": True},
+}
+
 
 def manifest_for(name: str) -> dict[str, Any]:
     from app.kernel.registry import get_spec
@@ -21,8 +35,10 @@ def manifest_for(name: str) -> dict[str, Any]:
         "requires_approval": bool(spec.requires_approval),
         "domains": list(spec.domains),
         "primitives": list(spec.primitives),
-        "input_schema": {},
+        "input_schema": _input_schema(spec.name),
+        "output_schema": _output_schema(spec.name),
         "evidence_types": _evidence_types(spec.domains, spec.name),
+        "preconditions": dict(PRECONDITIONS.get(spec.name) or {}),
         "failure_modes": ["timeout", "blocked", "invalid_args", "target_error"],
     }
 
@@ -41,6 +57,69 @@ def search_manifests(query: str, limit: int = 40) -> list[dict[str, Any]]:
         if not q or q in blob:
             hits.append(m)
     return hits[:limit]
+
+
+def _input_schema(name: str) -> dict[str, Any]:
+    from app.agent.tool_schemas import input_schema
+
+    schema = input_schema(name)
+    if schema.get("properties"):
+        return schema
+    if name in ("http_request", "sandbox_http", "browser_capture"):
+        return {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "absolute http(s) URL"},
+                "method": {"type": "string", "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]},
+                "headers": {"type": "object", "additionalProperties": {"type": "string"}},
+                "body": {"type": "string"},
+                "timeout": {"type": "number", "minimum": 1, "maximum": 120},
+            },
+            "required": ["url"],
+            "additionalProperties": True,
+        }
+    if name in ("dns_lookup", "port_scan"):
+        return {
+            "type": "object",
+            "properties": {
+                "host": {"type": "string"},
+                "ports": {"type": "array", "items": {"type": "integer"}},
+            },
+            "required": ["host"],
+            "additionalProperties": True,
+        }
+    if name in ("crawl_website", "fetch_js_content", "security_headers_check"):
+        return {
+            "type": "object",
+            "properties": {"url": {"type": "string"}, "max_pages": {"type": "integer"}},
+            "required": ["url"],
+            "additionalProperties": True,
+        }
+    return schema
+
+
+def _output_schema(name: str) -> dict[str, Any]:
+    common = {
+        "ok": {"type": "boolean"},
+        "summary": {"type": "string"},
+        "error": {"type": "string"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+    }
+    if name in ("http_request", "sandbox_http", "raw_http", "crawl_website"):
+        props = {**common, "status": {"type": "integer"},
+                 "headers": {"type": "object"}, "body_preview": {"type": "string"},
+                 "url": {"type": "string"}}
+    elif name in ("session_create", "session_switch", "credential_use"):
+        props = {**common, "session_id": {"type": "string"},
+                 "cookies": {"type": "object"}}
+    elif name in ("finding_create", "attack_chain_build"):
+        props = {**common, "finding_id": {"type": "string"}}
+    elif name in ("decode_jwt", "decode_base64", "decode_html", "decode_js_strings",
+                  "url_decode", "url_encode", "hash_text", "hash_file"):
+        props = {**common, "value": {"type": "string"}}
+    else:
+        props = common
+    return {"type": "object", "properties": props, "additionalProperties": True}
 
 
 def _evidence_types(domains: tuple[str, ...], name: str) -> list[str]:
