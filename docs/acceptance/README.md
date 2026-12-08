@@ -55,3 +55,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1 -Stag
 ```
 
 退出码：0 = 全 PASS（可含 PENDING-HUMAN 且使用 -AllowManual）；1 = 有 FAIL/BLOCKED。
+
+## 6. matrix 命令的写法约束（踩过的坑）
+
+```text
+执行器把 command 交给 `powershell -NoProfile -Command <command>`，因此：
+
+1) 不要在 command 里嵌套双引号（docker exec ... -e "SELECT ..." 这种会被二次解析吃掉，
+   表现是"命令 exit 0 但没有期望输出"或"exit 1 却看不出错"）。
+   需要复杂命令时，写成 scripts/e2e/*.ps1 或 scripts/e2e/*.py，matrix 只调这个文件。
+2) expect.contains 只用 ASCII 片段（[PASS] P5-08、FAIL=0、kill_rate=4/4、task_rows=0）。
+   Windows PowerShell 5.1 控制台按 GBK 解码 Python 的 UTF-8 输出，中文 check 名会变 mojibake，
+   拿中文去 -notmatch 必然失败。
+3) 每个自动项都要能"单跑"（--only / -Part / -What），因为阶段收口失败时只看单项更快。
+4) 需要造数据的项（建任务、建 PoC）自己负责清理：G-06 要求主库 task=0。
+```
