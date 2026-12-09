@@ -353,7 +353,8 @@ def _probe(body: dict[str, Any]) -> dict[str, Any]:
         session_id = uuid.uuid4().hex
         with _lock:
             _sessions[session_id] = {"context": context, "page": page,
-                                     "url": page.url, "task_id": task_id}
+                                     "url": page.url, "task_id": task_id,
+                                     "captcha_kind": (info.get("captcha") or {}).get("kind") or "none"}
     except Exception:
         context.close()
         raise
@@ -396,7 +397,15 @@ def _pick_captcha_selector(page) -> str:
 
 
 def _grab(body: dict[str, Any]) -> dict[str, Any]:
-    """取验证码图：元素截图（能吃 img/canvas/SVG/CSS）→ data URL。"""
+    """取验证码图。
+
+    三种形态，按成本从低到高：
+      1) <img src="data:...">      → 直接返回（零成本）
+      2) <img src="http(s)://..."> → 用页面上下文 fetch（带 cookie/referer）取二进制
+         —— 这一步很关键：很多站点的验证码图是**不可见**的（第二步才显示），
+            元素截图会卡到超时（实测 30s），fetch 则不受可见性影响
+      3) canvas / svg / 无 src 的 img → 元素截图（必须可见，不可见直接快速失败）
+    """
     task_id = _require_task(body)
     session_id = str(body.get("session_id") or "")
     if not session_id:
@@ -412,20 +421,83 @@ def _grab(body: dict[str, Any]) -> dict[str, Any]:
     if element is None:
         return {"ok": False, "error": "captcha_not_found", "selector": selector,
                 "page_url": page.url}
-    png = element.screenshot(type="png")
+
+    tag = (element.evaluate("e => e.tagName.toLowerCase()") or "").lower()
+    src = str(element.evaluate("e => e.currentSrc || e.src || ''") or "")
+
+    if tag == "img" and src.startswith("data:"):
+        size = len(src) - len(src.split(",", 1)[0])
+        return {"ok": True, "session_id": session_id, "task_id": task_id,
+                "selector": selector, "image": src, "bytes": int(size * 0.75),
+                "sha256": hashlib.sha256(src.encode("utf-8")).hexdigest(),
+                "source": "data-url", "page_url": page.url, "page_title": page.title()}
+
+    if tag == "img" and src.startswith("http"):
+        try:
+            raw = page.evaluate(r"""async (url) => {
+                const resp = await fetch(url, {credentials: 'include', cache: 'no-store'});
+                const ctype = resp.headers.get('content-type') || '';
+                const buf = await resp.arrayBuffer();
+                const bytes = new Uint8Array(buf);
+                let out = '';
+                for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+                const text = /json|text/i.test(ctype) ? new TextDecoder().decode(bytes) : '';
+                return {ctype, b64: btoa(out), text};
+            }""", src)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": "captcha_fetch_failed", "selector": selector,
+                    "src": src[:120], "reason": f"{type(exc).__name__}: {str(exc)[:160]}"}
+        if not raw or not raw.get("b64"):
+            return {"ok": False, "error": "captcha_fetch_empty", "src": src[:120]}
+        ctype = str(raw.get("ctype") or "")
+        text = str(raw.get("text") or "")
+        # 形态：接口返回 JSON（例如 {"captcha_id":..., "image":"<base64 或 data url>"}）
+        if text.strip().startswith("{"):
+            try:
+                payload = json.loads(text)
+            except ValueError:
+                payload = {}
+            inner = payload.get("image") or payload.get("img") or payload.get("data") or ""
+            if isinstance(inner, str) and inner:
+                img = inner if inner.startswith("data:") else "data:image/png;base64," + inner
+                return {"ok": True, "session_id": session_id, "task_id": task_id,
+                        "selector": selector, "image": img, "bytes": int(len(img) * 0.75),
+                        "sha256": hashlib.sha256(img.encode("utf-8")).hexdigest(),
+                        "source": "api-json", "src": src[:120],
+                        "page_url": page.url, "page_title": page.title()}
+            return {"ok": False, "error": "captcha_json_without_image",
+                    "src": src[:120], "keys": sorted(payload.keys())[:8]}
+        img = "data:image/png;base64," + str(raw["b64"])
+        return {"ok": True, "session_id": session_id, "task_id": task_id,
+                "selector": selector, "image": img, "bytes": int(len(str(b64)) * 0.75),
+                "sha256": hashlib.sha256(img.encode("utf-8")).hexdigest(),
+                "source": "img-fetch", "src": src[:120],
+                "page_url": page.url, "page_title": page.title()}
+
+    # canvas / svg / 无 src：必须可见，否则快速失败（不要卡 30 秒）
+    try:
+        visible = bool(element.is_visible())
+    except Exception:  # noqa: BLE001
+        visible = False
+    if not visible:
+        return {"ok": False, "error": "captcha_not_visible", "selector": selector,
+                "reason": "验证码元素当前不可见（可能要先提交第一步/点上一步），截图会卡住",
+                "page_url": page.url, "page_title": page.title()}
+    png = element.screenshot(type="png", timeout=5000)
     image = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
     return {"ok": True, "session_id": session_id, "task_id": task_id,
             "selector": selector, "image": image, "bytes": len(png),
-            "sha256": hashlib.sha256(png).hexdigest(),
+            "sha256": hashlib.sha256(png).hexdigest(), "source": "element-shot",
             "box": element.bounding_box() or {},
             "page_url": page.url, "page_title": page.title()}
 
 
-def _fill_fields(page, fields: dict[str, str]) -> dict[str, Any]:
+def _fill_fields(page, fields: dict[str, Any]) -> dict[str, Any]:
     """按角色填值：{"username": "...", "password": "...", "captcha": "..."}。
 
-    选择器来自 _probe 的 roles；调用方也可以直接给 selector。
-    只填"页面里真实存在且可见"的字段，缺哪个就报哪个，不瞎填。
+    选择器来自 probe 的 roles / LLM 给出的 fields；也可由调用方直接给 selector。
+    只填页面里真实存在的字段，缺哪个就报哪个，不瞎填。
+    注意：不可见的字段（多步登录第二步）会 timeout，这里捕获成 errors 而不是抛出去。
     """
     filled: dict[str, Any] = {}
     errors: list[str] = []
@@ -442,15 +514,13 @@ def _fill_fields(page, fields: dict[str, str]) -> dict[str, Any]:
                   root.querySelectorAll(sel).forEach((e) => out.push(e));
                   root.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) walk(e.shadowRoot, d + 1); });
                 }; walk(document, 0); return out; };
-              const vis = (el) => { const r = el.getBoundingClientRect();
-                return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; };
               const inputs = all('input').filter((i) => i.type !== 'hidden');
               const hay = (i) => ((i.name||'') + ' ' + (i.id||'') + ' ' +
                                   (i.getAttribute('placeholder')||'')).toLowerCase();
               let pick = null;
               if (role === 'password') pick = inputs.find((i) => i.type === 'password');
               else if (role === 'captcha') pick = inputs.find((i) => /captcha|verify|vcode|code/.test(hay(i)));
-              else pick = inputs.find((i) => i.type !== 'password' && vis(i) &&
+              else pick = inputs.find((i) => i.type !== 'password' &&
                     /user|account|login|name|email|mobile|phone|xh|gh/.test(hay(i)));
               if (!pick) return '';
               pick.setAttribute('data-aias-fill', role);
@@ -461,9 +531,9 @@ def _fill_fields(page, fields: dict[str, str]) -> dict[str, Any]:
             errors.append(f"{role}:not_found")
             continue
         try:
-            page.fill(selector, text)
+            page.fill(selector, text, timeout=8000)
             filled[role] = {"selector": selector, "len": len(text)}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 不可见/超时都算"这一项没填上"
             errors.append(f"{role}:{type(exc).__name__}")
     return {"filled": filled, "errors": errors}
 
@@ -482,8 +552,8 @@ def _find_submit_selector(page) -> str:
             return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; };
           const btns = all('button, a').filter((b) => {
             const t = (b.innerText || '').trim();
-            return /登录|登 录|sign in|login|submit/i.test(t) ||
-                   /submit|login-button/i.test((b.id || '') + ' ' + (b.className || ''));
+            return /登录|登 录|sign in|login|submit|下一步|next/i.test(t) ||
+                   /submit|login-button|next/i.test((b.id || '') + ' ' + (b.className || ''));
           });
           const b = btns.filter(vis)[0] || btns[0];
           if (!b) return '';
@@ -508,6 +578,16 @@ def _answer(body: dict[str, Any]) -> dict[str, Any]:
     if not value and not fields:
         raise HelperError("missing value or fields", status=400)
     session = _session(session_id, task_id)
+
+    # 有验证码的站点：提交空验证码等于白白浪费一次尝试（金智这类 4 次就锁），
+    # 所以这里必须拦住，而不是"允许空值"。
+    kind = str(session.get("captcha_kind") or "none")
+    has_inline_captcha = isinstance(fields, dict) and any(
+        str(k).lower() in ("captcha", "captchacode") for k in fields.keys())
+    if kind != "none" and not value and not has_inline_captcha:
+        raise HelperError(
+            f"captcha_required: 该站点有验证码（{kind}），提交前必须填；"
+            "空验证码提交会消耗一次尝试", status=422)
     page = session["page"]
     selector = str(body.get("selector") or "")
     if not selector:
@@ -543,7 +623,7 @@ def _answer(body: dict[str, Any]) -> dict[str, Any]:
             pass
     return {"ok": True, "session_id": session_id, "task_id": task_id,
             "selector": selector, "filled_len": len(value), "submitted": submitted,
-            "fill": fill_result,
+            "captcha_kind": kind, "fill": fill_result,
             "url": page.url, "title": page.title(),
             "cookie_count": len(session["context"].cookies()),
             "body_text_head": _page_text(page)[:300]}
