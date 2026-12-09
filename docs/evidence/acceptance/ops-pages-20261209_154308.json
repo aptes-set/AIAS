@@ -1,0 +1,54 @@
+{
+  "stage": "S4",
+  "generated_at": "2026-12-09T07:43:08.868184+00:00",
+  "results": [
+    {
+      "check": "S4-01 引擎心跳在线",
+      "ok": true,
+      "detail": {
+        "count": 1,
+        "first": "131fd487-79b"
+      }
+    },
+    {
+      "check": "S4-01 监控概览有数据",
+      "ok": true,
+      "detail": [
+        "engine",
+        "jvm",
+        "queue",
+        "redis"
+      ]
+    },
+    {
+      "check": "S4-01 队列数据可读",
+      "ok": true,
+      "detail": "{'available': True, 'queues': [{'name': 'scan_task_queue', 'messages': '0', 'consumers': '1', 'ok': True}, {'name': 'sca"
+    },
+    {
+      "check": "S4-02 操作日志可查（分页）",
+      "ok": true,
+      "detail": {
+        "total": "249",
+        "n": 5
+      }
+    },
+    {
+      "check": "S4-02 日志详情可取",
+      "ok": true,
+      "detail": "274"
+    },
+    {
+      "check": "S4-03 仪表盘统计可用",
+      "ok": true,
+      "detail": [
+        "assetCount",
+        "taskCount",
+        "todayNewVulnCount",
+        "vulnCount"
+      ]
+    }
+  ],
+  "pass": 6,
+  "fail": 0
+}

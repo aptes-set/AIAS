@@ -1,0 +1,47 @@
+{
+  "stage": "S5",
+  "only": "S5-02",
+  "generated_at": "2026-12-09T07:43:17.644990+00:00",
+  "results": [
+    {
+      "item": "S5-02",
+      "check": "创建任务（worker 未暂停）",
+      "ok": true,
+      "detail": "6922b155-03e3-4332-b16c-5e88fa37fcdc"
+    },
+    {
+      "item": "S5-02",
+      "check": "worker 真跑了至少一步（steps>=1）",
+      "ok": true,
+      "detail": {
+        "steps": 1
+      }
+    },
+    {
+      "item": "S5-02",
+      "check": "走的是真模型（tokens_spent>0）",
+      "ok": true,
+      "detail": {
+        "tokens": 1299
+      }
+    },
+    {
+      "item": "S5-02",
+      "check": "事件里有决策帧（decision_frame）",
+      "ok": true,
+      "detail": [
+        "attempt",
+        "decision_frame",
+        "evidence",
+        "hypotheses_seeded",
+        "observation",
+        "state_changed",
+        "target_model",
+        "tool_call",
+        "tool_route"
+      ]
+    }
+  ],
+  "pass": 4,
+  "fail": 0
+}

@@ -4,29 +4,52 @@ const BASE = '/scan-tasks'
 const CRAWLER_BASE = '/crawler'
 
 /**
- * 18 类扫描类型（契约 §7）。
- * value 与 engine/plugins 的 plugin_name 一一对应，后端按 scanType 路由到插件。
+ * 扫描类型：必须与 engine/plugins/*_plugin.py 的 plugin_name 一一对应（24 个）。
+ * 一致性由 scripts/e2e/check_scan_types.py 门禁保证（matrix: SCAN-01），改这里就要同步引擎。
  */
-export const SCAN_TYPES = [
-  { value: 'alive_detect', label: '存活探测' },
-  { value: 'port_scan', label: '端口扫描' },
-  { value: 'subdomain_scan', label: '子域名扫描' },
-  { value: 'web_fingerprint', label: 'Web 指纹识别' },
-  { value: 'dir_scan', label: '目录扫描' },
-  { value: 'sensitive_file', label: '敏感文件探测' },
-  { value: 'http_header', label: 'HTTP 安全头检测' },
-  { value: 'cookie_audit', label: 'Cookie 安全审计' },
-  { value: 'config_check', label: '配置风险核查' },
-  { value: 'api_route', label: '接口路由探测' },
-  { value: 'service_version', label: '服务版本识别' },
-  { value: 'os_fingerprint', label: 'OS 指纹探测' },
-  { value: 'web_crawler', label: '安全爬虫' },
-  { value: 'sql_injection', label: 'SQL 注入检测' },
-  { value: 'xss', label: 'XSS 检测' },
-  { value: 'ssrf', label: 'SSRF 检测' },
-  { value: 'unauthorized_access', label: '未授权访问检测' },
-  { value: 'info_leak', label: '信息泄露检测' }
+export const SCAN_TYPE_GROUPS = [
+  {
+    label: '资产 / 信息收集',
+    types: [
+      { value: 'auto_scan_asset', label: '一键资产扫描' },
+      { value: 'alive_detect', label: '存活探测' },
+      { value: 'port_scan', label: '端口扫描' },
+      { value: 'subdomain_scan', label: '子域名扫描' },
+      { value: 'web_fingerprint', label: 'Web 指纹识别' },
+      { value: 'service_version', label: '服务版本识别' },
+      { value: 'os_fingerprint', label: 'OS 指纹探测' },
+      { value: 'dir_scan', label: '目录扫描' },
+      { value: 'sensitive_file', label: '敏感文件探测' },
+      { value: 'api_route', label: '接口路由探测' },
+      { value: 'web_crawler', label: '安全爬虫' }
+    ]
+  },
+  {
+    label: '配置 / 合规',
+    types: [
+      { value: 'http_header', label: 'HTTP 安全头检测' },
+      { value: 'cookie_audit', label: 'Cookie 安全审计' },
+      { value: 'config_check', label: '配置风险核查' }
+    ]
+  },
+  {
+    label: '漏洞检测',
+    types: [
+      { value: 'sql_injection', label: 'SQL 注入检测' },
+      { value: 'xss', label: 'XSS 检测' },
+      { value: 'ssrf', label: 'SSRF 检测' },
+      { value: 'unauthorized_access', label: '未授权访问检测' },
+      { value: 'info_leak', label: '信息泄露检测' },
+      { value: 'weak_password', label: '弱口令检测' },
+      { value: 'file_inclusion', label: '文件包含检测' },
+      { value: 'path_traversal', label: '路径穿越检测' },
+      { value: 'command_execution', label: '命令执行检测' },
+      { value: 'authorized_pentest', label: '授权渗透（综合）' }
+    ]
+  }
 ]
+
+export const SCAN_TYPES = SCAN_TYPE_GROUPS.flatMap((group) => group.types)
 
 export function scanTypeLabel(value) {
   const hit = SCAN_TYPES.find((item) => item.value === value)

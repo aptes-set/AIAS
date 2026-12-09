@@ -700,6 +700,21 @@
               "1 passed"
             ]
           }
+        },
+        {
+          "id": "SCAN-01",
+          "title": "扫描类型与引擎插件一一对应（24 类，含一键资产扫描）",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/check_scan_types.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] SCAN-01",
+              "FAIL=0"
+            ]
+          }
         }
       ]
     },

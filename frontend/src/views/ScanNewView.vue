@@ -24,10 +24,46 @@
 
         <el-form-item label="扫描类型" prop="scanType">
           <el-select v-model="form.scanType" placeholder="选择扫描类型" style="width: 100%" data-test="scan-type">
-            <el-option v-for="item in SCAN_TYPES" :key="item.value" :label="item.label" :value="item.value" />
+            <el-option-group v-for="group in SCAN_TYPE_GROUPS" :key="group.label" :label="group.label">
+              <el-option v-for="item in group.types" :key="item.value" :label="item.label" :value="item.value" />
+            </el-option-group>
           </el-select>
           <div v-if="optionHint" class="field-help mono">options 可用键：{{ optionHint }}</div>
         </el-form-item>
+
+        <template v-if="isPortBased">
+          <el-form-item :label="form.scanType === 'auto_scan_asset' ? '端口范围（资产扫描）' : '端口范围'">
+            <div class="port-row">
+              <el-select v-model="form.portPreset" style="width: 160px" data-test="port-preset">
+                <el-option label="常用端口" value="common" />
+                <el-option label="Web 端口" value="web" />
+                <el-option label="数据库端口" value="db" />
+                <el-option label="全部端口" value="all" />
+                <el-option label="自定义" value="custom" />
+              </el-select>
+              <el-input
+                v-if="form.portPreset === 'custom'"
+                v-model="form.ports"
+                class="mono-input"
+                placeholder="例如 1-1024,3306,6379"
+                data-test="port-range"
+              />
+            </div>
+            <div class="field-help">
+              常用/Web/数据库/全部走引擎内置端口集；自定义支持逗号与区间（1-1024,3306）。
+            </div>
+          </el-form-item>
+
+          <el-form-item v-if="form.scanType === 'port_scan'" label="协议与识别">
+            <div class="port-row">
+              <el-select v-model="form.protocol" style="width: 140px" data-test="port-protocol">
+                <el-option label="TCP" value="tcp" />
+                <el-option label="UDP" value="udp" />
+              </el-select>
+              <el-switch v-model="form.identifyServices" active-text="识别服务版本" />
+            </div>
+          </el-form-item>
+        </template>
 
         <el-form-item label="选项（JSON，可选）">
           <el-input
@@ -60,7 +96,7 @@ import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { SCAN_TYPES, createScanTask } from '@/api/scan'
+import { SCAN_TYPE_GROUPS, createScanTask } from '@/api/scan'
 
 const router = useRouter()
 const formRef = ref(null)
@@ -72,7 +108,11 @@ const form = reactive({
   target: '',
   scanType: 'http_header',
   options: '',
-  autoReport: true
+  autoReport: true,
+  portPreset: 'common',
+  ports: '',
+  protocol: 'tcp',
+  identifyServices: true
 })
 
 const rules = {
@@ -82,15 +122,22 @@ const rules = {
 }
 
 const OPTION_HINTS = {
-  port_scan: 'ports, timeout, protocol',
+  auto_scan_asset: 'ports(common/web/db/all/1-1024,3306), timeout, max_concurrency',
+  port_scan: 'ports, scan_protocol(tcp/udp), timeout, max_concurrency, identify_services, detect_host',
   subdomain_scan: 'dict, timeout, max_concurrency, enable_passive',
   dir_scan: 'dict, max_depth, max_concurrency, timeout',
   web_crawler: 'max_depth, max_urls, concurrency, timeout, respect_robots',
   alive_detect: 'ports, timeout',
   service_version: 'ports, timeout',
-  os_fingerprint: 'ports, timeout'
+  os_fingerprint: 'ports, timeout',
+  weak_password: 'services, username_dict, password_dict, timeout',
+  file_inclusion: 'params, payloads_file, timeout',
+  path_traversal: 'params, depth, timeout',
+  command_execution: 'params, timeout',
+  authorized_pentest: 'ports, timeout, max_concurrency'
 }
 
+const isPortBased = computed(() => ['port_scan', 'auto_scan_asset'].includes(form.scanType))
 const optionHint = computed(() => OPTION_HINTS[form.scanType] || '')
 const targetPlaceholder = computed(() =>
   ['subdomain_scan'].includes(form.scanType) ? 'example.com' : 'https://example.com 或 10.0.0.10'
@@ -121,6 +168,15 @@ async function submit() {
   } catch (e) {
     error.value = e?.message || '选项 JSON 解析失败'
     return
+  }
+
+  if (isPortBased.value) {
+    const ports = form.portPreset === 'custom' ? form.ports.trim() : form.portPreset
+    if (ports) options.ports = ports
+    if (form.scanType === 'port_scan') {
+      options.scan_protocol = form.protocol
+      options.identify_services = form.identifyServices
+    }
   }
 
   error.value = ''
@@ -160,6 +216,7 @@ async function submit() {
   cursor: pointer;
 }
 .form-card { max-width: 720px; }
+.port-row { display: flex; gap: 10px; align-items: center; width: 100%; }
 .field-help { margin-top: 5px; color: var(--text-3); font-size: 11.5px; }
 .mono-input :deep(.el-textarea__inner) { font-family: var(--mono); font-size: 12px; }
 .form-actions { display: flex; gap: 8px; margin-top: 6px; }
