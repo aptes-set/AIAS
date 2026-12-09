@@ -255,5 +255,12 @@ docker exec aias-mysql mysql -uroot -plocal_root_123 aias -e "DELETE FROM flyway
 
 | 仓库 | commit | 内容 |
 |---|---|---|
-| AIAS | 见 §8.1 | 复审修复（B/C 系列）+ 文档 |
-| AIAS-docker | 见 §8.1 | compose build.args（trivy/kube-bench 下载代理） |
+| AIAS | `9af6fea` | fix(gates)：B7–B11（preflight 漂移检查、known-red 三数基线、UTF-8/ASCII、AST 旧栈扫描、trust_env、pytest 锁与收集范围） |
+| AIAS | `212986c` | feat(p10/p12/tenant/roe)：删 57 个旧栈文件、真扫能力（trivy/kube-bench）、多租户、ROE 闸门、V31/V33/V34 |
+| AIAS | `a3f21f9` | docs(report)：本报告 + 00-PLAN/00-LIMITS/P7-CONTRACT + 阶段证据 |
+| AIAS | `8ef6d73` | feat(p9/p11)：P9 真后端三态（shim=0）+ L6 对抗（P11-05） |
+| AIAS | `2dc29c3` | chore：清掉误提交的临时脚本 |
+| AIAS-docker | `3d807ca` | build(engine)：HTTP(S)_PROXY build-args（trivy/kube-bench 下载） |
+
+- 推送：`AIAS 8d3dd66..2dc29c3 (v8-clean)`、`AIAS-docker f5ec556..3d807ca (main)`（均已 push 到 gitee）
+- 工作树干净（`git status --porcelain` = 0 行）
