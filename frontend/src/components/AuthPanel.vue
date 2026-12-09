@@ -275,8 +275,10 @@ watch(() => props.handoff, (info) => {
 const vncUrl = computed(() => {
   if (typeof window === 'undefined') return ''
   const host = window.location.hostname || 'localhost'
-  const proto = window.location.protocol === 'https:' ? 'https' : 'http'
-  return `${proto}://${host}:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1`
+  // noVNC 是纯 HTTP（websockify 没配 TLS）。跟着主站用 https 会直接
+  // PR_END_OF_FILE_ERROR（用户实测：连接被重置）。
+  // window.open 打开的是新标签页，不受 https 页面的混合内容限制。
+  return `http://${host}:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1`
 })
 
 function openRealScreen() {

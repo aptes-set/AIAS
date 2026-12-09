@@ -585,8 +585,22 @@ def _fill_fields(page, fields: dict[str, Any]) -> dict[str, Any]:
             errors.append(f"{role}:not_found")
             continue
         try:
-            page.fill(selector, text, timeout=8000)
-            filled[role] = {"selector": selector, "len": len(text)}
+            # 必须用 click + 逐字符 type，不能用 fill：
+            # fill 直接设 value，不派发 keydown/keypress/keyup；金智这类站点的密码
+            # 前端加密（croypto/encrypt）挂在键盘事件上，fill 会绕过它，
+            # 提交时站点收到"未加密/空"的密码 → 回 "Please complete your information"。
+            try:
+                page.click(selector, timeout=5000)
+            except Exception:  # noqa: BLE001 有的框被遮罩挡着，直接聚焦
+                page.focus(selector, timeout=5000)
+            page.fill(selector, "", timeout=5000)
+            page.type(selector, text, delay=35, timeout=15000)
+            actual = page.input_value(selector, timeout=5000)
+            if not actual:
+                errors.append(f"{role}:empty_after_type")
+                continue
+            filled[role] = {"selector": selector, "len": len(actual),
+                            "mode": "type", "value_matches": actual == text}
         except Exception as exc:  # noqa: BLE001 不可见/超时都算"这一项没填上"
             errors.append(f"{role}:{type(exc).__name__}")
     return {"filled": filled, "errors": errors}
