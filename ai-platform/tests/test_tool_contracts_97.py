@@ -11,7 +11,15 @@ def sample_for(schema: dict):
     if typ == "object":
         props = schema.get("properties") or {}
         required = schema.get("required") or []
-        return {key: sample_for(props.get(key, {})) for key in required}
+        if required:
+            return {key: sample_for(props.get(key, {})) for key in required}
+        # 1B / NEW-07：有 anyOf 但没 required 的 schema（"url 或 js_text 至少一个"），
+        # 最小合法 fixture 要满足任意一个分支，否则 {} 校验不过。
+        for branch in schema.get("anyOf") or []:
+            branch_required = (branch or {}).get("required") or []
+            if branch_required:
+                return {key: sample_for(props.get(key, {})) for key in branch_required}
+        return {}
     if typ == "array":
         return []
     if typ == "integer":

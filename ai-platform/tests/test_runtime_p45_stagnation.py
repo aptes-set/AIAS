@@ -54,7 +54,7 @@ class FakeRouter:
     def __init__(self, *names: str):
         self.names = list(names or ("http_request",))
 
-    def route_detailed(self, frame, context, history=None):
+    def route_detailed(self, frame, context, history=None, exclude=None, **_kwargs):
         return RouteOutcome(
             tools=[RoutedTool(name=name, score=1.0) for name in self.names],
             filtered_reasons=[],
@@ -76,7 +76,7 @@ class FakeExecutor:
         self.calls: list[dict] = []
         self.observations = list(observations or [])
 
-    async def execute(self, frame, routed, tool_name, args, approved=None):
+    async def execute(self, frame, routed, tool_name, args, approved=None, available=None, **_kwargs):
         self.calls.append({"tool": tool_name, "args": args})
         if self.observations:
             return dict(self.observations.pop(0))

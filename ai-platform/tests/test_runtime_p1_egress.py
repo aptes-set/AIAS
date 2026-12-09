@@ -50,7 +50,7 @@ def test_runtime_registers_task_target_for_tool_execution():
             "state": "planning", "scope": {"allowed_targets": ["http://lab.local"]}}
 
     class _EgressProbeExecutor(FakeExecutor):
-        async def execute(self, frame, routed, tool_name, args=None, approved=None):
+        async def execute(self, frame, routed, tool_name, args=None, approved=None, available=None, **_kwargs):
             seen["hosts"] = sorted(current_task_hosts())
             return await super().execute(frame, routed, tool_name, args, approved=approved)
 

@@ -131,7 +131,7 @@ class FakeRouter:
     def __init__(self, name: str):
         self.name = name
 
-    def route_detailed(self, frame, context, history=None):
+    def route_detailed(self, frame, context, history=None, exclude=None, **_kwargs):
         return RouteOutcome(tools=[RoutedTool(name=self.name, score=1.0)],
                             filtered_reasons=[])
 
@@ -144,7 +144,7 @@ class FakeExecutor:
             "data": {}, "verified": False, "evidence_ids": [], "artifacts": [],
         }
 
-    async def execute(self, frame, routed, tool_name, args, approved=None):
+    async def execute(self, frame, routed, tool_name, args, approved=None, available=None, **_kwargs):
         self.calls.append({"tool": tool_name, "args": dict(args or {})})
         return dict(self.observation, tool=tool_name)
 

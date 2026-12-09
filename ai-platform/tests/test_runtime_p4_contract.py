@@ -245,7 +245,7 @@ class _FakeExecutor:
     def __init__(self, observation: dict):
         self.observation = observation
 
-    async def execute(self, frame, routed, tool_name, args, approved=None):
+    async def execute(self, frame, routed, tool_name, args, approved=None, available=None, **_kwargs):
         return dict(self.observation)
 
 

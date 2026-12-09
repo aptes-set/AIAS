@@ -658,10 +658,43 @@ async def test_js_api_extract_from_url_via_local_server():
 
 
 @pytest.mark.asyncio
+async def test_js_api_extract_mode_urls_returns_absolute_urls():
+    """NEW-07：mode=urls 只回绝对地址；mode=apis 只回端点。"""
+    out_urls = await js_api_extract({"js_text": SAMPLE_JS, "mode": "urls"})
+    assert out_urls["ok"] is True
+    assert out_urls["mode"] == "urls"
+    assert out_urls["endpoints"] == []
+    assert isinstance(out_urls["urls"], list)
+
+    out_apis = await js_api_extract({"js_text": SAMPLE_JS, "mode": "apis"})
+    assert "/api/v1/users" in out_apis["endpoints"]
+    assert out_apis["urls"] == []
+
+
+@pytest.mark.asyncio
+async def test_js_extract_apis_is_deprecated_alias():
+    """NEW-07：js_extract_apis 降级为别名，转发到 js_api_extract 且标注 deprecated。"""
+    from app.agent.executor import _dispatch_js_extract_apis
+
+    out = await _dispatch_js_extract_apis({"js_text": SAMPLE_JS})
+    assert out.get("ok") is True, out
+    assert out.get("deprecated") == "js_extract_apis"
+    assert out.get("use_instead") == "js_api_extract"
+    assert any(("/api/v1/users" in str(item)) for item in out.get("apis") or [])
+
+    # 空参数时仍按 invalid_args 报（便于三振熔断），而不是静默空结果
+    empty = await _dispatch_js_extract_apis({"js_text": ""})
+    assert empty.get("error") == "invalid_args"
+    assert empty.get("hint")
+
+
+@pytest.mark.asyncio
 async def test_js_api_extract_requires_input_and_reports_empty_body():
     missing = await js_api_extract({})
     assert missing["ok"] is False
-    assert "url or content" in missing["error"]
+    # 1B / NEW-07：直调（绕开 schema）时也统一成 invalid_args + hint，便于熔断计数
+    assert missing["error"] == "invalid_args"
+    assert "js_text" in missing["hint"]
     assert missing["reason"]
 
     empty = await js_api_extract({"content": "   "})

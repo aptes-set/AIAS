@@ -180,13 +180,13 @@ class FakeLLM:
 
 
 class FakeRouter:
-    def route_detailed(self, frame, context, history=None):
+    def route_detailed(self, frame, context, history=None, exclude=None, **_kwargs):
         return RouteOutcome(tools=[RoutedTool(name="http_request", score=1.0)],
                             filtered_reasons=[])
 
 
 class FakeExecutor:
-    async def execute(self, frame, routed, tool_name, args, approved=None):
+    async def execute(self, frame, routed, tool_name, args, approved=None, available=None, **_kwargs):
         return {"tool": tool_name, "ok": True, "summary": "HTTP 200",
                 "data": {}, "verified": False, "evidence_ids": [], "artifacts": []}
 

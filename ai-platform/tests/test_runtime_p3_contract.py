@@ -183,7 +183,7 @@ class FakeExecutor:
             "evidence_ids": [], "artifacts": [],
         }
 
-    async def execute(self, frame, routed, tool_name, args, approved=None):
+    async def execute(self, frame, routed, tool_name, args, approved=None, available=None, **_kwargs):
         self.calls.append({"tool": tool_name, "args": args})
         return dict(self.observation)
 
