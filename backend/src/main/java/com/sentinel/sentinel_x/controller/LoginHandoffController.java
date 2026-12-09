@@ -62,6 +62,27 @@ public class LoginHandoffController {
         return Result.success(data);
     }
 
+    /** 自由 URL 模式取验证码图（对应 helper /captcha/grab，不需要 adapter）。 */
+    @PostMapping("/captcha")
+    public Result<Map<String, Object>> captcha(@PathVariable String taskId,
+                                               @RequestBody(required = false) Map<String, Object> body) {
+        taskRuntimeService.get(uid(), taskId);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        String sessionId = text(safe.get("session_id"));
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new com.sentinel.sentinel_x.common.BusinessException(
+                    com.sentinel.sentinel_x.common.ErrorCode.PARAM_ERROR, "session_id 必填");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("session_id", sessionId);
+        payload.put("selector", text(safe.get("selector")) == null ? "" : text(safe.get("selector")));
+        payload.put("reload", Boolean.TRUE.equals(safe.get("reload")));
+        payload.put("url", text(safe.get("url")) == null ? "" : text(safe.get("url")));
+        JsonNode node = aiServiceClient.postForJson(
+                "/api/v1/runtime/tasks/" + taskId + "/login-handoff/captcha", payload);
+        return Result.success(dataMap(node));
+    }
+
     /** 同一会话重新加载（失败后站点才下发验证码/多步字段，必须靠它看到新表单）。 */
     @PostMapping("/refresh")
     public Result<Map<String, Object>> refresh(@PathVariable String taskId,

@@ -116,6 +116,10 @@ export function startLoginHandoff(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff`, payload)
 }
 
+export function grabLoginHandoffCaptcha(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/login-handoff/captcha`, payload)
+}
+
 export function refreshLoginHandoff(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff/refresh`, payload)
 }

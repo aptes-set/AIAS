@@ -230,6 +230,35 @@ class LoginHandoffRefreshRequest(BaseModel):
     settle_ms: int = Field(default=1500, ge=0, le=15000)
 
 
+class LoginHandoffCaptchaRequest(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+    selector: str = Field(default="", max_length=256)
+    reload: bool = False
+    url: str = Field(default="", max_length=2048)
+
+
+@router.post("/tasks/{task_id}/login-handoff/captcha")
+async def login_handoff_captcha(task_id: str,
+                                request: LoginHandoffCaptchaRequest) -> dict[str, Any]:
+    """自由 URL 模式取验证码图（对应 helper /captcha/grab）。
+
+    之前前端"刷新验证码"走的是 adapter 模式的接口，没有 adapter_id 就报错
+    （用户看到的满屏"adapter_id 必填"），验证码图永远加载不出来。
+    """
+    try:
+        result = await captcha_helper.grab(
+            request.session_id, task_id, selector=request.selector,
+            reload=request.reload, url=request.url)
+    except captcha_helper.SessionExpired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except captcha_helper.HelperUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {exc}") from exc
+    if not result.get("ok", True):
+        # captcha_not_found / captcha_not_visible 都是"正常但没图"，用 200 返回让前端展示原因
+        return {"code": 200, "message": "ok", "data": result}
+    return {"code": 200, "message": "ok", "data": result}
+
+
 @router.post("/tasks/{task_id}/login-handoff/refresh")
 async def login_handoff_refresh(task_id: str,
                                 request: LoginHandoffRefreshRequest) -> dict[str, Any]:

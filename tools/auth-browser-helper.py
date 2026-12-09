@@ -456,6 +456,16 @@ def _grab(body: dict[str, Any]) -> dict[str, Any]:
         raise HelperError("missing session_id", status=400)
     session = _session(session_id, task_id)
     page = session["page"]
+    # 可选：先在同一会话里 reload（验证码往往要"失败一次"或刷新才出现）
+    if bool(body.get("reload")):
+        try:
+            page.goto(str(body.get("url") or page.url), wait_until="domcontentloaded", timeout=45000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=int(body.get("settle_ms") or 1200))
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception:  # noqa: BLE001
+            pass
     selector = str(body.get("selector") or "") or _pick_captcha_selector(page)
     if not selector:
         return {"ok": False, "error": "captcha_not_found",

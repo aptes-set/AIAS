@@ -58,10 +58,14 @@ async def probe(url: str, task_id: str, settle_ms: int = 2500) -> dict[str, Any]
     return await _post("/probe", {"url": url, "task_id": task_id, "settle_ms": settle_ms})
 
 
-async def grab(session_id: str, task_id: str, selector: str = "") -> dict[str, Any]:
-    """取验证码图（元素截图 → data URL）。没找到元素时返回 ok=False + captcha_not_found。"""
-    return await _post("/captcha/grab", {"session_id": session_id, "task_id": task_id,
-                                         "selector": selector})
+async def grab(session_id: str, task_id: str, selector: str = "",
+               reload: bool = False, url: str = "", settle_ms: int = 1200) -> dict[str, Any]:
+    """取验证码图。reload=True 时先在同一会话里重新加载（验证码常常要刷新才出现）。"""
+    payload: dict[str, Any] = {"session_id": session_id, "task_id": task_id,
+                               "selector": selector, "reload": reload, "settle_ms": settle_ms}
+    if url:
+        payload["url"] = url
+    return await _post("/captcha/grab", payload)
 
 
 async def refresh(session_id: str, task_id: str, url: str = "", settle_ms: int = 1500) -> dict[str, Any]:

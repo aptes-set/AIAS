@@ -65,6 +65,19 @@
       </p>
     </div>
 
+    <!-- 真实画面兜底：任何形态的验证码/滑块/点选/扫码都不必依赖我猜字段 -->
+    <div v-if="handoff" class="auth-banner" role="note" data-test="real-screen-hint"
+         style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span>
+        遇到滑块、点选、扫码、人脸、或者一直加载不出来的验证码？
+        <b>直接在真实画面里操作</b>——那就是后台浏览器的屏幕，你在上面做，我这边接着跑。
+      </span>
+      <el-button type="primary" size="small" @click="openRealScreen" data-test="open-real-screen">
+        打开真实画面（noVNC）
+      </el-button>
+      <el-button size="small" @click="reprobe" :loading="loading">做完后刷新表单</el-button>
+    </div>
+
     <div v-if="errorMessage && !session" class="auth-banner" role="alert">
       <span>{{ errorMessage }}</span>
       <el-button size="small" @click="loadAdapters">重试</el-button>
@@ -218,7 +231,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { CopyDocument, Link, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff } from '@/api/tasks'
+import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha } from '@/api/tasks'
 
 const props = defineProps({
   taskId: { type: String, required: true },
@@ -257,6 +270,19 @@ watch(() => props.handoff, (info) => {
   adapterId.value = ''
   applyHandoff(info)
 }, { immediate: true })
+
+/** 真实画面地址：滑块、点选、扫码、人脸、任何形态的验证码都在这里亲手做。 */
+const vncUrl = computed(() => {
+  if (typeof window === 'undefined') return ''
+  const host = window.location.hostname || 'localhost'
+  const proto = window.location.protocol === 'https:' ? 'https' : 'http'
+  return `${proto}://${host}:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1`
+})
+
+function openRealScreen() {
+  if (!vncUrl.value) return
+  window.open(vncUrl.value, '_blank', 'noopener')
+}
 
 const showBlocked = computed(() => blockedBiometric.value || props.state === 'blocked_biometric')
 const fields = computed(() => (Array.isArray(session.value?.fields) ? session.value.fields : []))
@@ -454,6 +480,45 @@ async function loadChallenge() {
 }
 
 async function refreshCaptcha() {
+  // 自由 URL 模式：走 /login-handoff/captcha（helper grab）。
+  // 原来这里调 adapter 的 refreshTaskAuthCaptcha，没有 adapter_id 就报"adapter_id 必填"，
+  // 验证码图永远加载不出来 —— 用户截图里的满屏 toast 就是这个。
+  if (props.handoff && props.handoff.session_id) {
+    captchaLoading.value = true
+    errorMessage.value = ''
+    try {
+      const res = await grabLoginHandoffCaptcha(props.taskId, {
+        session_id: props.handoff.session_id,
+        selector: '',
+        reload: true,
+        url: props.handoff.url || ''
+      })
+      const data = res?.data || res || {}
+      if (data.ok && data.image) {
+        if (session.value) {
+          session.value = {
+            ...session.value,
+            captcha: { ...(session.value.captcha || {}), id: props.handoff.session_id, image: data.image }
+          }
+        }
+        statusMessage.value = `验证码已更新（${data.source || 'grab'}，${data.bytes || 0} 字节）`
+      } else {
+        errorMessage.value = data.reason || data.error || '没取到验证码图'
+        if (data.error === 'captcha_not_found') {
+          errorMessage.value = '当前页面上没有验证码元素；如果站点要求验证码，请点"打开真实画面"看一眼'
+        }
+      }
+    } catch (e) {
+      errorMessage.value = e?.message || '取图失败'
+    } finally {
+      captchaLoading.value = false
+    }
+    return
+  }
+  await refreshCaptchaAdapter()
+}
+
+async function refreshCaptchaAdapter() {
   if (!session.value || captchaLoading.value) return
   captchaLoading.value = true
   errorMessage.value = ''
