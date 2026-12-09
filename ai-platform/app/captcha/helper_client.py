@@ -1,0 +1,76 @@
+"""验证码/登录人工接管的 helper 客户端。
+
+helper 是 ``tools/auth-browser-helper.py``（容器 aias-browser-browser-handoff-1，
+端口映射到宿主 18800）。它负责真正的浏览器渲染与截图，这里只做 HTTP 转发。
+
+设计约束（用户要求）：
+  · 只服务"登录/验证码"这一件事，不进扫描工具注册表、不改 tool_router；
+  · 所有请求都带 task_id，helper 侧跨任务返回 403；
+  · helper 不可用时报结构化错误，不许静默降级成"没有验证码"。
+"""
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import httpx
+
+# 容器内访问宿主映射端口；可用 CAPTCHA_HELPER_URL 覆盖（例如单元测试指向假服务）
+HELPER_URL = (os.getenv("CAPTCHA_HELPER_URL") or "http://host.docker.internal:18800").rstrip("/")
+TIMEOUT = float(os.getenv("CAPTCHA_HELPER_TIMEOUT", "120"))
+
+
+class HelperUnavailable(RuntimeError):
+    """helper 不可达或返回错误。调用方必须把它当失败，不能当"无验证码"。"""
+
+
+async def _post(path: str, payload: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=timeout or TIMEOUT, trust_env=False) as client:
+            resp = await client.post(f"{HELPER_URL}{path}", json=payload)
+    except httpx.HTTPError as exc:
+        raise HelperUnavailable(f"{type(exc).__name__}: {exc}") from exc
+    body: dict[str, Any] = {}
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {"ok": False, "error": (resp.text or "")[:200]}
+    if resp.status_code >= 400:
+        raise HelperUnavailable(
+            f"helper {path} HTTP {resp.status_code}: {str(body.get('error') or '')[:200]}")
+    return body
+
+
+async def probe(url: str, task_id: str, settle_ms: int = 2500) -> dict[str, Any]:
+    """给 URL → 渲染 → 登录面清单（tier/roles/submit/csrf/captcha）。只读。"""
+    return await _post("/probe", {"url": url, "task_id": task_id, "settle_ms": settle_ms})
+
+
+async def grab(session_id: str, task_id: str, selector: str = "") -> dict[str, Any]:
+    """取验证码图（元素截图 → data URL）。没找到元素时返回 ok=False + captcha_not_found。"""
+    return await _post("/captcha/grab", {"session_id": session_id, "task_id": task_id,
+                                         "selector": selector})
+
+
+async def answer(session_id: str, task_id: str, *,
+                 value: str = "", selector: str = "",
+                 fields: dict[str, Any] | None = None,
+                 submit: bool = False,
+                 submit_selector: str = "") -> dict[str, Any]:
+    """把人填的值写回页面（可一次填多个角色）+ 可选提交。"""
+    payload: dict[str, Any] = {"session_id": session_id, "task_id": task_id,
+                               "value": value, "selector": selector,
+                               "submit": submit, "submit_selector": submit_selector}
+    if fields:
+        payload["fields"] = fields
+    return await _post("/captcha/answer", payload)
+
+
+async def health() -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
+            resp = await client.get(f"{HELPER_URL}/health")
+        return {"ok": resp.status_code == 200, "status": resp.status_code,
+                "body": resp.text[:200]}
+    except httpx.HTTPError as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

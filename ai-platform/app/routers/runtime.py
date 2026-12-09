@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from app.captcha import helper_client as captcha_helper
 from app.llm import LLMClient
 from app.runtime.client import TaskRuntimeClient
 from app.runtime.local_login import fetch_captcha, login as local_login
@@ -39,6 +40,23 @@ class LocalLoginRequest(BaseModel):
 class WaitRequest(BaseModel):
     state: str
     payload: dict[str, Any] = Field(default_factory=dict)
+
+class LoginHandoffRequest(BaseModel):
+    """给 URL 让 helper 渲染并列出登录面；随后把任务置为"等人"。"""
+    url: str = Field(min_length=8, max_length=2048)
+    settle_ms: int = Field(default=2500, ge=0, le=15000)
+    label: str = Field(default="", max_length=64)
+
+
+class LoginHandoffAnswerRequest(BaseModel):
+    """人填完后回填：value 是验证码，fields 是账号/密码等角色值。"""
+    session_id: str = Field(min_length=8, max_length=64)
+    value: str = Field(default="", max_length=256)
+    selector: str = Field(default="", max_length=256)
+    fields: dict[str, Any] | None = None
+    submit: bool = False
+    submit_selector: str = Field(default="", max_length=256)
+
 
 
 def _runtime() -> ReasoningRuntime:
@@ -108,6 +126,76 @@ async def captcha(task_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=f"cannot wait for captcha: {exc}") from exc
     await client.append_event(task_id, "waiting_captcha", captcha_data)
     return {"code": 200, "message": "ok", "data": captcha_data}
+
+
+@router.post("/tasks/{task_id}/login-handoff")
+async def login_handoff(task_id: str, request: LoginHandoffRequest) -> dict[str, Any]:
+    """给一个 URL：helper 渲染 → 登录面清单 → 任务转"等人" → 写 auth_step 事件。
+
+    这是"正常扫描遇到登录墙"的入口：调用方（工具/采集器/前端）只需要给 URL，
+    不需要预先知道字段名。没有验证码时 captcha.kind=none，仍然转 waiting_login，
+    人只需要填账号密码。
+    """
+    try:
+        probed = await captcha_helper.probe(request.url, task_id, request.settle_ms)
+    except captcha_helper.HelperUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {exc}") from exc
+
+    captcha = probed.get("captcha") or {}
+    has_captcha = str(captcha.get("kind") or "none") != "none"
+    state = "waiting_captcha" if has_captcha else "waiting_login"
+    payload = {
+        "source": "url_probe",
+        "label": request.label,
+        "url": request.url,
+        "tier": probed.get("tier"),
+        "reasons": probed.get("reasons"),
+        "roles": probed.get("roles"),
+        "submit": probed.get("submit"),
+        "csrf": probed.get("csrf"),
+        "captcha": captcha,
+        "session_id": probed.get("session_id"),
+        "title": probed.get("title"),
+        "final_url": probed.get("final_url"),
+    }
+    client = TaskRuntimeClient()
+    try:
+        await client.transition(task_id, state, actor="runtime",
+                                reason=f"login handoff: {probed.get('tier')}")
+    except Exception:  # noqa: BLE001 已经在 waiting 状态时 transition 会拒绝，不影响事件
+        pass
+    await client.append_event(task_id, "auth_step", payload)
+    return {"code": 200, "message": "ok", "data": payload}
+
+
+@router.post("/tasks/{task_id}/login-handoff/answer")
+async def login_handoff_answer(task_id: str,
+                               request: LoginHandoffAnswerRequest) -> dict[str, Any]:
+    """人填完后的回填：把值写进后台浏览器页面，可选提交。"""
+    try:
+        result = await captcha_helper.answer(
+            request.session_id, task_id,
+            value=request.value, selector=request.selector,
+            fields=request.fields, submit=request.submit,
+            submit_selector=request.submit_selector,
+        )
+    except captcha_helper.HelperUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {exc}") from exc
+    payload = dict(result)
+    payload["source"] = "url_probe"
+    client = TaskRuntimeClient()
+    await client.append_event(task_id, "auth_step", payload)
+    if request.submit and result.get("ok"):
+        # 提交后如果还在登录页，保持 waiting 让人看着；离开了就给回 running 继续跑
+        left_login = str(result.get("url") or "").rstrip("/") != str(
+            result.get("login_url") or "").rstrip("/")
+        if left_login and int(result.get("cookie_count") or 0) > 0:
+            try:
+                await client.transition(task_id, "running", actor="runtime",
+                                        reason="login handoff submitted")
+            except Exception:  # noqa: BLE001
+                pass
+    return {"code": 200, "message": "ok", "data": payload}
 
 
 @router.post("/tasks/{task_id}/login")
