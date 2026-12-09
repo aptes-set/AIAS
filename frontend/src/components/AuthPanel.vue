@@ -91,9 +91,15 @@
       </div>
     </div>
 
-    <div v-if="errorMessage && !session" class="auth-banner" role="alert">
+    <!-- 2026-12-10 审计 NEW-13：statusMessage 之前只赋值不渲染 —— 点"我已在画面里登录
+         完成"成功后界面毫无反馈（用户报的"成功也像没反应"）。状态与错误都必须自己占一行。 -->
+    <div v-if="statusMessage" class="auth-banner" role="status" data-test="auth-status">
+      <span>{{ statusMessage }}</span>
+    </div>
+
+    <div v-if="errorMessage" class="auth-banner" role="alert" data-test="auth-error">
       <span>{{ errorMessage }}</span>
-      <el-button size="small" @click="loadAdapters">重试</el-button>
+      <el-button v-if="!session" size="small" @click="loadAdapters">重试</el-button>
     </div>
 
     <div v-if="loading && !session" class="auth-skeleton" data-test="auth-skeleton">
