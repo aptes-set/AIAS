@@ -62,6 +62,26 @@ public class LoginHandoffController {
         return Result.success(data);
     }
 
+    /** 一句话触发移交：识别"需要登录/移交"这类人工指令，自动探测并把任务转 waiting。 */
+    @PostMapping("/auto")
+    public Result<Map<String, Object>> auto(@PathVariable String taskId,
+                                            @RequestBody(required = false) Map<String, Object> body) {
+        taskRuntimeService.get(uid(), taskId);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        String url = text(safe.get("url"));
+        if (url == null || url.isBlank()) {
+            throw new com.sentinel.sentinel_x.common.BusinessException(
+                    com.sentinel.sentinel_x.common.ErrorCode.PARAM_ERROR, "url 必填");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("url", url);
+        payload.put("settle_ms", 2500);
+        payload.put("label", "user-requested");
+        JsonNode node = aiServiceClient.postForJson(
+                "/api/v1/runtime/tasks/" + taskId + "/login-handoff", payload);
+        return Result.success(dataMap(node));
+    }
+
     /** 在有头浏览器里打开真实页面，让 noVNC 能看到并可操作。 */
     @PostMapping("/screen")
     public Result<Map<String, Object>> screen(@PathVariable String taskId,
