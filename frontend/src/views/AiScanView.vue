@@ -23,7 +23,7 @@
             <el-input v-model="form.hint" type="textarea" :rows="2" placeholder="例如：只测试 /api，不碰支付" />
           </el-form-item>
           <el-button type="primary" class="scan-start" :loading="starting" @click="start">开始扫描</el-button>
-          <el-button class="scan-start" plain :loading="starting" @click="startLoginOnly">仅登录测试 / 人工验证码</el-button>
+          <el-button class="scan-start" plain :loading="starting" @click="startLoginOnly">按 URL 人工登录（真实页面）</el-button>
         </el-form>
         <p class="small" style="margin-top: 12px">
           任务会先进入 planning，ReasoningRuntime worker 接管后转为 running。
@@ -102,7 +102,7 @@ import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Clock, MagicStick, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { createTask, fetchLocalLoginCaptcha, getTaskEvents, listTasks, stopTask } from '@/api/tasks'
+import { createTask, getTaskEvents, listTasks, startLoginHandoff, stopTask } from '@/api/tasks'
 import { formatTime, isTerminal, normalizeTaskPage, parsePayload, stateKind, stateLabel } from '@/utils/taskState'
 
 const formRef = ref(null)
@@ -162,16 +162,18 @@ async function startLoginOnly() {
   starting.value = true
   let taskId = ''
   try {
+    const target = form.target.trim()
+    if (!target) throw new Error('请先填目标 URL（例如 https://id.example.edu.cn/login）')
     const res = await createTask({
-      target: form.target.trim(),
-      hint: '仅执行本地登录验证码人工交接，不执行扫描',
+      target,
+      hint: '按 URL 探测登录页，人工填写账号/验证码；不执行扫描',
       mode: 'login'
     })
     taskId = res.data?.taskId || ''
     if (!taskId) throw new Error('任务创建失败')
-    // Direct handoff: fetch captcha -> waiting_captcha -> TaskDetail shows image.
-    await fetchLocalLoginCaptcha(taskId)
-    ElMessage.success('已进入人工验证码交接')
+    // 真实页面：探测 → 任务转 waiting → 任务详情页弹出人工登录面板
+    await startLoginHandoff(taskId, { url: target, settle_ms: 2500 })
+    ElMessage.success('已探测登录页，请在弹出的面板里填写')
     await router.push(`/tasks/${taskId}`)
   } catch (e) {
     ElMessage.error(e?.message || '登录测试启动失败')
