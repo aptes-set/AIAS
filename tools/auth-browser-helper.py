@@ -20,6 +20,8 @@ P2-07 新增：
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import threading
@@ -76,6 +78,27 @@ def _ensure_browser():
         args=LAUNCH_ARGS or None,
     )
     return _browser
+
+
+_headless_playwright = None
+_headless_browser = None
+
+
+def _ensure_headless():
+    """验证码探测/取图/回填专用：headless chromium。
+
+    为什么不复用 _ensure_browser()：那是给 noVNC 看的有头窗口（依赖 Xvfb/DISPLAY）。
+    容器里 X server 不可用时（实测发生过），有头启动会直接失败，
+    但"渲染 + 截图取验证码"根本不需要人看见浏览器窗口 —— headless 更稳。
+    """
+    global _headless_playwright, _headless_browser
+    if _headless_browser is not None:
+        return _headless_browser
+    from playwright.sync_api import sync_playwright  # 局部导入
+    _headless_playwright = sync_playwright().start()
+    _headless_browser = _headless_playwright.chromium.launch(
+        headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
+    return _headless_browser
 
 
 def _page_text(page) -> str:
@@ -168,6 +191,351 @@ def _close(body: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "session_id": session_id, "task_id": task_id}
 
 
+# ---------------------------------------------------------------------------
+# 验证码人工接管（C-01..C-05）
+#
+# 边界（用户明确要求）：只服务"验证码/登录"这一件事，不参与扫描渗透主链路；
+# 所有端点都要求 task_id，复用 _session 的跨任务 403；不改 /open /status /close 语义。
+# ---------------------------------------------------------------------------
+
+# 在页面里跑的探测脚本：只读 DOM，不发网络请求。
+PROBE_JS = r"""
+(() => {
+  // shadow DOM 穿透遍历：金智/antd 这类页面把 input 放在自定义组件的 shadow root 里，
+  // document.querySelectorAll('input') 会返回 0 个（实测 dlmu 就是这样）。
+  const all = (sel) => {
+    const out = [];
+    const walk = (root, d) => {
+      if (d > 8) return;
+      root.querySelectorAll(sel).forEach((e) => out.push(e));
+      root.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) walk(e.shadowRoot, d + 1); });
+    };
+    walk(document, 0);
+    return out;
+  };
+  const labelOf = (el) => {
+    const byFor = el.id ? document.querySelector(`label[for="${el.id}"]`) : null;
+    const wrap = el.closest ? el.closest('label') : null;
+    return ((byFor && byFor.innerText) || (wrap && wrap.innerText) || '').trim().slice(0, 60);
+  };
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
+  };
+  const inputs = all('input,select,textarea').filter((el) => el.type !== 'hidden').slice(0, 60).map((el) => ({
+    name: el.name || '', id: el.id || '', type: (el.type || el.tagName || '').toLowerCase(),
+    placeholder: el.getAttribute('placeholder') || '', label: labelOf(el),
+    required: !!el.required, visible: visible(el), autocomplete: el.getAttribute('autocomplete') || '',
+  }));
+  const hidden = all('input[type=hidden]').slice(0, 40).map((el) => ({
+    name: el.name || '', id: el.id || '', has_value: !!(el.value || '').length }));
+  const forms = all('form').slice(0, 10).map((f) => ({
+    action: f.getAttribute('action') || '', method: (f.getAttribute('method') || 'get').toLowerCase() }));
+
+  // 角色推断：不靠固定字段名，靠 type + 语义关键词（学号/手机/邮箱/用户名都算 username）
+  const roleOf = (i) => {
+    const hay = (i.name + ' ' + i.id + ' ' + i.placeholder + ' ' + i.label).toLowerCase();
+    if (i.type === 'password') return 'password';
+    if (/captcha|verify|vcode|checkcode|captcha_code/.test(hay)) return 'captcha';
+    if (/user|account|login|name|email|mobile|phone|xh|gh|学号|工号|账号|用户名|邮箱|手机/.test(hay)) return 'username';
+    return 'other';
+  };
+  const roles = {};
+  inputs.forEach((i) => {
+    const r = roleOf(i);
+    if (r !== 'other' && !roles[r]) {
+      roles[r] = i.id ? '#' + i.id : (i.name ? `input[name="${i.name}"]` : `input[type="${i.type}"]`);
+    }
+  });
+  if (!roles.password) {
+    const pw = all('input[type=password]')[0];
+    if (pw) roles.password = pw.id ? '#' + pw.id : 'input[type=password]';
+  }
+
+  // 提交按钮：id/class/文案
+  let submitSel = '';
+  const btns = all('button, a').filter((b) => {
+    const t = (b.innerText || '').trim();
+    return /登录|登 录|sign in|login|submit/i.test(t) || /submit|login-button/i.test((b.id || '') + ' ' + (b.className || ''));
+  });
+  const visibleBtn = btns.filter(visible)[0] || btns[0];
+  if (visibleBtn) submitSel = visibleBtn.id ? '#' + visibleBtn.id : '';
+
+  // 验证码线索
+  const imgs = all('img').map((el) => ({
+    src: el.currentSrc || el.src || '', id: el.id || '', cls: String(el.className || ''),
+    alt: el.getAttribute('alt') || '', visible: visible(el) }));
+  const capImgs = imgs.filter((i) => /captcha|verify|code|kaptcha|vcode/i.test(i.src + i.id + i.cls + i.alt));
+  const canvas = all('canvas').map((c) => ({ id: c.id || '', cls: String(c.className || ''), visible: visible(c) }));
+  const iframes = all('iframe').map((f) => ({ src: f.src || '', id: f.id || '', cls: String(f.className || '') }))
+    .filter((f) => /recaptcha|hcaptcha|geetest|turnstile|captcha/i.test(f.src + f.id + f.cls));
+  const capInput = all('input').find((i) => /captcha|verify|vcode|code/i.test((i.name || '') + (i.id || '')));
+
+  const html = document.documentElement ? document.documentElement.outerHTML : '';
+  const hints = [];
+  [['croypto', /login-croypto|croypto/i], ['encrypt', /encrypt|rsa|publicKey|sm2|sm4/i],
+   ['lt', /\blt\b|login.?ticket/i], ['execution', /execution|csrf|_token/i],
+   ['risk', /riskSystemSwitch|riskMessage|captchaVendor/i]]
+    .forEach(([name, re]) => { if (re.test(html)) hints.push(name); });
+
+  return {
+    url: location.href, title: document.title, forms, inputs, hidden, roles,
+    submit: { selector: submitSel, text: visibleBtn ? (visibleBtn.innerText || '').trim().slice(0, 20) : '' },
+    has_password: inputs.some((i) => i.type === 'password'),
+    captcha: {
+      imgs: capImgs.slice(0, 5), canvas: canvas.slice(0, 5), iframes: iframes.slice(0, 5),
+      input_selector: capInput ? (capInput.id ? '#' + capInput.id : `input[name="${capInput.name}"]`) : '',
+      input_visible: capInput ? visible(capInput) : false,
+      kind: iframes.length ? 'third_party' : (capImgs.length || canvas.length ? 'image' : 'none'),
+    },
+    hints,
+    csrf: all('input[type=hidden]').filter((e) => /execution|_token|lt|csrf/i.test((e.name || '') + (e.id || '')))
+      .map((e) => ({ name: e.name || e.id, len: (e.value || '').length })),
+    body_text_head: (document.body ? document.body.innerText : '').replace(/\s+/g, ' ').slice(0, 300),
+  };
+})()
+"""
+
+
+def _tier_of(info: dict[str, Any]) -> tuple[str, list[str]]:
+    """三级 + 可复核理由。判据全部来自渲染后的 DOM，不看站点名。"""
+    reasons: list[str] = []
+    captcha = info.get("captcha") or {}
+    roles = info.get("roles") or {}
+    if captcha.get("kind") == "third_party":
+        reasons.append("检测到第三方验证码 iframe（recaptcha/geetest/turnstile）→ 只能人做")
+        return "captcha_hard", reasons
+    if not info.get("has_password") and not roles.get("password"):
+        if info.get("inputs"):
+            reasons.append("有输入框但无密码框 → 多步登录或非密码流")
+            return "http_form", reasons
+        reasons.append("渲染后未发现任何登录输入框（可能是纯前端路由/需交互）")
+        return "none", reasons
+    hints = set(info.get("hints") or [])
+    if {"croypto", "encrypt"} & hints:
+        reasons.append("密码框存在且页面有前端加密线索（croypto/encrypt）→ 必须浏览器内提交")
+        return "browser_rendered", reasons
+    reasons.append("密码框存在且无前端加密 → HTTP 直连或浏览器提交均可")
+    return "http_form", reasons
+
+
+def _new_page(url: str):
+    # 验证码链路一律用 headless：不依赖 X server，也不需要人看窗口
+    browser = _ensure_headless()
+    context = browser.new_context(ignore_https_errors=True)
+    page = context.new_page()
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    return context, page
+
+
+def _probe(body: dict[str, Any]) -> dict[str, Any]:
+    """给 URL → 渲染 → 登录面清单 + 分级。只读，不提交任何表单。"""
+    task_id = _require_task(body)
+    url = str(body.get("url") or "").strip()
+    if not url:
+        raise HelperError("missing url", status=400)
+    settle_ms = int(body.get("settle_ms") or 1500)
+    context, page = _new_page(url)
+    try:
+        try:
+            page.wait_for_load_state("networkidle", timeout=settle_ms)
+        except Exception:  # noqa: BLE001 页面有轮询时不要卡死
+            pass
+        info = page.evaluate(PROBE_JS)
+        tier, reasons = _tier_of(info)
+        session_id = uuid.uuid4().hex
+        with _lock:
+            _sessions[session_id] = {"context": context, "page": page,
+                                     "url": page.url, "task_id": task_id}
+    except Exception:
+        context.close()
+        raise
+    payload = {"session_id": session_id, "task_id": task_id,
+               "requested_url": url, "final_url": page.url, "tier": tier, "reasons": reasons,
+               "has_password": info.get("has_password")}
+    payload.update({k: info.get(k) for k in
+                    ("title", "forms", "inputs", "hidden", "captcha", "hints", "body_text_head",
+                     "roles", "submit", "csrf")})
+    return payload
+
+
+def _pick_captcha_selector(page) -> str:
+    """离验证码输入框最近的图优先，其次全局 captcha 图，最后 canvas。"""
+    try:
+        return page.evaluate(r"""
+        (() => {
+          const score = (el) => {
+            const s = (el.currentSrc || el.src || '') + ' ' + (el.id||'') + ' ' +
+                      (el.className||'') + ' ' + (el.getAttribute('alt')||'');
+            return /captcha|verify|code|kaptcha|vcode|check/i.test(s) ? 1 : 0;
+          };
+          const inputs = Array.from(document.querySelectorAll('input')).filter(
+            (i) => /captcha|verify|vcode|code/i.test((i.name||'') + (i.id||'') +
+                   (i.getAttribute('placeholder')||'')));
+          for (const inp of inputs) {
+            const scope = inp.closest('form') || inp.parentElement || document;
+            const img = Array.from(scope.querySelectorAll('img')).sort((a,b)=>score(b)-score(a))[0];
+            if (img && score(img)) { img.setAttribute('data-aias-captcha','1'); return '[data-aias-captcha="1"]'; }
+          }
+          const img = Array.from(document.querySelectorAll('img')).sort((a,b)=>score(b)-score(a))[0];
+          if (img && score(img)) { img.setAttribute('data-aias-captcha','1'); return '[data-aias-captcha="1"]'; }
+          const canvas = document.querySelector('canvas');
+          if (canvas) { canvas.setAttribute('data-aias-captcha','1'); return '[data-aias-captcha="1"]'; }
+          return '';
+        })()
+        """) or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _grab(body: dict[str, Any]) -> dict[str, Any]:
+    """取验证码图：元素截图（能吃 img/canvas/SVG/CSS）→ data URL。"""
+    task_id = _require_task(body)
+    session_id = str(body.get("session_id") or "")
+    if not session_id:
+        raise HelperError("missing session_id", status=400)
+    session = _session(session_id, task_id)
+    page = session["page"]
+    selector = str(body.get("selector") or "") or _pick_captcha_selector(page)
+    if not selector:
+        return {"ok": False, "error": "captcha_not_found",
+                "reason": "page has no captcha element (may need a failed submit first)",
+                "page_url": page.url, "page_title": page.title()}
+    element = page.query_selector(selector)
+    if element is None:
+        return {"ok": False, "error": "captcha_not_found", "selector": selector,
+                "page_url": page.url}
+    png = element.screenshot(type="png")
+    image = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    return {"ok": True, "session_id": session_id, "task_id": task_id,
+            "selector": selector, "image": image, "bytes": len(png),
+            "sha256": hashlib.sha256(png).hexdigest(),
+            "box": element.bounding_box() or {},
+            "page_url": page.url, "page_title": page.title()}
+
+
+def _fill_fields(page, fields: dict[str, str]) -> dict[str, Any]:
+    """按角色填值：{"username": "...", "password": "...", "captcha": "..."}。
+
+    选择器来自 _probe 的 roles；调用方也可以直接给 selector。
+    只填"页面里真实存在且可见"的字段，缺哪个就报哪个，不瞎填。
+    """
+    filled: dict[str, Any] = {}
+    errors: list[str] = []
+    for role, value in (fields or {}).items():
+        if value is None or str(value) == "":
+            continue
+        selector = str(value.get("selector") if isinstance(value, dict) else "") or ""
+        text = str(value.get("value") if isinstance(value, dict) else value)
+        if not selector:
+            selector = page.evaluate(r"""
+            ((role) => {
+              const all = (sel) => { const out = [];
+                const walk = (root, d) => { if (d > 8) return;
+                  root.querySelectorAll(sel).forEach((e) => out.push(e));
+                  root.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) walk(e.shadowRoot, d + 1); });
+                }; walk(document, 0); return out; };
+              const vis = (el) => { const r = el.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; };
+              const inputs = all('input').filter((i) => i.type !== 'hidden');
+              const hay = (i) => ((i.name||'') + ' ' + (i.id||'') + ' ' +
+                                  (i.getAttribute('placeholder')||'')).toLowerCase();
+              let pick = null;
+              if (role === 'password') pick = inputs.find((i) => i.type === 'password');
+              else if (role === 'captcha') pick = inputs.find((i) => /captcha|verify|vcode|code/.test(hay(i)));
+              else pick = inputs.find((i) => i.type !== 'password' && vis(i) &&
+                    /user|account|login|name|email|mobile|phone|xh|gh/.test(hay(i)));
+              if (!pick) return '';
+              pick.setAttribute('data-aias-fill', role);
+              return '[data-aias-fill="' + role + '"]';
+            })
+            """, role) or ""
+        if not selector:
+            errors.append(f"{role}:not_found")
+            continue
+        try:
+            page.fill(selector, text)
+            filled[role] = {"selector": selector, "len": len(text)}
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{role}:{type(exc).__name__}")
+    return {"filled": filled, "errors": errors}
+
+
+def _find_submit_selector(page) -> str:
+    """在（可能带 shadow root 的）页面里找提交按钮，找不到返回空串。"""
+    try:
+        return page.evaluate(r"""
+        (() => {
+          const all = (sel) => { const out = [];
+            const walk = (root, d) => { if (d > 8) return;
+              root.querySelectorAll(sel).forEach((e) => out.push(e));
+              root.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) walk(e.shadowRoot, d + 1); });
+            }; walk(document, 0); return out; };
+          const vis = (el) => { const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; };
+          const btns = all('button, a').filter((b) => {
+            const t = (b.innerText || '').trim();
+            return /登录|登 录|sign in|login|submit/i.test(t) ||
+                   /submit|login-button/i.test((b.id || '') + ' ' + (b.className || ''));
+          });
+          const b = btns.filter(vis)[0] || btns[0];
+          if (!b) return '';
+          b.setAttribute('data-aias-submit', '1');
+          return '[data-aias-submit="1"]';
+        })()
+        """) or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _answer(body: dict[str, Any]) -> dict[str, Any]:
+    """把人填的验证码/账号写回页面；可选提交。只操作本会话绑定的页面。"""
+    task_id = _require_task(body)
+    session_id = str(body.get("session_id") or "")
+    if not session_id:
+        raise HelperError("missing session_id", status=400)
+    value = str(body.get("value") or "").strip()
+    if not value:
+        raise HelperError("missing value", status=400)
+    session = _session(session_id, task_id)
+    page = session["page"]
+    selector = str(body.get("selector") or "")
+    if not selector:
+        selector = page.evaluate(r"""
+        (() => {
+          const el = Array.from(document.querySelectorAll('input')).find(
+            (i) => /captcha|verify|vcode|code/i.test((i.name||'') + (i.id||'') +
+                   (i.getAttribute('placeholder')||'')));
+          if (el) { el.setAttribute('data-aias-captcha-input','1'); return '[data-aias-captcha-input="1"]'; }
+          return '';
+        })()""") or ""
+    if not selector:
+        return {"ok": False, "error": "captcha_input_not_found", "page_url": page.url}
+    fill_result = _fill_fields(page, body.get("fields") or {})
+    if not fill_result["filled"]:
+        page.fill(selector, value)
+        fill_result["filled"]["value"] = {"selector": selector, "len": len(value)}
+    submitted = False
+    if bool(body.get("submit")):
+        target = str(body.get("submit_selector") or "") or _find_submit_selector(page)
+        if target:
+            page.click(target, timeout=15000)
+        else:
+            page.keyboard.press("Enter")
+        submitted = True
+        try:
+            page.wait_for_load_state("networkidle", timeout=int(body.get("settle_ms") or 2000))
+        except Exception:  # noqa: BLE001
+            pass
+    return {"ok": True, "session_id": session_id, "task_id": task_id,
+            "selector": selector, "filled_len": len(value), "submitted": submitted,
+            "fill": fill_result,
+            "url": page.url, "title": page.title(),
+            "cookie_count": len(session["context"].cookies()),
+            "body_text_head": _page_text(page)[:300]}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args):  # noqa: D401 静默默认访问日志
         return
@@ -211,6 +579,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, _status(body))
             elif path == "/close":
                 self._json(200, _close(body))
+            elif path == "/probe":
+                self._json(200, {"ok": True, **_probe(body)})
+            elif path == "/captcha/grab":
+                self._json(200, _grab(body))
+            elif path == "/captcha/answer":
+                self._json(200, _answer(body))
             else:
                 self._json(404, {"ok": False, "error": "not found"})
         except HelperError as exc:

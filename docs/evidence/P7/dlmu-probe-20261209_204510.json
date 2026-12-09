@@ -1,0 +1,81 @@
+{
+  "generated_at": "2026-12-09T20:45:10.334692",
+  "item": "P7-08",
+  "target": "https://id.dlmu.edu.cn/login",
+  "method": "headless chromium via auth-browser-helper /probe (shadow-DOM aware)",
+  "result": {
+    "tier": "browser_rendered",
+    "reasons": [
+      "密码框存在且页面有前端加密线索（croypto/encrypt）→ 必须浏览器内提交"
+    ],
+    "final_url": "https://id.dlmu.edu.cn/login?",
+    "title": "大连海事大学-统一认证",
+    "has_password": true,
+    "roles": {
+      "username": "#nameInput",
+      "password": "input[type=\"password\"]"
+    },
+    "submit": {
+      "selector": "#submitBtn",
+      "text": "Sign In"
+    },
+    "csrf": [
+      {
+        "name": "execution",
+        "len": 9677
+      },
+      {
+        "name": "execution",
+        "len": 9677
+      }
+    ],
+    "hints": [
+      "croypto",
+      "encrypt",
+      "lt",
+      "execution",
+      "risk"
+    ],
+    "captcha": {
+      "imgs": [],
+      "canvas": [],
+      "iframes": [],
+      "input_selector": "input[name=\"captcha_code\"]",
+      "input_visible": false,
+      "kind": "none"
+    }
+  },
+  "visible_inputs": [
+    {
+      "name": "username",
+      "id": "nameInput",
+      "type": "text",
+      "placeholder": "学工号/校友号",
+      "label": "",
+      "required": false,
+      "visible": true,
+      "autocomplete": "username"
+    },
+    {
+      "name": "",
+      "id": "",
+      "type": "password",
+      "placeholder": "Please enter Password",
+      "label": "",
+      "required": false,
+      "visible": true,
+      "autocomplete": "new-password"
+    }
+  ],
+  "fill_check": {
+    "username": "ok(len=13)",
+    "password": "ok(len=13)",
+    "submitted": false,
+    "note": "只填不提交，避免产生登录尝试"
+  },
+  "conclusion": {
+    "discovery": "通过：能自动列出用户名/密码/提交按钮/CSRF/加密线索，不依赖固定字段名（靠 type+语义推断）",
+    "captcha_now": "当前页面 kind=none、input_visible=false：验证码框存在但隐藏，符合'失败/风控后才出现'的常见行为",
+    "tier": "browser_rendered：有 croypto/encrypt，必须浏览器内提交（密码加密由站点 JS 完成）"
+  }
+}
