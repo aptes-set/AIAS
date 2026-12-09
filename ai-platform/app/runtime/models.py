@@ -149,6 +149,9 @@ class TaskContext(BaseModel):
     projection: dict[str, Any] = Field(default_factory=dict)
     # P4.5 critic：上一次被拒的确认态调用理由（让模型看到为什么被降级）
     critic_note: dict[str, Any] = Field(default_factory=dict)
+    # 2A/T1：本任务内被熔断的工具（tool/reason/streak_at_disable/rearm_hint）。
+    # 之前模型只感知到"工具不见了"，看不到原因，会把熔断误判成"没有这个工具"。
+    disabled_tools: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RoutedTool(BaseModel):

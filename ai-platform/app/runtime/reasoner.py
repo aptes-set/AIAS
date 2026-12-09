@@ -36,6 +36,8 @@ PAYLOAD_KEYS: tuple[str, ...] = (
     "projection",
     "stagnation",
     "critic_note",
+    # 2A/T1：被熔断的工具（含原因与恢复办法），只在非空时出现
+    "disabled_tools",
 )
 # Hard caps so one long task cannot blow the prompt budget.
 PAYLOAD_LIMITS = {
@@ -91,6 +93,9 @@ Rules:
 - do not claim a vulnerability without evidence
 - use `tool.discover` when you need a tool you have not seen yet (it routes to tool_search)
 - use `code.exec` only when a dedicated tool cannot produce the evidence
+- payload.disabled_tools lists tools that were disabled for THIS task after 3 invalid_args.
+  They still exist; they come back automatically once their prerequisite exists
+  (see rearm_hint). Prefer doing the prerequisite step over inventing another tool.
 """
 
 RETRY_NOTE = (
@@ -224,6 +229,30 @@ def _critic_item(note: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+def _disabled_item(items: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """2A/T1：熔断段 —— 让模型知道"工具是暂时被禁，不是不存在"，以及怎么恢复。"""
+    out: list[dict[str, Any]] = []
+    for item in (items or [])[:8]:
+        if not isinstance(item, dict):
+            continue
+        tool = _text(item.get("tool"), 60)
+        if not tool:
+            continue
+        entry: dict[str, Any] = {"tool": tool}
+        reason = _text(item.get("reason"), 200)
+        if reason:
+            entry["reason"] = reason
+        try:
+            entry["streak_at_disable"] = int(item.get("streak_at_disable") or 0)
+        except (TypeError, ValueError):
+            pass
+        hint = _text(item.get("rearm_hint"), 200)
+        if hint:
+            entry["rearm_hint"] = hint
+        out.append(entry)
+    return out
+
+
 def guard_note(context: TaskContext) -> str:
     """停滞/critic 的系统提示补充（无提示时返回空串，保持原 prompt 结构）。"""
     parts: list[str] = []
@@ -313,6 +342,9 @@ def build_prompt_payload(context: TaskContext) -> dict[str, Any]:
     critic_note = _critic_item(context.critic_note)
     if critic_note:
         payload["critic_note"] = critic_note
+    disabled = _disabled_item(getattr(context, "disabled_tools", None))
+    if disabled:
+        payload["disabled_tools"] = disabled
     return {key: payload[key] for key in PAYLOAD_KEYS if key in payload}
 
 

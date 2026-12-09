@@ -378,6 +378,51 @@ _UNKNOWN_MARKERS = (
 )
 
 
+# ---------------------------------------------------------------------------
+# 2A/T1：熔断必须可恢复（re-arm）
+#
+# 1B 的三振熔断只看"同一工具连续 3 次 invalid_args"，不看**前置条件后来满足了没有**。
+# 实测场景：pivot_exec 缺 channel_id → 连三次空参必然 invalid_args → 本任务内熔断；
+# 但第 6 步 pivot_open 已经建好 channel，这时 pivot_exec 已经不是"用不对工具"，
+# 而是"前置没到"，再熔断下去等于把任务判死（禁用是永久的，模型只看到工具消失）。
+#
+# 所以：新 channel_id / 新 sessionId 出现时，把**相关工具**的 streak 归零并解禁，
+# 同时写 circuit_rearm 事件留痕（谁能恢复、为什么、清掉了几次）。
+# ---------------------------------------------------------------------------
+REARM_ON_SUCCESS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "pivot_open": ("new_channel", ("pivot_exec", "pivot_close")),
+    "session_create": (
+        "new_session",
+        ("session_create", "session_switch", "http_request", "credential_use"),
+    ),
+}
+REARM_HINTS: dict[str, str] = {
+    "pivot_open": "pivot_open 成功拿到 channel_id 后自动恢复；先把 channel 建起来",
+    "session_create": "session_create 成功拿到 sessionId 后自动恢复；先建会话再调用",
+}
+DEFAULT_REARM_HINT = "出现新的 channel/session 后自动恢复；先用前置工具建好它"
+
+
+def rearm_hint(tool: str) -> str:
+    """这个工具被熔断后，怎么才能恢复（投影给模型看）。"""
+    for trigger, related in REARM_ON_SUCCESS.items():
+        if tool in related:
+            return REARM_HINTS.get(trigger, DEFAULT_REARM_HINT)
+    return DEFAULT_REARM_HINT
+
+
+def _new_capability_id(tool: str, observation: dict[str, Any]) -> str:
+    """从工具返回里取"新出现的 channel_id / sessionId"。取不到返回空串。"""
+    data = observation.get("data") if isinstance(observation.get("data"), dict) else {}
+    keys = ("channel_id", "channelId") if tool == "pivot_open" else ("sessionId", "session_id", "current")
+    for source in (data, observation):
+        for key in keys:
+            value = source.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ""
+
+
 def _attempt_status(observation: dict[str, Any]) -> str:
     if observation.get("ok"):
         return "success"
@@ -598,6 +643,8 @@ class ReasoningRuntime:
             )
         # 1B：连续 3 次 invalid_args → 本任务内熔断（写 tool_disabled_for_task）
         await self._track_invalid_args(task_id, chosen, observation, runtime_context)
+        # 2A/T1：前置条件后来满足了（新 channel / 新会话）→ 解禁相关工具，写 circuit_rearm
+        await self._maybe_rearm(task_id, chosen, observation, runtime_context)
         # 批 1（NEW-03）：验证码暂停 → captcha_required（不再是"成功但空"的假证据）。
         # 状态机推进在 worker._maybe_captcha_wait 里，这里只改 observation 语义。
         captcha_paused = pause_module.apply(observation)
@@ -834,6 +881,17 @@ class ReasoningRuntime:
         if count >= 3 and tool not in disabled:
             disabled.append(tool)
             runtime_context["disabled_tools"] = disabled
+            # 2A/T1：把"为什么禁、禁在第几次、怎么恢复"一起留痕，供投影给模型。
+            detail = runtime_context.get("disabled_tools_detail")
+            if not isinstance(detail, dict):
+                detail = {}
+            detail[tool] = {
+                "tool": tool,
+                "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+                "streak_at_disable": count,
+                "rearm_hint": rearm_hint(tool),
+            }
+            runtime_context["disabled_tools_detail"] = detail
             try:
                 await self.client.append_event(task_id, "tool_disabled_for_task", {
                     "tool": tool, "streak": count,
@@ -843,6 +901,89 @@ class ReasoningRuntime:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("record tool_disabled_for_task failed: %s", exc)
         await self._save_runtime_context(task_id, runtime_context)
+
+    async def _maybe_rearm(self, task_id: str, tool: str,
+                           observation: dict[str, Any],
+                           runtime_context: dict[str, Any]) -> list[dict[str, Any]]:
+        """2A/T1：前置条件满足时解禁相关工具（新 channel / 新 session）。
+
+        只在**真的出现了新 id** 时动手：同一个 channel 反复 pivot_open 不会每次清 streak，
+        否则"三振"就成了摆设（每次成功一次 pivot_open 就洗白全部 invalid_args）。
+        """
+        spec = REARM_ON_SUCCESS.get(tool)
+        if not spec or not observation.get("ok"):
+            return []
+        reason, related = spec
+        new_id = _new_capability_id(tool, observation)
+        if not new_id:
+            return []
+        seen_key = "seen_channels" if reason == "new_channel" else "seen_sessions"
+        seen = [str(item) for item in (runtime_context.get(seen_key) or []) if str(item)]
+        if new_id in seen:
+            return []
+        seen.append(new_id)
+        runtime_context[seen_key] = seen[-20:]
+
+        streak = runtime_context.get("invalid_args_streak")
+        if not isinstance(streak, dict):
+            streak = {}
+            runtime_context["invalid_args_streak"] = streak
+        disabled = [str(x) for x in (runtime_context.get("disabled_tools") or []) if x]
+        detail = runtime_context.get("disabled_tools_detail")
+        if not isinstance(detail, dict):
+            detail = {}
+
+        rearmed: list[dict[str, Any]] = []
+        for name in related:
+            cleared = int(streak.pop(name, 0) or 0)
+            was_disabled = name in disabled
+            if was_disabled:
+                disabled.remove(name)
+            info = detail.pop(name, None) if isinstance(detail, dict) else None
+            if not cleared and not was_disabled:
+                continue
+            payload = {
+                "tool": name,
+                "reason": reason,
+                "trigger": tool,
+                "new_id": new_id,
+                "streak_cleared": cleared,
+                "was_disabled": was_disabled,
+                "disabled_reason": (info or {}).get("reason") if isinstance(info, dict) else "",
+            }
+            rearmed.append(payload)
+            try:
+                await self.client.append_event(task_id, "circuit_rearm", payload)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("record circuit_rearm failed: %s", exc)
+
+        if rearmed:
+            runtime_context["disabled_tools"] = disabled
+            runtime_context["disabled_tools_detail"] = detail
+        await self._save_runtime_context(task_id, runtime_context)
+        return rearmed
+
+    @staticmethod
+    def _disabled_tools_view(runtime_context: dict[str, Any] | None) -> list[dict[str, Any]]:
+        """2A/T1：把熔断状态整理成给模型看的形状（有界、可解释）。
+
+        `disabled_tools` 只有名字（1B 的写法）；`disabled_tools_detail` 才有原因。
+        两者都读：老任务上下文（只有名字）也能显示出来，只是原因退化。
+        """
+        ctx = runtime_context or {}
+        names = [str(x) for x in (ctx.get("disabled_tools") or []) if str(x)]
+        detail = ctx.get("disabled_tools_detail")
+        detail = detail if isinstance(detail, dict) else {}
+        out: list[dict[str, Any]] = []
+        for name in names[:8]:
+            info = detail.get(name) if isinstance(detail.get(name), dict) else {}
+            out.append({
+                "tool": name,
+                "reason": str(info.get("reason") or "连续 3 次 invalid_args，本任务内熔断")[:200],
+                "streak_at_disable": int(info.get("streak_at_disable") or 3),
+                "rearm_hint": str(info.get("rearm_hint") or rearm_hint(name))[:200],
+            })
+        return out
 
     @staticmethod
     def _known_evidence(context: TaskContext,
@@ -896,6 +1037,7 @@ class ReasoningRuntime:
         }
         note = (runtime_context or {}).get("critic_last")
         context.critic_note = dict(note) if isinstance(note, dict) else {}
+        context.disabled_tools = ReasoningRuntime._disabled_tools_view(runtime_context)
         if projection_module.projection_enabled():
             source = ReasoningRuntime._projection_source(
                 task, tree, context, runtime_context, budget
