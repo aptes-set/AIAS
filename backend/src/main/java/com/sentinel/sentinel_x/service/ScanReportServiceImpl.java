@@ -35,27 +35,41 @@ import java.util.Set;
 @Service
 public class ScanReportServiceImpl implements ScanReportService {
 
-    /** 无自定义模板时的内置样式（与 PDF 渲染共用，保持打印/PDF 友好） */
+    /** 无自定义模板时的内置样式（与应用 Apple 工作台同源；打印/PDF 友好） */
     private static final String DEFAULT_CSS =
-            "@page{size:A4;margin:1.8cm;}" +
-            "body{font-family:'Microsoft YaHei','SimSun',sans-serif;color:#2c3e50;font-size:13px;margin:0;}" +
-            "h2{font-size:22px;border-bottom:2px solid #2f6fb7;padding-bottom:8px;margin:0 0 12px;}" +
-            "h3{font-size:16px;border-left:4px solid #2f6fb7;padding-left:8px;margin:16px 0 8px;}" +
-            "h4{font-size:14px;margin:14px 0 6px;}" +
-            "h5{font-size:13px;margin:12px 0 4px;}" +
-            "table{border-collapse:collapse;width:100%;margin:10px 0;font-size:12px;}" +
-            "th,td{border:1px solid #d7dde4;padding:6px 10px;text-align:left;word-break:break-all;}" +
-            "th{background:#eef3f9;color:#2f6fb7;}" +
-            ".info{margin:4px 0;line-height:1.8;}" +
-            ".info strong{color:#34495e;}" +
-            ".section{margin:18px 0;}" +
-            "pre{background:#f5f7fa;border:1px solid #e3e8ee;padding:10px;white-space:pre-wrap;word-break:break-all;font-size:12px;}" +
-            "hr{border:none;border-top:1px dashed #d7dde4;}" +
-            ".tag{display:inline-block;background:#eef3f9;border:1px solid #d7dde4;border-radius:3px;padding:1px 6px;margin:0 3px;font-size:12px;}" +
-            ".lv-high{color:#e74c3c;font-weight:bold;}" +
-            ".lv-medium{color:#e67e22;font-weight:bold;}" +
-            ".lv-low{color:#27ae60;}" +
-            ".report-footer{margin-top:24px;color:#95a5a6;font-size:11px;text-align:center;}";
+            "@page{size:A4;margin:16mm 15mm;}" +
+            ":root{color-scheme:light;}" +
+            "body{font-family:-apple-system,'SF Pro Text','SF Pro Display','PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;"
+            + "color:#1d1d1f;font-size:13.5px;line-height:1.72;margin:0;background:#fff;"
+            + "-webkit-font-smoothing:antialiased;}" +
+            "h2{font-size:21px;font-weight:600;letter-spacing:-.01em;border-bottom:1px solid rgba(0,0,0,.08);"
+            + "padding-bottom:10px;margin:0 0 18px;}" +
+            "h3{font-size:15px;font-weight:600;margin:22px 0 10px;}" +
+            "h4{font-size:13.5px;font-weight:600;margin:16px 0 6px;}" +
+            "h5{font-size:13px;font-weight:600;margin:12px 0 4px;color:#1d1d1f;}" +
+            "p{margin:0 0 8px;}" +
+            "table{border-collapse:separate;border-spacing:0;width:100%;margin:12px 0 18px;font-size:12.5px;"
+            + "border:1px solid rgba(0,0,0,.08);border-radius:10px;overflow:hidden;}" +
+            "th,td{padding:9px 12px;text-align:left;vertical-align:top;word-break:break-word;"
+            + "border-bottom:1px solid rgba(0,0,0,.06);}" +
+            "th{background:#f5f5f7;color:#6e6e73;font-weight:600;font-size:12px;letter-spacing:.01em;}" +
+            "tr:last-child td{border-bottom:none;}" +
+            ".info{margin:5px 0;line-height:1.75;}" +
+            ".info strong{color:#1d1d1f;font-weight:600;}" +
+            ".section{margin:20px 0;}" +
+            "pre{background:#f5f5f7;border-radius:10px;padding:12px 14px;white-space:pre-wrap;word-break:break-all;"
+            + "font-family:'SF Mono',ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#1d1d1f;}" +
+            "code{font-family:'SF Mono',ui-monospace,Menlo,Consolas,monospace;font-size:12px;}" +
+            "hr{border:none;border-top:1px solid rgba(0,0,0,.08);margin:20px 0;}" +
+            ".tag{display:inline-block;background:#f5f5f7;border-radius:6px;padding:2px 8px;margin:0 4px 2px 0;"
+            + "font-size:11.5px;color:#6e6e73;}" +
+            ".lv-high{color:#d70015;font-weight:600;}" +
+            ".lv-medium{color:#b25000;font-weight:600;}" +
+            ".lv-low{color:#248a3d;}" +
+            ".report-footer{margin-top:28px;padding-top:12px;border-top:1px solid rgba(0,0,0,.06);"
+            + "color:#86868b;font-size:11px;text-align:center;}" +
+            "@media print{body{background:#fff;}table{page-break-inside:auto;}tr{page-break-inside:avoid;}}" +
+            "@media screen{html{background:#fff;}body{padding:30px 34px;max-width:860px;margin:0 auto;}}";
 
     private final ScanReportMapper scanReportMapper;
     private final ScanTaskMapper scanTaskMapper;
@@ -311,7 +325,7 @@ public class ScanReportServiceImpl implements ScanReportService {
             }
         } catch (Exception e) {
             if (!"__SKIP_RESULT__".equals(e.getMessage())) {
-                sb.append("<p style='color:red;'>报告解析失败: ").append(esc(e.getMessage())).append("</p>");
+                sb.append("<p style='color:#d70015;'>报告解析失败: ").append(esc(e.getMessage())).append("</p>");
             }
         }
         appendVulnSections(sb, task);
@@ -376,7 +390,7 @@ public class ScanReportServiceImpl implements ScanReportService {
             sb.append("</div>");
         } catch (Exception e) {
             // 报告附加信息失败不能影响主报告
-            sb.append("<p style='color:#e67e22;'>自动链统计解析失败: ")
+            sb.append("<p style='color:#b25000;'>自动链统计解析失败: ")
                     .append(esc(e.getMessage())).append("</p>");
         }
     }

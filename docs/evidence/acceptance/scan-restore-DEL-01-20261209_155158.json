@@ -1,0 +1,18 @@
+{
+  "stage": "SCAN-RESTORE",
+  "only": "DEL-01",
+  "generated_at": "2026-12-09T07:51:58.963093+00:00",
+  "results": [
+    {
+      "item": "DEL-01",
+      "check": "旧 /api/finding 路由已下线（404）",
+      "ok": true,
+      "detail": {
+        "status": 404,
+        "code": "40400"
+      }
+    }
+  ],
+  "pass": 1,
+  "fail": 0
+}

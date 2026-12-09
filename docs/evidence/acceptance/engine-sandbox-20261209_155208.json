@@ -1,0 +1,31 @@
+{
+  "stage": "S0",
+  "generated_at": "2026-12-09T07:52:08.184385+00:00",
+  "results": [
+    {
+      "check": "S0-01 alive_detect 扫描完成",
+      "ok": true,
+      "detail": {
+        "id": "75",
+        "status": "FINISHED"
+      }
+    },
+    {
+      "check": "S0-01 sensitive_file 扫描完成",
+      "ok": true,
+      "detail": {
+        "id": "76",
+        "status": "FINISHED"
+      }
+    },
+    {
+      "check": "S0-01 近 10 分钟无'回退进程内执行'",
+      "ok": true,
+      "detail": {
+        "fallback_lines": 0
+      }
+    }
+  ],
+  "pass": 3,
+  "fail": 0
+}

@@ -67,24 +67,34 @@
       </div>
     </section>
 
-    <el-drawer v-model="drawerOpen" title="报告" size="720px">
+    <el-drawer v-model="drawerOpen" :with-header="false" size="920px" class="report-drawer">
       <div class="report-head">
-        <h2 class="report-title">{{ reportTitle }}</h2>
-        <div class="row">
+        <div class="report-head__main">
+          <p class="report-eyebrow">扫描报告</p>
+          <h2 class="report-title">{{ reportTitle }}</h2>
+          <p v-if="reportMeta" class="report-meta">{{ reportMeta }}</p>
+        </div>
+        <div class="row report-actions">
           <el-button size="small" :icon="Printer" @click="printReport">打印</el-button>
           <el-button size="small" :icon="Download" @click="downloadCurrent">下载</el-button>
-          <el-button size="small" :icon="Printer" @click="exportCurrentPdf">导出 PDF</el-button>
+          <el-button size="small" :icon="Document" @click="exportCurrentPdf">导出 PDF</el-button>
+          <el-button size="small" text :icon="Close" aria-label="关闭" @click="drawerOpen = false" />
         </div>
       </div>
-      <iframe
-        v-if="reportHtml"
-        class="report-frame"
-        :srcdoc="reportHtml"
-        sandbox="allow-same-origin"
-        title="报告内容"
-      ></iframe>
-      <div v-else class="empty-state">
-        <p class="empty-state__text">报告内容为空</p>
+      <div class="report-viewport" data-test="report-paper">
+        <iframe
+          v-if="reportHtml"
+          class="report-frame"
+          :srcdoc="reportHtml"
+          sandbox="allow-same-origin"
+          title="报告内容"
+          data-test="report-frame"
+        ></iframe>
+        <div v-else class="report-skeleton" data-test="report-loading">
+          <div class="skeleton-line" style="width: 46%"></div>
+          <div class="skeleton-line" style="width: 88%"></div>
+          <div class="skeleton-line" style="width: 76%"></div>
+        </div>
       </div>
     </el-drawer>
 
@@ -124,8 +134,8 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
-import { ArrowRight, Document, DocumentAdd, Download, Printer, Refresh, Search } from '@element-plus/icons-vue'
+import { computed, onMounted, ref } from 'vue'
+import { ArrowRight, Close, Document, DocumentAdd, Download, Printer, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
 import { listScanTasks } from '@/api/scan'
@@ -142,6 +152,15 @@ const drawerOpen = ref(false)
 const reportHtml = ref('')
 const reportTitle = ref('')
 const currentReport = ref(null)
+
+const reportMeta = computed(() => {
+  const row = currentReport.value
+  if (!row) return ''
+  const bits = []
+  if (row.taskId) bits.push(`任务 #${row.taskId}`)
+  if (row.createTime) bits.push(formatTime(row.createTime))
+  return bits.join(' · ')
+})
 
 const generateOpen = ref(false)
 const generating = ref(false)
@@ -302,9 +321,24 @@ onMounted(async () => {
 .skeleton-list { display: flex; flex-direction: column; gap: 10px; }
 .skeleton-row { height: 52px; border-radius: 8px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }
-.report-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
-.report-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.03em; }
-.report-frame { width: 100%; height: calc(100vh - 180px); border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.report-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
+.report-head__main { min-width: 0; }
+.report-eyebrow { margin: 0 0 4px; color: var(--text-3); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.report-title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.report-meta { margin: 6px 0 0; color: var(--text-3); font-size: 12px; font-family: var(--mono); }
+.report-actions { flex: 0 0 auto; }
+.report-viewport {
+  height: calc(100vh - 168px);
+  border-radius: 16px;
+  background: #f5f5f7;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+  padding: 14px;
+}
+.report-frame { width: 100%; height: 100%; border: 0; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); }
+.report-skeleton { height: 100%; border-radius: 12px; background: #fff; padding: 32px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); }
+.skeleton-line { height: 12px; border-radius: 6px; background: var(--fill); margin-bottom: 14px; animation: pulse 1.4s ease-in-out infinite; }
+:deep(.report-drawer .el-drawer__body) { padding: 22px 26px; }
 .field-help { margin-top: 5px; color: var(--text-3); font-size: 11.5px; }
 :deep(.el-table__row) { cursor: pointer; }
 </style>

@@ -79,6 +79,33 @@ describe('ReportsView 报告', () => {
     wrapper.unmount()
   })
 
+  it('opens the preview inside the paper viewport with meta and toolbar', async () => {
+    requestMock.get.mockImplementation((path) => {
+      if (path === '/reports') {
+        return Promise.resolve({
+          code: 200,
+          data: { records: [{ id: 5, reportName: '资产扫描报告', taskId: 9, createTime: '2026-12-09T10:00:00' }], total: 1 }
+        })
+      }
+      if (path === '/reports/5/content') {
+        return Promise.resolve({ code: 200, data: "<!DOCTYPE html><html><body><h2>报告</h2></body></html>" })
+      }
+      return Promise.resolve({ code: 200, data: null })
+    })
+
+    const wrapper = mountReports()
+    await flushPromises()
+
+    await wrapper.find('tbody tr').trigger('click')
+    await flushPromises()
+
+    const paper = wrapper.find('[data-test="report-paper"]')
+    expect(paper.exists()).toBe(true)
+    expect(paper.find('[data-test="report-frame"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('任务 #9')
+    expect(wrapper.find('[data-test="report-frame"]').attributes('srcdoc')).toContain('<h2>')
+  })
+
   it('generates a report for the selected scan task', async () => {
     scanApi.list.mockResolvedValue({
       code: 200,
