@@ -163,10 +163,15 @@ async def _retrieve_context(
     try:
 
 
-        hits = await hybrid_search(
-            query=question,
-            top_k=top_k
-        )
+        from app.tenant import default_actor_scope
+
+        # P14：chat RAG 是进程内默认路径——没有请求方身份时**显式**以 public 运行，
+        # 而不是让 get_actor() 隐式兜底（隐式兜底会让"该拒绝"也变成"能读"）。
+        with default_actor_scope("chat.rag"):
+            hits = await hybrid_search(
+                query=question,
+                top_k=top_k
+            )
 
 
         docs=[]

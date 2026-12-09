@@ -479,7 +479,7 @@ async def _domestic_search(query: str, top_k: int, *, sites: list[str] | None = 
     ]
     for source, url, params in endpoints:
         try:
-            async with httpx.AsyncClient(timeout=20.0, follow_redirects=True,
+            async with httpx.AsyncClient(trust_env=False, timeout=20.0, follow_redirects=True,
                                          headers=headers) as client:
                 resp = await client.get(url, params=params)
             if resp.status_code >= 400:

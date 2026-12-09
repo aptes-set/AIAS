@@ -36,9 +36,12 @@ from app.kb.governance import (
     GovernanceDecision,
     KnowledgeMeta,
     RetrievalActor,
+    TenantRequired,
     actor_key,
     apply_policy,
     get_actor,
+    require_actor,
+    tenant_for_engagement,
 )
 
 
@@ -801,15 +804,19 @@ class HybridRetriever:
             query:str,
             embedding:list[float]|None=None,
             vuln_type:str|None=None,
-            top_k:int=5
+            top_k:int=5,
+            actor:RetrievalActor|None=None
     ) -> list[Hit]:
 
+
+        # P14 fail-closed：没有租户身份就不检索（不降级成 public，避免跨租户看到东西）
+        require_actor(purpose="retriever.search")
 
         self._ensure_ready()
 
 
         # 缓存键必须带请求方身份：同 query 不同 tenant 的可见集不同
-        cache_key=(query, top_k, vuln_type, actor_key())
+        cache_key=(query, top_k, vuln_type, actor_key(actor))
 
 
         if cache_key in self._cache:
@@ -842,6 +849,8 @@ class HybridRetriever:
 
         """检索 + 治理结论（不走缓存：证据类调用要看到真实的剔除原因）。"""
 
+        require_actor(purpose="retriever.search_governed")
+
         self._ensure_ready()
 
 
@@ -867,6 +876,8 @@ class HybridRetriever:
         同步检索入口：供脚本/非异步场景使用。
         """
 
+
+        require_actor(purpose="retriever.search_sync")
 
         self._ensure_ready()
 

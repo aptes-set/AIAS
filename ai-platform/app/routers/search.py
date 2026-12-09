@@ -1,7 +1,8 @@
 """POST /api/v1/search —— 知识库混合检索（向量 + BM25 加权合并）。"""
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from app.kb.governance import TenantRequired, require_actor
 from app.kb.retriever import retriever
 
 router = APIRouter()
@@ -29,6 +30,13 @@ class SearchResponse(BaseModel):
 
 @router.post("/api/v1/search", response_model=SearchResponse)
 async def search(req: SearchRequest) -> SearchResponse:
+    # P14：无租户身份 → 401 tenant_required（fail-closed，不按 public 检索）
+    try:
+        require_actor(purpose="search")
+    except TenantRequired as exc:
+        raise HTTPException(status_code=401, detail={
+            "ok": False, "error": exc.error, "reason": exc.reason,
+        }) from exc
     hits = await retriever.search(req.query, top_k=req.top_k)
     return SearchResponse(
         total=len(hits),

@@ -85,7 +85,7 @@ async def _request(method: str, url: str, *, headers: dict | None = None,
                    json_body: dict | None = None, timeout: float = TIMEOUT,
                    follow: bool = False) -> httpx.Response:
     target = _guard(url)
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=follow,
+    async with httpx.AsyncClient(trust_env=False, timeout=timeout, follow_redirects=follow,
                                  max_redirects=MAX_REDIRECTS) as client:
         return await client.request(method, target, headers=headers or {}, json=json_body)
 

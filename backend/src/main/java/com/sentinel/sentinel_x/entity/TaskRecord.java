@@ -16,6 +16,13 @@ public class TaskRecord {
     @TableId(type = IdType.INPUT)
     private String id;
     private Long userId;
+    /**
+     * 任务所属交战（授权边界）。NULL = 无交战的公共任务。
+     *
+     * <p>检索侧租户名由本列派生：{@code tenant = engagement:<id>}，无交战则 {@code public}。
+     * 见 {@code com.sentinel.sentinel_x.tenant.TenantContext#tenantOf}。</p>
+     */
+    private Long engagementId;
     private String targetUrl;
     private String mode;
     private String state;

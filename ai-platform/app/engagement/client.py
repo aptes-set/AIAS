@@ -57,7 +57,7 @@ async def is_target_allowed(engagement_id: int, user_id: int, target: str) -> bo
     if engagement_id is None or not target:
         return None
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as client:
             resp = await client.get(
                 f"{BACKEND_URL}/api/internal/engagements/{int(engagement_id)}/allow",
                 params={"target": target},
@@ -95,7 +95,7 @@ async def create_approval(
         "expiresInSeconds": expires_in_seconds,
     }
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as client:
             resp = await client.post(
                 f"{BACKEND_URL}/api/internal/approvals",
                 json=body,
@@ -111,7 +111,7 @@ async def create_approval(
 async def get_approval(user_id: int, approval_id: int) -> dict | None:
     """查一条审批的当前状态；失败返回 None。"""
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as client:
             resp = await client.get(
                 f"{BACKEND_URL}/api/internal/approvals/{int(approval_id)}",
                 headers=_headers(user_id),
@@ -129,7 +129,7 @@ async def list_approvals(user_id: int, task_id: int, status: str = "") -> list:
     if status:
         params["status"] = status
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as client:
             resp = await client.get(
                 f"{BACKEND_URL}/api/internal/approvals",
                 params=params,
@@ -149,7 +149,7 @@ async def task_engagement_id(user_id: int, task_id: int) -> int | None:
     后端不可达 / 任务没有交战 → None（未挂交战的任务保持历史行为）。
     """
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as client:
             resp = await client.get(
                 f"{BACKEND_URL}/api/internal/scan-task/{int(task_id)}/status",
                 headers=_headers(user_id),

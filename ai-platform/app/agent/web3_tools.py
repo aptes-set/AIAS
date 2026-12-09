@@ -71,7 +71,7 @@ async def web3_rpc(args: dict) -> dict:
         return {"error": str(exc)}
     payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
             resp = await client.post(url, json=payload)
         body = resp.json()
     except (httpx.HTTPError, ValueError) as exc:

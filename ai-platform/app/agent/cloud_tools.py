@@ -82,7 +82,7 @@ async def _request(method: str, url: str, *, headers: dict | None = None,
         raise PermissionError(str(exc)) from exc
     # P1-8：k8s / registry 这类内网集群常用自签名证书。verify 由调用方按需放宽，
     # 但结果里必须显式标注 tls_verified=False，不能静默“连不上就算了”。
-    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False, verify=verify) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT, follow_redirects=False, verify=verify) as client:
         return await client.request(method, url, headers=headers or {})
 
 

@@ -112,7 +112,7 @@ def fetch(url: str, *, client: httpx.Client | None = None, respect_robots: bool 
         return FetchResult(url=url, error="internal_target_blocked", fetched_at=_now())
 
     own_client = client is None
-    client = client or httpx.Client(timeout=TIMEOUT, follow_redirects=True,
+    client = client or httpx.Client(trust_env=False, timeout=TIMEOUT, follow_redirects=True,
                                     headers={"User-Agent": UA})
     try:
         if respect_robots and not robots_allows(url, client=client):

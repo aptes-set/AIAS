@@ -8,6 +8,9 @@ import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.service.AiServiceClient;
 import com.sentinel.sentinel_x.service.UserAccountService;
 import com.sentinel.sentinel_x.task.TaskRuntimeService;
+import com.sentinel.sentinel_x.tenant.TenantContext;
+import com.sentinel.sentinel_x.tenant.TenantContextHolder;
+import com.sentinel.sentinel_x.tenant.TenantResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
@@ -30,13 +33,21 @@ public class LocalLoginController {
     private final UserAccountService userAccountService;
     private final AiServiceClient aiServiceClient;
     private final ObjectMapper objectMapper;
+    /** P14：把任务的交战折算成租户，随内部调用透传给 AI。 */
+    private final TenantResolver tenantResolver;
 
     @PostMapping("/captcha")
     public Result<Map<String, Object>> captcha(@PathVariable String taskId) {
         taskRuntimeService.get(uid(), taskId);
-        JsonNode response = aiServiceClient.postForJson(
-                "/api/v1/runtime/tasks/" + taskId + "/captcha", Map.of());
-        return Result.success(dataMap(response));
+        TenantContext tenant = tenantResolver.forTask(taskId);
+        TenantContextHolder.set(tenant);
+        try {
+            JsonNode response = aiServiceClient.postForJson(
+                    "/api/v1/runtime/tasks/" + taskId + "/captcha", Map.of());
+            return Result.success(dataMap(response));
+        } finally {
+            TenantContextHolder.clear();
+        }
     }
 
     @PostMapping("/submit")
@@ -53,9 +64,15 @@ public class LocalLoginController {
         payload.put("password", String.valueOf(body.get("password")));
         payload.put("captcha_id", String.valueOf(body.get("captcha_id")));
         payload.put("captcha_code", String.valueOf(body.get("captcha_code")));
-        JsonNode response = aiServiceClient.postForJson(
-                "/api/v1/runtime/tasks/" + taskId + "/login", payload);
-        return Result.success(dataMap(response));
+        TenantContext tenant = tenantResolver.forTask(taskId);
+        TenantContextHolder.set(tenant);
+        try {
+            JsonNode response = aiServiceClient.postForJson(
+                    "/api/v1/runtime/tasks/" + taskId + "/login", payload);
+            return Result.success(dataMap(response));
+        } finally {
+            TenantContextHolder.clear();
+        }
     }
 
     @SuppressWarnings("unchecked")

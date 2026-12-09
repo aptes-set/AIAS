@@ -1,0 +1,61 @@
+﻿# (只保留尾部 60 行；完整日志见 git 历史/当次终端)
+tests/test_web_lfi.py::test_plan_path_mode
+tests/test_web_lfi.py::test_plan_php_includes_filter
+tests/test_web_lfi.py::test_plan_requires_url_and_param
+tests/test_web_planner.py::test_family_for_web
+tests/test_web_planner.py::test_plan_dispatch
+tests/test_web_planner.py::test_plan_summary_web
+tests/test_web_planner.py::test_unified_planning_family_for
+tests/test_web_planner.py::test_unified_planning_dispatch
+tests/test_web_planner.py::test_judge_steps_web_dispatch
+tests/test_web_tools.py::test_cors_reflection_with_credentials_is_high
+tests/test_web_tools.py::test_security_headers_score
+tests/test_web_tools.py::test_methods_and_redirect
+tests/test_web_tools.py::test_web_tools_registered
+tests/test_web_upload.py::test_find_upload_forms_collects_fields
+tests/test_web_upload.py::test_build_multipart_text_and_bytes
+tests/test_web_upload.py::test_filename_and_binary_variants
+tests/test_web_upload.py::test_landing_candidates
+tests/test_web_upload.py::test_judge_accepted
+tests/test_web_upload.py::test_judge_stored_multiple_landings
+tests/test_web_upload.py::test_judge_exec_uses_last_landing
+tests/test_web_upload.py::test_plan_derives_landings_and_fields
+tests/test_web_upload.py::test_plan_explicit_landing_single_step
+tests/test_web_upload.py::test_plan_binary_branch
+tests/test_web_upload.py::test_plan_exec_mode
+tests/test_web_upload.py::test_plan_missing_csrf_fetches_form
+tests/test_web_upload.py::test_plan_requires_url
+
+==================================== ERRORS ====================================
+________________ ERROR collecting tests/archive/test_cp4_api.py ________________
+ImportError while importing test module '/app/tests/archive/test_cp4_api.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/local/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/archive/test_cp4_api.py:11: in <module>
+    agent_router = importlib.import_module("app.routers.agent")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   ModuleNotFoundError: No module named 'app.routers.agent'
+=============================== warnings summary ===============================
+../usr/local/lib/python3.11/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.11/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+tests/test_browser_engine.py:56
+  /app/tests/test_browser_engine.py:56: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_browser_engine.py:102
+  /app/tests/test_browser_engine.py:102: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+ERROR tests/archive/test_cp4_api.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1870 tests collected, 1 error in 30.40s

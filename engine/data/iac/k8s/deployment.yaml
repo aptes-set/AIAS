@@ -1,0 +1,42 @@
+# P12-D 验收夹具：故意不安全的 Pod 安全上下文，用于 trivy config 真扫描。
+# 期望命中：privileged / hostNetwork / hostPID / runAsRoot / 无 resource limits / 无 readOnlyRootFilesystem。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iac-fixture-insecure
+  namespace: default
+  labels:
+    app: iac-fixture
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: iac-fixture
+  template:
+    metadata:
+      labels:
+        app: iac-fixture
+    spec:
+      hostNetwork: true
+      hostPID: true
+      hostIPC: true
+      automountServiceAccountToken: true
+      containers:
+        - name: app
+          image: nginx
+          imagePullPolicy: Always
+          securityContext:
+            privileged: true
+            allowPrivilegeEscalation: true
+            runAsUser: 0
+            runAsNonRoot: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              add:
+                - SYS_ADMIN
+                - NET_ADMIN
+          ports:
+            - containerPort: 80
+          env:
+            - name: MODE
+              value: fixture

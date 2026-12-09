@@ -55,6 +55,12 @@ __all__ = [
     "acting_as",
     "actor_key",
     "default_actor",
+    "current_actor",
+    "require_actor",
+    "resolve_actor",
+    "tenant_for_engagement",
+    "TenantRequired",
+    "TENANT_PREFIX",
     "now_utc",
 ]
 
@@ -74,6 +80,8 @@ TRUST_WORDS = {
 PUBLIC_TENANT = "public"
 #: 未声明租户的调用方/文档落到这里（公共知识，跨租户可见）
 DEFAULT_TENANT = os.getenv("KB_DEFAULT_TENANT", PUBLIC_TENANT) or PUBLIC_TENANT
+#: 任务租户前缀：task.engagement_id 非空时租户名 = "engagement:<id>"
+TENANT_PREFIX = "engagement:"
 
 #: 治理字段全集（写入 payload / front matter 都用这些名字）
 GOVERNANCE_KEYS = (
@@ -359,7 +367,12 @@ def migrate_payload(payload: dict | None) -> tuple[dict, bool]:
 
 @dataclass(frozen=True)
 class RetrievalActor:
-    """检索请求方身份；未显式声明时用 :func:`default_actor`。"""
+    """检索请求方身份。
+
+    P14（多租户）后语义变化：本对象**只能由真实来源构造**（HTTP 头里的
+    ``X-Tenant`` / ``X-Roles``，或已绑定 task 的交战 id），不再有"没身份就用
+    public"的隐式兜底——没身份请用 :func:`require_actor` 触发 fail-closed。
+    """
 
     tenant: str = DEFAULT_TENANT
     user_id: str = ""
@@ -372,7 +385,83 @@ class RetrievalActor:
         return f"{self.tenant}|{self.user_id}|{','.join(sorted(self.roles))}"
 
 
+class TenantRequired(RuntimeError):
+    """没有租户身份却走到了检索/机制查询路径（fail-closed，不降级成 public）。
+
+    ``error`` 固定为 ``tenant_required``：HTTP 层据此返回 400，工具层据此返回
+    ``{"ok": false, "error": "tenant_required", ...}``，两处口径一致。
+    """
+
+    error = "tenant_required"
+
+    def __init__(self, reason: str = "", *, purpose: str = "") -> None:
+        self.reason = reason or "missing_actor"
+        self.purpose = purpose or ""
+        detail = self.reason if not self.purpose else f"{self.reason} (purpose={self.purpose})"
+        super().__init__(f"tenant_required: {detail}")
+
+    def as_dict(self) -> dict:
+        return {"ok": False, "error": self.error, "reason": self.reason}
+
+
+def tenant_for_engagement(engagement_id: Any) -> str:
+    """交战 id → 租户名；None/空/非法一律 public（"无交战的任务"是合法公共租户）。"""
+    if engagement_id is None:
+        return PUBLIC_TENANT
+    text = str(engagement_id).strip()
+    if not text:
+        return PUBLIC_TENANT
+    try:
+        number = int(float(text))
+    except (TypeError, ValueError):
+        return PUBLIC_TENANT
+    if number <= 0:
+        return PUBLIC_TENANT
+    return f"{TENANT_PREFIX}{number}"
+
+
+def parse_roles(value: Any) -> tuple[str, ...]:
+    """角色头/参数归一化：接受 "a,b"、["a","b"]、None；去空去重且保序。"""
+    if value in (None, "", [], ()):
+        return ()
+    if isinstance(value, str):
+        parts = [p.strip() for p in value.split(",")]
+    elif isinstance(value, (list, tuple, set)):
+        parts = [str(p or "").strip() for p in value]
+    else:
+        parts = [str(value).strip()]
+    out: list[str] = []
+    for part in parts:
+        if part and part not in out:
+            out.append(part)
+    return tuple(out)
+
+
+def resolve_actor(*, tenant: str = "", user_id: str = "", roles: Any = None,
+                  engagement_id: Any = None) -> "RetrievalActor | None":
+    """按优先级构造请求方：显式 tenant > task 的交战 → None（= 无身份）。
+
+    注意：**没有第三档**。既没有 tenant 也没有 engagement 时返回 ``None``，
+    由调用方走 :func:`require_actor` 的 fail-closed 分支，绝不返回 public。
+    """
+    text = str(tenant or "").strip()
+    if text:
+        return RetrievalActor(
+            tenant=text,
+            user_id=str(user_id or "").strip(),
+            roles=parse_roles(roles),
+        )
+    if engagement_id not in (None, "", 0, "0"):
+        return RetrievalActor(
+            tenant=tenant_for_engagement(engagement_id),
+            user_id=str(user_id or "").strip(),
+            roles=parse_roles(roles),
+        )
+    return None
+
+
 def default_actor() -> RetrievalActor:
+    """显式 public 身份（只给"确实以公共身份运行"的脚本/单测用，检索路径不用它兜底）。"""
     return RetrievalActor(tenant=DEFAULT_TENANT, user_id="", roles=())
 
 
@@ -387,22 +476,42 @@ def reset_actor(token) -> None:
     _actor.reset(token)
 
 
+def current_actor() -> RetrievalActor | None:
+    """当前上下文里的请求方；未设置时返回 None（**不**返回 public）。"""
+    return _actor.get()
+
+
+def require_actor(*, purpose: str = "") -> RetrievalActor:
+    """取请求方；没有就抛 :class:`TenantRequired`（检索/机制查询的唯一入口）。"""
+    who = _actor.get()
+    if who is None:
+        raise TenantRequired("missing_actor", purpose=purpose)
+    return who
+
+
 def get_actor() -> RetrievalActor:
-    return _actor.get() or default_actor()
+    """兼容旧签名：语义等同 :func:`require_actor`（无身份不再静默降级 public）。"""
+    return require_actor(purpose="get_actor")
 
 
 @contextmanager
-def acting_as(actor: RetrievalActor | None) -> Iterator[RetrievalActor]:
-    """以指定身份检索（e2e/单测用）：``with acting_as(actor): ...``。"""
+def acting_as(actor: RetrievalActor | None) -> Iterator[RetrievalActor | None]:
+    """以指定身份检索：``with acting_as(actor): ...``。
+
+    ``actor=None`` 是允许的（用于复现"无 actor"场景）；此时块内
+    :func:`require_actor` 会抛 :class:`TenantRequired`。
+    """
     token = set_actor(actor)
     try:
-        yield get_actor()
+        yield _actor.get()
     finally:
         reset_actor(token)
 
 
 def actor_key(actor: RetrievalActor | None = None) -> str:
-    return (actor or get_actor()).cache_key()
+    """缓存键：必须带身份，否则同 query 跨租户会串味。无身份 → 抛（fail-closed）。"""
+    who = actor if actor is not None else require_actor(purpose="actor_key")
+    return who.cache_key()
 
 
 # =====================================================

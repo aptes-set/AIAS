@@ -282,6 +282,15 @@ Sentinel-X V4 AI Security Intelligence Platform
     )
 
 
+    # P14 多租户：X-Tenant / X-Roles → RetrievalActor（必须在鉴权内层之前注册，
+    # 使 token 校验成为最外层——未过鉴权的请求连租户上下文都不该建立）
+    try:
+        from app.tenant import tenant_middleware
+        app.middleware("http")(tenant_middleware)
+    except Exception:
+        logger.warning("tenant middleware disabled")
+
+
     # 内网鉴权（AI_REQUIRE_INTERNAL_TOKEN=1 时生效；默认关闭以兼容离线单测）
     try:
         from app.internal_auth import internal_token_middleware

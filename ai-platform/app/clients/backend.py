@@ -19,6 +19,13 @@ def _headers(user_id: int = 0) -> dict:
         h["X-Internal-Token"] = INTERNAL_API_TOKEN
     if user_id:
         h["X-User-Id"] = str(user_id)
+    # P14：内部调用带租户身份（无身份则不带，由对端 fail-closed）
+    try:
+        from app.tenant import outbound_tenant_headers
+
+        h.update(outbound_tenant_headers())
+    except Exception:  # noqa: BLE001 租户头缺失不应打断既有写入链路
+        pass
     return h
 
 
@@ -100,7 +107,7 @@ async def write_http_exchange(payload: dict, user_id: int) -> dict:
     except Exception as e:
         return {"error": f"write_http_exchange redact failed: {type(e).__name__}: {e}"}
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.post(f"{BACKEND_URL}/api/internal/evidence/http-exchange",
                              json=safe, headers=_headers(user_id))
             r.raise_for_status()
@@ -111,7 +118,7 @@ async def write_http_exchange(payload: dict, user_id: int) -> dict:
 
 async def get_http_exchange(exchange_id, user_id: int) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.get(f"{BACKEND_URL}/api/internal/evidence/http-exchange/{exchange_id}",
                             headers=_headers(user_id))
             r.raise_for_status()
@@ -122,7 +129,7 @@ async def get_http_exchange(exchange_id, user_id: int) -> dict:
 
 async def create_session(payload: dict, user_id: int) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.post(f"{BACKEND_URL}/api/internal/ai-session",
                              json=payload, headers=_headers(user_id))
             r.raise_for_status()
@@ -133,7 +140,7 @@ async def create_session(payload: dict, user_id: int) -> dict:
 
 async def update_session(session_id: str, payload: dict, user_id: int) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.put(f"{BACKEND_URL}/api/internal/ai-session/{session_id}",
                             json=payload, headers=_headers(user_id))
             r.raise_for_status()
@@ -144,7 +151,7 @@ async def update_session(session_id: str, payload: dict, user_id: int) -> dict:
 
 async def get_session(session_id: str, user_id: int) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.get(f"{BACKEND_URL}/api/internal/ai-session/{session_id}",
                             headers=_headers(user_id))
             r.raise_for_status()
@@ -154,7 +161,7 @@ async def get_session(session_id: str, user_id: int) -> dict:
 
 async def get_task_status(task_id: int, user_id: int = 0) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.get(f"{BACKEND_URL}/api/internal/scan-task/{task_id}/status",
                             headers=_headers(user_id))
             r.raise_for_status()
@@ -170,7 +177,7 @@ async def create_scan_task(payload: dict, user_id: int) -> dict:
     成功返回 {"taskId": <int>}；失败返回 {"error": ...}（调用方必须检查）。
     """
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.post(f"{BACKEND_URL}/api/internal/scan-task",
                              json=payload, headers=_headers(user_id))
             if r.status_code >= 400:
@@ -183,7 +190,7 @@ async def create_scan_task(payload: dict, user_id: int) -> dict:
 async def record_attack_experience(payload: dict, user_id: int) -> dict:
     """写入一条攻击经验（CP-3.7）。"""
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.post(f"{BACKEND_URL}/api/internal/attack-experience",
                              json=payload, headers=_headers(user_id))
             r.raise_for_status()
@@ -201,7 +208,7 @@ async def recall_attack_experience(
         params = {"patternId": pattern_id, "limit": int(limit)}
         if tech_fingerprint:
             params["techFingerprint"] = tech_fingerprint
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.get(f"{BACKEND_URL}/api/internal/attack-experience/recall",
                             params=params, headers=_headers(user_id))
             r.raise_for_status()
@@ -213,7 +220,7 @@ async def recall_attack_experience(
 
 async def report_stop(task_id: int, reason: str) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.post(f"{BACKEND_URL}/api/internal/scan-task/{task_id}/stop",
                              json={"reason": reason}, headers=_headers())
             r.raise_for_status()
@@ -224,7 +231,7 @@ async def report_stop(task_id: int, reason: str) -> dict:
 
 async def report_token_usage(task_id: int, delta: int) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.post(f"{BACKEND_URL}/api/internal/scan-task/{task_id}/token-usage",
                              params={"delta": int(delta)}, headers=_headers())
             r.raise_for_status()
@@ -234,7 +241,7 @@ async def report_token_usage(task_id: int, delta: int) -> dict:
 async def resolve_credential_by_label(user_id: int, label: str, kind: str = "") -> dict:
     """凭据经纪：按 principal(label)/kind 解析明文；只给工具层用，不落日志。"""
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.get(
                 f"{BACKEND_URL}/api/internal/credentials/resolve-by-label",
                 params={"label": label, "kind": kind},
@@ -250,7 +257,7 @@ async def resolve_credential_by_label(user_id: int, label: str, kind: str = "") 
 async def get_engagement(user_id: int, engagement_id: int) -> dict:
     """内部读取交战详情（ROE/窗口/授权）；失败返回 {"error": ...}。"""
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.get(f"{BACKEND_URL}/api/internal/engagements/{int(engagement_id)}",
                             headers=_headers(user_id))
             r.raise_for_status()
@@ -261,7 +268,7 @@ async def get_engagement(user_id: int, engagement_id: int) -> dict:
 async def consume_approval(user_id: int, approval_id: int) -> dict:
     """消费 once 审批（执行成功后）；task/已消费幂等。"""
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as c:
             r = await c.post(f"{BACKEND_URL}/api/internal/approvals/{int(approval_id)}/consume",
                              headers=_headers(user_id))
             r.raise_for_status()

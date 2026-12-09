@@ -1,0 +1,13 @@
+backend\src\main\java\com\sentinel\sentinel_x\entity\AiSession.java:10: @TableName("ai_session")
+backend\src\main\resources\db\migration\V1__baseline.sql:799: -- V7 建表（原本由 migration/V7__http_exchange_and_ai_session.sql 负责）
+backend\src\main\resources\db\migration\V1__baseline.sql:1063: CREATE TABLE IF NOT EXISTS `ai_session` (
+backend\src\main\resources\db\migration\V1__baseline.sql:1075: UNIQUE KEY `uk_ai_session_user_sid` (`user_id`, `session_id`)
+backend\src\main\resources\db\migration\V29__auth_session.sql:4: --   * **只新建表**：旧 ai_session 表保留（历史端点仍在用），本阶段不动任何既有表。
+ai-platform\app\collector\redact.py:4: 要求：脱敏后的 PoC 仍能被人工重放 —— 靠 ``{{secret:ai_session:<id>:<field>}}`` 占位符，
+ai-platform\tests\test_redact.py:140: body = json.dumps({"token": "{{secret:ai_session:88:cookie}}"})
+ai-platform\tests\test_redact.py:142: self.assertEqual(json.loads(res.body)["token"], "{{secret:ai_session:88:cookie}}")
+ai-platform\tests\test_session.py:4: 策略：mock backend_client 与 get_engine，不依赖真实后端、不污染 ai_session 表。
+backend\src\main\resources\db\migration\V1__baseline.sql:799: -- V7 建表（原本由 migration/V7__http_exchange_and_ai_session.sql 负责）
+backend\src\main\resources\db\migration\V1__baseline.sql:1063: CREATE TABLE IF NOT EXISTS `ai_session` (
+backend\src\main\resources\db\migration\V1__baseline.sql:1075: UNIQUE KEY `uk_ai_session_user_sid` (`user_id`, `session_id`)
+backend\src\main\resources\db\migration\V29__auth_session.sql:4: --   * **只新建表**：旧 ai_session 表保留（历史端点仍在用），本阶段不动任何既有表。

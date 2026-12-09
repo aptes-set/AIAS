@@ -20,6 +20,7 @@ import com.sentinel.sentinel_x.entity.TaskReportRecord;
 import com.sentinel.sentinel_x.entity.TaskScopeRecord;
 import com.sentinel.sentinel_x.entity.TaskTransitionRecord;
 import com.sentinel.sentinel_x.entity.TaskTreeRecord;
+import com.sentinel.sentinel_x.entity.Engagement;
 import com.sentinel.sentinel_x.mapper.TaskEventRecordMapper;
 import com.sentinel.sentinel_x.mapper.TaskEvidenceRecordMapper;
 import com.sentinel.sentinel_x.mapper.TaskRecordMapper;
@@ -105,6 +106,41 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
     /** P5：确定性九段报告定稿（独立事务 + 重试，失败不阻断任务终态）。 */
     private final ReportFinalizerService reportFinalizerService;
 
+    /**
+     * 多租户：建任务时校验交战归属/状态。
+     *
+     * <p>用 service 而不是 mapper，是为了复用已有的"不属于我 = 403"口径，
+     * 不在这里另写一套（否则两套判定迟早不一致）。</p>
+     */
+    private final com.sentinel.sentinel_x.service.EngagementService engagementService;
+
+    /**
+     * 解析可选 engagementId：null/<=0 视为"不挂交战"（公共任务）。
+     *
+     * <p>校验三件事，缺一不可：</p>
+     * <ol>
+     *   <li>交战存在且属于当前用户（{@code engagementService.get} 内部抛 403）；</li>
+     *   <li>交战未关闭（closed 的边界不能再接新任务）；</li>
+     *   <li>目标在交战范围内（如果交战声明了 targets）——范围外不静默接受。</li>
+     * </ol>
+     */
+    private Long resolveEngagementId(Long userId, TaskCreateRequest request, String target) {
+        Long engagementId = request.getEngagementId();
+        if (engagementId == null || engagementId <= 0) {
+            return null;
+        }
+        Engagement engagement = engagementService.get(engagementId, userId);
+        if ("closed".equals(engagement.getStatus())) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "交战已关闭，不能再挂新任务");
+        }
+        // active 交战额外做一次目标范围校验（draft/paused 允许先绑，执行期内核还会再拦一次）
+        if ("active".equals(engagement.getStatus())
+                && !engagementService.isTargetAllowed(engagementId, userId, target)) {
+            throw new BusinessException(ErrorCode.NO_PERMISSION, "目标不在该交战的授权范围内");
+        }
+        return engagementId;
+    }
+
     @Override
     @Transactional
     public TaskView create(Long userId, TaskCreateRequest request) {
@@ -120,6 +156,9 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         TaskRecord task = new TaskRecord();
         task.setId(UUID.randomUUID().toString());
         task.setUserId(userId);
+        // 多租户锚点：校验归属/状态/范围后再落库，白填的 engagementId 直接 400/403。
+        Long engagementId = resolveEngagementId(userId, request, target);
+        task.setEngagementId(engagementId);
         task.setTargetUrl(target);
         task.setMode(normalizeMode(request.getMode()));
         task.setState(TaskState.CREATED.value());
@@ -150,7 +189,9 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
 
         // created -> planning; this also writes transition + state event.
         transition(task, TaskState.PLANNING, "system", "task accepted", Map.of());
-        log.info("Task created taskId={} userId={} mode={}", task.getId(), userId, task.getMode());
+        log.info("Task created taskId={} userId={} mode={} tenant={}",
+                task.getId(), userId, task.getMode(),
+                com.sentinel.sentinel_x.tenant.TenantContext.tenantOf(engagementId));
         return view(task);
     }
 
@@ -669,6 +710,7 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         view.setStartedAt(task.getStartedAt());
         view.setFinishedAt(task.getFinishedAt());
         view.setVersion(task.getVersion());
+        view.setEngagementId(task.getEngagementId());
 
         TaskScopeRecord scopeRecord = scopeMapper.selectById(task.getId());
         if (scopeRecord != null && scopeRecord.getScope() != null) {

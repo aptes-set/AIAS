@@ -28,7 +28,7 @@ class CTFClient:
     def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None,
                  timeout: float = 20.0) -> None:
         self.base_url = base_url.rstrip("/")
-        self._client = httpx.AsyncClient(base_url=self.base_url, timeout=timeout,
+        self._client = httpx.AsyncClient(trust_env=False, base_url=self.base_url, timeout=timeout,
                                          follow_redirects=True, transport=transport)
 
     @property

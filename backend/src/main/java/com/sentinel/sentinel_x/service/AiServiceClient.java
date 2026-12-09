@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinel.sentinel_x.common.BusinessException;
 import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.entity.UserAiConfig;
+import com.sentinel.sentinel_x.tenant.TenantContext;
+import com.sentinel.sentinel_x.tenant.TenantContextHolder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -64,6 +66,7 @@ public class AiServiceClient {
             if (!internalToken.isBlank()) {
                 spec = spec.header("X-Internal-Token", internalToken);
             }
+            spec = withTenant(spec);
             String raw = spec.retrieve().body(String.class);
             JsonNode node = objectMapper.readTree(raw == null ? "" : raw);
             if (node == null) {
@@ -79,6 +82,31 @@ public class AiServiceClient {
             log.warn("AI 服务响应解析失败：path={}, err={}", path, e.getMessage());
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 服务返回格式异常");
         }
+    }
+
+    /**
+     * P14：把当前租户身份写进请求头。
+     *
+     * <p>来源是 {@link TenantContextHolder}（由知道 taskId 的入口设置），
+     * 没设置就不带——AI 侧据此 fail-closed，绝不替调用方猜成 public。</p>
+     */
+    private RestClient.RequestHeadersSpec<?> withTenant(RestClient.RequestHeadersSpec<?> spec) {
+        TenantContext tenant = TenantContextHolder.get();
+        if (tenant == null) {
+            return spec;
+        }
+        return spec.header("X-Tenant", tenant.tenant())
+                .header("X-Roles", tenant.rolesHeader());
+    }
+
+    /** 同 {@link #withTenant(RestClient.RequestHeadersSpec)}，但保留「还能带 body」的静态类型。 */
+    private RestClient.RequestBodySpec withTenant(RestClient.RequestBodySpec spec) {
+        TenantContext tenant = TenantContextHolder.get();
+        if (tenant == null) {
+            return spec;
+        }
+        return spec.header("X-Tenant", tenant.tenant())
+                .header("X-Roles", tenant.rolesHeader());
     }
 
     /**
@@ -111,6 +139,7 @@ public class AiServiceClient {
                     spec = spec.header("X-User-Base-Url", userCfg.getBaseUrl());
                 }
             }
+            spec = withTenant(spec);
             String raw = spec.body(body).retrieve().body(String.class);
             JsonNode node = objectMapper.readTree(raw == null ? "" : raw);
             if (node == null || !node.isObject()) {

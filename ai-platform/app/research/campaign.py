@@ -164,7 +164,7 @@ class ResearchCampaign:
         self._event("plan", f"{len(plan['probes'])} probes across {plan['stats']['endpoints']} endpoints")
 
         owns_client = self.client is None
-        client = self.client or httpx.AsyncClient(
+        client = self.client or httpx.AsyncClient(trust_env=False, 
             timeout=policy.timeout, follow_redirects=False, verify=True)
         requests_made = 0
         anomalies = 0

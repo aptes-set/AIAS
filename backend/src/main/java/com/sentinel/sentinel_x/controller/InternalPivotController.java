@@ -6,13 +6,18 @@ import com.sentinel.sentinel_x.entity.TaskScopeRecord;
 import com.sentinel.sentinel_x.mapper.TaskRecordMapper;
 import com.sentinel.sentinel_x.mapper.TaskScopeRecordMapper;
 import com.sentinel.sentinel_x.service.AssetGraphService;
+import com.sentinel.sentinel_x.service.EngagementGate;
+import com.sentinel.sentinel_x.task.TaskEventAppender;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * P7-2/P7-3 内部端点：任务 scope 快照 + 内网资产图读写。
@@ -28,9 +33,14 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class InternalPivotController {
 
+    /** ROE 拒绝的审计去重键（taskId|code）；进程内即可，重启后重复记一条也无害。 */
+    private static final Set<String> ROE_AUDITED = ConcurrentHashMap.newKeySet();
+
     private final TaskRecordMapper taskRecordMapper;
     private final TaskScopeRecordMapper scopeMapper;
     private final AssetGraphService assetGraphService;
+    private final EngagementGate engagementGate;
+    private final TaskEventAppender taskEventAppender;
 
     // ------------------------------------------------------------------ scope
 
@@ -56,9 +66,20 @@ public class InternalPivotController {
                 scope.clear();
             }
         }
+        // P13 ROE（C6）：把授权状态一并交给 runtime，调用方必须 fail-closed。
+        // 没有 engagement / 非 active / 出窗口 → active=false，runtime 拒绝一切目标。
+        Map<String, Object> roe = engagementGate.snapshot(taskId);
+        if (!Boolean.TRUE.equals(roe.get("active"))) {
+            // 审计：越界/越权尝试必须留痕（P13-CONTRACT I2），但同一任务同一 code 只记一次，
+            // 避免模型反复重试把事件表刷爆。
+            if (ROE_AUDITED.add(taskId + "|" + roe.get("code"))) {
+                taskEventAppender.append(taskId, "roe_denied", new LinkedHashMap<>(roe));
+            }
+        }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("task_id", taskId);
         body.put("scope", scope);
+        body.put("roe", roe);
         body.put("read_only", record != null && Integer.valueOf(1).equals(record.getReadOnly()));
         body.put("allow_hosts", listOf(scope.get("allow_hosts")));
         body.put("deny_hosts", listOf(scope.get("deny_hosts")));

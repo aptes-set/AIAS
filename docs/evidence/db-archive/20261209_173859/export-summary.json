@@ -1,0 +1,32 @@
+{
+  "database": "aias",
+  "exported_at": "2026-12-09 17:39:33",
+  "tables": [
+    {
+      "table": "legacy_finding_20261209",
+      "out": "docs\\evidence\\db-archive\\20261209_173859",
+      "count_sql": 47,
+      "count_rows": 47,
+      "columns": 24,
+      "json_sha256": "ffbbd831ad5d4113b110e06d06c08805e0139b60cb1ae4c7d5409170a2739262",
+      "json_bytes": 94372,
+      "json_len": 47,
+      "json_matches": true,
+      "csv_gz_bytes": 24453,
+      "data_sql": "ok 76817 bytes"
+    },
+    {
+      "table": "finding",
+      "out": "docs\\evidence\\db-archive\\20261209_173859",
+      "count_sql": 0,
+      "count_rows": 0,
+      "columns": 5,
+      "json_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "json_bytes": 3,
+      "json_len": 0,
+      "json_matches": true,
+      "csv_gz_bytes": 71,
+      "data_sql": "ok 1387 bytes"
+    }
+  ]
+}

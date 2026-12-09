@@ -26,6 +26,7 @@ import os
 import socket
 import time
 
+from app.kernel.context import task_context
 from app.providers.context import UserCredentials, use as use_user_creds
 
 from .client import TaskRuntimeClient
@@ -35,6 +36,22 @@ from .service import ReasoningRuntime
 logger = logging.getLogger(__name__)
 
 LEASE_PREFIX = "runtime:lease:"
+
+
+def _engagement_of(task: dict) -> int | None:
+    """任务 → 交战 id（P14 租户来源）；字段缺失/非法一律 None（= public 任务）。
+
+    backend TaskView 的字段名是 camelCase 的 ``engagementId``；
+    兼容一次 ``engagement_id``（内部/老版本分页接口）。
+    """
+    raw = task.get("engagementId", task.get("engagement_id"))
+    if raw in (None, "", 0, "0"):
+        return None
+    try:
+        value = int(float(str(raw)))
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
 
 # 验收开关：文件存在 → tick 什么都不做（容器内 worker 让位）
 DEFAULT_PAUSE_FILE = "/tmp/runtime.pause"
@@ -425,16 +442,19 @@ class RuntimeWorker:
             try:
                 # 只包住这一次 step：退出 with 就等价于 use(None)，不会漏给下一个任务。
                 # user_creds=None → get_current() 为 None → provider 层走 env（原行为）。
-                with use_user_creds(user_creds):
-                    result = await self.runtime.step(
-                        task_id,
-                        budget={**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
-                                **{f"max_{k}": v for k, v in self.budgets().items()}},
-                        user_intent=os.getenv(
-                            "RUNTIME_USER_INTENT",
-                            "按树前沿验证；优先产出可复现证据；未完成目标不要停",
-                        ),
-                    )
+                # P14：任务上下文决定检索租户（engagement:<id> / public），
+                # 检索与机制查询都在这个上下文里工作，缺上下文才 fail-closed。
+                with task_context(task_id, _engagement_of(task)):
+                    with use_user_creds(user_creds):
+                        result = await self.runtime.step(
+                            task_id,
+                            budget={**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
+                                    **{f"max_{k}": v for k, v in self.budgets().items()}},
+                            user_intent=os.getenv(
+                                "RUNTIME_USER_INTENT",
+                                "按树前沿验证；优先产出可复现证据；未完成目标不要停",
+                            ),
+                        )
                 state["steps"] = int(state["steps"]) + 1
                 await self._apply_step_result(task_id, state, result)
                 # P4.5：先刷新 service 在这次 step 里写过的 context，再保存计数，

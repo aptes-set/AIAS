@@ -1,0 +1,84 @@
+-- =====================================================================
+-- C3 · 旧表融合第 1 批：归档 legacy_finding_20261209 / finding
+--
+-- 本文件当前是**空迁移（只有注释、0 条语句）**。
+-- 原因不是没做完，而是「零引用」这个前提在复核时被证伪了：两张表都还有
+-- 结构性引用（不是业务读写，是迁移与门禁的结构依赖）。按本批的硬规则
+-- 「零引用才 DROP，否则不 DROP + 写引用清单 + 空迁移」，这里只留证据与
+-- 备用语句。
+--
+-- ---------------------------------------------------------------------
+-- 一、已经做完的部分（可复查）
+-- ---------------------------------------------------------------------
+-- 归档目录：docs/evidence/db-archive/20261209_173859/
+--   legacy_finding_20261209.json          47 行，json.load 通过，数组长度 = 表行数
+--   legacy_finding_20261209.schema.sql    SHOW CREATE TABLE 原样
+--   legacy_finding_20261209.data.sql      mysqldump --no-create-info，可回灌
+--   legacy_finding_20261209.csv.gz        行级文本备份
+--   finding.json / .schema.sql / .data.sql / .csv.gz   0 行 + 空表 DDL
+--   export-summary.json / refs-scan.txt / README.md    行数、sha256、引用扫描原始命中
+-- 备份：backups/aias_20261209_173914.sql.gz（603,978 bytes，mysqldump 头校验通过）
+-- git tag：pre-c3-20261209（HEAD 8d3dd66）
+-- 复核脚本：scripts/scan-legacy-finding-refs.ps1（原始命中）、
+--           scripts/export-db-archis.py → 实际文件名 scripts/export-db-archive.py
+--
+-- ---------------------------------------------------------------------
+-- 二、为什么不能删（引用清单，逐条可查）
+-- ---------------------------------------------------------------------
+-- legacy_finding_20261209：
+--   scripts/e2e/check_legacy_finding.ps1:15
+--     SHOW TABLES LIKE 'legacy_finding%' 必须**恰好等于** legacy_finding_20261209 才算
+--     DEL-03 PASS；表被删 → $tables 为空 → [FAIL] 旧表未改名 → 脚本 exit 1。
+--     （同文件 :29 还会 SELECT COUNT(*) 打印行数，表在但没数据也仍然 PASS。）
+--   backend/src/main/resources/db/migration/V28__legacy_finding_rename.sql（已应用，不可改）
+--     所有语句都被 information_schema 存在性判断包着，属于历史引用，重复执行安全。
+--
+-- finding：
+--   backend/src/main/resources/db/migration/V1__baseline.sql:702  CREATE TABLE IF NOT EXISTS `finding`
+--   backend/src/main/resources/db/migration/V1__baseline.sql:917/930/943/956
+--     `CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='finding'` 四个幂等守卫，命中后执行
+--     ALTER TABLE finding ADD CONSTRAINT ... ：V1 是**不可变历史脚本**（改一个字节就
+--     checksum mismatch，主库直接起不来），守卫里写死了这张表的名字。
+--   backend/src/main/resources/db/migration/V28__legacy_finding_rename.sql:79
+--     V28 明确重建了一张空占位表，注释（:70-:78）写明「不能彻底删掉 finding 这个名字」。
+--   scripts/e2e/check_legacy_finding.ps1:21-:27
+--     「占位表 finding 必须为空（V1 幂等守卫需要它存在）」——表不存在时
+--     SELECT COUNT(*) FROM finding 报 1146，$rows 不是 "0" → [FAIL] → exit 1。
+--
+-- 换句话说：这两张表在**代码层**（Java/Python/Frontend/Mapper XML）确实 0 引用，
+-- 但在**迁移层与门禁层**有 6 处硬引用。要删表必须先改门禁脚本，那是另一件事的授权。
+--
+-- ---------------------------------------------------------------------
+-- 三、解锁后要做什么（本文件保持空，真正执行请另起 V32）
+-- ---------------------------------------------------------------------
+-- 前置条件（两条都满足才可以写 V32）：
+--   1) scripts/e2e/check_legacy_finding.ps1 的 DEL-03 断言改成「表已归档删除」：
+--        第 2 段：SHOW TABLES LIKE 'legacy_finding%' 结果必须为空
+--        第 3 段：改成断言 information_schema 里 finding 不存在（或保留占位表则保留原断言）
+--   2) 决策 finding：删（要连 V1 守卫的边界一起接受）还是永远留作空占位表。
+--      留 = 0 成本；删 = 需要在删除后做一次 flyway repair/baseline 复核，避免
+--      任何人手工重放 V1 时守卫 ALTER 到不存在的表（1146）。
+--
+-- V32 语句（幂等，顺序无关）：
+--   DROP TABLE IF EXISTS `legacy_finding_20261209`;
+--   DROP TABLE IF EXISTS `finding`;              -- 仅在决策为「删」时保留这一行
+--
+-- ---------------------------------------------------------------------
+-- 四、回滚（Flyway 无 undo；任何一步都能原样回灌）
+-- ---------------------------------------------------------------------
+-- legacy_finding_20261209（47 行）：
+--   docker exec -i aias-mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" aias' \
+--     < docs/evidence/db-archive/20261209_173859/legacy_finding_20261209.schema.sql
+--   docker exec -i aias-mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" aias' \
+--     < docs/evidence/db-archive/20261209_173859/legacy_finding_20261209.data.sql
+--   （先 schema 后 data；data.sql 是 complete-insert，不依赖列顺序。）
+-- finding（0 行）：
+--   docker exec -i aias-mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" aias' \
+--     < docs/evidence/db-archive/20261209_173859/finding.schema.sql
+--   schema.sql 里带 4 个 CHECK 约束原文，回灌后 ck_finding_* 名字恢复，
+--   V1 的幂等守卫继续成立。
+-- JSON 回灌（不用 SQL 转储时的兜底）：legacy_finding_20261209.json 是标准数组，
+--   按 47 行逐条 INSERT；字段类型见同名 .schema.sql。
+--
+-- 注意：本迁移由 lead 统一执行；legacy（C3 执行子代理）只提供文件与证据。
+-- =====================================================================

@@ -1,0 +1,24 @@
+{
+  "node": "sx-lab-control-plane",
+  "node_kind": "kind control-plane",
+  "node_image": "kindest/node:v1.30.0",
+  "kube_bench_version": "0.16.0",
+  "benchmark": "cis-1.24",
+  "targets": "master",
+  "config_dir": "/etc/kube-bench/cfg",
+  "command": "/root/kube-bench run --targets master --benchmark cis-1.24 --config-dir /etc/kube-bench/cfg --json --outputfile /root/kb-master.json",
+  "collected_at": "2026-12-09T17:41:00+08:00",
+  "sha256": "1a9d13a0983dbc91db64ae40eaaabea566f105f7f7cf0cba91a311b0749dba5e",
+  "bytes": 106301,
+  "totals": {
+    "total_pass": 40,
+    "total_fail": 9,
+    "total_warn": 12,
+    "total_info": 0
+  },
+  "first_fail": {
+    "id": "1.1.12",
+    "title": "Ensure that the etcd data directory ownership is set to etcd:etcd (Automated)"
+  },
+  "notes": "CIS 报告是在 kind 控制面节点 sx-lab-control-plane 内实跑 kube-bench 得到的原始 JSON；engine-tools 容器本身不是 Kubernetes 节点，因此在容器内通过 KUBE_BENCH_NODE_REPORT 回放这份真实报告（source=node-report），不回退成容器内的假 FAIL。重新采集：python scripts/e2e/capture_kube_bench.py。"
+}

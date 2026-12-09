@@ -48,7 +48,7 @@ def _client() -> httpx.AsyncClient:
     kwargs: dict[str, Any] = {"timeout": HTTP_TIMEOUT}
     if TRANSPORT is not None:
         kwargs["transport"] = TRANSPORT
-    return httpx.AsyncClient(**kwargs)
+    return httpx.AsyncClient(trust_env=False, **kwargs)
 
 
 def _backend_result(resp: httpx.Response) -> tuple[bool, Any, str, Any]:

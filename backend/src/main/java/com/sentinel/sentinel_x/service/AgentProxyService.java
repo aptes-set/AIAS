@@ -230,6 +230,7 @@ public class AgentProxyService {
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(aiServiceUrl.replaceAll("/+$", "") + path))
                     .timeout(Duration.ofSeconds(120));
+            applyTenant(reqBuilder);
 
             // BYOK 透传
             UserAiConfig cfg = userAiConfigService.getDefaultForCall(userId);
@@ -497,4 +498,18 @@ public class AgentProxyService {
     }
 
     private String nullToEmpty(String s) { return s == null ? "" : s; }
+
+    /**
+     * P14：内部调用带租户身份（来源见 {@code TenantContextHolder}）。
+     * 没设置就不带——AI 侧 fail-closed，不替调用方猜成 public。
+     */
+    private void applyTenant(HttpRequest.Builder builder) {
+        com.sentinel.sentinel_x.tenant.TenantContext tenant =
+                com.sentinel.sentinel_x.tenant.TenantContextHolder.get();
+        if (tenant == null) {
+            return;
+        }
+        builder.header("X-Tenant", tenant.tenant());
+        builder.header("X-Roles", tenant.rolesHeader());
+    }
 }

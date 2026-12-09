@@ -11,9 +11,11 @@
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 
 _engagement_id: ContextVar[int | None] = ContextVar("sx_engagement_id", default=None)
+_task_id: ContextVar[str] = ContextVar("sx_task_id", default="")
 _approved_actions: ContextVar[tuple[str, ...]] = ContextVar("sx_approved_actions", default=())
 _approval_id: ContextVar[str] = ContextVar("sx_approval_id", default="")
 _phase: ContextVar[str] = ContextVar("sx_phase", default="")
@@ -27,6 +29,10 @@ __all__ = [
     "set_engagement",
     "get_engagement",
     "reset_engagement",
+    "set_task_context",
+    "reset_task_context",
+    "get_task_context",
+    "task_context",
     "set_approved_actions",
     "get_approved_actions",
     "set_phase",
@@ -53,6 +59,36 @@ def set_engagement(engagement_id: int | None) -> Token:
 
 def get_engagement() -> int | None:
     return _engagement_id.get()
+
+
+def set_task_context(task_id: str, engagement_id: int | None = None):
+    """标记"当前正在跑哪个任务"，同时带上它的交战 id（多租户来源）。
+
+    P14：检索侧的租户 = ``engagement:<id>``；无交战的任务 = ``public``。
+    worker 每处理一个任务包一层，退出即还原，不会串到下一个任务。
+    返回 (task_token, engagement_token)，成对交给 :func:`reset_task_context`。
+    """
+    return (_task_id.set(str(task_id or "")), _engagement_id.set(engagement_id))
+
+
+def reset_task_context(tokens) -> None:
+    task_token, engagement_token = tokens
+    _engagement_id.reset(engagement_token)
+    _task_id.reset(task_token)
+
+
+def get_task_context() -> tuple[str, int | None]:
+    """返回 (task_id, engagement_id)；空 task_id 表示"当前不在任务上下文里"。"""
+    return _task_id.get(), _engagement_id.get()
+
+
+@contextmanager
+def task_context(task_id: str, engagement_id: int | None = None):
+    tokens = set_task_context(task_id, engagement_id)
+    try:
+        yield get_task_context()
+    finally:
+        reset_task_context(tokens)
 
 
 def reset_engagement(token: Token) -> None:

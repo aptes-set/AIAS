@@ -30,10 +30,16 @@ class TaskRuntimeClient:
         self.timeout = timeout
 
     def _headers(self) -> dict[str, str]:
-        return {"X-Internal-Token": self.token, "Content-Type": "application/json"}
+        # P14：内部调用带上租户身份，让 backend 侧也能按租户审计/判定。
+        # 无身份时不带（对端同样 fail-closed，不默认 public）。
+        from app.tenant import outbound_tenant_headers
+
+        headers = {"X-Internal-Token": self.token, "Content-Type": "application/json"}
+        headers.update(outbound_tenant_headers())
+        return headers
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=self.timeout) as client:
             response = await client.request(
                 method,
                 f"{self.base_url}/api/internal/v1/tasks{path}",

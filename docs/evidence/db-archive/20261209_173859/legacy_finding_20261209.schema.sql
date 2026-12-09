@@ -1,0 +1,37 @@
+-- SHOW CREATE TABLE `legacy_finding_20261209` verbatim capture
+-- database: aias   exported_at: 2026-12-09 17:39:33
+DROP TABLE IF EXISTS `legacy_finding_20261209`;
+CREATE TABLE `legacy_finding_20261209` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `task_id` bigint NOT NULL COMMENT 'Task ID',
+  `user_id` bigint NOT NULL,
+  `intent_id` varchar(64) DEFAULT NULL COMMENT 'Intent ID',
+  `report_id` bigint DEFAULT NULL COMMENT 'Report ID',
+  `vuln_type` varchar(64) NOT NULL,
+  `severity` varchar(16) NOT NULL,
+  `confidence` float DEFAULT NULL COMMENT 'Confidence',
+  `location_url` varchar(2048) NOT NULL,
+  `location_method` varchar(16) NOT NULL,
+  `location_param` varchar(128) DEFAULT NULL,
+  `injection_point` varchar(512) DEFAULT NULL,
+  `title` varchar(255) NOT NULL,
+  `description` text NOT NULL,
+  `attack_chain` json DEFAULT NULL,
+  `evidence_ids` json DEFAULT NULL COMMENT 'Evidence Ids',
+  `poc_curl` text COMMENT 'Poc Curl',
+  `fix_suggestion` text,
+  `reference_urls` json DEFAULT NULL COMMENT 'Reference Urls',
+  `fingerprint` char(64) NOT NULL COMMENT 'Fingerprint',
+  `status` varchar(16) NOT NULL DEFAULT 'candidate',
+  `verified_by` varchar(16) NOT NULL DEFAULT 'auto',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_finding_fp` (`fingerprint`),
+  KEY `idx_finding_task` (`task_id`),
+  KEY `idx_finding_user` (`user_id`),
+  KEY `idx_finding_intent` (`intent_id`),
+  KEY `idx_finding_report` (`report_id`),
+  KEY `idx_finding_severity` (`severity`),
+  KEY `idx_finding_type` (`vuln_type`)
+) ENGINE=InnoDB AUTO_INCREMENT=52 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

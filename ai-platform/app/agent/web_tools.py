@@ -69,7 +69,7 @@ async def _request(method: str, url: str, *, headers: dict | None = None,
         check_egress(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
     except EgressBlocked as exc:
         raise PermissionError(str(exc)) from exc
-    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=follow) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT, follow_redirects=follow) as client:
         return await client.request(method, url, headers=headers or {})
 
 

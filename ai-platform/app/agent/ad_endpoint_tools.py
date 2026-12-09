@@ -68,7 +68,7 @@ async def adcs_web_check(args: dict) -> dict:
     except EgressBlocked as exc:
         return {"error": str(exc)}
     try:
-        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=10, follow_redirects=True) as client:
             resp = await client.get(url)
     except httpx.HTTPError as exc:
         return {"error": str(exc)}

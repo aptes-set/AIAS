@@ -19,6 +19,14 @@ public class TaskCreateRequest {
 
     private Map<String, Object> scope;
 
+    /**
+     * 可选：把任务挂到某个交战下（多租户隔离的锚点）。
+     *
+     * <p>给了就必须是该用户自己的交战且未关闭，否则 400/403；
+     * 不给则保持 NULL（= 公共任务，只能读 public 知识）。</p>
+     */
+    private Long engagementId;
+
     private Boolean readOnly = false;
 
     /**

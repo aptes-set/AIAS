@@ -130,7 +130,10 @@ async def _kb_similarity(code_snippet: str) -> float | None:
         query = " ".join(tokenize(code_snippet)[:40])
         if not query.strip():
             return None
-        hits = await kb_retriever.search(query, top_k=1)
+        from app.tenant import default_actor_scope
+
+        with default_actor_scope("analyzer.kb_similarity"):
+            hits = await kb_retriever.search(query, top_k=1)
         return hits[0].score if hits else None
     except Exception:
         return None

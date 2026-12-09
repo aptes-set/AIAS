@@ -104,8 +104,18 @@ async def _dispatch_search_knowledge(args: dict) -> dict:
 
     护栏在**发请求之前**判：命中即拒，不消耗检索预算，也不把题解拉进上下文。
     """
+    from app.kb.governance import TenantRequired
     from app.guard import check_query, check_result, record_stat
     from app.kernel.context import get_ctf
+
+    # P14 fail-closed：没有租户身份就不检索。以前这里会静默用 public，
+    # 结果"任何没带头的调用方都能读到公共知识以外的东西"（实测跨交战可见）。
+    # 身份来源：X-Tenant（中间件已装好）→ 任务上下文（worker 的 engagement）。
+    from app.tenant import current_or_resolved_actor
+    actor = current_or_resolved_actor()
+    if actor is None:
+        from app.tenant import tenant_error_payload
+        return tenant_error_payload(TenantRequired("missing_actor", purpose="search_knowledge"))
 
     ctf = get_ctf()
     raw_query = str(args.get("query", "") or "")
@@ -120,10 +130,12 @@ async def _dispatch_search_knowledge(args: dict) -> dict:
     query = decision.sanitized or raw_query
 
     from app.kb.retriever import hybrid_search
-    hits = await hybrid_search(
-        query=query,
-        top_k=min(int(args.get("top_k") or 5), 20),
-    )
+    from app.kb.governance import acting_as
+    with acting_as(actor):
+        hits = await hybrid_search(
+            query=query,
+            top_k=min(int(args.get("top_k") or 5), 20),
+        )
     results = []
     dropped = 0
     for hit in (hits or []):
@@ -136,7 +148,7 @@ async def _dispatch_search_knowledge(args: dict) -> dict:
             "score": float(getattr(hit, "score", 0.0) or 0.0),
             "metadata": getattr(hit, "metadata", {}) or {},
         })
-    out = {"results": results}
+    out = {"results": results, "tenant": actor.tenant}
     if decision.action == "redact":
         out["guard"] = {"action": "redact", "rule": decision.rule}
     if dropped:
@@ -210,7 +222,7 @@ async def _dispatch_sandbox_http(args: dict, task_id: str = "") -> dict:
 async def _http_post(path: str, body: dict) -> dict:
     url = BACKEND_URL.rstrip("/") + path
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=HTTP_TIMEOUT) as client:
             r = await client.post(url, json=body, headers=_INTERNAL_HEADERS)
             r.raise_for_status()
             data = r.json()
@@ -225,7 +237,7 @@ async def _http_post(path: str, body: dict) -> dict:
 async def _http_get(path: str, params: dict) -> dict:
     url = BACKEND_URL.rstrip("/") + path
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=HTTP_TIMEOUT) as client:
             r = await client.get(url, params=params, headers=_INTERNAL_HEADERS)
             r.raise_for_status()
             data = r.json()
@@ -565,7 +577,7 @@ async def _dispatch_finding_create(args: dict, user_id: int, task_id: str) -> di
     if hypothesis_id:
         payload["hypothesis_id"] = str(hypothesis_id)
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=30.0) as client:
         r = await client.post(
             f"{BACKEND_URL}/api/internal/v1/tasks/{task_id}/tree/finding",
             headers={"X-Internal-Token": INTERNAL_API_TOKEN, "X-User-Id": str(user_id)},
@@ -608,7 +620,7 @@ async def _dispatch_tree_update(args: dict, user_id: int, task_id: str) -> dict:
     hypotheses = args.get("hypotheses") if isinstance(args.get("hypotheses"), list) else []
     default_evidence = [str(x) for x in (args.get("evidence_ids") or []) if x]
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=30.0) as client:
         if target:
             r = await client.post(f"{base}/tree/target", headers=headers, json=target)
             ok, code, message, _ = _backend_result(r)

@@ -231,7 +231,10 @@ async def analyze_vulnerability(
         return result
 
     query = f"{vuln_name} {vuln_type} {description}".strip()
-    raw_hits = await retriever.search(query, top_k=3) or []
+    from app.tenant import default_actor_scope
+
+    with default_actor_scope("vuln_analysis.retrieve"):
+        raw_hits = await retriever.search(query, top_k=3) or []
     hits = [_hit_view(h) for h in raw_hits if _hit_view(h)["text"]]
     cwe_fallback, risk_fallback = _infer_meta(vuln_name, vuln_type, description, hits)
 

@@ -30,8 +30,22 @@ async def knowledge_lookup(payload: dict[str, Any] = Body(default={})) -> dict:
 
 @router.post("/search")
 async def knowledge_search(payload: dict[str, Any] = Body(default={})) -> dict:
-    """本地检索：直接复用工具层同一实现，避免两套召回逻辑。"""
+    """本地检索：直接复用工具层同一实现，避免两套召回逻辑。
+
+    P14：无租户身份（既无 X-Tenant 也无任务上下文）返回 401 tenant_required，
+    不再静默按 public 检索——否则跨交战可见就是这条路由放出去的。
+    """
+    from fastapi import HTTPException
+
     from app.agent.executor import execute_tool
+    from app.kb.governance import TenantRequired, require_actor
+
+    try:
+        require_actor(purpose="knowledge.search")
+    except TenantRequired as exc:
+        raise HTTPException(status_code=401, detail={
+            "ok": False, "error": exc.error, "reason": exc.reason,
+        }) from exc
 
     query = str(payload.get("query") or "")
     top_k = int(payload.get("top_k") or 5)

@@ -22,7 +22,7 @@ class DASCTFClient:
         if not token or not token.strip():
             raise DASCTFError("missing DASCTF token")
         self.base_url = base_url.rstrip("/")
-        self._client = httpx.AsyncClient(
+        self._client = httpx.AsyncClient(trust_env=False, 
             base_url=self.base_url, timeout=timeout, follow_redirects=True,
             transport=transport,
             headers={"Authorization": f"Bearer {token.strip()}",

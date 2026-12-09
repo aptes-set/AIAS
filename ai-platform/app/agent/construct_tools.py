@@ -17,7 +17,9 @@
 from __future__ import annotations
 
 import base64
+import html
 import json
+import re
 import secrets
 from typing import Any
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
@@ -37,6 +39,10 @@ EXEC_EXTS = (
     ".php", ".php3", ".php4", ".php5", ".php7", ".phtml", ".pht",
     ".jsp", ".jspx", ".asp", ".aspx", ".ashx", ".cgi", ".pl", ".py",
 )
+# 静态回吐（源码回显）的判据：只收**源码特征**，不收 ``[EXEC:``。
+# ``markup_for`` 的 php 分支执行后输出的就是 ``[EXEC:<marker>]``，把 ``[EXEC:``
+# 当源码特征会让真执行永远判不出来（confirmed 不可达）。
+RAW_ECHO_HINTS = ("<?php", "<?=", "<%", "GIF89a", "AddType", "application/x-httpd-php")
 # 响应里的“反序列化入口指纹”
 DESER_ERROR_SIGNATURES = (
     "ClassNotFoundException", "InvalidClassException", "StreamCorruptedException",
@@ -97,12 +103,22 @@ def _snippet(text: str, limit: int = MAX_BODY_SNIPPET) -> str:
     return body if len(body) <= limit else body[:limit] + "…"
 
 
-def _body_text(resp: httpx.Response) -> str:
+def _body_text_ex(resp: httpx.Response) -> tuple[str, bool]:
+    """返回 (截断后的文本, 是否被 64KB 窗口截断)。
+
+    截断标志必须往上传，否则判定器无法区分“没有执行标记”和
+    “标记落在抓取窗口外”，会把真执行静默降级成 candidate 且不给理由。
+    """
     try:
-        raw = resp.content[:MAX_FETCH_BYTES]
+        content = resp.content
     except Exception:  # noqa: BLE001  取 body 失败不该让判定崩掉
-        return ""
-    return raw.decode("utf-8", errors="replace")
+        return "", False
+    raw = content[:MAX_FETCH_BYTES]
+    return raw.decode("utf-8", errors="replace"), len(content) > MAX_FETCH_BYTES
+
+
+def _body_text(resp: httpx.Response) -> str:
+    return _body_text_ex(resp)[0]
 
 
 def _json_of(resp: httpx.Response) -> dict:
@@ -196,26 +212,105 @@ def _looks_executable(name: str) -> bool:
 
 
 def _looks_like_raw_payload(body: str, raw_hints: tuple[str, ...]) -> bool:
-    """回显是不是“把上传文件原样吐回来”（静态服务）——这不等于执行。"""
-    text = str(body or "")
+    """回显是不是“把上传文件原样吐回来”（静态服务）——这不等于执行。
+
+    判据只用**源码特征**（``<?php`` / ``GIF89a`` / ``<%`` / ``AddType``），
+    **不含** ``[EXEC:``：``markup_for`` 里 php 的执行回显就是 ``[EXEC:<marker>]``，
+    一旦把 ``[EXEC:`` 当源码特征，真执行会被自己的执行证明反证成“原样回吐”，
+    形成“confirmed 永远不可达”的死锁。源码回显由 ``<?php``/``GIF89a`` 兜住。
+
+    先做 HTML 实体还原再比对：``&lt;?php`` 这种转义回吐也是源码回显，
+    不能因为服务端转义就漏掉。
+    """
+    text = html.unescape(str(body or ""))
     return any(hint and hint in text for hint in raw_hints)
 
 
+# 源码展示区：<pre>/<code>/<textarea> 里贴源码很常见，遮掉后不影响别处的执行痕迹
+SOURCE_BLOCK_RE = re.compile(
+    r"<(pre|code|textarea|samp|xmp)\b[^>]*>(.*?)</\1\s*>", re.IGNORECASE | re.DOTALL)
+
+
+def _strip_source_regions(body: str, raw_hints: tuple[str, ...]) -> tuple[str, bool]:
+    """把“含源码特征的源码展示区”整块遮蔽，返回 (新文本, 是否遮过)。
+
+    只遮**区块内部本身带源码特征**的区块：执行输出被包在 ``<pre>`` 里的页面
+    （容器输出常见）不会被误遮，源码副本被包在 ``<pre>`` 里的页面才遮。
+    """
+    masked = False
+
+    def repl(match: re.Match[str]) -> str:
+        nonlocal masked
+        if _looks_like_raw_payload(match.group(2), raw_hints):
+            masked = True
+            return " "
+        return match.group(0)
+
+    return SOURCE_BLOCK_RE.sub(repl, body), masked
+
+
+def _body_view(body: str, raw_hints: tuple[str, ...]) -> tuple[str, bool]:
+    """判定视角的 body：HTML 实体还原 + 源码展示区遮蔽。返回 (文本, 是否遮过)。
+
+    marker 与 raw_hints 必须用**同一份文本**判定：如果 marker 看原文、
+    源码特征看遮蔽后的文本，就是“两边各取一次有利结果”，会造出假 confirmed。
+    """
+    text = html.unescape(str(body or ""))
+    return _strip_source_regions(text, raw_hints)
+
+
+def _fetch_blocks_proof(fetch_status: Any) -> bool:
+    """取回状态本身是失败（4xx/5xx）时，响应体不能当执行证明。
+
+    错误页回显 payload / 回显 marker 都不是“解析执行”。取不到状态（0/None）
+    视为未知，不在这里拦——纯函数判定器要能被离线单测直接喂 probes。
+    """
+    try:
+        status = int(fetch_status or 0)
+    except (TypeError, ValueError):
+        return False
+    return status >= 400
+
+
 def judge_upload_probes(probes: list[dict[str, Any]], marker: str,
-                        raw_hints: tuple[str, ...] = ("[EXEC:", "<?php", "GIF89a")) -> dict[str, Any]:
+                        raw_hints: tuple[str, ...] = RAW_ECHO_HINTS) -> dict[str, Any]:
     """upload 判定（纯函数）。
 
     confirmed ：取回内容出现 marker **且** 不是原样回吐（真解析执行的回显里没有源码特征）
     candidate ：被接受且保留可执行后缀（含双扩展名），但拿不到执行证明
     refuted   ：全部被拒 / 全部重命名 / 全部强制下载
+
+    三条“拿不到证明就不算 confirmed”的边界（比旧版更严，不是放宽）：
+    * ``body_truncated``：取回被 64KB 窗口截断，无法证明页面里没有源码副本；
+    * 取回状态 4xx/5xx：错误页回显不构成执行证明；
+    * 源码展示区（``<pre>`` 等）里的源码副本被遮蔽后，若页面别处仍有 marker
+      且页面本身没有源码特征，则算执行（旧版会因为“页面里同时有源码副本”漏判）。
     """
     accepted = [p for p in probes if p.get("accepted")]
-    executed = [p for p in accepted
-                if marker and marker in str(p.get("fetch_body") or "")
-                and not _looks_like_raw_payload(str(p.get("fetch_body") or ""), raw_hints)]
-    stored_only = [p for p in accepted
-                   if marker and marker in str(p.get("fetch_body") or "")
-                   and _looks_like_raw_payload(str(p.get("fetch_body") or ""), raw_hints)]
+    executed: list[dict[str, Any]] = []
+    stored_only: list[dict[str, Any]] = []
+    truncated: list[dict[str, Any]] = []
+    status_blocked: list[dict[str, Any]] = []
+    source_masked: list[str] = []
+    for probe in accepted:
+        body = str(probe.get("fetch_body") or "")
+        view, masked = _body_view(body, raw_hints)
+        if masked:
+            source_masked.append(str(probe.get("id")))
+        has_marker = bool(marker) and marker in view
+        is_raw = _looks_like_raw_payload(view, raw_hints)
+        cut = bool(probe.get("body_truncated"))
+        if cut:
+            truncated.append(probe)
+        if _fetch_blocks_proof(probe.get("fetch_status")):
+            status_blocked.append(probe)
+            continue
+        if not has_marker:
+            continue
+        if cut or is_raw:
+            stored_only.append(probe)
+            continue
+        executed.append(probe)
     exec_like = [p for p in accepted if _looks_executable(str(p.get("stored_name") or p.get("filename") or ""))]
     rejected = [p for p in probes if not p.get("accepted")]
     detail = {
@@ -226,29 +321,45 @@ def judge_upload_probes(probes: list[dict[str, Any]], marker: str,
     }
     if executed:
         hit = executed[0]
+        masked_note = ("；页面里另有源码副本（已遮蔽源码展示区）" if hit.get("id") in source_masked else "")
         return {
             "verdict": "confirmed",
             "reason": (
                 f"上传的 {hit.get('id')} 被服务端解析执行：取回 {hit.get('fetch_url')} "
-                f"时回显执行标记 {marker}（说明文件落在可执行目录且解析器认了这个后缀）"
+                f"时回显执行标记 {marker}（说明文件落在可执行目录且解析器认了这个后缀）{masked_note}"
             ),
             "evidence": {"id": hit.get("id"), "stored": hit.get("stored"),
                          "fetch_status": hit.get("fetch_status"),
+                         "source_masked": hit.get("id") in source_masked,
                          "snippet": _snippet(hit.get("fetch_body") or "")},
             **detail,
         }
     if exec_like:
         hit = exec_like[0]
-        raw_note = "；取回内容是原样回吐（静态服务），不算执行" if stored_only else ""
+        notes = []
+        if stored_only:
+            notes.append("；取回内容是原样回吐（静态服务）或执行标记被截断，不算执行")
+        if truncated:
+            notes.append(f"；body_truncated=true（{'/'.join(str(p.get('id')) for p in truncated)} "
+                         f"的取回被截断在 {MAX_FETCH_BYTES} 字节，标记可能落在窗口外，"
+                         "未找到执行标记不代表未执行）")
+        if status_blocked:
+            notes.append(f"；取回状态 {status_blocked[0].get('fetch_status')}（"
+                         f"{'/'.join(str(p.get('id')) for p in status_blocked)}）："
+                         "错误页回显不构成执行证明")
         return {
             "verdict": "candidate",
             "reason": (
                 f"{hit.get('id')} 被接受且文件名保留可执行后缀 {hit.get('stored_name')}，"
-                f"但取回未出现执行证明：解析绕过成立，是否 RCE 取决于 Web 容器配置{raw_note}"
+                f"但取回未出现执行证明：解析绕过成立，是否 RCE 取决于 Web 容器配置"
+                + "".join(notes)
             ),
             "evidence": {"id": hit.get("id"), "stored": hit.get("stored"),
                          "fetch_status": hit.get("fetch_status"),
                          "raw_echo": [p.get("id") for p in stored_only],
+                         "body_truncated": [p.get("id") for p in truncated],
+                         "fetch_status_blocked": [p.get("id") for p in status_blocked],
+                         "source_masked": source_masked,
                          "snippet": _snippet(hit.get("fetch_body") or "")},
             **detail,
         }
@@ -258,7 +369,8 @@ def judge_upload_probes(probes: list[dict[str, Any]], marker: str,
             f"{len(probes)} 条探针中 {len(accepted)} 条被接受但没有一条保留可执行后缀"
             "（重命名/强转下载/白名单校验都可能），未发现解析绕过"
         ),
-        "evidence": {"accepted": detail["accepted"], "statuses": detail["statuses"]},
+        "evidence": {"accepted": detail["accepted"], "statuses": detail["statuses"],
+                     "body_truncated": [p.get("id") for p in truncated]},
         **detail,
     }
 
@@ -279,7 +391,8 @@ async def upload_bypass_probe(args: dict, user_id: int = 0, task_id: str = "") -
             record: dict[str, Any] = {
                 "id": probe["id"], "filename": probe["filename"], "status": 0,
                 "accepted": False, "stored": "", "stored_name": probe["filename"],
-                "fetch_url": "", "fetch_status": 0, "fetch_body": "", "error": "",
+                "fetch_url": "", "fetch_status": 0, "fetch_body": "",
+                "body_truncated": False, "error": "",
             }
             try:
                 resp = await client.post(
@@ -311,7 +424,9 @@ async def upload_bypass_probe(args: dict, user_id: int = 0, task_id: str = "") -
             try:
                 fetched = await client.get(fetch_url, headers=headers)
                 record["fetch_status"] = fetched.status_code
-                record["fetch_body"] = _body_text(fetched)
+                fetch_text, truncated = _body_text_ex(fetched)
+                record["fetch_body"] = fetch_text
+                record["body_truncated"] = truncated
             except (httpx.HTTPError, ValueError, PermissionError) as exc:
                 record["error"] = f"fetch failed: {type(exc).__name__}: {exc}"
             probes.append(record)

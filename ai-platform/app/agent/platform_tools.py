@@ -5,9 +5,14 @@
 * 判定与归一化是纯函数（``normalize_trivy`` / ``normalize_kube_bench`` /
   ``select_mcp_call``），可离线单测；
 * 网络只在 handler 里：engine-tools 走 ``X-Internal-Token``，MCP 走 stdio JSON-RPC；
-* **降级必须显式**：trivy / kube-bench 二进制缺失或没有集群时返回 ``degraded=true`` +
-  ``reason``，不允许静默成功（“工具在不在”不等于“扫到了”）；MCP 默认 fail-closed
-  （配置文件里没有的 server 一律拒绝，危险工具名再拦一层）。
+* **降级不是成功**：trivy / kube-bench 二进制缺失或没有集群时返回 ``degraded=true`` +
+  ``ok=false`` + ``error="tool_degraded"`` + ``reason``；调用方只看 ``ok`` 也不会把
+  “工具没跑起来”当成“扫完了没发现问题”。``findings=[] / count=0`` 只有在
+  ``ok=true`` 且 ``degraded=false`` 时才表示“真扫了、确实没命中”。
+* **两种输入形态都要吃**：engine-tools 的 ``/internal/tool/*`` 返回的是它自己归一化过的
+  ``{"findings": [...], "count": N}``，不是 trivy/kube-bench 的原生 JSON；原生
+  ``Results`` / ``Controls`` 也保留支持（离线单测与直接喂原始报告都走这条）。
+* MCP 默认 fail-closed（配置文件里没有的 server 一律拒绝，危险工具名再拦一层）。
 """
 from __future__ import annotations
 
@@ -44,7 +49,11 @@ def _snippet(value: Any, limit: int = 200) -> str:
 
 
 def normalize_trivy(payload: dict[str, Any]) -> dict[str, Any]:
-    """把 trivy JSON 压成统一 findings；缺二进制/无 DB 时显式降级。"""
+    """把 trivy 结果压成统一 findings；缺二进制/无 DB 时显式降级。
+
+    吃两种形态：engine-tools ``trivy_scanner`` 已归一化的 ``findings/count``，
+    以及 trivy 原生 JSON 的 ``Results[].Vulnerabilities/Misconfigurations``。
+    """
     if not isinstance(payload, dict):
         return {"degraded": True, "reason": "empty trivy response", "findings": []}
     error = str(payload.get("error") or "")
@@ -59,29 +68,57 @@ def normalize_trivy(payload: dict[str, Any]) -> dict[str, Any]:
         return {"degraded": True, "reason": f"trivy 执行失败: {error}", "findings": []}
 
     findings: list[dict[str, Any]] = []
-    for result in payload.get("Results") or []:
-        if not isinstance(result, dict):
-            continue
-        target = str(result.get("Target") or "")
-        for item in result.get("Vulnerabilities") or []:
+    raw_results = payload.get("Results") or []
+    if raw_results:
+        for result in raw_results:
+            if not isinstance(result, dict):
+                continue
+            target = str(result.get("Target") or "")
+            for item in result.get("Vulnerabilities") or []:
+                findings.append({
+                    "id": str(item.get("VulnerabilityID") or ""),
+                    "title": str(item.get("Title") or item.get("VulnerabilityID") or ""),
+                    "severity": str(item.get("Severity") or "unknown").lower(),
+                    "target": target,
+                    "package": str(item.get("PkgName") or ""),
+                    "fixed": str(item.get("FixedVersion") or ""),
+                    "source": "trivy",
+                })
+            for item in result.get("Misconfigurations") or []:
+                findings.append({
+                    "id": str(item.get("ID") or ""),
+                    "title": str(item.get("Title") or item.get("ID") or ""),
+                    "severity": str(item.get("Severity") or "unknown").lower(),
+                    "target": f"{target}:{item.get('CauseMetadata', {}).get('StartLine', '')}",
+                    "source": "trivy",
+                    "resolution": str(item.get("Resolution") or "")[:200],
+                })
+    elif isinstance(payload.get("findings"), list):
+        # engine-tools 形态：trivy_scanner.normalize_report() 的产物
+        for item in payload["findings"]:
+            if not isinstance(item, dict):
+                continue
             findings.append({
-                "id": str(item.get("VulnerabilityID") or ""),
-                "title": str(item.get("Title") or item.get("VulnerabilityID") or ""),
-                "severity": str(item.get("Severity") or "unknown").lower(),
-                "target": target,
-                "package": str(item.get("PkgName") or ""),
-                "fixed": str(item.get("FixedVersion") or ""),
+                "id": str(item.get("id") or ""),
+                "title": str(item.get("title") or item.get("id") or ""),
+                "severity": str(item.get("severity") or "unknown").lower(),
+                "target": str(item.get("target") or ""),
+                "package": str(item.get("package") or ""),
+                "fixed": str(item.get("fixed") or ""),
                 "source": "trivy",
             })
-        for item in result.get("Misconfigurations") or []:
-            findings.append({
-                "id": str(item.get("ID") or ""),
-                "title": str(item.get("Title") or item.get("ID") or ""),
-                "severity": str(item.get("Severity") or "unknown").lower(),
-                "target": f"{target}:{item.get('CauseMetadata', {}).get('StartLine', '')}",
-                "source": "trivy",
-                "resolution": str(item.get("Resolution") or "")[:200],
-            })
+    exit_code = payload.get("exit_code")
+    if not findings and isinstance(exit_code, int) and exit_code != 0:
+        # trivy 默认即使发现漏洞也返回 0；非零退出码 = 真失败（典型：镜像扫描缺离线漏洞库）
+        return {
+            "degraded": True,
+            "reason": (
+                f"trivy 以退出码 {exit_code} 结束且没有任何产出：镜像扫描需要离线漏洞库"
+                "（本镜像未内置 trivy DB）；config/fs 扫描不需要 DB"
+            ),
+            "findings": [],
+            "tool": "trivy",
+        }
     return {
         "degraded": False,
         "findings": findings[:MAX_FINDINGS],
@@ -92,7 +129,11 @@ def normalize_trivy(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_kube_bench(payload: dict[str, Any]) -> dict[str, Any]:
-    """把 kube-bench JSON 压成 checks；没有集群/节点时显式降级。"""
+    """把 kube-bench 结果压成 checks；没有集群/节点时显式降级。
+
+    吃两种形态：engine-tools ``kube_bench`` 的 ``findings + counts``（可能是节点内
+    实跑，也可能是从真节点采集的报告回放），以及 kube-bench 原生 ``Controls``。
+    """
     if not isinstance(payload, dict):
         return {"degraded": True, "reason": "empty kube-bench response", "checks": []}
     error = str(payload.get("error") or "")
@@ -115,28 +156,56 @@ def normalize_kube_bench(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
     checks: list[dict[str, Any]] = []
-    for control in payload.get("Controls") or []:
-        if not isinstance(control, dict):
-            continue
-        for test in control.get("tests") or []:
-            for result in (test or {}).get("results") or []:
-                if not isinstance(result, dict):
-                    continue
-                status = str(result.get("status") or "").upper()
-                checks.append({
-                    "id": str(result.get("test_number") or ""),
-                    "title": str(result.get("test_desc") or ""),
-                    "status": status,
-                    "severity": "high" if status == "FAIL" else "low",
-                    "remediation": str(result.get("remediation") or "")[:200],
-                    "source": "kube-bench",
-                })
-    fails = [c for c in checks if c["status"] == "FAIL"]
+    counts: dict[str, int] = {}
+    total = 0
+    if payload.get("Controls"):
+        for control in payload.get("Controls") or []:
+            if not isinstance(control, dict):
+                continue
+            for test in control.get("tests") or []:
+                for result in (test or {}).get("results") or []:
+                    if not isinstance(result, dict):
+                        continue
+                    status = str(result.get("status") or "").upper()
+                    counts[status] = counts.get(status, 0) + 1
+                    checks.append({
+                        "id": str(result.get("test_number") or ""),
+                        "title": str(result.get("test_desc") or ""),
+                        "status": status,
+                        "severity": "high" if status == "FAIL" else "low",
+                        "remediation": str(result.get("remediation") or "")[:200],
+                        "source": "kube-bench",
+                    })
+        total = len(checks)
+    elif isinstance(payload.get("findings"), list):
+        # engine-tools 形态：findings 只含 FAIL/WARN，总数看 counts
+        for item in payload["findings"]:
+            if not isinstance(item, dict):
+                continue
+            status = str(item.get("status") or "").upper()
+            checks.append({
+                "id": str(item.get("id") or ""),
+                "title": str(item.get("title") or ""),
+                "status": status,
+                "severity": str(item.get("severity") or ("high" if status == "FAIL" else "low")).lower(),
+                "remediation": str(item.get("remediation") or "")[:200],
+                "section": str(item.get("section") or ""),
+                "source": "kube-bench",
+            })
+        counts = {str(k).upper(): int(v or 0) for k, v in (payload.get("counts") or {}).items()}
+        total = sum(counts.values()) if counts else int(payload.get("count") or len(checks))
+    fails = counts.get("FAIL")
+    if fails is None:
+        fails = sum(1 for c in checks if c["status"] == "FAIL")
     return {
         "degraded": False,
         "checks": checks[:MAX_FINDINGS],
-        "count": len(checks),
-        "fail_count": len(fails),
+        "count": total,
+        "fail_count": int(fails),
+        "counts": counts,
+        "source": str(payload.get("source") or "node-live"),
+        "node": str(payload.get("node") or ""),
+        "benchmark": str(payload.get("benchmark") or ""),
         "tool": "kube-bench",
     }
 
@@ -203,6 +272,7 @@ def select_mcp_call(servers: dict[str, dict[str, Any]], server: str, tool: str,
 
 
 async def container_image_scan(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    """trivy 扫描；降级时 ``ok=False`` + ``error="tool_degraded"``，不冒充成功。"""
     target = str(args.get("target") or "").strip()
     if not target:
         return {"ok": False, "error": "target required",
@@ -223,24 +293,30 @@ async def container_image_scan(args: dict, user_id: int = 0, task_id: str = "") 
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}",
                 "reason": "engine-tools 不可达：容器扫描依赖 engine-tools 的 /internal/tool/trivy"}
     result = normalize_trivy(payload)
-    return {
-        "ok": True,
+    degraded = bool(result["degraded"])
+    count = int(result.get("count") or 0)
+    out = {
+        "ok": not degraded,
         "tool": "container_image_scan",
         "target": target,
         "target_type": body["target_type"],
         "status": resp.status_code,
-        "degraded": result["degraded"],
+        "degraded": degraded,
         "reason": result.get("reason") or (
-            f"trivy 扫描完成：{result.get('count', 0)} 条发现"
-            f"（{result.get('by_severity') or {}}）"
+            f"trivy 扫描完成：{count} 条发现（{result.get('by_severity') or {}}）"
+            if count else "trivy 扫描完成：0 条发现（真扫描，无命中）"
         ),
         "findings": result.get("findings") or [],
-        "count": result.get("count", 0),
+        "count": count,
         "by_severity": result.get("by_severity") or {},
     }
+    if degraded:
+        out["error"] = "tool_degraded"
+    return out
 
 
 async def k8s_benchmark(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    """kube-bench CIS 检查；降级时 ``ok=False`` + ``error="tool_degraded"``。"""
     body = {"timeout": min(int(args.get("timeout") or SCAN_TIMEOUT), 600)}
     extra = args.get("args")
     if isinstance(extra, list) and extra:
@@ -254,18 +330,25 @@ async def k8s_benchmark(args: dict, user_id: int = 0, task_id: str = "") -> dict
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}",
                 "reason": "engine-tools 不可达：kube-bench 依赖 /internal/tool/kube-bench"}
     result = normalize_kube_bench(payload)
-    return {
-        "ok": True,
+    degraded = bool(result["degraded"])
+    out = {
+        "ok": not degraded,
         "tool": "k8s_benchmark",
         "status": resp.status_code,
-        "degraded": result["degraded"],
+        "degraded": degraded,
         "reason": result.get("reason") or (
             f"kube-bench 完成：{result.get('count', 0)} 项检查，FAIL={result.get('fail_count', 0)}"
         ),
         "checks": result.get("checks") or [],
         "count": result.get("count", 0),
         "fail_count": result.get("fail_count", 0),
+        "counts": result.get("counts") or {},
+        "source": result.get("source") or "",
+        "node": result.get("node") or "",
     }
+    if degraded:
+        out["error"] = "tool_degraded"
+    return out
 
 
 def _open_mcp(conf: dict[str, Any]) -> StdioMcpClient:
@@ -344,8 +427,9 @@ PLATFORM_TOOL_SCHEMAS = [
         "name": "container_image_scan",
         "description": (
             "Scan a container image / filesystem / IaC path with trivy through engine-tools. "
-            "Returns normalized findings by severity; if trivy is missing it reports "
-            "degraded=true with an explicit reason instead of pretending to scan."
+            "Returns normalized findings by severity. A degraded result is NOT success: it "
+            "comes back as ok=false + error=tool_degraded + degraded=true + reason, so callers "
+            "that only check ok cannot mistake a missing tool for a clean scan."
         ),
         "parameters": {"type": "object", "properties": {
             "target": {"type": "string", "description": "image ref or allowed path"},
@@ -357,8 +441,9 @@ PLATFORM_TOOL_SCHEMAS = [
         "name": "k8s_benchmark",
         "description": (
             "Run the CIS Kubernetes benchmark via kube-bench through engine-tools and "
-            "normalize FAIL checks. Without a cluster/node it returns degraded=true with "
-            "the reason (kube-bench must run inside a node)."
+            "normalize FAIL checks (source=node-live on a node, source=node-report when "
+            "replaying a report captured on a real node). Without a node or a captured "
+            "report it returns ok=false + error=tool_degraded + degraded=true + reason."
         ),
         "parameters": {"type": "object", "properties": {
             "args": {"type": "array", "items": {"type": "string"},

@@ -64,17 +64,30 @@ def test_missing_binary_degrades(monkeypatch):
 
 def test_run_parses_json(monkeypatch):
     monkeypatch.setattr(kube_bench, "_binary", lambda: "/usr/local/bin/kube-bench")
+    monkeypatch.setattr(kube_bench, "_looks_like_node", lambda: True)
     monkeypatch.setattr(
         kube_bench, "_run",
         lambda args, timeout=300: {"exit_code": 1, "stdout": json.dumps(REPORT), "stderr": ""},
     )
     out = kube_bench.run()
     assert out["tool"] == "kube-bench"
+    assert out["source"] == "node-live"
     assert out["count"] == 2
 
 
 def test_run_invalid_json(monkeypatch):
     monkeypatch.setattr(kube_bench, "_binary", lambda: "/usr/local/bin/kube-bench")
+    monkeypatch.setattr(kube_bench, "_looks_like_node", lambda: True)
     monkeypatch.setattr(kube_bench, "_run", lambda args, timeout=300: {"exit_code": 0, "stdout": "not json"})
     out = kube_bench.run()
     assert "invalid json" in out["error"]
+
+
+def test_off_node_without_report_is_explicit_error(monkeypatch):
+    """非节点容器里 kube-bench 会刷出假 FAIL：必须显式报错，不许当成功。"""
+    monkeypatch.setattr(kube_bench, "_binary", lambda: "/usr/local/bin/kube-bench")
+    monkeypatch.setattr(kube_bench, "_looks_like_node", lambda: False)
+    monkeypatch.delenv(kube_bench.NODE_REPORT_ENV, raising=False)
+    out = kube_bench.run()
+    assert "必须在 Kubernetes 节点内运行" in out["error"]
+    assert "count" not in out

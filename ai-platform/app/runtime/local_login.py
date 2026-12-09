@@ -12,7 +12,7 @@ def backend_url() -> str:
 
 
 async def fetch_captcha() -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=10) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
         response = await client.get(f"{backend_url()}/api/captcha")
         response.raise_for_status()
         body = response.json()
@@ -26,7 +26,7 @@ async def fetch_captcha() -> dict[str, Any]:
 
 
 async def login(username: str, password: str, captcha_id: str, captcha_code: str) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
         response = await client.post(
             f"{backend_url()}/api/auth/login",
             json={

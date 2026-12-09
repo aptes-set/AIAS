@@ -250,12 +250,21 @@ def scope_decision(scope: dict[str, Any] | None, host: str, port: int) -> tuple[
 
 
 def check_target(url: str, scope: dict[str, Any] | None) -> tuple[bool, str, str]:
-    """双重检查：先 egress（元数据永远拦），再 task scope。返回 (允许, 理由, 层)。"""
+    """三重检查：ROE（授权）→ egress（元数据永远拦）→ task scope。返回 (允许, 理由, 层)。
+
+    C6（P13-CONTRACT I2）：ROE 必须**先**判。scope 只回答"任务允许打哪里"，
+    engagement/ROE 回答"这次授权还在不在、目标在不在授权范围内"。两者都过才放行；
+    ROE 不满足时连 DNS 都不做（和 scope 拒绝一样，一个字节都不发出去）。
+    """
     scheme, host, port, _ = split_url(url)
     if scheme and scheme not in ("http", "https"):
         return False, f"scheme not allowed: {scheme}", "egress"
     if not host:
         return False, "empty target", "parse"
+    roe_allowed, roe_reason = roe_decision(scope, host)
+    if not roe_allowed:
+        # 缺 roe 字段 = 后端还是旧版（没有 ROE 闸门）→ fail-closed，不当"没限制"
+        return False, roe_reason, "roe"
     try:
         check_url(url if "://" in url else f"http://{url}")
     except EgressBlocked as exc:
@@ -264,6 +273,30 @@ def check_target(url: str, scope: dict[str, Any] | None) -> tuple[bool, str, str
     if not allowed:
         return False, reason, "scope"
     return True, "", ""
+
+
+def roe_decision(scope: dict[str, Any] | None, host: str = "") -> tuple[bool, str]:
+    """ROE 判定（纯函数）：后端 `/scope` 返回的 `roe` 块 → (允许, 理由)。
+
+    语义（fail-closed，任一不满足即拒）：
+      * 没有 `roe` 块（旧后端 / 被裁剪的响应）→ 拒绝（不能把"不知道"当"没限制"）
+      * `roe.active` 不是 True → 拒绝，理由取 `roe.reason` / `roe.code`
+      * 给了 host 且 `roe.target_checked` 为 False 而 `roe.target` 存在 → 用后端下发的
+        目标判定结果（后端已按 engagement.targets 判过）；未下发时只信任 active。
+    """
+    if not isinstance(scope, dict):
+        return False, "task scope unavailable (fail-closed)"
+    roe = scope.get("roe")
+    if not isinstance(roe, dict):
+        return False, "ROE missing in scope response (fail-closed: 无授权不得动作)"
+    if roe.get("active") is not True:
+        code = str(roe.get("code") or "roe_inactive")
+        reason = str(roe.get("reason") or "engagement is not active")
+        return False, f"ROE denied [{code}]: {reason}"
+    target = roe.get("target")
+    if host and target and str(roe.get("active")) == "True" and roe.get("target_checked") is False:
+        return False, f"ROE denied: target {host} not verified against engagement"
+    return True, ""
 
 
 # ---------------------------------------------------------------- 通道操作

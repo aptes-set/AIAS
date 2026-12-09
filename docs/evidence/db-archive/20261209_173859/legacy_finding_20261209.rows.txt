@@ -1,0 +1,5 @@
+table=legacy_finding_20261209
+count_sql=47
+count_json=47
+json_sha256=ffbbd831ad5d4113b110e06d06c08805e0139b60cb1ae4c7d5409170a2739262
+exported_at=2026-12-09 17:39:33

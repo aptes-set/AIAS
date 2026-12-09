@@ -18,6 +18,8 @@ public class TaskView {
     private LocalDateTime startedAt;
     private LocalDateTime finishedAt;
     private Integer version;
+    /** 任务所属交战；null = 无交战的公共任务（租户 public）。 */
+    private Long engagementId;
     private Map<String, Object> scope;
     /** P1-11：来自 scope.authorization_ref；没填就是 null（只提示不拦截）。 */
     private String authorizationRef;

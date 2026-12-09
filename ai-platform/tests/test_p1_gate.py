@@ -1,17 +1,18 @@
-"""P1 Step 3：范围策略 + 审批挂起 + 编排器不喂回 LLM（ADR-004 / 审计 A0-4、A2-7）。
+"""P1 Step 3：范围策略 + 审批挂起（ADR-004 / 审计 A0-4、A2-7）。
 
-三条硬约束：
-1. 挂了交战但范围校验器缺失/不可用 → **拒绝**（fail-closed），不是放行；
-2. 高风险工具在需要审批时 → 返回 `pending_approval`，且 handler **不被执行**；
-3. ExploitAgent 拿到挂起结果后，**不能**把 `pending_approval` 当观测写进 fact 喂给 LLM。
+两条硬约束（都对着现行内核 app/kernel/policy.py）：
+1. 挂了交战但范围校验器缺失/不可用/抛异常 → **拒绝**（fail-closed），不是放行；
+2. 高风险工具在需要审批时 → 返回 `pending_approval`，且 handler **不被执行**。
+
+P10 迁移：原第 3 条（ExploitAgent 拿到挂起结果后不把 pending_approval 写进 fact 喂 LLM）
+断言的是已删除的旧栈 ExploitAgent；现行 planner 遇到 pending_approval 只会发
+`approval_required` 事件并等在审批中心，不再把门禁结果当观测回填 —— 该能力已并入
+P12 运行时，两条旧用例随之移除。
 """
 from __future__ import annotations
 
-import json
-
 import pytest
 
-from app.agents.exploit import ExploitAgent
 from app.kernel.invoke import invoke_tool
 from app.kernel.policy import ApprovalPolicy, ScopePolicy
 from app.kernel.registry import register
@@ -187,93 +188,3 @@ async def test_context_is_isolated_after_reset():
     assert current_extra()["engagement_id"] == 7
     reset_engagement(token)
     assert "engagement_id" not in current_extra()
-
-
-# ---------------------------------------------------------------- 编排器不喂回 LLM
-
-class _FakeLLM:
-    def __init__(self, reply):
-        self.reply = reply
-
-    async def chat_json(self, system, prompt):
-        return self.reply
-
-
-class _FakeDag:
-    def __init__(self):
-        self.created: list[dict] = []
-        self._seq = 0
-
-    async def _call(self, method, path, json=None):
-        self._seq += 1
-        node = dict(json or {})
-        node["version"] = 0
-        node["id"] = self._seq
-        self.created.append(node)
-        return node
-
-    async def claim(self, node_id):
-        class R:
-            claimed = True
-            node = {"nodeId": node_id, "content": "试着执行命令", "status": "pending",
-                    "version": 1}
-            reason = None
-        return R()
-
-
-class _FakeFinding:
-    async def create(self, payload):
-        return {"id": 1}
-
-
-class _RecordingBus:
-    def __init__(self):
-        self.events: list[dict] = []
-
-    def emit(self, event):
-        self.events.append(event)
-
-
-async def test_exploit_pauses_on_pending_approval_without_feeding_llm(monkeypatch):
-    # 该用例验证"暂停 + 不把结果喂回 LLM"；关掉 A8-5 自动重试，避免等待审批超时
-    monkeypatch.setenv("APPROVAL_AUTO_RESUME", "0")
-    bus = _RecordingBus()
-    llm = _FakeLLM({"tool": "execute_code", "args": {"code": "id"}, "reasoning": "验证命令执行"})
-
-    async def gated_tool(tool, args, user_id=0, task_id=""):
-        return {"pending_approval": "91:execute_code", "rule": "approval.required",
-                "reason": "execute_code 属 high 风险动作，需人工批准"}
-
-    agent = ExploitAgent(task_id=91, user_id=1, dag=_FakeDag(), finding=_FakeFinding(),
-                         llm=llm, execute_tool_fn=gated_tool, event_bus=bus)
-    result = await agent.run("intent-1")
-
-    assert result["needs_human"] is True
-    assert result["executed"] is False
-    assert result["approval_id"] == "91:execute_code"
-
-    # 事件必须被发出来，前端才能弹审批
-    types = [e.get("type") for e in bus.events]
-    assert "approval_required" in types
-
-    # 关键：fact 里只能有"等待审批"的门禁信息，绝不能包含工具输出/结果
-    dag = agent.dag
-    fact = json.loads(dag.created[0]["content"])
-    assert fact["gate"] == "approval_required"
-    assert "result_summary" not in fact
-
-
-async def test_exploit_records_blocked_rule_without_execute():
-    bus = _RecordingBus()
-    llm = _FakeLLM({"tool": "http_request", "args": {"url": "https://evil.test"}, "reasoning": "x"})
-
-    async def blocked_tool(tool, args, user_id=0, task_id=""):
-        return {"blocked": True, "rule": "scope.not_allowed", "reason": "不在范围内"}
-
-    agent = ExploitAgent(task_id=91, user_id=1, dag=_FakeDag(), finding=_FakeFinding(),
-                         llm=llm, execute_tool_fn=blocked_tool, event_bus=bus)
-    result = await agent.run("intent-2")
-
-    assert result["needs_human"] is True
-    assert result["rule"] == "scope.not_allowed"
-    assert any(e.get("type") == "guard_blocked" for e in bus.events)

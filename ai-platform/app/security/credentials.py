@@ -38,7 +38,7 @@ async def resolve(credential_id: int, user_id: int) -> dict | None:
     if not credential_id:
         return None
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT) as client:
             resp = await client.get(
                 f"{BACKEND_URL}/api/internal/credentials/{int(credential_id)}/resolve",
                 headers=_headers(user_id),

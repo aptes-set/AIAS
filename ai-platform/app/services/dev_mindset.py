@@ -131,7 +131,10 @@ def _match_confidence(score: float) -> float:
 async def _match_patterns(query: str, top_k: int = _TOP_K) -> list[dict]:
     """在开发者思维库中检索匹配的思维模式，归一化为 matched_patterns 结构。"""
     retriever = await _get_retriever()
-    hits = await retriever.search(query, top_k=top_k)
+    from app.tenant import default_actor_scope
+
+    with default_actor_scope("dev_mindset.match_patterns"):
+        hits = await retriever.search(query, top_k=top_k)
     matched: list[dict] = []
     for hit in hits:
         meta = hit.metadata or {}
