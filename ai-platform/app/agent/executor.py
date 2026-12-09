@@ -493,7 +493,39 @@ async def _dispatch_session_switch(args: dict, user_id: int = 0, task_id: str = 
         except Exception as exc:  # noqa: BLE001 后端不可达时 fail-closed
             return {"error": "session_not_available",
                     "reason": f"{type(exc).__name__}: {exc}", "sessionId": session_id}
-    return await get_store().switch(session_id, user_id=user_id)
+    store = get_store()
+    # 内存里没有就先把 auth_session 解密装回来（worker 重启 / 多进程场景必需）
+    if session_id and store.get(session_id, user_id=user_id) is None and tid:
+        try:
+            from app.collector.session import SessionSpec
+
+            headers = dict(_INTERNAL_HEADERS)
+            if user_id:
+                headers["X-User-Id"] = str(user_id)
+            derived = str(uuid.uuid5(uuid.NAMESPACE_URL,
+                                     f"aias://task/{tid}/session/{session_id}"))
+            async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
+                resp = await client.get(
+                    f"{BACKEND_URL}/api/internal/v1/tasks/{tid}/sessions/{derived}",
+                    headers=headers,
+                )
+            if resp.status_code == 200:
+                raw = (resp.json() or {}).get("data") or {}
+                cookies = raw.get("cookies") or {}
+                if isinstance(cookies, dict) and cookies:
+                    store.adopt(SessionSpec(
+                        session_id=session_id,
+                        label=str(raw.get("label") or session_id),
+                        role_tag=str(raw.get("roleTag") or raw.get("role_tag") or "user"),
+                        cookies={str(k): str(v) for k, v in cookies.items()},
+                        headers=dict(raw.get("headers") or {}),
+                    ), user_id)
+                    logger.info("auth_session 恢复进内存: %s (cookies=%d)",
+                                session_id, len(cookies))
+        except Exception as exc:  # noqa: BLE001 恢复失败不阻塞，后面 switch 会报清楚
+            logger.warning("auth_session 恢复到内存失败 %s: %s", session_id, exc)
+
+    return await store.switch(session_id, user_id=user_id)
 
 
 async def _dispatch_evidence_get(args: dict, user_id: int) -> dict:

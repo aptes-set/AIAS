@@ -88,6 +88,8 @@ public class LoginHandoffController {
         Map<String, Object> safe = body == null ? Map.of() : body;
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("full", Boolean.TRUE.equals(safe.get("full")));
+        // auth_session 落库需要 X-User-Id；Java 这层已经知道当前登录用户，直接带过去
+        payload.put("user_id", uid());
         JsonNode node = aiServiceClient.postForJson(
                 "/api/v1/runtime/tasks/" + taskId + "/login-handoff/screen/cookies", payload);
         return Result.success(dataMap(node));

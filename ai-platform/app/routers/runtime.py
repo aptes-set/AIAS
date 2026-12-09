@@ -260,16 +260,77 @@ async def login_handoff_screen(task_id: str,
 @router.post("/tasks/{task_id}/login-handoff/screen/cookies")
 async def login_handoff_screen_cookies(task_id: str,
                                        request: dict[str, Any] | None = None) -> dict[str, Any]:
-    """抓真实画面里的 cookie（人已在画面里登录完成）。"""
-    body = {"full": bool((request or {}).get("full"))}
+    """把真实画面里已登录的 cookie 落成 auth_session，让扫描真的带上登录态。
+
+    用户问"抓到这些数据有啥用、AI 有没有同步登录态"——之前确实只把名字打出来看了。
+    这里补上真正的闭环：cookie → backend auth_session（AES 密文）→ 后续工具可用。
+    """
+    import uuid as _uuid
+
     try:
-        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
             resp = await client.post(
-                f"{captcha_helper.HELPER_URL}/screen/cookies", json=body)
+                f"{captcha_helper.HELPER_URL}/screen/cookies", json={"full": True})
             data = resp.json()
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
-    return {"code": 200, "message": "ok", "data": data}
+
+    cookies = {c.get("name"): c.get("value") for c in (data.get("cookies") or [])
+               if c.get("name") and c.get("value")}
+    if not cookies:
+        return {"code": 200, "message": "ok",
+                "data": {**data, "stored": False,
+                         "reason": "画面里没有可用的 cookie（先在画面里完成登录）"}}
+
+    # 复用 P7 的落库通道：backend auth_session（AES-256-GCM 密文，带 task_id/expires_at）
+    from app.agent.executor import BACKEND_URL, _INTERNAL_HEADERS  # 延迟导入避免循环
+
+    session_key = "screen-login"
+    payload = {
+        "id": str(_uuid.uuid5(_uuid.NAMESPACE_URL,
+                             f"aias://task/{task_id}/session/{session_key}")),
+        "label": session_key,
+        "roleTag": "user",
+        "cookies": cookies,
+        "headers": {},
+        "ttlSeconds": 28800,
+    }
+    # 复用 session_create 的同一条路径：内存缓存（http_request 立刻可用）+ auth_session 加密落库。
+    # 只写 DB 不写内存的话，扫描工具还是用不上登录态（我第一次就漏了这一步）。
+    try:
+        from app.agent.executor import _dispatch_session_create  # 延迟导入避免循环
+
+        created = await _dispatch_session_create(
+            {"sessionId": "screen-login", "label": "screen-login",
+             "roleTag": "user", "cookies": cookies, "ttlSeconds": 28800},
+            user_id=int((request or {}).get("user_id") or 0),
+            task_id=task_id,
+        )
+        auth_session_id = str(created.get("auth_session_id") or "")
+        stored = bool(auth_session_id)
+        store_error = str(created.get("auth_session_error") or "")
+    except Exception as exc:  # noqa: BLE001 落库失败要让用户看见，不静默
+        auth_session_id = ""
+        stored = False
+        store_error = f"{type(exc).__name__}: {exc}"
+
+    if stored:
+        try:
+            await TaskRuntimeClient().append_event(task_id, "auth_session_stored", {
+                "auth_session_id": auth_session_id, "cookie_count": len(cookies),
+                "cookie_names": sorted(cookies.keys())[:20],
+                "source": "novnc_screen", "url": data.get("url"),
+                "reusable_by_tools": True,
+            })
+        except Exception:  # noqa: BLE001
+            pass
+
+    return {"code": 200, "message": "ok", "data": {
+        **data, "stored": stored, "auth_session_id": auth_session_id,
+        "cookie_count": len(cookies), "store_error": store_error,
+        "note": ("已落库 auth_session，后续工具可直接复用该登录态"
+                 if stored else "落库失败，登录态只在画面里有"),
+    }}
 
 
 class LoginHandoffCaptchaRequest(BaseModel):

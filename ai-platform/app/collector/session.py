@@ -125,6 +125,17 @@ class SessionStore:
             "isCurrent": True,
         }
 
+    def adopt(self, spec: SessionSpec, user_id: int) -> None:
+        """把持久化层（auth_session）里的会话装回内存。
+
+        用途（实测踩到）：内存会话是**进程内**的，worker 重启或多进程时 switch 会报
+        "会话不存在"，即使 auth_session 表里明明有密文。这里只装内存，不重复写后端。
+        """
+        bucket = self._bucket(user_id)
+        bucket[spec.session_id] = spec
+        if spec.session_id not in self._bucket(user_id):
+            bucket[spec.session_id] = spec
+
     def get(self, session_id: str, user_id: int = 0) -> Optional[SessionSpec]:
         return self._bucket(user_id).get(session_id)
 

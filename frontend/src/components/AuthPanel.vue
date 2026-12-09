@@ -75,17 +75,20 @@
 
     <div v-if="handoff" class="auth-banner" role="note" data-test="real-screen-hint"
          style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <span class="small">
-        滑块、点选、扫码、人脸、多步登录 → 在真实画面里操作（那就是后台浏览器的屏幕）。
-      </span>
-      <el-button type="primary" size="small" :loading="screenLoading"
-                 @click="openRealScreen" data-test="open-real-screen">
-        打开真实画面
-      </el-button>
-      <el-button size="small" type="success" :loading="cookieLoading"
-                 @click="captureScreenCookies" data-test="capture-cookies">
-        我已在画面里登录完成
-      </el-button>
+      <div class="auth-screen__text">
+        <p class="auth-screen__title">在真实画面里登录</p>
+        <p class="auth-screen__desc">那就是后台浏览器的屏幕。滑块、点选、扫码、人脸、多步，按真人方式处理。</p>
+      </div>
+      <div class="auth-screen__actions">
+        <el-button class="auth-screen__primary" :loading="screenLoading"
+                   @click="openRealScreen" data-test="open-real-screen">
+          打开真实画面
+        </el-button>
+        <el-button class="auth-screen__secondary" :loading="cookieLoading"
+                   @click="captureScreenCookies" data-test="capture-cookies">
+          我已在画面里登录完成
+        </el-button>
+      </div>
     </div>
 
     <div v-if="errorMessage && !session" class="auth-banner" role="alert">
@@ -121,118 +124,12 @@
         <span class="small">{{ session.step?.title || '填写登录信息' }}</span>
       </div>
 
-      <form :key="formKey" class="auth-form" novalidate data-test="auth-form" @submit.prevent="submit">
-        <div v-for="field in fields" :key="field.key" class="auth-field" :data-test="`field-${field.key}`">
-          <label class="auth-field__label" :for="`auth-${field.key}`">
-            <span class="auth-field__cn">{{ field.label || field.key }}</span>
-            <span v-if="field.label_orig" class="auth-field__orig">{{ field.label_orig }}</span>
-            <span v-if="field.required" class="auth-field__req">必填</span>
-          </label>
-
-          <el-select
-            v-if="field.type === 'select'"
-            :id="`auth-${field.key}`"
-            v-model="values[field.key]"
-            class="auth-control"
-            :placeholder="field.label || '请选择'"
-          >
-            <el-option v-for="option in field.options || []" :key="option" :label="option" :value="option" />
-          </el-select>
-
-          <el-checkbox
-            v-else-if="field.type === 'checkbox'"
-            :id="`auth-${field.key}`"
-            v-model="values[field.key]"
-            class="auth-checkbox"
-          >
-            {{ field.label || field.key }}
-          </el-checkbox>
-
-          <el-input
-            v-else-if="field.type === 'textarea'"
-            :id="`auth-${field.key}`"
-            v-model="values[field.key]"
-            type="textarea"
-            :rows="3"
-            :placeholder="field.label || ''"
-          />
-
-          <el-input
-            v-else-if="field.type === 'password'"
-            :id="`auth-${field.key}`"
-            v-model="values[field.key]"
-            type="password"
-            show-password
-            autocomplete="new-password"
-            :placeholder="field.label || '密码'"
-            data-test="password-input"
-          />
-
-          <div v-else-if="field.type === 'captcha'" class="auth-captcha">
-            <img
-              v-if="captchaImage"
-              :src="captchaImage"
-              alt="图形验证码"
-              class="auth-captcha__image"
-              data-test="captcha-image"
-            />
-            <span v-else class="auth-captcha__placeholder">验证码图片未加载</span>
-            <el-button
-              size="small"
-              :loading="captchaLoading"
-              :disabled="captcha && captcha.refreshable === false"
-              data-test="captcha-refresh"
-              @click="refreshCaptcha"
-            >
-              刷新验证码
-            </el-button>
-            <el-input
-              :id="`auth-${field.key}`"
-              v-model="values[field.key]"
-              class="auth-captcha__input"
-              :placeholder="field.label || '输入图片中的验证码'"
-              autocomplete="off"
-            />
-          </div>
-
-          <div v-else-if="field.type === 'sms_code'" class="auth-sms">
-            <el-input
-              :id="`auth-${field.key}`"
-              v-model="values[field.key]"
-              :placeholder="field.label || '短信或邮箱验证码'"
-              autocomplete="one-time-code"
-            />
-            <el-button
-              :disabled="cooldown > 0 || sendingCode"
-              :loading="sendingCode"
-              data-test="send-code"
-              @click="sendCode"
-            >
-              {{ cooldown > 0 ? `${cooldown}s 后可重发` : (session.send_code?.label || '发送验证码') }}
-            </el-button>
-          </div>
-
-          <el-input
-            v-else
-            :id="`auth-${field.key}`"
-            v-model="values[field.key]"
-            :type="field.type === 'email' ? 'email' : field.type === 'tel' ? 'tel' : 'text'"
-            :placeholder="field.label || field.key"
-          />
-
-          <p v-if="field.type === 'sms_code'" class="auth-field__hint">验证码只会发往目标站点，需要你手动点击发送。</p>
-        </div>
-
-        <p v-if="errorMessage" class="auth-error" role="alert" data-test="auth-error">{{ errorMessage }}</p>
-        <p v-if="statusMessage" class="auth-status" role="status" data-test="auth-status">{{ statusMessage }}</p>
-
-        <div class="auth-form__actions">
-          <el-button :loading="loading" @click="handoff ? reprobe() : loadChallenge()">重置本步</el-button>
-          <el-button type="primary" native-type="submit" :loading="submitting" data-test="auth-submit">
-            提交
-          </el-button>
-        </div>
-      </form>
+      <!-- 自由 URL 模式不再渲染字段表单：环境检测/前端加密/一次性 CSRF 让它天然不可靠。
+           登录统一走"打开真实画面"，人做完把 cookie 交给扫描。 -->
+      <p v-if="handoff" class="auth-note">
+        登录请在真实画面里完成（右侧按钮），登录成功后点「我已在画面里登录完成」。
+        这样不经过任何模拟输入，站点的环境检测、加密、CSRF 全部按真人处理。
+      </p>
     </div>
   </section>
 </template>
@@ -802,6 +699,51 @@ watch(() => props.preferredAdapter, (next) => {
 </script>
 
 <style scoped>
+.auth-screen__text { flex: 1 1 320px; min-width: 240px; }
+.auth-screen__title {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--el-text-color-primary);
+}
+.auth-screen__desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary);
+}
+.auth-screen__actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-shrink: 0;
+}
+.auth-screen__primary {
+  border: none;
+  border-radius: 980px;
+  padding: 0 18px;
+  height: 34px;
+  font-weight: 500;
+  color: #fff;
+  background: #0071e3;
+}
+.auth-screen__primary:hover { background: #0077ed; }
+.auth-screen__secondary {
+  border-radius: 980px;
+  padding: 0 16px;
+  height: 34px;
+  font-weight: 500;
+  border: 1px solid var(--el-border-color);
+  background: transparent;
+}
+.auth-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
 .auth-panel {
   padding: 20px;
   margin-bottom: 16px;
