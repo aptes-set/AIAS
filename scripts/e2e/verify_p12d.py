@@ -10,8 +10,10 @@
   P12D-02  机制检索工具：按 signal 命中 + acl 丢弃 + min_trust 过滤（真工具调用）
   P12D-03  攻击链：confirmed+evidence 的发现被串成有序链（带机制/证据/ATT&CK）
   P12D-04  负向：未确认发现 / 无证据发现不得构造攻击链（必须 ok=false）
-  P12D-05  trivy 工具化：经 engine-tools 真调用，返回结构化结论（findings 或显式降级）
-  P12D-06  kube-bench 工具化：无集群时显式降级并说明原因
+  P12D-05  trivy 真扫描：经 engine-tools 扫 IaC 夹具，必须拿到真 findings（degraded=false 且 count>0）；
+           拿不到时只能显式降级（ok=false + error=tool_degraded + reason），并标记 [DEGRADED] 不计通过
+  P12D-06  kube-bench 真 CIS：非降级结果（节点内实跑 source=node-live，或回放真节点报告
+           source=node-report）；拿不到时同上，显式降级且不计通过
   P12D-07  MCP 接线：真起 stdio server → 列工具 → 调用 echo；负向：shell_exec / 未配置 server 被拒
 """
 from __future__ import annotations
@@ -27,8 +29,10 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "scripts" / "e2e" / "mcp_fixture_server.py"
+IAC_FIXTURE = "/app/data/iac"
 RESULTS: list[dict[str, Any]] = []
 PASSED: set[str] = set()
+DEGRADED: list[str] = []
 
 
 def check(item: str, name: str, ok: bool, detail: Any = None) -> bool:
@@ -39,22 +43,39 @@ def check(item: str, name: str, ok: bool, detail: Any = None) -> bool:
     return ok
 
 
+def degraded(item: str, name: str, detail: Any = None, semantic_ok: bool = True) -> None:
+    """降级不是通过：打印 [DEGRADED]，`ok=False` 且不写进 PASSED（items_pass 不计入）。"""
+    RESULTS.append({"item": item, "check": f"{name}（degraded，不计通过）", "ok": False,
+                    "degraded": True, "detail": detail})
+    DEGRADED.append(item)
+    print(f"[DEGRADED] {item} {name} -> {detail}")
+    RESULTS.append({"item": item, "check": "降级语义：ok=false + error=tool_degraded + reason 非空",
+                    "ok": bool(semantic_ok), "detail": detail})
+    print(f"[{'PASS' if semantic_ok else 'FAIL'}] {item} 降级语义：ok=false + error=tool_degraded + reason 非空")
+
+
 async def call(tool: str, args: dict) -> dict:
     from app.kernel.registry import get_spec
 
     spec = get_spec(tool)
     if spec is None:
         return {"error": f"tool not registered: {tool}"}
-    # 不同工具的 handler 签名不同（有的只吃 args，有的带 user_id/task_id）
-    try:
-        return await spec.handler(args, 0, "p12d-acceptance")
-    except TypeError:
+    # 进程内直调没有 HTTP 身份：按 app.tenant 的约定显式建立 public actor
+    # （default_actor_scope 不会把已有 actor/任务上下文降级成 public）。
+    # 别的工具不一定需要，但这一层对无身份要求的工具是透明的。
+    from app.tenant import default_actor_scope
+
+    with default_actor_scope(purpose=f"p12d:{tool}"):
+        # 不同工具的 handler 签名不同（有的只吃 args，有的带 user_id/task_id）
         try:
-            return await spec.handler(args)
+            return await spec.handler(args, 0, "p12d-acceptance")
+        except TypeError:
+            try:
+                return await spec.handler(args)
+            except Exception as exc:  # noqa: BLE001
+                return {"error": f"{type(exc).__name__}: {exc}"}
         except Exception as exc:  # noqa: BLE001
             return {"error": f"{type(exc).__name__}: {exc}"}
-    except Exception as exc:  # noqa: BLE001
-        return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 # ------------------------------------------------------------------ P12D-01
@@ -165,28 +186,48 @@ async def check_chain_negative() -> None:
 
 # ------------------------------------------------------------------ P12D-05
 async def check_trivy() -> None:
-    result = await call("container_image_scan", {"target": "/app", "target_type": "config"})
-    ok_shape = result.get("ok") is True
-    degraded = bool(result.get("degraded"))
+    result = await call("container_image_scan", {"target": IAC_FIXTURE, "target_type": "config"})
+    degraded_flag = bool(result.get("degraded"))
+    count = int(result.get("count") or 0)
     findings = result.get("findings") or []
-    check("P12D-05", "trivy 经 engine-tools 真调用（结构化结论：findings 或显式降级）",
-          ok_shape and (degraded or isinstance(findings, list)),
-          {"degraded": degraded, "count": result.get("count"),
-           "reason": str(result.get("reason"))[:150]})
-    check("P12D-05", "降级时必须给出可解释原因（不是静默成功）",
-          (not degraded) or bool(str(result.get("reason") or "").strip()),
-          {"reason": str(result.get("reason"))[:160]})
+    reason = str(result.get("reason") or "").strip()
+    first = findings[0] if findings else {}
+    detail = {"target": IAC_FIXTURE, "degraded": degraded_flag, "count": count,
+              "by_severity": result.get("by_severity") or {},
+              "first": {k: first.get(k) for k in ("id", "severity", "target", "title")},
+              "reason": reason[:150]}
+    if result.get("ok") is True and not degraded_flag and count > 0 and findings:
+        check("P12D-05", "trivy 真扫描 IaC 夹具：非降级 + 真 findings", True, detail)
+        return
+    if degraded_flag and result.get("ok") is False and reason:
+        semantic_ok = str(result.get("error") or "") == "tool_degraded"
+        degraded("P12D-05", "trivy 未能真扫，显式降级（降级不等于通过）", detail, semantic_ok)
+        return
+    check("P12D-05", "trivy 结论既非真 findings 也不是合法降级（静默成功）", False, detail)
 
 
 # ------------------------------------------------------------------ P12D-06
 async def check_kube_bench() -> None:
     result = await call("k8s_benchmark", {})
-    check("P12D-06", "kube-bench 经 engine-tools 真调用并返回结论",
-          result.get("ok") is True,
-          {"status": result.get("status"), "reason": str(result.get("reason"))[:150]})
-    check("P12D-06", "无集群/无二进制时显式降级并说明（需要节点内运行）",
-          bool(result.get("degraded")) and bool(str(result.get("reason") or "").strip()),
-          {"degraded": result.get("degraded"), "reason": str(result.get("reason"))[:160]})
+    degraded_flag = bool(result.get("degraded"))
+    count = int(result.get("count") or 0)
+    counts = result.get("counts") or {}
+    checks = result.get("checks") or []
+    reason = str(result.get("reason") or "").strip()
+    first = checks[0] if checks else {}
+    detail = {"degraded": degraded_flag, "count": count,
+              "fail_count": result.get("fail_count"), "counts": counts,
+              "source": result.get("source"), "node": result.get("node"),
+              "first": {k: first.get(k) for k in ("id", "status", "title")},
+              "reason": reason[:150]}
+    if result.get("ok") is True and not degraded_flag and count > 0 and (counts or checks):
+        check("P12D-06", "kube-bench 真 CIS 结论：非降级（node-live / node-report）", True, detail)
+        return
+    if degraded_flag and result.get("ok") is False and reason:
+        semantic_ok = str(result.get("error") or "") == "tool_degraded"
+        degraded("P12D-06", "kube-bench 未能真跑，显式降级（降级不等于通过）", detail, semantic_ok)
+        return
+    check("P12D-06", "kube-bench 结论既非真 CIS 也不是合法降级", False, detail)
 
 
 # ------------------------------------------------------------------ P12D-07
@@ -250,9 +291,12 @@ async def main(only: str = "") -> int:
     if not only or only == "P12D-07":
         await check_mcp()
 
-    print(json.dumps({"summary": {"pass": sum(1 for r in RESULTS if r["ok"]),
-                                  "fail": sum(1 for r in RESULTS if not r["ok"])}},
-                     ensure_ascii=False))
+    summary = {"pass": sum(1 for r in RESULTS if r["ok"]),
+               "fail": sum(1 for r in RESULTS if not r["ok"]),
+               "degraded_items": sorted(set(DEGRADED))}
+    print(json.dumps({"summary": summary}, ensure_ascii=False))
+    if DEGRADED:
+        print(f"DEGRADED={'+'.join(sorted(set(DEGRADED)))}（降级不计通过）")
     fail = sum(1 for r in RESULTS if not r["ok"])
     print(f"FAIL={fail}")
     if only:

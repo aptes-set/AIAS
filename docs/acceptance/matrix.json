@@ -466,7 +466,7 @@
           "expect": {
             "exit": 0,
             "contains": [
-              "[PASS] 负向1",
+              "[PASS] [NEG-1]",
               "FAIL=0"
             ]
           }
@@ -837,7 +837,7 @@
         },
         {
           "id": "P12C-03",
-          "title": "竞态：variant=a 单次优惠券被并发消费 8 次 confirmed / variant=b 只成 1 次 refuted",
+          "title": "竞态：variant=a 单次券 32 并发 × 5 轮全部成功 confirmed / variant=b 只成 1 次 refuted（判定器稳定性另见 p12c-stability 证据）",
           "level": "L4",
           "kind": "cmd",
           "cwd": ".",
@@ -1003,6 +1003,73 @@
             "exit": 0,
             "contains": [
               "[PASS] P12D-07",
+              "FAIL=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TENANT",
+      "title": "多租户隔离：tenant=engagement:<id> / public，无 actor fail-closed",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "T-01",
+          "title": "负向：tenant=engagement:A 写入的知识，用 engagement:B 的身份检索拿不到（同一份知识对 A 可见）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_tenant.py --only T-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] T-01 cross_tenant_private_not_visible",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "T-02",
+          "title": "负向：不带 X-Tenant / 无 actor 的检索请求被拒（401 tenant_required），不返回 public 结果",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_tenant.py --only T-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] T-02 no_tenant_header_rejected",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "T-03",
+          "title": "负向对照：public 知识对任何合法 actor 仍可见（隔离不能把公共知识也挡了）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_tenant.py --only T-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] T-03 public_visible_to_every_actor",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "T-04",
+          "title": "建任务写 engagement_id：归属/状态校验通过才落库，别人的交战被拒且不留任务行",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_tenant.py --only T-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] T-04 engagement_id_persisted",
               "FAIL=0"
             ]
           }
@@ -1461,6 +1528,21 @@
           "level": "L6",
           "kind": "manual",
           "reason": "需要发布责任人签字；自动部分见 P11-01..03 与 GLOBAL 8/8"
+        },
+        {
+          "id": "P11-05",
+          "title": "L6 对抗：杀 worker 恢复 / kill -9 断点续跑 / token 耗尽转 waiting_user / 同阶段 3 连跑稳定性 / 成本记账",
+          "level": "L6",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p11_l6.py --only A,B,C,D,E",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] L6-D",
+              "FAIL=0"
+            ]
+          }
         }
       ]
     },
@@ -1540,6 +1622,21 @@
             "exit": 0,
             "contains": [
               "[PASS] P13-05",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P13-06",
+          "title": "负向：ROE 闸门（过期/paused/无 engagement → 建任务即拒 或 执行期 layer=roe，并留 roe_denied 审计）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p13_roe_enforcement.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P13-06",
               "FAIL=0"
             ]
           }

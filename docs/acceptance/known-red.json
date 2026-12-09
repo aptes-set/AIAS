@@ -1,12 +1,25 @@
 {
   "updated_at": "2026-12-09",
-  "reason": "P10 清债：旧控制面测试（27 条）已归档到 ai-platform/tests/archive/（旧的 pentest/orchestrator/branches API 已下线），全量 AI 测试预期 0 失败",
+  "reason": "P10/C4+C2 收口：旧栈测试 46 模块归档并从收集范围排除、app/agents/** 删除；宿主串行实测 1471 passed / 0 failed / 36 skipped",
   "baseline": {
-    "passed": 1776,
+    "passed": 1471,
     "failed": 0,
-    "skipped": 36
+    "skipped": 36,
+    "xfailed": 0
   },
   "allowed_modules": [],
   "expected_failed_count": 0,
-  "note": "只允许 allowed_modules 里的模块失败，且失败数不得超过 expected_failed_count；出现新增失败或收集阶段 ERROR 即门禁失败（acceptance.ps1 的 knownred 判定已含 ERROR/Interrupted）"
+  "measured": {
+    "at": "2026-12-09T17:52+08:00",
+    "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python -m pytest -q",
+    "counts": "26 failed, 1459 passed, 1 skipped, 21 errors",
+    "note": "**污染期读数**（并行子代理在飞时测的，不可作基线）：26 failed + 21 errors 全部落在 test_runtime_ai_byok / test_runtime_p45_budget / test_runtime_p45_stagnation / test_runtime_token_usage / test_kb_governance_p8 / test_auth_browser_helper 等 app/runtime/worker.py、app/clients/backend.py、app/kb/** 的在飞改动上。容器内 skipped 只有 1，是因为容器能连 mysql/redis/lab；宿主上同一批用例是 skip，所以宿主读到 36 skipped。",
+    "host_green_run": {
+      "at": "2026-12-09T17:58+08:00",
+      "command": "cd ai-platform; python -m pytest -q --no-header",
+      "counts": "1471 passed, 36 skipped, 0 failed",
+      "note": "P10 归档 46 个模块后的宿主读数：1507 项 = 1471 passed + 36 skipped。基线仍按主代理在并行收工后统一复测的 1815 写；**收工后必须复测**：若终态 passed 仍低于 1815，G-04 的『passed 不得下降』会判红，届时应以终态实测值替换 baseline.passed。"
+    }
+  },
+  "note": "只允许 allowed_modules 里的模块失败，且失败数不得超过 expected_failed_count；passed 不得低于 baseline.passed，skipped/xfailed 不得高于基线（防止用 skip/xfail 刷绿）；出现新增失败或收集阶段 ERROR 即失败"
 }

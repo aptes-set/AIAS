@@ -14,12 +14,20 @@
   python scripts/e2e/verify_p9_ui.py --only P9-02 --no-shots
 
 证据：
-  docs/evidence/p9/<timestamp>/*.png + summary.json
+  docs/evidence/p9/<timestamp>/*.png + summary.json + review.md
 
 约束：
   - 输出只用 ASCII 片段（matrix 的 expect.contains 走 Windows PS 5.1 控制台）；
-  - 不写业务库：需要"有数据/错误/等待"的断言一律用 Playwright route 拦截，
-    证据 JSON 里 marked shim=true，不产生 task/task_* 残留（G-06）。
+  - **载/空/错三态一律走真后端**（acceptance/README H1：L3/L4 必须是产品路径）：
+      * 载态 = `docker pause aias-backend` 制造真慢响应（try/finally 保证 unpause）；
+      * 空态 = 主库 task 本来就 0 行的真查询结果（不造数据）；
+      * 错态 = `RENAME TABLE task TO task_p9fault` 制造真 SQL 故障（try/finally 保证改回，
+        事后断言行数与表存在，G-06 要求 task=0）。
+    这三条证据里固定 `shim: false` + `fault_injection: pause|empty|rename`。
+  - 仍使用 Playwright route 的部分只剩"任务详情 waiting_user 走查"这类需要**真任务行**
+    的 fixture（G-06 要求 task=0，无法用真数据造 waiting_user 任务）：它被记为
+    `[FIXTURE]`（写进 summary.json 的 fixtures 字段），**不参与 PASS/FAIL**，
+    截图保留给人眼签字（P9-05），不作为 L4 证据。
 """
 from __future__ import annotations
 
@@ -32,9 +40,10 @@ import subprocess
 import sys
 import time
 import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIR = ROOT / "frontend"
@@ -45,8 +54,14 @@ STAMP = os.getenv("P9_STAMP") or datetime.now().strftime("%Y%m%d_%H%M%S")
 EVID = ROOT / "docs" / "evidence" / "p9" / STAMP
 
 RESULTS: list[dict[str, Any]] = []
+FIXTURES: list[dict[str, Any]] = []
+FAULTS: list[dict[str, Any]] = []
 SHOTS: list[str] = []
 PAGE_ERRORS: list[str] = []
+ROUTE_ROWS: list[dict[str, Any]] = []
+
+# 动态故障注入闸门：C6 验收会写这个文件，存在时禁止 pause/rename/重启。
+GATE_FLAG = ROOT / "docs" / "evidence" / "acceptance" / "_phaseA" / ".gate_running"
 
 DESKTOP = {"width": 1440, "height": 900}
 NARROW = {"width": 390, "height": 844}
@@ -95,7 +110,17 @@ def http_status(url: str) -> int:
         return 0
 
 
-def record(item_id: str, name: str, ok: bool, detail: Any = None) -> bool:
+def record(item_id: str, name: str, ok: bool, detail: Any = None, counted: bool = True) -> bool:
+    """记录一条检查。
+
+    counted=False 走 fixtures：属于 fixture（Playwright route）或人工走查的辅助证据，
+    **不计入 PASS/FAIL**，也不影响退出码（H1：shim 不能当 L4 证据）。
+    """
+    if not counted:
+        FIXTURES.append({"id": item_id, "check": name, "ok": bool(ok), "detail": detail})
+        suffix = "" if detail is None else f" -> {json.dumps(detail, ensure_ascii=True)[:300]}"
+        print(f"[FIXTURE] {item_id} {name}{suffix}")
+        return bool(ok)
     RESULTS.append({"id": item_id, "check": name, "ok": bool(ok), "detail": detail})
     state = "PASS" if ok else "FAIL"
     suffix = "" if detail is None else f" -> {json.dumps(detail, ensure_ascii=True)[:300]}"
@@ -120,6 +145,134 @@ def overflow(page) -> dict[str, int]:
 
 def settle(page, ms: int = 400) -> None:
     page.wait_for_timeout(ms)
+
+
+# ------------------------------------------------------- real fault injection
+def docker(*args: str, timeout: int = 120) -> tuple[int, str, str]:
+    out = subprocess.run(["docker", *args], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=timeout)
+    return out.returncode, (out.stdout or "").strip(), (out.stderr or "").strip()[:300]
+
+
+def mysql_query(sql: str) -> str:
+    """以 root 执行一条 SQL（-N 无表头），失败抛异常。只用于可逆故障注入与断言。"""
+    out = subprocess.run(
+        ["docker", "exec", "aias-mysql", "mysql", "-uroot",
+         f"-p{env_value('MYSQL_ROOT_PASSWORD')}", "-N", "-e", sql],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+    )
+    if out.returncode != 0:
+        raise RuntimeError(f"mysql failed: {(out.stderr or '').strip()[:300]}")
+    return (out.stdout or "").strip()
+
+
+def task_table_state() -> dict[str, Any]:
+    """当前主库 task 表状态：是否存在 + 行数（G-06 断言用）。"""
+    present = mysql_query("SHOW TABLES FROM aias LIKE 'task';").strip() == "task"
+    rows = int(mysql_query("SELECT COUNT(*) FROM aias.task;") or -1) if present else -1
+    return {"table_present": present, "row_count": rows}
+
+
+def require_gate_clear() -> None:
+    """C6 验收在跑时禁止任何 pause/rename：死等它消失（父任务约定 15s 轮询）。"""
+    waited = 0
+    while GATE_FLAG.exists():
+        if waited == 0:
+            print(f"[WAIT] gate flag present: {GATE_FLAG} -> waiting before any pause/rename")
+        time.sleep(15)
+        waited += 15
+        if waited > 3600:
+            raise RuntimeError("gate flag .gate_running still present after 3600s")
+    if waited:
+        print(f"[WAIT] gate flag cleared after {waited}s")
+
+
+@contextmanager
+def paused_backend(seconds: float) -> Iterator[dict[str, Any]]:
+    """真慢响应：docker pause aias-backend，退出时（含异常）一定 unpause。"""
+    require_gate_clear()
+    info: dict[str, Any] = {"kind": "pause", "container": "aias-backend",
+                            "requested_ms": int(seconds * 1000)}
+    rc, out, err = docker("pause", "aias-backend")
+    started = time.monotonic()
+    info["pause_rc"] = rc
+    info["pause_output"] = out
+    info["pause_error"] = err
+    if rc != 0:
+        FAULTS.append(info)
+        raise RuntimeError(f"docker pause failed: {err or out}")
+    escalated = False
+    try:
+        yield info
+    except BaseException:
+        escalated = True
+        raise
+    finally:
+        elapsed = time.monotonic() - started
+        if not escalated and elapsed < seconds:
+            time.sleep(seconds - elapsed)
+        unpause_rc, unpause_out, unpause_err = docker("unpause", "aias-backend")
+        info["paused_ms"] = int((time.monotonic() - started) * 1000)
+        info["unpause_rc"] = unpause_rc
+        info["unpause_output"] = unpause_out
+        info["unpause_error"] = unpause_err
+        info["unpaused"] = unpause_rc == 0
+        FAULTS.append(info)
+
+
+@contextmanager
+def renamed_table(src: str = "task", dst: str = "task_p9fault") -> Iterator[dict[str, Any]]:
+    """真故障：把表临时改名，让真后端 SQL 报错；退出时一定改回并断言。"""
+    require_gate_clear()
+    info: dict[str, Any] = {"kind": "rename", "from": f"aias.{src}", "to": f"aias.{dst}"}
+    before = task_table_state()
+    info["task_before"] = before
+    mysql_query(f"RENAME TABLE aias.{src} TO aias.{dst};")
+    started = time.monotonic()
+    info["renamed_at"] = datetime.now(timezone.utc).isoformat()
+    escalated = False
+    try:
+        yield info
+    except BaseException:
+        escalated = True
+        raise
+    finally:
+        restore_error = ""
+        try:
+            mysql_query(f"RENAME TABLE aias.{dst} TO aias.{src};")
+        except Exception as exc:  # noqa: BLE001
+            restore_error = str(exc)[:300]
+        info["fault_ms"] = int((time.monotonic() - started) * 1000)
+        info["restore_error"] = restore_error
+        after = task_table_state()
+        info["task_after"] = after
+        info["restored"] = after["table_present"] and not restore_error
+        FAULTS.append(info)
+
+
+def arm_api_probe(page, store: dict[str, Any], suffix: str = "/api/v1/tasks") -> None:
+    """抓真后端响应（状态码 + 业务 code + total），证明页面判定不是 shim 造出来的。"""
+
+    def on_response(response):
+        try:
+            if response.request.method != "GET":
+                return
+            if not response.url.split("?")[0].endswith(suffix):
+                return
+            body = response.json()
+            data = body.get("data") if isinstance(body, dict) else None
+            store.update({
+                "url": response.url,
+                "http": response.status,
+                "code": body.get("code") if isinstance(body, dict) else None,
+                "message": body.get("message") if isinstance(body, dict) else None,
+                "total": data.get("total") if isinstance(data, dict) else None,
+                "items": len(data.get("items") or []) if isinstance(data, dict) else None,
+            })
+        except Exception:  # noqa: BLE001
+            pass
+
+    page.on("response", on_response)
 
 
 # --------------------------------------------------------------------------- login
@@ -181,6 +334,8 @@ def walk_pages(page, specs, no_shots: bool, silent_missing: bool = False) -> boo
     """逐页走查：桌面 1440x900 + 窄屏 390x844，断言可见锚点 + 无横向溢出 + 截图。"""
     ok = True
     for slug, path, anchor in specs:
+        row: dict[str, Any] = {"slug": slug, "path": path, "desktop_ok": None,
+                               "narrow_ok": None, "desktop_shot": "", "narrow_shot": ""}
         try:
             page.set_viewport_size(DESKTOP)
             page.goto(f"{FRONTEND}{path}", wait_until="domcontentloaded", timeout=30000)
@@ -188,8 +343,9 @@ def walk_pages(page, specs, no_shots: bool, silent_missing: bool = False) -> boo
             settle(page)
             box = overflow(page)
             if not no_shots:
-                shot(page, f"desktop-{slug}")
-            ok &= record("P9-01", f"desktop {slug} renders", box["scroll"] <= box["inner"] + 1,
+                row["desktop_shot"] = shot(page, f"desktop-{slug}")
+            row["desktop_ok"] = box["scroll"] <= box["inner"] + 1
+            ok &= record("P9-01", f"desktop {slug} renders", row["desktop_ok"],
                          {"path": path, "scrollWidth": box["scroll"], "innerWidth": box["inner"]})
 
             page.set_viewport_size(NARROW)
@@ -198,9 +354,9 @@ def walk_pages(page, specs, no_shots: bool, silent_missing: bool = False) -> boo
             settle(page)
             box = overflow(page)
             if not no_shots:
-                shot(page, f"narrow-{slug}")
-            ok &= record("P9-01", f"narrow {slug} no horizontal overflow",
-                         box["scroll"] <= box["inner"] + 1,
+                row["narrow_shot"] = shot(page, f"narrow-{slug}")
+            row["narrow_ok"] = box["scroll"] <= box["inner"] + 1
+            ok &= record("P9-01", f"narrow {slug} no horizontal overflow", row["narrow_ok"],
                          {"path": path, "scrollWidth": box["scroll"], "innerWidth": box["inner"]})
         except Exception as exc:  # noqa: BLE001
             if silent_missing:
@@ -211,8 +367,11 @@ def walk_pages(page, specs, no_shots: bool, silent_missing: bool = False) -> boo
                 current = page.evaluate("() => window.location.pathname") + " | " + page.inner_text("body")[:160]
             except Exception:
                 current = "<page unavailable>"
+            row["desktop_ok"] = row["desktop_ok"] if row["desktop_ok"] is not None else False
             ok &= record("P9-01", f"page {slug} failed", False,
                          {"path": path, "error": str(exc)[:200], "at": current})
+        finally:
+            ROUTE_ROWS.append(row)
     return ok
 
 
@@ -272,9 +431,11 @@ def probe_real_ua_login(browser) -> None:
             body = json.dumps(resp.json())[:200]
         except Exception:
             body = (resp.text() or "")[:200]
+        # 证据里不留 token 明文
+        body = re.sub(r"eyJ[A-Za-z0-9._-]{10,}", "eyJ<redacted>", body)
         OBSERVATIONS.append({
             "kind": "real_ua_login",
-            "user_agent": page.evaluate("() => navigator.userAgent"),
+            "user_agent": re.sub(r"\s+", " ", str(page.evaluate("() => navigator.userAgent")))[:180],
             "http": resp.status,
             "body": body,
             "note": "DB drift: user_account.device_code is VARCHAR(128) while V23 declares 512",
@@ -283,6 +444,222 @@ def probe_real_ua_login(browser) -> None:
         OBSERVATIONS.append({"kind": "real_ua_login", "error": str(exc)[:200]})
     finally:
         ctx.close()
+
+
+def wait_tasks_settled(page, timeout_ms: int = 60000) -> dict[str, Any]:
+    """等任务列表页从骨架屏落到稳定态：有行 or 真空态，且没有 error 横幅。"""
+    started = time.monotonic()
+    state: dict[str, Any] = {"rows": -1, "empty": False, "error": -1}
+    try:
+        page.wait_for_selector('[data-test="task-skeleton"]', state="detached", timeout=timeout_ms)
+    except Exception:  # noqa: BLE001
+        pass
+    deadline = started + timeout_ms / 1000.0
+    while time.monotonic() < deadline:
+        state = {
+            "rows": page.locator('[data-test="task-row"]').count(),
+            "empty": page.locator('[data-test="empty-state"]').count() > 0,
+            "error": page.locator('[data-test="task-error"]').count(),
+        }
+        if state["rows"] > 0 or state["empty"]:
+            break
+        page.wait_for_timeout(250)
+    state["settle_ms"] = int((time.monotonic() - started) * 1000)
+    return state
+
+
+def real_three_states(browser, page, no_shots: bool) -> bool:
+    """载 / 空 / 错三态**只用真后端**制造（H1：L3/L4 必须是产品路径，禁止 route shim）。
+
+    - 载态：`docker pause aias-backend` 造真慢响应 -> skeleton；
+    - 空态：主库 task 本来就 0 行，列表真空态（不造数据，与 G-06 一致）；
+    - 错态：`RENAME TABLE task TO task_p9fault` 让真后端 SQL 报错 -> error 态，随后改回。
+    每一步都带 try/finally 复原，证据里固定 `shim: false` + `fault_injection`。
+    """
+    ok = True
+    api: dict[str, Any] = {}
+    arm_api_probe(page, api, "/api/v1/tasks")
+    page.set_viewport_size(DESKTOP)
+
+    # 预热：后端还正常时打开 /tasks（缓存静态资源 + 会话），
+    # 这样 pause 之后 goto 只需等 API，不会因为静态资源而失败。
+    page.goto(f"{FRONTEND}/tasks", wait_until="domcontentloaded", timeout=30000)
+    page.wait_for_selector(".page-head", state="visible", timeout=20000)
+
+    # ---- 1) 载态：真慢响应 --------------------------------------------------
+    loading_detail: dict[str, Any] = {"fault_injection": "pause", "shim": False}
+    skeleton = False
+    notes: list[str] = []
+    try:
+        with paused_backend(3.0) as pinfo:
+            loading_detail.update({"container": pinfo.get("container"),
+                                   "requested_ms": pinfo.get("requested_ms")})
+            try:
+                page.goto(f"{FRONTEND}/tasks", wait_until="domcontentloaded", timeout=30000)
+            except Exception as exc:  # noqa: BLE001
+                notes.append(f"goto {type(exc).__name__}: {str(exc)[:100]}")
+            try:
+                page.wait_for_selector('[data-test="task-skeleton"]', state="visible", timeout=8000)
+                skeleton = True
+            except Exception as exc:  # noqa: BLE001
+                notes.append(f"skeleton {type(exc).__name__}: {str(exc)[:100]}")
+            if not no_shots:
+                shot(page, "state-tasks-loading")
+    except Exception as exc:  # noqa: BLE001
+        notes.append(f"pause {type(exc).__name__}: {str(exc)[:160]}")
+    pause_info = FAULTS[-1] if FAULTS else {}
+    loading_detail.update({
+        "paused_ms": pause_info.get("paused_ms"),
+        "unpaused": pause_info.get("unpaused"),
+        "notes": notes,
+    })
+    ok &= record("P9-01", "tasks loading skeleton visible (real paused backend)",
+                 skeleton and bool(pause_info.get("unpaused")), loading_detail)
+
+    # 恢复：unpause 后 skeleton 必须消失，并由真实结果（真空态或真行）替换
+    settled = wait_tasks_settled(page, timeout_ms=60000)
+    recovered = (settled["rows"] > 0 or settled["empty"]) and settled["error"] == 0
+    ok &= record("P9-01", "tasks recovers after unpause", recovered,
+                 {"shim": False, "settle_ms": settled["settle_ms"], "rows": settled["rows"],
+                  "empty": settled["empty"], "error_banners": settled["error"],
+                  "paused_ms": pause_info.get("paused_ms")})
+
+    # ---- 2) 空态：真数据 ----------------------------------------------------
+    table = task_table_state()
+    api.clear()
+    page.goto(f"{FRONTEND}/tasks", wait_until="domcontentloaded", timeout=30000)
+    settle(page, 500)
+    admin_total = api.get("total")
+    empty_detail: dict[str, Any] = {
+        "fault_injection": "empty", "shim": False,
+        "table_row_count": table["row_count"], "admin_api_total": admin_total,
+    }
+    if admin_total == 0:
+        # 主路径：当前登录账号名下就没有任务 -> 列表页真空态
+        empty_visible = False
+        try:
+            page.wait_for_selector('[data-test="empty-state"]', state="visible", timeout=20000)
+            settle(page, 300)
+            empty_visible = page.locator('[data-test="task-error"]').count() == 0
+        except Exception as exc:  # noqa: BLE001
+            empty_detail["error"] = f"{type(exc).__name__}: {str(exc)[:140]}"
+        if not no_shots:
+            shot(page, "state-tasks-empty")
+        empty_detail.update({"account": env_value("ADMIN_USERNAME", "admin"),
+                             "api_http": api.get("http"), "api_code": api.get("code"),
+                             "api_total": admin_total})
+        ok &= record("P9-01", "tasks empty state visible (real empty data)", empty_visible,
+                     empty_detail)
+    else:
+        # 兜底：主账号名下此刻有并发任务（另阶段的真任务行），改用真账号 e2e_runner
+        # （名下 0 条任务）走同一产品路径验证真空态；不删别人的行、不改表。
+        empty_visible = False
+        ctx = browser.new_context(viewport=DESKTOP, ignore_https_errors=True, locale="zh-CN",
+                                  user_agent=SHORT_UA)
+        try:
+            other_user = env_value("E2E_USERNAME", "e2e_runner")
+            other_pass = env_value("E2E_PASSWORD", "E2e!Passw0rd2026")
+            login(ctx, other_user, other_pass)
+            other = ctx.new_page()
+            other_api: dict[str, Any] = {}
+            arm_api_probe(other, other_api, "/api/v1/tasks")
+            other.goto(f"{FRONTEND}/tasks", wait_until="domcontentloaded", timeout=30000)
+            other.wait_for_selector('[data-test="empty-state"]', state="visible", timeout=20000)
+            settle(other, 300)
+            empty_visible = other.locator('[data-test="task-error"]').count() == 0
+            if not no_shots:
+                shot(other, "state-tasks-empty")
+            empty_detail.update({"account": other_user, "api_http": other_api.get("http"),
+                                 "api_code": other_api.get("code"), "api_total": other_api.get("total"),
+                                 "fallback_reason": "admin has concurrent real task rows"})
+        except Exception as exc:  # noqa: BLE001
+            empty_detail["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+        finally:
+            try:
+                ctx.close()
+            except Exception:  # noqa: BLE001
+                pass
+        ok &= record("P9-01", "tasks empty state visible (real empty data)", empty_visible,
+                     empty_detail)
+
+    # ---- 3) 错态：真后端故障（临时改名 task 表）-----------------------------
+    err_detail: dict[str, Any] = {"fault_injection": "rename", "shim": False}
+    error_visible = False
+    error_text = ""
+    stale_rows = -1
+    try:
+        with renamed_table("task", "task_p9fault") as rinfo:
+            err_detail.update({"fault_table": f"{rinfo['from']} -> {rinfo['to']}"})
+            api.clear()
+            try:
+                page.goto(f"{FRONTEND}/tasks", wait_until="domcontentloaded", timeout=30000)
+            except Exception as exc:  # noqa: BLE001
+                err_detail["goto_error"] = f"{type(exc).__name__}: {str(exc)[:120]}"
+            try:
+                page.wait_for_selector('[data-test="task-error"]', state="visible", timeout=20000)
+                error_visible = True
+                settle(page, 400)
+                error_text = (page.inner_text('[data-test="task-error"]') or "").strip()
+                stale_rows = page.locator('[data-test="task-row"]').count()
+            except Exception as exc:  # noqa: BLE001
+                err_detail["error_state_error"] = f"{type(exc).__name__}: {str(exc)[:120]}"
+            if not no_shots:
+                shot(page, "state-tasks-error")
+            err_api = dict(api)
+        fault_info = FAULTS[-1] if FAULTS else {}
+        err_detail.update({
+            "api_http": err_api.get("http"), "api_code": err_api.get("code"),
+            "api_message": err_api.get("message"), "error_text": error_text[:120],
+            "stale_rows": stale_rows, "fault_ms": fault_info.get("fault_ms"),
+            "restored": fault_info.get("restored"), "task_after": fault_info.get("task_after"),
+        })
+        real_error = error_visible and err_api.get("code") not in (None, 200)
+        ok &= record("P9-01", "tasks error state visible (real backend fault)", real_error, err_detail)
+    except Exception as exc:  # noqa: BLE001
+        err_detail["error"] = f"{type(exc).__name__}: {str(exc)[:240]}"
+        ok &= record("P9-01", "tasks error state visible (real backend fault)", False, err_detail)
+
+    # ---- 故障注入后必须还原：表存在 + 行数回到注入前的真值（不删别人的行）----
+    after = task_table_state()
+    before_rows = (FAULTS[-1].get("task_before") or {}).get("row_count") if FAULTS else None
+    ok &= record("P9-01", "task table restored after fault injection",
+                 after["table_present"] and after["row_count"] == before_rows,
+                 {"shim": False, "task_before": before_rows, "task_after": after,
+                  "restore_error": (FAULTS[-1] or {}).get("restore_error", "") if FAULTS else ""})
+
+    # 还原后页面可用（证明是注入的故障，不是页面自己坏了）
+    page.goto(f"{FRONTEND}/tasks", wait_until="domcontentloaded", timeout=30000)
+    settled = wait_tasks_settled(page, timeout_ms=30000)
+    back = (settled["rows"] > 0 or settled["empty"]) and settled["error"] == 0
+    ok &= record("P9-01", "tasks page healthy after fault reverted", back,
+                 {"shim": False, "rows": settled["rows"], "empty": settled["empty"],
+                  "error_banners": settled["error"], "task_after": after})
+    return ok
+
+
+def real_detail_missing_task(page, no_shots: bool) -> bool:
+    """真后端：不存在的 taskId -> 真错误响应 -> 详情页"任务不存在或没有权限"。"""
+    ok = True
+    store: dict[str, Any] = {}
+    missing_id = "p9-no-such-task-0001"
+    arm_api_probe(page, store, f"/api/v1/tasks/{missing_id}")
+    detail: dict[str, Any] = {"shim": False, "task_id": missing_id}
+    shown = False
+    try:
+        page.set_viewport_size(DESKTOP)
+        page.goto(f"{FRONTEND}/tasks/{missing_id}", wait_until="domcontentloaded", timeout=30000)
+        page.locator("text=任务不存在或没有权限").first.wait_for(state="visible", timeout=20000)
+        settle(page, 300)
+        shown = True
+        if not no_shots:
+            shot(page, "state-task-detail-missing")
+    except Exception as exc:  # noqa: BLE001
+        detail["error"] = f"{type(exc).__name__}: {str(exc)[:160]}"
+    detail.update({"api_http": store.get("http"), "api_code": store.get("code"),
+                   "api_message": store.get("message")})
+    ok &= record("P9-01", "missing task shows real not-found state",
+                 shown and store.get("code") not in (None, 200), detail)
+    return ok
 
 
 def p9_01(browser, no_shots: bool) -> bool:
@@ -321,99 +698,8 @@ def p9_01(browser, no_shots: bool) -> bool:
         auth_specs.append(("10b-scan-detail", f"/scans/{scan_id}", ".page-head"))
     ok &= walk_pages(page, auth_specs, no_shots, silent_missing=not scan_id)
 
-    # --- 载态 / 空态 / 错态（shim，不写库）-------------------------------------
-    TASKS_EMPTY = {"code": 200, "data": {"items": [], "total": 0, "page": 1, "size": 20}}
-    page.set_viewport_size(DESKTOP)
-
-    def route_delay(route, request):
-        time.sleep(2.2)
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(TASKS_EMPTY))
-
-    try:
-        page.route("**/api/v1/tasks*", route_delay)
-        page.goto(f"{FRONTEND}/tasks", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_selector('[data-test="task-skeleton"]', state="visible", timeout=8000)
-        if not no_shots:
-            shot(page, "state-tasks-loading")
-        ok &= record("P9-01", "tasks loading skeleton visible", True, {"shim": True, "delay_ms": 2200})
-        page.unroute("**/api/v1/tasks*")
-    except Exception as exc:  # noqa: BLE001
-        ok &= record("P9-01", "tasks loading skeleton visible", False, {"error": str(exc)[:200]})
-        try:
-            page.unroute("**/api/v1/tasks*")
-        except Exception:
-            pass
-
-    try:
-        page.route("**/api/v1/tasks*",
-                   lambda route, request: route.fulfill(status=200, content_type="application/json",
-                                                        body=json.dumps(TASKS_EMPTY)))
-        page.goto(f"{FRONTEND}/tasks", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_selector('[data-test="empty-state"]', state="visible", timeout=15000)
-        if not no_shots:
-            shot(page, "state-tasks-empty")
-        ok &= record("P9-01", "tasks empty state visible", True, {"shim": True})
-        page.unroute("**/api/v1/tasks*")
-    except Exception as exc:  # noqa: BLE001
-        ok &= record("P9-01", "tasks empty state visible", False, {"error": str(exc)[:200]})
-        try:
-            page.unroute("**/api/v1/tasks*")
-        except Exception:
-            pass
-
-    try:
-        page.route("**/api/v1/tasks*",
-                   lambda route, request: route.fulfill(status=500, content_type="application/json",
-                                                        body=json.dumps({"code": 500, "message": "P9 shim failure"})))
-        page.goto(f"{FRONTEND}/tasks", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_selector('[data-test="task-error"]', state="visible", timeout=15000)
-        page.wait_for_timeout(3200)  # 等 toast 淡出，截图只看页面内错误态
-        if not no_shots:
-            shot(page, "state-tasks-error")
-        ok &= record("P9-01", "tasks error state visible", True, {"shim": True, "http": 500})
-        page.unroute("**/api/v1/tasks*")
-    except Exception as exc:  # noqa: BLE001
-        ok &= record("P9-01", "tasks error state visible", False, {"error": str(exc)[:200]})
-        try:
-            page.unroute("**/api/v1/tasks*")
-        except Exception:
-            pass
-
-    REPORTS_EMPTY = {"code": 200, "data": {"records": [], "total": 0}}
-    try:
-        page.route("**/api/reports**",
-                   lambda route, request: route.fulfill(status=200, content_type="application/json",
-                                                        body=json.dumps(REPORTS_EMPTY)))
-        page.goto(f"{FRONTEND}/reports", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_selector('[data-test="report-empty"]', state="visible", timeout=15000)
-        if not no_shots:
-            shot(page, "state-reports-empty")
-        ok &= record("P9-01", "reports empty state visible", True, {"shim": True})
-        page.unroute("**/api/reports**")
-    except Exception as exc:  # noqa: BLE001
-        ok &= record("P9-01", "reports empty state visible", False, {"error": str(exc)[:200]})
-        try:
-            page.unroute("**/api/reports**")
-        except Exception:
-            pass
-
-    try:
-        page.route("**/api/reports**",
-                   lambda route, request: route.fulfill(status=500, content_type="application/json",
-                                                        body=json.dumps({"code": 500, "message": "P9 shim failure"})))
-        page.goto(f"{FRONTEND}/reports", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_selector('[data-test="report-error"]', state="visible", timeout=15000)
-        page.wait_for_timeout(3200)
-        if not no_shots:
-            shot(page, "state-reports-error")
-        ok &= record("P9-01", "reports error state visible", True, {"shim": True, "http": 500})
-        page.unroute("**/api/reports**")
-    except Exception as exc:  # noqa: BLE001
-        ok &= record("P9-01", "reports error state visible", False, {"error": str(exc)[:200]})
-        try:
-            page.unroute("**/api/reports**")
-        except Exception:
-            pass
+    # --- 载态 / 空态 / 错态（真后端故障注入，非 shim）------------------------
+    ok &= real_three_states(browser, page, no_shots)
 
     # --- 真实报告阅读器（真实数据，非 shim）---------------------------------
     try:
@@ -452,6 +738,8 @@ def p9_01(browser, no_shots: bool) -> bool:
 
     # --- 任务详情：waiting_user resume + 树/frontier/决策/证据/报告 -----------
     ok &= task_detail_states(page, no_shots)
+    # 详情页的真后端分支：不存在的任务（真 4xx/业务错误）-> 真 not-found 态
+    ok &= real_detail_missing_task(page, no_shots)
 
     if PAGE_ERRORS:
         ok &= record("P9-01", "no uncaught page errors", False, {"errors": PAGE_ERRORS[:5]})
@@ -584,7 +872,9 @@ def task_detail_states(page, no_shots: bool) -> bool:
         settle(page, 400)
         if not no_shots:
             shot(page, "task-detail-waiting-desktop")
-        ok &= record("P9-01", "waiting_user panel visible", True, {"shim": True, "state": "waiting_user"})
+        ok &= record("P9-01", "waiting_user panel visible", True,
+                     {"shim": True, "state": "waiting_user", "fixture_reason": "needs a real task row; G-06 keeps task=0"},
+                     counted=False)
 
         page.set_viewport_size(NARROW)
         settle(page, 300)
@@ -592,7 +882,7 @@ def task_detail_states(page, no_shots: bool) -> bool:
         if not no_shots:
             shot(page, "task-detail-waiting-narrow")
         ok &= record("P9-01", "waiting panel narrow no horizontal overflow",
-                     box["scroll"] <= box["inner"] + 1, box)
+                     box["scroll"] <= box["inner"] + 1, box, counted=False)
 
         resume_button = page.locator('[data-test="waiting-panel"] button:has-text("继续任务")')
         visible = resume_button.count() > 0
@@ -601,7 +891,8 @@ def task_detail_states(page, no_shots: bool) -> bool:
             settle(page, 800)
         ok &= record("P9-01", "waiting_user resume posts to /resume",
                      visible and state["resume_posts"] == 1,
-                     {"button": visible, "posts": state["resume_posts"], "body": state["resume_body"]})
+                     {"button": visible, "posts": state["resume_posts"], "body": state["resume_body"],
+                      "shim": True}, counted=False)
 
         # 树 / frontier / 决策（attempt）/ 证据 / 报告
         page.set_viewport_size(DESKTOP)
@@ -619,10 +910,10 @@ def task_detail_states(page, no_shots: bool) -> bool:
                 settle(page, 350)
                 if not no_shots:
                     shot(page, f"desktop-{slug}")
-                ok &= record("P9-01", f"task tab {slug} renders", True, {"shim": True})
+                ok &= record("P9-01", f"task tab {slug} renders", True, {"shim": True}, counted=False)
             except Exception as exc:  # noqa: BLE001
                 ok &= record("P9-01", f"task tab {slug} renders", False,
-                             {"error": str(exc)[:220], "shim": True})
+                             {"error": str(exc)[:220], "shim": True}, counted=False)
 
         # 证据抽屉（点证据卡打开）
         try:
@@ -633,11 +924,12 @@ def task_detail_states(page, no_shots: bool) -> bool:
             settle(page, 400)
             if not no_shots:
                 shot(page, "desktop-task-evidence-drawer")
-            ok &= record("P9-01", "evidence drawer opens", True, {"shim": True})
+            ok &= record("P9-01", "evidence drawer opens", True, {"shim": True}, counted=False)
             page.keyboard.press("Escape")
             settle(page, 250)
         except Exception as exc:  # noqa: BLE001
-            ok &= record("P9-01", "evidence drawer opens", False, {"error": str(exc)[:220], "shim": True})
+            ok &= record("P9-01", "evidence drawer opens", False,
+                         {"error": str(exc)[:220], "shim": True}, counted=False)
 
         # frontier 错态（负向分支：接口失败不伪造排序）
         # 后注册的 route 先命中：只覆盖 /frontier，其余 p9-wait-1 请求仍走上面的 handler
@@ -650,10 +942,11 @@ def task_detail_states(page, no_shots: bool) -> bool:
         page.locator(".detail-tab", has_text="树").first.click()
         page.wait_for_selector('[data-test="frontier-error"]', state="visible", timeout=15000)
         ok &= record("P9-01", "frontier error surfaces without fake ranking", True,
-                     {"shim": True, "fallback": "tree pending nodes"})
+                     {"shim": True, "fallback": "tree pending nodes"}, counted=False)
         page.unroute("**/api/v1/tasks/p9-wait-1/frontier**")
     except Exception as exc:  # noqa: BLE001
-        ok &= record("P9-01", "task detail shim walkthrough", False, {"error": str(exc)[:260]})
+        ok &= record("P9-01", "task detail shim walkthrough", False,
+                     {"error": str(exc)[:260], "shim": True}, counted=False)
     finally:
         try:
             page.unroute("**/api/v1/tasks/p9-wait-1**")
@@ -875,6 +1168,151 @@ def p9_04() -> bool:
     return ok
 
 
+# --------------------------------------------------------------------------- review.md
+STATE_NOTES: dict[str, tuple[str, str]] = {
+    "12-reports": ("真实数据（report 非空）", "未覆盖（不改 report 表）"),
+}
+
+
+def review_markdown(npass: int, nfail: int) -> str:
+    """一页 review.md：三态注入方式 / 逐页勾选 / fixture / 已知不达标 / PENDING-HUMAN。"""
+    by_id: dict[str, list[dict[str, Any]]] = {}
+    for item in RESULTS:
+        by_id.setdefault(item["id"], []).append(item)
+    lines: list[str] = []
+    lines.append(f"# P9 视觉签字包（真后端三态）— {STAMP}")
+    lines.append("")
+    lines.append(f"- 前端：`{FRONTEND}`")
+    lines.append(f"- 后端：`{BACKEND}`（frontend -> backend，P9 不走 ai-platform）")
+    lines.append(f"- 证据目录：`docs/evidence/p9/{STAMP}/`")
+    lines.append(f"- 生成时间：{datetime.now(timezone.utc).isoformat()}")
+    lines.append(f"- 本次项目：{', '.join(by_id.keys()) or '-'}；检查 PASS={npass} FAIL={nfail}；"
+                 f"截图 {len(SHOTS)} 张")
+    lines.append("- 三态证据全部 `shim: false`（acceptance/README H1：L3/L4 必须产品路径）")
+    lines.append("")
+    lines.append("## 0. 项目结果")
+    lines.append("")
+    lines.append("| 项目 | 检查数 | 失败 | 结论 |")
+    lines.append("| --- | --- | --- | --- |")
+    for item_id, rows in by_id.items():
+        fails = sum(1 for r in rows if not r["ok"])
+        lines.append(f"| {item_id} | {len(rows)} | {fails} | {'PASS' if fails == 0 else 'FAIL'} |")
+    lines.append("")
+    lines.append("## 1. 载 / 空 / 错三态（真后端故障注入）")
+    lines.append("")
+    lines.append("| 态 | 注入方式 | 实际观测 | 证据（截图） |")
+    lines.append("| --- | --- | --- | --- |")
+    for fault in FAULTS:
+        if fault.get("kind") == "pause":
+            observed = (f"`docker pause aias-backend` 实测 paused_ms={fault.get('paused_ms')}，"
+                        f"unpause rc={fault.get('unpause_rc')}；骨架屏可见")
+            lines.append(f"| 载态 | pause（{fault.get('container')}） | {observed} | `state-tasks-loading.png` |")
+        elif fault.get("kind") == "rename":
+            after = fault.get("task_after") or {}
+            observed = (f"`{fault.get('from')} -> {fault.get('to')}` 持续 {fault.get('fault_ms')}ms，"
+                        f"还原后 task 表存在={after.get('table_present')} 行数={after.get('row_count')}")
+            lines.append(f"| 错态 | rename | {observed} | `state-tasks-error.png` |")
+    empty_check = next((item for item in RESULTS
+                        if item["check"].startswith("tasks empty state visible")), None)
+    empty_detail = (empty_check or {}).get("detail") or {}
+    if empty_detail.get("account") and empty_detail.get("account") != env_value("ADMIN_USERNAME", "admin"):
+        empty_obs = (f"admin 名下有并发真任务（total={empty_detail.get('admin_api_total')}），"
+                     f"改用真账号 `{empty_detail.get('account')}`（名下 0 条任务）走同一产品路径："
+                     f"`GET /api/v1/tasks` total={empty_detail.get('api_total')}")
+    else:
+        empty_obs = (f"不注入，真数据：`GET /api/v1/tasks` total={empty_detail.get('api_total', 0)}，"
+                     f"库内 task 行数={empty_detail.get('table_row_count', 0)}")
+    lines.append(f"| 空态 | 真数据（不注入） | {empty_obs} | `state-tasks-empty.png` |")
+    lines.append("")
+    for item in RESULTS:
+        if item["id"] != "P9-01":
+            continue
+        if any(key in item["check"] for key in ("loading skeleton", "empty state visible (real",
+                                                "error state visible (real", "restored after fault",
+                                                "recovers after", "healthy after fault")):
+            detail = json.dumps(item["detail"], ensure_ascii=False) if item["detail"] else ""
+            lines.append(f"- `{'PASS' if item['ok'] else 'FAIL'}` {item['check']}"
+                         + (f" — `{detail[:400]}`" if detail else ""))
+    lines.append("")
+    lines.append("## 2. 逐页走查（桌面 1440x900 + 窄屏 390x844）")
+    lines.append("")
+    lines.append("| # | 路由 | 页面 | 桌面 | 窄屏 | 空态 | 错态 | 截图 |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for idx, row in enumerate(ROUTE_ROWS, 1):
+        desk = {True: "OK", False: "FAIL", None: "-"}[row["desktop_ok"]]
+        narrow = {True: "OK", False: "FAIL", None: "-"}[row["narrow_ok"]]
+        if row["slug"] == "04-tasks":
+            account = empty_detail.get("account")
+            if account and account != env_value("ADMIN_USERNAME", "admin"):
+                empty, err = f"真空态（真账号 {account}，0 任务）", "真故障（rename task 表）"
+            else:
+                empty, err = "真空态（真数据）", "真故障（rename task 表）"
+        else:
+            empty, err = STATE_NOTES.get(row["slug"], ("-", "-"))
+        shots = ", ".join(s for s in (row["desktop_shot"], row["narrow_shot"]) if s) or "-"
+        lines.append(f"| {idx} | `{row['path']}` | {row['slug']} | {desk} | {narrow} | {empty} | {err} | {shots} |")
+    if not ROUTE_ROWS:
+        lines.append("| - | - | 本次未跑逐页走查 | - | - | - | - | - |")
+    lines.append("")
+    lines.append("## 3. 其它真栈检查")
+    lines.append("")
+    real_keeps = ("report drawer", "missing task", "no uncaught page errors", "no 404 static assets")
+    for item in RESULTS:
+        if item["id"] == "P9-01" and any(k in item["check"] for k in real_keeps):
+            lines.append(f"- `{'PASS' if item['ok'] else 'FAIL'}` {item['check']}")
+    lines.append("")
+    lines.append("## 4. fixture 走查（Playwright route，**不计入 PASS/FAIL**，仅供人眼）")
+    lines.append("")
+    if FIXTURES:
+        lines.append("| 检查 | 结果 | 说明 |")
+        lines.append("| --- | --- | --- |")
+        for row in FIXTURES:
+            detail = row["detail"] or {}
+            note = detail.get("fixture_reason") or ("shim route fixture" if detail.get("shim") else "")
+            lines.append(f"| {row['check']} | {'OK' if row['ok'] else 'FAIL'} | {note} |")
+    else:
+        lines.append("- 本次未跑 fixture 走查。")
+    lines.append("")
+    lines.append("## 5. 已知不达标 / 未覆盖（不掩盖）")
+    lines.append("")
+    lines.append("1. **错态的传输层不是字面 HTTP 500**：真后端在 `task` 表缺失时由 "
+                 "`GlobalExceptionHandler.handleOther` 统一包成 `HTTP 200 + code=50000 + "
+                 "message=服务器内部错误`（见上表 api_http/api_code）。页面 error 态由真 SQL 故障驱动，"
+                 "不是 shim；但验收若要求 HTTP 500 状态码，这条需要后端改成 5xx 才能满足。")
+    lines.append("2. **reports 页空态/错态未用真栈覆盖**：`report` 数据真实存在（抽屉走查需要真行），"
+                 "清库会破坏其它阶段证据与 G-06，故不再制造；旧的 route shim 结论已作废删除。")
+    lines.append("3. **任务详情 waiting_user / 树 / frontier / 证据 / 报告 走查仍是 fixture**："
+                 "这些态需要一条真 `waiting_user` 任务行，而 G-06 要求 `task`=0，无法用真数据造；"
+                 "已降级为 `[FIXTURE]`（不进 PASS/FAIL），截图保留供人眼判断。"
+                 "详情页的真栈分支改由\"不存在的 taskId -> 真 not-found 态\"覆盖。")
+    real_rename = next((f for f in FAULTS if f.get("kind") == "rename"), None)
+    if real_rename:
+        before = (real_rename.get("task_before") or {}).get("row_count")
+        after = (real_rename.get("task_after") or {}).get("row_count")
+        lines.append(f"4. **`aias.task` 行数不是 0**：故障注入前后实测 `{before} -> {after}` 行。"
+                     "这些行由并行阶段/其它用例写入（本脚本只做 GET + 表改名，不插行），"
+                     "本脚本不删他人真任务行；G-06 的 `task=0` 需由对应的并行阶段收口。"
+                     "空态因此在 admin 名下即有任务时，改用另一真账号（0 任务）走同一产品路径验证。")
+        idx = 5
+    else:
+        idx = 4
+    for obs in OBSERVATIONS:
+        if obs.get("kind") == "real_ua_login":
+            lines.append(f"{idx}. **真实 UA 登录 observation**：HTTP {obs.get('http')}，"
+                         f"`{str(obs.get('body') or obs.get('error'))[:160]}` — DB 漂移 "
+                         "`user_account.device_code` VARCHAR(128) vs V23 声明 512，属 DB 侧缺陷，"
+                         "验收仍用短 UA 规避，未静默。")
+            idx += 1
+    lines.append("")
+    lines.append("## 6. P9-05 人眼视觉签字")
+    lines.append("")
+    lines.append("- 状态：**PENDING-HUMAN**（脚本不代签）")
+    lines.append("- 依据：上面逐页表格里的桌面/窄屏截图，逐张确认 Apple 风（层级、留白、圆角、无渐变发光）")
+    lines.append("- 签字人：____________  日期：____________  结论：____________")
+    lines.append("")
+    return "\n".join(lines)
+
+
 # --------------------------------------------------------------------------- main
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="P9 frontend acceptance (real stack, headless)")
@@ -919,6 +1357,8 @@ def main(argv: list[str]) -> int:
 
     npass = sum(1 for item in RESULTS if item["ok"])
     nfail = len(RESULTS) - npass
+    shim_true = sum(1 for item in RESULTS
+                    if isinstance(item.get("detail"), dict) and item["detail"].get("shim") is True)
     summary = {
         "stage": "P9",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -928,12 +1368,21 @@ def main(argv: list[str]) -> int:
         "only": wanted,
         "checks": RESULTS,
         "observations": OBSERVATIONS,
+        "faults": FAULTS,
+        "fixtures": FIXTURES,
+        "routes": ROUTE_ROWS,
         "screenshots": SHOTS,
+        "shim_false_checks": sum(1 for item in RESULTS
+                                 if isinstance(item.get("detail"), dict)
+                                 and item["detail"].get("shim") is False),
+        "shim_true_checks": shim_true,
         "pass": npass,
         "fail": nfail,
     }
     (EVID / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    (EVID / "review.md").write_text(review_markdown(npass, nfail), encoding="utf-8")
     print(f"evidence: {EVID}")
+    print(f"shim_false={summary['shim_false_checks']} shim_true={shim_true}")
     print(f"screenshots: {len(SHOTS)}")
     print(f"summary: PASS={npass} FAIL={nfail}")
     print("FAIL=0" if nfail == 0 else f"FAIL={nfail}")

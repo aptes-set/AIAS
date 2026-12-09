@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import uuid
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlparse
@@ -56,6 +57,7 @@ RESULTS: list[dict[str, Any]] = []
 PASSED: set[str] = set()
 FAILED: set[str] = set()
 CREATED_TASKS: list[str] = []
+CREATED_ENGAGEMENTS: list[int] = []
 PAUSE_FILE = os.getenv("RUNTIME_PAUSE_FILE", "/tmp/runtime.pause")
 PAUSE_CREATED_HERE = False
 
@@ -132,15 +134,40 @@ class Api:
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"}
 
-    def create_task(self, target: str, scope: dict | None = None) -> str:
-        resp = self.client.post("/api/v1/tasks", headers=self.headers(), json={
-            "target": target, "mode": "pentest",
-            "scope": scope or {},
-        })
+    def create_task(self, target: str, scope: dict | None = None,
+                    engagement_id: int | None = None) -> str:
+        body: dict = {"target": target, "mode": "pentest", "scope": scope or {}}
+        if engagement_id:
+            body["engagementId"] = engagement_id
+        resp = self.client.post("/api/v1/tasks", headers=self.headers(), json=body)
         task_id = ((resp.json() or {}).get("data") or {}).get("taskId") or ""
         if task_id:
             CREATED_TASKS.append(task_id)
         return task_id
+
+    def create_engagement(self, name: str, targets: list[str],
+                          status: str = "active", hours: int = 6) -> int:
+        """建一个 active 的 ROE 记录（C6 之后，没有 engagement 的任务不许发起任何动作）。
+
+        窗口按"现在 ± hours"给，目标用 `in_scope=True` 的条目声明授权范围。
+        """
+        now = datetime.now()
+        payload = {
+            "name": name,
+            "authorizationRef": f"E2E-P7-{now.strftime('%Y%m%d%H%M%S')}",
+            "status": status,
+            "roe": {"read_only": False, "no_dos": True, "rate_limit_rps": 20},
+            "targets": [{"type": "host", "value": item, "in_scope": True} for item in targets],
+            "windowStart": (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S"),
+            "windowEnd": (now + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S"),
+            "riskProfile": "standard",
+        }
+        resp = self.client.post("/api/engagements", headers=self.headers(), json=payload)
+        data = ((resp.json() or {}).get("data") or {})
+        engagement_id = int(data.get("id") or 0)
+        if engagement_id:
+            CREATED_ENGAGEMENTS.append(engagement_id)
+        return engagement_id
 
     def create_session(self, task_id: str, payload: dict) -> dict:
         resp = self.client.post(f"/api/v1/tasks/{task_id}/sessions",
@@ -245,8 +272,16 @@ def cleanup() -> None:
         sql_exec(f"DELETE FROM task WHERE id IN ({ids})", params)
     except Exception:  # noqa: BLE001
         pass
+    if CREATED_ENGAGEMENTS:
+        placeholders = ",".join(["%s"] * len(CREATED_ENGAGEMENTS))
+        try:
+            sql_exec(f"DELETE FROM engagement WHERE id IN ({placeholders})",
+                     tuple(CREATED_ENGAGEMENTS))
+        except Exception:  # noqa: BLE001
+            pass
     left = sql_one("SELECT COUNT(*) FROM task")
-    print(f"[cleanup] tasks_created={len(CREATED_TASKS)} main_task_rows_left={left}")
+    print("[cleanup] tasks_created=%d engagements_created=%d main_task_rows_left=%s"
+          % (len(CREATED_TASKS), len(CREATED_ENGAGEMENTS), left))
 
 
 def edge_session() -> dict:
@@ -286,15 +321,26 @@ async def open_lab_channel(api: Api, task_id: str) -> tuple[str, str]:
     return session_id, opened["channel_id"]
 
 
-def lab_task(api: Api, tag: str) -> str:
-    """建一个 scope 里带 L2 靶场主机的任务（pivot 的两个检查都要求它在 scope 内）。"""
+def lab_task(api: Api, tag: str, with_engagement: bool = True) -> str:
+    """建一个 scope 里带 L2 靶场主机的任务。
+
+    C6（P13 ROE）之后，**没有 engagement 的任务不允许发起任何动作**（fail-closed）。
+    所以 pivot 类用例必须挂一个 active、窗口有效、目标在范围内的交战；
+    `with_engagement=False` 专门用来验"无 ROE 必须被拒"的负向。
+    """
     scope = {
         "allow_hosts": ["lab-l2-edge", "lab-l2-app-internal", "lab-l2-db-internal"],
         "allow_ports": [18200, 18201, 18202],
         "read_only": False,
         "e2e": tag,
     }
-    return api.create_task(f"{EDGE}/", scope)
+    engagement_id = None
+    if with_engagement:
+        engagement_id = api.create_engagement(
+            name=f"P7 e2e {tag}",
+            targets=["lab-l2-edge", "lab-l2-app-internal", "lab-l2-db-internal"],
+        )
+    return api.create_task(f"{EDGE}/", scope, engagement_id=engagement_id)
 
 
 # ------------------------------------------------------------------ P7-01
@@ -595,6 +641,34 @@ async def check_out_of_scope(api: Api) -> None:
     }, user_id=admin_user_id(), task_id=task_id)
     check("P7-05", "负向 过期会话不能开通道（TTL 失效即不可用）",
           expired_open.get("error") == "session_not_available", expired_open.get("error"))
+
+    # C6：ROE 闸门（无 engagement 的任务不允许任何动作）。
+    # 任务本身可以存在（public 任务合法），但一旦要打目标就必须被拒。
+    no_roe_task = lab_task(api, "p7-05-no-roe", with_engagement=False)
+    if not no_roe_task:
+        check("P7-05", "负向 无 ROE 任务建不出来（无法验证闸门）", False)
+    else:
+        try:
+            _no_roe_session, no_roe_channel = await open_lab_channel(api, no_roe_task)
+        except Exception as exc:  # noqa: BLE001
+            check("P7-05", "负向 无 ROE 任务开通道被拒（通道就不该开）", True,
+                  f"{type(exc).__name__}: {str(exc)[:80]}")
+        else:
+            roe_denied = await PIVOT_HANDLERS["pivot_exec"]({
+                "channel_id": no_roe_channel, "path": "/internal/flag",
+            }, user_id=admin_user_id(), task_id=no_roe_task)
+            check("P7-05", "负向 无 ROE 的任务执行动作被拒（layer=roe，fail-closed）",
+                  roe_denied.get("error") == "out_of_scope" and roe_denied.get("layer") == "roe",
+                  {"error": roe_denied.get("error"), "layer": roe_denied.get("layer"),
+                   "reason": str(roe_denied.get("reason"))[:100]})
+
+    _status, _body = internal_get(f"/api/internal/v1/tasks/{task_id}/scope")
+    roe_block = ((_body.get("data") or {}).get("roe") or {})
+    check("P7-05", "内部 scope 端点下发 roe 判定（active + engagement_id + code）",
+          _status == 200 and roe_block.get("active") is True
+          and bool(roe_block.get("engagement_id")) and bool(roe_block.get("code")),
+          {"status": _status, "roe": {k: roe_block.get(k) for k in
+                                     ("active", "engagement_id", "code", "status")}})
 
 
 # ------------------------------------------------------------------ main

@@ -12,7 +12,14 @@ from app.runtime import pivot
 
 ENTRY = "http://lab-l2-edge:18200/proxy"
 TARGET = "http://lab-l2-app-internal:18201"
-SCOPE = {"allow_hosts": ["lab-l2-edge", "lab-l2-app-internal"], "allow_ports": [18200, 18201]}
+# C6：后端 /scope 现在会带 roe 块；这里模拟"授权有效"的正常形态。
+SCOPE = {"allow_hosts": ["lab-l2-edge", "lab-l2-app-internal"], "allow_ports": [18200, 18201],
+         "roe": {"active": True, "code": "active", "engagement_id": 7, "status": "active",
+                 "reason": "engagement active within window"}}
+# 无授权形态（任务没有 engagement / 窗口过期 / 状态非 active）——fail-closed 必须拒
+SCOPE_NO_ROE = {"allow_hosts": ["lab-l2-edge", "lab-l2-app-internal"], "allow_ports": [18200, 18201],
+                "roe": {"active": False, "code": "no_engagement", "engagement_id": None,
+                        "reason": "task has no engagement"}}
 
 
 class _FakeResponse:
@@ -77,7 +84,10 @@ def _patch_session(monkeypatch, *, ok: bool = True) -> None:
 
 def _patch_scope(monkeypatch, scope: dict | None = None) -> None:
     async def _scope(task_id, user_id=0):
-        return dict(scope if scope is not None else SCOPE)
+        base = dict(scope if scope is not None else SCOPE)
+        # 只测 scope 层的用例不该被 ROE 层先拦掉：没显式声明 roe 时补"授权有效"。
+        base.setdefault("roe", SCOPE["roe"])
+        return base
 
     monkeypatch.setattr(pivot, "fetch_task_scope", _scope)
 
@@ -139,7 +149,7 @@ def test_check_target_blocks_cloud_metadata_at_egress_layer():
 
 def test_check_target_blocks_scope_outside_host_at_scope_layer(monkeypatch):
     monkeypatch.setenv("ALLOW_INTERNAL_TARGETS", "1")
-    scope = {"allow_hosts": ["127.0.0.1"]}
+    scope = {"allow_hosts": ["127.0.0.1"], "roe": SCOPE["roe"]}
     allowed, reason, layer = pivot.check_target("http://127.0.0.2:18999/", scope)
     assert allowed is False
     assert layer == "scope"
@@ -239,6 +249,51 @@ async def test_exec_channel_expired_is_rejected(monkeypatch):
                                       path="/internal/flag")
     assert result["ok"] is False and result["error"] == "channel_expired"
     assert _FakeClient.calls == []
+
+
+@pytest.mark.asyncio
+async def test_check_target_denies_without_roe(monkeypatch):
+    """C6 负向：没有 engagement（roe.active=false）时，任何目标都必须被拒。
+
+    拒绝层是 `roe`（不是 scope），因为"有没有授权"先于"任务允许打哪里"。
+    """
+    allowed, reason, layer = pivot.check_target(TARGET, SCOPE_NO_ROE)
+    assert allowed is False
+    assert layer == "roe"
+    assert "ROE denied" in reason
+
+
+@pytest.mark.asyncio
+async def test_open_channel_denied_without_roe(monkeypatch):
+    _patch_session(monkeypatch)
+    _patch_scope(monkeypatch, SCOPE_NO_ROE)
+    result = await pivot.open_channel(task_id="task-a", session_id="s1",
+                                      entry_url=ENTRY, target=TARGET)
+    assert result["ok"] is False
+    assert result["error"] == "out_of_scope"
+    assert result["layer"] == "roe"
+
+
+@pytest.mark.asyncio
+async def test_exec_channel_rejects_write_methods(monkeypatch):
+    """B6 边界：通道是“入口代理参数”式 HTTP 转发，只支持 GET/HEAD。
+
+    它不是任意 TCP 隧道：不能发 POST/PUT（没有请求体转发语义），也不能跑
+    MySQL/Redis/SMB 这种非 HTTP 协议。这里把边界钉成负向用例：
+    写方法必须在**发出请求之前**被拒，且不许留下任何出站痕迹。
+    """
+    _patch_session(monkeypatch)
+    _patch_scope(monkeypatch)
+    _patch_asset(monkeypatch)
+    opened = await pivot.open_channel(task_id="task-a", session_id="s1",
+                                      entry_url=ENTRY, target=TARGET)
+    for verb in ("POST", "PUT", "DELETE", "PATCH", "CONNECT"):
+        result = await pivot.exec_channel(task_id="task-a", channel_id=opened["channel_id"],
+                                          method=verb, path="/internal/flag")
+        assert result["ok"] is False, verb
+        assert result["error"] == "method_not_supported_by_channel", verb
+        assert result["method"] == verb
+    assert _FakeClient.calls == [], "不支持的动词一个请求都不许发出去"
 
 
 @pytest.mark.asyncio

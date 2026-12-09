@@ -11,6 +11,8 @@
   R3 每个 cmd 条目必须声明 expect。
   R4 GLOBAL 必须包含 G-07 代码自检与 G-08 矩阵规则自身。
   R5 标了 status=planned 的阶段（本夜不做）不参与 R1/R2。
+  R6 expect.contains 必须是 ASCII 子串（B9：中文片段会被控制台编码毁掉，
+     结果要么永远匹配不上、要么匹配的是乱码，等于没验）。
 
 用法：python scripts/check-matrix-rules.py
 """
@@ -55,6 +57,7 @@ def main() -> int:
     record("R0 矩阵可解析且含阶段", bool(stages), len(stages))
 
     weak_level, no_negative, bad_expect = [], [], []
+    non_ascii_needles = []
     in_scope = []
 
     for stage in stages:
@@ -75,6 +78,14 @@ def main() -> int:
                     weak_level.append(f"{item.get('id')}: 命令形态过弱（只看存在性）")
             if item.get("kind") == "cmd" and not item.get("expect"):
                 bad_expect.append(str(item.get("id")))
+            needles = (item.get("expect") or {}).get("contains") or []
+            if isinstance(needles, str):
+                needles = [needles]
+            for needle in needles:
+                try:
+                    str(needle).encode("ascii")
+                except UnicodeEncodeError:
+                    non_ascii_needles.append(f"{item.get('id')}: {needle}")
 
         if LEVEL_ORDER.get(min_level, 3) >= 3 and name != "GLOBAL":
             in_scope.append(name)
@@ -92,6 +103,7 @@ def main() -> int:
     record("R1 L3/L4 条目必须是产品路径（不是看镜像/看文件）", not weak_level, weak_level[:8])
     record("R2 每个 L3+ 阶段至少一条负向用例", not no_negative, no_negative)
     record("R3 cmd 条目必须声明 expect", not bad_expect, bad_expect[:8])
+    record("R6 expect.contains 必须是 ASCII 子串", not non_ascii_needles, non_ascii_needles[:8])
 
     globals_stage = next((s for s in stages if s.get("name") == "GLOBAL"), None)
     gids = {i.get("id") for i in (globals_stage or {}).get("items", [])}

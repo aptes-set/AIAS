@@ -86,7 +86,7 @@ async def call(tool: str, args: dict) -> dict:
 async def main() -> int:
     # 1) 非 GraphQL 端点：必须判定"没开"，不能崩、不能乱报
     not_gql = await call("graphql_schema_dump", {"url": f"{LAB}/healthz"})
-    check("负向1 非 GraphQL 端点 → introspection_enabled=False",
+    check("[NEG-1] 负向1 非 GraphQL 端点 → introspection_enabled=False",
           not_gql.get("introspection_enabled") is False and bool(not_gql.get("reason")),
           {"reason": str(not_gql.get("reason"))[:100]})
 
@@ -98,7 +98,7 @@ async def main() -> int:
         strict_url = (f"http://127.0.0.1:{STRICT_PORT}/authorize?client_id=audit"
                       f"&redirect_uri=https%3A%2F%2Fclient.example%2Fcb&state=s")
         strict = await call("oauth_flow_map", {"authorize_url": strict_url})
-        check("负向2 严格 redirect 校验 → verdict=strict",
+        check("[NEG-2] 负向2 严格 redirect 校验 → verdict=strict",
               str(strict.get("verdict")) == "strict",
               {"verdict": strict.get("verdict"), "reason": str(strict.get("reason"))[:100]})
     finally:
@@ -111,7 +111,7 @@ async def main() -> int:
     weak = str((inspected.get("weak_hmac") or {}).get("verdict"))
     kid = str((inspected.get("kid_traversal") or {}).get("verdict"))
     none = str((inspected.get("alg_none") or {}).get("verdict"))
-    check("负向3 合规 JWT → weak_hmac/alg_none=refuted，kid_traversal=不适用",
+    check("[NEG-3] 负向3 合规 JWT → weak_hmac/alg_none=refuted，kid_traversal=不适用",
           weak == "refuted" and none == "refuted" and kid in ("refuted", "unknown"),
           {"weak_hmac": weak, "kid_traversal": kid, "alg_none": none,
            "kid_reason": str((inspected.get("kid_traversal") or {}).get("reason"))[:80]})
@@ -123,7 +123,7 @@ async def main() -> int:
     async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
         resp = await client.get(f"{LAB}/jwt/admin", params={"variant": "a"},
                                 headers={"Authorization": f"Bearer {forged.get('token', '')}"})
-    check("负向4 错误密钥伪造 → 靶场 401（不是谁都能过）",
+    check("[NEG-4] 负向4 错误密钥伪造 → 靶场 401（不是谁都能过）",
           resp.status_code == 401, {"status": resp.status_code})
 
     summary = {

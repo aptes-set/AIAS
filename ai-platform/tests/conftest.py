@@ -22,3 +22,121 @@ os.environ["KERNEL_EGRESS_ENABLED"] = "0"
 os.environ["KERNEL_SCOPE_ENABLED"] = "0"
 os.environ["KERNEL_APPROVAL_ENABLED"] = "0"
 os.environ["KERNEL_BUDGET_ENABLED"] = "0"
+
+# ---------------------------------------------------------------------------
+# 归档目录不进收集（2026-12-09 复审补）
+#
+# `pytest.ini` 里的 `norecursedirs = archive` 只在**宿主**生效：ai 容器只把
+# app/scripts/tests/data/knowledge 挂进去，/app/pytest.ini 根本不存在。
+# 结果：容器内跑全量会把 tests/archive/** 一起收集（+92 items），其中
+# tests/archive/test_cp4_api.py 直接 collection error —— 门禁看起来"红得莫名其妙"。
+# 在 conftest 里声明 collect_ignore 与运行位置无关，宿主/容器一致。
+# ---------------------------------------------------------------------------
+collect_ignore = ["archive"]
+collect_ignore_glob = ["archive/*"]
+
+
+
+# ---------------------------------------------------------------------------
+# 并发互斥（2026-12-09 复审加）
+#
+# 事故：G-04（全量 pytest）与另一个 pytest 会话同时跑时，13 条依赖真靶场/本地端口的
+# 用例集体失败（test_bench_p6 / test_ctf_api / test_authz_tools / test_web3_ics_tools），
+# 单独复跑全部 PASS。原因是这些用例共享固定端口的本地 lab 与临时目录。
+# 结论：全量门禁必须串行。这里用文件锁把同一容器里的多个 pytest 会话排队，
+# 而不是靠"记得别并发"。
+#
+# 副作用：单个会话内不受影响；锁等待超时（默认 1800s）会让后来者失败，
+# 提示"另一个 pytest 会话在跑"，比随机 13 条红的误导小得多。
+# ---------------------------------------------------------------------------
+import os as _os  # noqa: E402
+import pathlib  # noqa: E402
+import time as _time  # noqa: E402
+
+import pytest  # noqa: E402
+
+try:  # POSIX（容器内）
+    import fcntl as _fcntl
+except ImportError:  # Windows（宿主直接跑 pytest）
+    _fcntl = None
+try:
+    import msvcrt as _msvcrt
+except ImportError:
+    _msvcrt = None
+
+_LOCK_PATH = pathlib.Path(_os.getenv("AIAS_PYTEST_LOCK", "/tmp/aias_pytest.lock"))
+_LOCK_WAIT = float(_os.getenv("AIAS_PYTEST_LOCK_WAIT", "1800"))
+
+
+def _try_lock(handle) -> bool:
+    if _fcntl is not None:
+        try:
+            _fcntl.flock(handle.fileno(), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+    if _msvcrt is not None:
+        try:
+            handle.seek(0)
+            _msvcrt.locking(handle.fileno(), _msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            return False
+    return True  # 没有可用锁机制：退化为不锁（不要因此让全量测试红）
+
+
+def _unlock(handle) -> None:
+    try:
+        if _fcntl is not None:
+            _fcntl.flock(handle.fileno(), _fcntl.LOCK_UN)
+        elif _msvcrt is not None:
+            handle.seek(0)
+            _msvcrt.locking(handle.fileno(), _msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _serialize_pytest_sessions():
+    """同一时刻只允许一个 pytest 会话（共享 lab 端口/临时目录）。"""
+    try:
+        _LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(_LOCK_PATH, "w+")
+    except OSError:
+        yield  # 锁不可用（权限/路径）时不阻塞测试
+        return
+    acquired = False
+    try:
+        deadline = _time.time() + _LOCK_WAIT
+        while True:
+            if _try_lock(handle):
+                acquired = True
+                break
+            if _time.time() > deadline:
+                pytest.fail(f"另一个 pytest 会话持有 {_LOCK_PATH} 超过 {_LOCK_WAIT:.0f}s；"
+                            "全量测试必须串行（见 conftest 注释）")
+            _time.sleep(2.0)
+        handle.seek(0)
+        handle.truncate()
+        handle.write(str(_os.getpid()))
+        handle.flush()
+        yield
+    finally:
+        if acquired:
+            _unlock(handle)
+        handle.close()
+
+
+@pytest.fixture(autouse=True)
+def _default_public_tenant_actor():
+    """P14：单测默认以**显式** public 身份运行检索。
+
+    背景：``get_actor()`` 不再隐式兜底成 public（无身份必须 fail-closed），
+    而 100+ 既有用例/内部服务直接在进程内调检索，没有 HTTP 头来源。
+    这里统一显式声明 public，等价于产品里 ``app.tenant.default_actor_scope()``
+    的内部默认路径；需要验证"无 actor 被拒"的用例自行 ``acting_as(None)``。
+    """
+    from app.kb.governance import RetrievalActor, acting_as
+
+    with acting_as(RetrievalActor(tenant="public", user_id="", roles=())):
+        yield

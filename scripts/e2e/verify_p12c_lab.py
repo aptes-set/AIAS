@@ -5,6 +5,7 @@
   P12C-01  4 个工具注册 + 判定器纯函数四态（离线）
   P12C-02  状态空间：variant=a draft 直接退款被接受（confirmed）/ variant=b 409（refuted）
   P12C-03  竞态：variant=a 单次优惠券被并发消费多次（confirmed）/ variant=b 只成 1 次（refuted）
+           （32 并发 / 5 轮，稳定性另见 scripts/e2e/p12c_stability.py）
   P12C-04  金额/数量篡改：variant=a 负单价被接受（confirmed）/ variant=b 全部 4xx（refuted）
   P12C-05  幂等：variant=a 同 key 重复扣款（confirmed）/ variant=b 去重（refuted）
   P12C-06  负向对照：健康目标（严格实现）四条工具全部 refuted
@@ -132,12 +133,13 @@ async def check_race(http: httpx.Client) -> None:
         reset(http, variant)
         out = await call("race_probe", {
             "url": f"{LAB}/biz/coupon/redeem", "variant": variant,
-            "json": {"code": f"P12C-{variant}"}, "concurrency": 8, "expected_max": 1,
+            "json": {"code": f"P12C-{variant}"}, "concurrency": 32, "rounds": 5,
+            "expected_max": 1,
         })
-        check("P12C-03", f"variant={variant} 单次券并发判定={expected}",
+        check("P12C-03", f"variant={variant} 单次券并发判定={expected}（32 并发 / 5 轮）",
               out.get("verdict") == expected,
               {"verdict": out.get("verdict"), "successes": out.get("successes"),
-               "statuses": out.get("statuses")})
+               "attempts": out.get("attempts"), "statuses": out.get("statuses")})
         if out.get("verdict") == expected:
             PASSED.add(f"P12C-03:{variant}")
     if {"P12C-03:a", "P12C-03:b"} <= PASSED:

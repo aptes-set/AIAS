@@ -20,6 +20,17 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
+
+# B9（2026-12-09 复审）：子进程输出编码。
+# 实测：Windows PowerShell 5.1 控制台默认代码页 936/65001 混用，python 子进程按
+# sys.stdout.encoding=gbk 写字节，父进程按 UTF-8 解码 → 中文全变 mojibake，
+# 于是 `expect.contains` 里的中文永远匹配不上（看起来像"功能没做"，其实是编码）。
+# 这里把父进程输出编码与 python 的 stdio 都钉成 UTF-8；另外对非 ASCII 的
+# expect.contains 片段直接判 FAIL（README §6：片段必须 ASCII），避免"以为验了中文"。
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+$env:PYTHONIOENCODING = "utf-8"
+$env:PYTHONUTF8 = "1"
+
 $root = Split-Path -Parent $PSScriptRoot
 $matrixPath = Join-Path $root "docs\acceptance\matrix.json"
 $evidenceDir = Join-Path $root "docs\evidence\acceptance"
@@ -49,6 +60,20 @@ function Run-Command([string]$command, [string]$cwd) {
     return @{ output = $out; exit = [int]$code }
 }
 
+function Get-PytestCounts([string]$text) {
+    # pytest 汇总行形如 "1777 passed, 0 failed, 36 skipped, 2 xfailed in 300.12s"
+    # 取“最后一次出现”的值：--collect-only 与分片输出都会打计数行，最后一行才是总结。
+    $counts = @{ passed = -1; failed = -1; skipped = -1; xfailed = -1; errors = -1 }
+    foreach ($line in ($text -split "`n")) {
+        if ($line -match '(\d+)\s+passed') { $counts.passed = [int]$Matches[1] }
+        if ($line -match '(\d+)\s+failed') { $counts.failed = [int]$Matches[1] }
+        if ($line -match '(\d+)\s+skipped') { $counts.skipped = [int]$Matches[1] }
+        if ($line -match '(\d+)\s+xfailed') { $counts.xfailed = [int]$Matches[1] }
+        if ($line -match '(\d+)\s+errors?') { $counts.errors = [int]$Matches[1] }
+    }
+    return $counts
+}
+
 function Test-KnownRed([string]$command, [string]$cwd, [string]$allowlist) {
     $run = Run-Command $command $cwd
     $allowPath = Join-Path $root $allowlist
@@ -71,6 +96,31 @@ function Test-KnownRed([string]$command, [string]$cwd, [string]$allowlist) {
     $countOk = ($failedLines.Count -le [int]$allow.expected_failed_count)
     $ok = ($unexpected.Count -eq 0) -and $countOk
     $detail = "failed=$($failedLines.Count) allowed_max=$($allow.expected_failed_count) unexpected=$($unexpected.Count) collect_errors=$($errorLines.Count)"
+
+    # B8（2026-12-09 复审）：known-red 只卡"失败数不超上限"是不够的 ——
+    # 有人把测试标 skip/xfail 就能把红变绿，或者 collection 半途挂掉导致 passed 暴跌。
+    # 因此对 baseline.passed / baseline.skipped / baseline.xfailed 三个数字做上下界硬约束；
+    # 计数行缺失（等于没跑）直接判失败，不允许"空输出 = 绿"。
+    $counts = Get-PytestCounts $run.output
+    $base = $allow.baseline
+    if ($null -eq $base) {
+        $ok = $false
+        $detail += " | 缺少 baseline（passed/skipped/xfailed 基线）"
+    } else {
+        $passedFloor = if ($null -ne $base.passed) { [int]$base.passed } else { 0 }
+        $skipCeil = if ($null -ne $base.skipped) { [int]$base.skipped } else { 0 }
+        $xfailCeil = if ($null -ne $base.xfailed) { [int]$base.xfailed } else { 0 }
+        $drift = @()
+        if ($counts.passed -lt 0) { $drift += "未解析到 passed 计数（测试可能没跑）" }
+        elseif ($counts.passed -lt $passedFloor) { $drift += "passed=$($counts.passed) < 基线 $passedFloor" }
+        if ($counts.skipped -gt $skipCeil) { $drift += "skipped=$($counts.skipped) > 基线 $skipCeil（有人新增 skip）" }
+        if ($counts.xfailed -gt $xfailCeil) { $drift += "xfailed=$($counts.xfailed) > 基线 $xfailCeil（有人新增 xfail）" }
+        if ($counts.errors -gt 0) { $drift += "errors=$($counts.errors)" }
+        if ($drift.Count -gt 0) { $ok = $false }
+        $detail += " | counts passed=$($counts.passed) skipped=$($counts.skipped) xfailed=$($counts.xfailed) errors=$($counts.errors) baseline(passed=$passedFloor skipped=$skipCeil xfailed=$xfailCeil)"
+        if ($drift.Count -gt 0) { $detail += " | 基线漂移: " + ($drift -join "; ") }
+    }
+
     if ($unexpected.Count -gt 0) { $detail += " | " + ($unexpected -join "; ") }
     return @{ ok = $ok; detail = $detail; output = $run.output; exit = $run.exit }
 }
@@ -102,6 +152,13 @@ foreach ($stageObj in $stagesToRun) {
                 if ($item.expect -and $null -ne $item.expect.exit) { $ok = ($run.exit -eq [int]$item.expect.exit) }
                 if ($ok -and $item.expect -and $item.expect.contains) {
                     foreach ($needle in $item.expect.contains) {
+                        # B9：非 ASCII 片段不受支持（历史上会被控制台编码毁掉，导致
+                        # "永远匹配不上"或"看起来匹配上了其实匹配的是乱码"）。宁可显式失败。
+                        if ([string]$needle -match '[^\x00-\x7F]') {
+                            $ok = $false
+                            $detail = "expect.contains 含非 ASCII 片段（矩阵规则要求 ASCII 子串）: $needle"
+                            break
+                        }
                         if ($output -notmatch [regex]::Escape($needle)) { $ok = $false; $detail = "缺少期望输出: $needle"; break }
                     }
                 }

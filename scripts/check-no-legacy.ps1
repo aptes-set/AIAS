@@ -62,33 +62,26 @@ if (Test-Path $legacyRedirect) {
     }
 }
 
-# 3) 新链路 import 旧 agents
-#    已知例外（P10 待迁，功能是活的）：
-#      - app/routers/agent.py：旧 pentest 路由文件，routers/__init__.py 未导出
-#      - app/routers/ai_security.py：CP-8 模块物理位置仍在 app.agents.ai_security
-#      - app/llm.py：仍 import app.agents.rate_limiter（旧限流桶）
-#    除这些之外，runtime/routers 出现 app.agents import 一律失败。
-$knownLegacy = @(
-    (Join-Path $root 'ai-platform\app\routers\agent.py'),
-    (Join-Path $root 'ai-platform\app\routers\ai_security.py')
-)
-$newCode = @(
-    (Join-Path $root 'ai-platform\app\runtime'),
-    (Join-Path $root 'ai-platform\app\routers')
-)
-$allHits = $newCode | Where-Object { Test-Path $_ } | ForEach-Object {
-    Get-ChildItem $_ -Recurse -File -Filter *.py
-} | Select-String -Pattern 'from app\.agents|import app\.agents'
-$hits = $allHits | Where-Object { $knownLegacy -notcontains $_.Path }
-if ($hits) {
-    Fail "runtime/routers 仍 import app.agents 旧栈：$($hits.Count) 处"
-    $hits | Select-Object -First 5 | ForEach-Object { Write-Host "       $($_.Path):$($_.LineNumber)" }
+# 3) 新链路 import 旧 agents（B10：改成 AST 级扫描）
+#    历史坑：原来是纯字符串匹配 'from app\.agents|import app\.agents'，
+#    于是**注释/文档字符串里出现** app.agents 也会红：
+#      app/agent/construct_tools.py:11  "* 无全局状态、不落盘、不 import ``app.agents.*``。"
+#    已经误伤过一次（为了变绿只能改注释，等于门禁在惩罚写文档的人）。
+#    现在交给 scripts/e2e/scan_legacy_imports.py：只认真实 import 语句 + importlib 动态导入，
+#    注释/docstring/普通字符串不算；扫描范围从“runtime+routers”放大到整个 app/
+#    （app/agents 自身除外：它就是旧栈本体，删除动作归 P10）。
+$scan = Join-Path $root 'scripts\e2e\scan_legacy_imports.py'
+if (-not (Test-Path $scan)) {
+    Fail "缺少旧栈扫描脚本：scripts\e2e\scan_legacy_imports.py"
 } else {
-    Ok 'runtime/routers 未新增 app.agents import'
-}
-if ($allHits) {
-    Write-Host "[WARN] 已知旧残留（P10 清理，不参与路由）：" -ForegroundColor Yellow
-    $allHits | Select-Object -First 5 | ForEach-Object { Write-Host "       $($_.Path.Replace($root + '\','')):$($_.LineNumber)" }
+    $scanOut = & python $scan --root (Join-Path $root 'ai-platform\app') --exclude agents 2>&1
+    $scanCode = $LASTEXITCODE
+    if ($scanCode -ne 0) {
+        Fail "ai-platform/app（不含 app/agents）仍 import app.agents 旧栈"
+        $scanOut | Select-Object -First 8 | ForEach-Object { Write-Host "       $_" }
+    } else {
+        Ok 'ai-platform/app 无 app.agents import（AST 扫描）'
+    }
 }
 
 # 4) 运行中的 AI 路由（容器不存在则跳过）

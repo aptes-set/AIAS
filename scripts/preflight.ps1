@@ -59,6 +59,9 @@ $dbq = @"
 SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='aias';
 SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='aias';
 SELECT COUNT(*) FROM aias.user_account WHERE username='admin' AND status=1 AND deleted=0;
+SELECT IFNULL(MAX(CHARACTER_MAXIMUM_LENGTH),0) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA='aias' AND TABLE_NAME='user_account' AND COLUMN_NAME='device_code';
+SELECT IFNULL(MAX(VERSION),'') FROM aias.flyway_schema_history WHERE SUCCESS=1;
 "@
 $tmp = Join-Path $env:TEMP 'preflight_db.sql'
 [IO.File]::WriteAllText($tmp, $dbq, (New-Object Text.UTF8Encoding($false)))
@@ -68,6 +71,15 @@ $rows = @($rows | Where-Object { $_ -ne '' })
 Check 'db_tables_32' (($rows[0] -as [int]) -ge 32) "tables=$($rows[0])"
 Check 'db_collation' (($rows[1] -join '') -eq 'utf8mb4_unicode_ci') "collation=$($rows[1])"
 Check 'db_admin_active' (($rows[2] -as [int]) -eq 1) "admin=$($rows[2])"
+
+# B7（2026-12-09 复审）：列宽漂移检查。
+# 根因：主库曾用“早于 V23 的备份”整库回灌，V23/V30 的历史迁移被 flyway 记为已执行，
+# 于是 user_account.device_code 停在上古 VARCHAR(128)：真实长 UA 登录时 500。
+# 只在迁移里修一次不够，回灌一次就又漂了，所以 preflight 每次硬验列宽 + 迁移版本。
+$devLen = $rows[3] -as [int]
+Check 'db_device_code_512' ($devLen -ge 512) "device_code=VARCHAR($devLen) 期望 >=512（漂移=回灌了早于 V23 的备份）"
+$flywayMax = ($rows[4] -join '').Trim()
+Check 'db_flyway_v30' ($flywayMax -match '^V?3[0-9]$' -or $flywayMax -match '^V?[4-9][0-9]$') "flyway_max=$flywayMax 期望 >=V30"
 
 # 6. 镜像
 foreach ($img in @('aias/backend:7.0', 'aias/frontend:7.0', 'aias/ai-platform:7.0', 'aias/sandbox-runner:7.0', 'aias/engine:7.0')) {

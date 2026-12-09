@@ -215,6 +215,47 @@ def audit_oob_isolation() -> None:
     check("A9 OOB 服务层具备跨任务 403 / TTL 过期 404", not problems, problems)
 
 
+def audit_httpx_trust_env() -> None:
+    """内部/目标侧 httpx 客户端必须 trust_env=False（B11：系统代理劫持）。
+
+    实测（2026-12-09）：宿主 Windows 配了 Clash 系统代理时，`httpx` 默认
+    ``trust_env=True`` 在 Windows 会读注册表代理，连 ``http://127.0.0.1:<port>``
+    都被送到代理，返回 502 + 空 body。后果：
+      * G-04 在宿主跑，依赖本地 lab 的用例集体假失败（看起来像功能坏了）；
+      * 工具流量（含证据抓取）经过代理 = 证据链上多了一个可篡改点。
+
+    允许保留 trust_env 默认值的外呼模块（走公网、可能需要代理）：
+    ``app/llm.py`` / ``app/providers/**`` / ``app/auth/service.py``。
+    """
+    call_re = re.compile(r"httpx\.(?:Async)?Client\(")
+    allow = ("llm.py", "providers/", "auth/service.py")
+    offenders = []
+    root = pathlib.Path("app")
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        if rel.startswith("agents/"):
+            continue  # 旧栈本体，删除动作归 P10
+        if any(rel == a or rel.startswith(a) for a in allow):
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for match in call_re.finditer(text):
+            depth, index = 0, match.end() - 1
+            while index < len(text):
+                if text[index] == "(":
+                    depth += 1
+                elif text[index] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                index += 1
+            call = text[match.start():index + 1]
+            if "trust_env" not in call:
+                line = text[:match.start()].count("\n") + 1
+                offenders.append(f"{rel}:{line}")
+    check("A10 内部/目标侧 httpx 客户端 trust_env=False（防系统代理劫持）",
+          not offenders, offenders[:10])
+
+
 def main() -> int:
     files = scan_files()
     check("A0 扫描范围非空", bool(files), {"files": len(files)})
@@ -226,6 +267,7 @@ def main() -> int:
     audit_hardcoded_hosts(files)
     audit_sandbox_langs()
     audit_oob_isolation()
+    audit_httpx_trust_env()
 
     summary = {
         "audit": "code-selfcheck",
