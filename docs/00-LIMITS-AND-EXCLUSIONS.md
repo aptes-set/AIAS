@@ -120,8 +120,11 @@ N-30  【2026-12-10 已收窄】本地读路径白名单（`app/agent/path_roots
       `/etc`、`/root`、`/home`，实测 `file_type()` 在 root 身份下能打开 `/etc/shadow`、
       `/etc/sudoers`、`/etc/ssl/private/*`、`/root/.ssh/id_rsa`、`/home/*/.bashrc`。
       现在改为逐路径：放行 `/app/data`、`/app/data/ctf_attachments`、`/app/artifacts`、
-      `/tmp`、`/var/tmp` + 宿主 tempdir；逐文件放行 `/etc/passwd`、`/etc/hosts`、
-      `/etc/os-release`、`/etc/group`；其余（/etc 其他、/root、/home、/app/app、/proc）一律拒绝。
+      `/tmp`、`/var/tmp` + 宿主 tempdir；**逐文件只放行 `/etc/os-release`**（版本识别，
+      无工具强依赖）。第二轮更正：`/etc/passwd` 是 LFI/traversal 发给目标的 **URL 载荷**
+      （`construct_tools.build_traversal_payloads` / `research/fuzz.py`），不读本地文件，
+      三个本地读族都不需要它 —— 因此它与 `/etc/hosts`、`/etc/group` 一并移除；
+      其余（/etc 其他、/root、/home、/app/app、/proc）一律拒绝。
       `Path.home()` 不再是根。改前/改后实测见 `docs/REPORT-2026-12-10-PATH-ROOTS.md`。
       受影响族：binary / privacy / ad_endpoint（读本地文件）；
       LFI/traversal 走网络、sandbox/execute_code 走 workspace+egress，均不受影响。

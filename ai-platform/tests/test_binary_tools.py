@@ -76,9 +76,9 @@ def test_path_policy_matrix():
     from app.agent.path_roots import within_roots
 
     allowed = ["/app/data/sample.bin", "/tmp/probe.txt", "/var/tmp/probe.txt",
-               "/etc/passwd", "/etc/hosts", "/etc/group", "/etc/os-release"]
-    denied = ["/etc/shadow", "/etc/gshadow", "/etc/sudoers",
-              "/etc/ssl/private/dummy.key", "/root/.ssh/id_rsa",
+               "/etc/os-release"]
+    denied = ["/etc/passwd", "/etc/hosts", "/etc/group", "/etc/shadow", "/etc/gshadow",
+              "/etc/sudoers", "/etc/ssl/private/dummy.key", "/root/.ssh/id_rsa",
               "/home/appuser/.bashrc", "/app/app/main.py", "/proc/self/environ"]
 
     for path in allowed:

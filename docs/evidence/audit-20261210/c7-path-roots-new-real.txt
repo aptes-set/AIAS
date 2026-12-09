@@ -1,0 +1,4 @@
+within os-release: True
+within passwd: False
+{'path': '/usr/lib/os-release', 'type': 'unknown', 'size': 286}
+{'error': 'path outside allowed roots'}

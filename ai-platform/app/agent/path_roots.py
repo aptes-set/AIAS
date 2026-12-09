@@ -35,12 +35,11 @@ _WORKSPACE_ROOTS = (
     "/var/tmp",
 )
 
-# 逐文件放行：LFI/信息收集的标准目标，不含任何平台凭据
+# 逐文件放行：只保留"版本识别"这一类，且无工具强依赖（分析样本时人工补一份即可）。
+# 注意：/etc/passwd 是 LFI/traversal 的**远端载荷**（construct_tools / research.fuzz），
+# 走 URL 不走本地读，所以不需要在这里放行。
 _ALLOWED_FILES = (
-    "/etc/passwd",
-    "/etc/hosts",
     "/etc/os-release",
-    "/etc/group",
 )
 
 # 显式拒绝（即使将来有人把父目录加回 roots，也不能放开这些）

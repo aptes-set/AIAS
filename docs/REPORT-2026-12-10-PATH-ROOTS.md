@@ -2,7 +2,14 @@
 
 - 触发：1B 前置问题 `path_roots` 的"事实调查 + 按工具族拆分"（用户要求放 1B 后）
 - 结论：**放行 /etc、/root、/home 整目录的，是"读本地容器文件"的三族工具**（不是 LFI 判定）；
-  已收窄为"工作区 + 四个 LFI 标准文件"，其余一律拒绝，并给出改前/改后的**实际读取测试**
+  已收窄为"工作区 + `/etc/os-release`"（第一轮曾保留 `/etc/passwd` 等四个文件，
+  **该前提在第二轮被事实调查推翻，见 §6**），其余一律拒绝，并给出改前/改后的**实际读取测试**
+
+> **更正（2026-12-10 第二轮）**：上一轮建议"保留 /etc/passwd，理由是 LFI 验证标准目标"——
+> 这个前提**不成立**。事实调查显示 LFI/traversal 的 `/etc/passwd` 是**发给目标的 URL 载荷**
+> （`construct_tools.build_traversal_payloads` / `research/fuzz.py`），不读本地文件；
+> 三个本地读工具族没有任何一个需要它。因此第二轮把 `/etc/passwd`、`/etc/hosts`、`/etc/group`
+> 一并移除，只保留 `/etc/os-release`（版本识别，且无工具强依赖）。详见 §6。
 
 ---
 
@@ -36,8 +43,8 @@ grep within_roots|allowed_roots|path_roots  →  3 个消费方（全部是"读�
   /app/data、/app/data/ctf_attachments、/app/artifacts、/tmp、/var/tmp
   + 宿主临时目录 tempfile.gettempdir()（Windows/macOS 分析样本需要）
 
-放行文件（LFI/信息收集标准目标，不含平台凭据）
-  /etc/passwd、/etc/hosts、/etc/os-release、/etc/group
+放行文件（仅版本识别）
+  /etc/os-release      ← 第二轮收窄后只保留这一个（第一轮曾含 passwd/hosts/group，见 §6）
 
 拒绝
   /etc 下其余（shadow、gshadow、sudoers、ssl/private、crontab…）
@@ -89,18 +96,21 @@ grep within_roots|allowed_roots|path_roots  →  3 个消费方（全部是"读�
 ```
 
 即：**旧策略下这几个凭据面文件是真的能被工具打开的**；新策略下全部
-`path outside allowed roots`，而 `/etc/passwd`、`/etc/hosts`、`/etc/group`、`/etc/os-release`
-仍然可读（LFI 验证需要）。
+`path outside allowed roots`。
+
+> 说明：`real` 列是"**旧策略**下真实工具的读取结果"（探针把 `binary_tools` 的白名单与
+> `within_roots` 整体换回旧实现）。第一轮曾保留的 `/etc/passwd`、`/etc/hosts`、`/etc/group`
+> 在第二轮已移除，最终只留 `/etc/os-release`（见 §6；那里的 `c6/c7` 是收窄后的实测）。
 
 ---
 
 ## 4. 单测（宿主 + 容器都跑）
 
 ```text
-tests/test_binary_tools.py::test_path_policy_matrix
-  allowed = /app/data/*, /tmp/*, /var/tmp/*, /etc/passwd, /etc/hosts, /etc/group, /etc/os-release
-  denied  = /etc/shadow, /etc/gshadow, /etc/sudoers, /etc/ssl/private/*, /root/.ssh/*,
-            /home/*/.bashrc, /app/app/main.py, /proc/self/environ
+tests/test_binary_tools.py::test_path_policy_matrix   （第二轮收窄后的口径）
+  allowed = /app/data/*, /tmp/*, /var/tmp/*, /etc/os-release
+  denied  = /etc/passwd, /etc/hosts, /etc/group, /etc/shadow, /etc/gshadow, /etc/sudoers,
+            /etc/ssl/private/*, /root/.ssh/*, /home/*/.bashrc, /app/app/main.py, /proc/self/environ
 宿主：6 passed    容器：16 passed（含 privacy / ad 两族）
 ```
 
@@ -119,3 +129,59 @@ tests/test_binary_tools.py::test_path_policy_matrix
 ```
 
 登记为已关闭项：`docs/00-LIMITS-AND-EXCLUSIONS.md` 的 path 白名单条目（见下一条提交）。
+
+---
+
+## 6. 更正：上一轮建议的前提被事实调查推翻
+
+### 6.1 原建议 vs 事实
+
+```text
+上一轮建议：/etc/passwd 要保留，因为它是 LFI 验证的标准目标
+事实调查（grep 全仓）：
+  /etc/passwd 在代码里只出现于——
+    app/agent/construct_tools.py:build_traversal_payloads(target="/etc/passwd")
+        → 生成 ../../etc/passwd 这类 **URL 载荷**，发给目标站点
+    app/research/fuzz.py                 → 同上，LFI 变异载荷表
+    app/planner/grounding.py             → 从**远端响应**里识别 /etc/passwd 结构，生成 can_read_file 事实
+    app/intent/ctf.py / routers/plan.py  → 剧本与示例里的字符串
+    app/sandbox/bwrap.py                 → bwrap 挂 /etc/resolv.conf 与 /etc/hosts（不是 path_roots）
+  → 没有任何一个"读本地文件"的工具需要 /etc/passwd
+```
+
+### 6.2 点名回答：哪个工具、什么场景、必须读本地 /etc/passwd？
+
+**答不上来。** 逐个核对三个消费方：
+
+| 工具（函数） | 读什么 | 需要 /etc/passwd？ |
+|---|---|---|
+| `binary_tools.file_type / hash_file / strings_extract / elf_info / pe_info / pcap_summary / zip_list` | 运维/分析人员放进 `/app/data` 的样本 | 否 |
+| `privacy_tools.privacy_file_scan` | 指定的本地目录（找 PII） | 否 |
+| `ad_endpoint_tools.ldap_search` 的清单文件 | 本地清单（用户名/口令表） | 否 |
+| `lfi_traversal_probe`（走 URL） | 目标站点文件 | **不经过 path_roots** |
+
+### 6.3 处置
+
+```text
+_ALLOWED_FILES 从 ("/etc/passwd","/etc/hosts","/etc/os-release","/etc/group")
+              改为 ("/etc/os-release",)
+```
+
+`/etc/os-release` 保留的理由也只写"版本识别、无工具强依赖"（注释里已标），
+不是"某工具必须"，更不是"LFI 需要"。
+
+### 6.4 收窄后的实际读取测试（`c6-path-roots-after2.txt` / `c7-path-roots-new-real.txt`）
+
+```text
+新策略下真实调用：
+  file_type("/etc/os-release") → {'path': '/usr/lib/os-release', 'type': 'unknown', 'size': 286}   ✅ 可读
+  file_type("/etc/passwd")     → {'error': 'path outside allowed roots'}                          ✅ 拒绝
+矩阵（old / new / old-real 三列，以 root 跑旧实现）：
+  /etc/passwd   old=True  new=False  old-real=读到
+  /etc/hosts    old=True  new=False  old-real=读到
+  /etc/group    old=True  new=False  old-real=读到
+  /etc/shadow   old=True  new=False  old-real=读到
+  /root/.ssh/*  old=True  new=False  old-real=读到
+  /app/data /tmp /var/tmp        old=True  new=True（不变）
+单测：test_path_policy_matrix（宿主 6 passed / 容器 16 passed）
+```
