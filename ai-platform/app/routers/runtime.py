@@ -257,6 +257,81 @@ async def login_handoff_screen(task_id: str,
     return {"code": 200, "message": "ok", "data": data}
 
 
+class LoginHandoffFinishRequest(BaseModel):
+    url: str = Field(default="", max_length=2048)
+    resume: bool = True
+    user_id: int = 0
+
+
+@router.post("/tasks/{task_id}/login-handoff/finish")
+async def login_handoff_finish(task_id: str,
+                               request: LoginHandoffFinishRequest | None = None) -> dict[str, Any]:
+    """人在画面里登录完成后调用：抓 cookie → 落 auth_session → 任务回 running。
+
+    之前只有 /screen/cookies（抓 + 落库），没有"回 running"这一步，
+    于是用户发"人工已经完成登录"任务仍然卡在 waiting_login（实测）。
+    """
+    import uuid as _uuid
+
+    body = request or LoginHandoffFinishRequest()
+    try:
+        async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
+            resp = await client.post(
+                f"{captcha_helper.HELPER_URL}/screen/cookies",
+                json={"full": True, "url": body.url})
+            data = resp.json()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
+
+    cookies = {c.get("name"): c.get("value") for c in (data.get("cookies") or [])
+               if c.get("name") and c.get("value")}
+    client = TaskRuntimeClient()
+    if not cookies:
+        await client.append_event(task_id, "login_finish_failed", {
+            "reason": "画面里没有可用 cookie（确认已在画面里完成登录）",
+            "url": data.get("url"),
+        })
+        return {"code": 200, "message": "ok", "data": {
+            **data, "resumed": False, "reason": "画面里没有可用 cookie"}}
+
+    from app.agent.executor import _dispatch_session_create  # 延迟导入避免循环
+
+    user_id = int(getattr(body, "user_id", 0) or 0)
+    if not user_id:
+        try:
+            task = await client.get_task(task_id)
+            user_id = int(task.get("user_id") or task.get("userId") or 0)
+        except Exception:  # noqa: BLE001
+            user_id = 0
+    created = await _dispatch_session_create(
+        {"sessionId": "screen-login", "label": "screen-login", "roleTag": "user",
+         "cookies": cookies, "ttlSeconds": 28800},
+        user_id=user_id, task_id=task_id)
+    auth_session_id = str(created.get("auth_session_id") or "")
+
+    resumed = False
+    if body.resume:
+        try:
+            await client.transition(task_id, "running", actor="runtime",
+                                    reason="human completed login in real screen")
+            resumed = True
+        except Exception as exc:  # noqa: BLE001
+            await client.append_event(task_id, "login_finish_resume_failed", {
+                "reason": f"{type(exc).__name__}: {exc}"[:300]})
+
+    await client.append_event(task_id, "login_finished", {
+        "cookie_count": len(cookies), "auth_session_id": auth_session_id,
+        "resumed": resumed, "url": data.get("url"), "page_title": data.get("title"),
+        "cookie_names": sorted(cookies.keys())[:20],
+    })
+    return {"code": 200, "message": "ok", "data": {
+        **data, "cookie_count": len(cookies), "stored": bool(auth_session_id),
+        "auth_session_id": auth_session_id, "resumed": resumed,
+        "note": ("登录态已落库，任务已回到 running 继续扫描" if resumed
+                 else "登录态已落库，但任务状态没有切回 running（看 login_finish_resume_failed 事件）"),
+    }}
+
+
 @router.post("/tasks/{task_id}/login-handoff/screen/cookies")
 async def login_handoff_screen_cookies(task_id: str,
                                        request: dict[str, Any] | None = None) -> dict[str, Any]:

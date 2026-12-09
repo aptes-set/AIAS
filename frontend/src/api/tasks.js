@@ -132,6 +132,10 @@ export function refreshLoginHandoff(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff/refresh`, payload)
 }
 
+export function finishLoginHandoff(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/login-handoff/finish`, payload)
+}
+
 export function answerLoginHandoff(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff/answer`, payload)
 }

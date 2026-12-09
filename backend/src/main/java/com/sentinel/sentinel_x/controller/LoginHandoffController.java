@@ -62,6 +62,21 @@ public class LoginHandoffController {
         return Result.success(data);
     }
 
+    /** 人在画面里登录完成后：抓 cookie 落 auth_session 并把任务放回 running。 */
+    @PostMapping("/finish")
+    public Result<Map<String, Object>> finish(@PathVariable String taskId,
+                                              @RequestBody(required = false) Map<String, Object> body) {
+        taskRuntimeService.get(uid(), taskId);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("url", text(safe.get("url")) == null ? "" : text(safe.get("url")));
+        payload.put("resume", !Boolean.FALSE.equals(safe.get("resume")));
+        payload.put("user_id", uid());
+        JsonNode node = aiServiceClient.postForJson(
+                "/api/v1/runtime/tasks/" + taskId + "/login-handoff/finish", payload);
+        return Result.success(dataMap(node));
+    }
+
     /** 一句话触发移交：识别"需要登录/移交"这类人工指令，自动探测并把任务转 waiting。 */
     @PostMapping("/auto")
     public Result<Map<String, Object>> auto(@PathVariable String taskId,

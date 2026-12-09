@@ -38,6 +38,7 @@ CONCURRENCY = os.getenv("AUTH_HELPER_CONCURRENCY", "serial").lower()
 # 有头/无头：容器里靠 Xvfb 提供 DISPLAY，仍用有头模式以便 noVNC 看到窗口
 HEADLESS = (os.getenv("AUTH_HELPER_HEADLESS") or "0") not in ("0", "false", "False")
 # 额外 Chromium 启动参数（容器以 root 运行时需要 --no-sandbox）
+SCREEN_STATE = os.getenv("AUTH_HELPER_SCREEN_STATE") or "/tmp/aias_screen_state.json"
 LAUNCH_ARGS = [a.strip() for a in (os.getenv("AUTH_HELPER_LAUNCH_ARGS") or "").split(",") if a.strip()]
 
 # 刷脸/活体 markers：与 adapter 的 browser.biometric_markers 同义
@@ -426,13 +427,22 @@ def _show_screen_sync(url: str) -> dict[str, Any]:
     global _screen_pw, _screen_browser, _screen_context, _screen_page
     from playwright.sync_api import sync_playwright
 
-    if _screen_browser is None:
+    # 浏览器/上下文可能已被关闭（TargetClosedError），这里整体重建而不是复用死对象
+    try:
+        alive = _screen_browser is not None and _screen_browser.is_connected()
+    except Exception:  # noqa: BLE001
+        alive = False
+    if not alive:
         _screen_pw = sync_playwright().start()
         _screen_browser = _screen_pw.chromium.launch(
             headless=False, args=LAUNCH_ARGS or ["--no-sandbox", "--disable-dev-shm-usage"])
+        _screen_context = None
+        _screen_page = None
     if _screen_context is None:
-        _screen_context = _screen_browser.new_context(
-            viewport={"width": 1440, "height": 900}, ignore_https_errors=True)
+        kwargs = {"viewport": {"width": 1440, "height": 900}, "ignore_https_errors": True}
+        if os.path.exists(SCREEN_STATE):
+            kwargs["storage_state"] = SCREEN_STATE
+        _screen_context = _screen_browser.new_context(**kwargs)
     if _screen_page is None or _screen_page.is_closed():
         _screen_page = _screen_context.new_page()
     _screen_page.goto(url, wait_until="domcontentloaded", timeout=60000)
@@ -441,6 +451,10 @@ def _show_screen_sync(url: str) -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         pass
     _screen_page.bring_to_front()
+    try:
+        _screen_context.storage_state(path=SCREEN_STATE)
+    except Exception:  # noqa: BLE001 持久化失败不影响本次打开
+        pass
     return {"ok": True, "url": _screen_page.url, "title": _screen_page.title(),
             "visible": True, "novnc": True}
 
@@ -459,12 +473,55 @@ def _show_screen(body: dict[str, Any]) -> dict[str, Any]:
                 "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
-def _screen_cookies_sync(full: bool) -> dict[str, Any]:
+def _restore_screen_context() -> bool:
+    """从 storage_state 恢复画面上下文（容器重启后 cookie 不丢）。"""
+    global _screen_pw, _screen_browser, _screen_context, _screen_page
+    if not os.path.exists(SCREEN_STATE):
+        return False
+    try:
+        from playwright.sync_api import sync_playwright
+
+        if _screen_browser is None or not _screen_browser.is_connected():
+            _screen_pw = sync_playwright().start()
+            _screen_browser = _screen_pw.chromium.launch(
+                headless=False, args=LAUNCH_ARGS or ["--no-sandbox", "--disable-dev-shm-usage"])
+        _screen_context = _screen_browser.new_context(
+            viewport={"width": 1440, "height": 900}, ignore_https_errors=True,
+            storage_state=SCREEN_STATE)
+        _screen_page = _screen_context.new_page()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _screen_cookies_sync(full: bool, url: str = "") -> dict[str, Any]:
     global _screen_context, _screen_page
-    if _screen_context is None:
+    if _screen_context is None and not _restore_screen_context():
         return {"ok": False, "error": "no_screen",
                 "reason": "还没有打开过真实画面（先调用 /screen/show）"}
+    if _screen_context is not None:
+        try:
+            _screen_context.storage_state(path=SCREEN_STATE)
+        except Exception:  # noqa: BLE001
+            pass
     cookies = _screen_context.cookies()
+    # 同一浏览器上下文里会累积多个站点的 cookie（实测 dlmu 与 gitee 混在一起）。
+    # 落库前按目标域名过滤，否则请求会带上无关 cookie，容易被风控当成异常。
+    if url:
+        try:
+            from urllib.parse import urlparse
+
+            host = (urlparse(url).hostname or "").lower()
+
+            def keep(c: dict) -> bool:
+                domain = str(c.get("domain") or "").lstrip(".").lower()
+                if not domain:
+                    return True
+                return host == domain or host.endswith("." + domain) or domain.endswith(host)
+
+            cookies = [c for c in cookies if keep(c)]
+        except Exception:  # noqa: BLE001 过滤失败就不过滤，别把功能弄坏
+            pass
     page_url = title = ""
     try:
         page_url = _screen_page.url if _screen_page is not None else ""
@@ -486,7 +543,8 @@ def _screen_cookies_sync(full: bool) -> dict[str, Any]:
 def _screen_cookies(body: dict[str, Any]) -> dict[str, Any]:
     """把有头窗口里当前的 cookie 交出来（人已经在 noVNC 里登录完成时用）。"""
     try:
-        return _screen_call(_screen_cookies_sync, bool(body.get("full")), timeout=60)
+        return _screen_call(_screen_cookies_sync, bool(body.get("full")),
+                            str(body.get("url") or ""), timeout=60)
     except concurrent.futures.TimeoutError:
         return {"ok": False, "error": "cookie_timeout"}
     except Exception as exc:  # noqa: BLE001

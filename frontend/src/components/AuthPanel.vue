@@ -138,7 +138,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { CopyDocument, Link, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha, showLoginHandoffScreen, fetchLoginHandoffScreenCookies } from '@/api/tasks'
+import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha, showLoginHandoffScreen, fetchLoginHandoffScreenCookies, finishLoginHandoff } from '@/api/tasks'
 
 const props = defineProps({
   taskId: { type: String, required: true },
@@ -215,7 +215,11 @@ async function openRealScreen() {
 async function captureScreenCookies() {
   cookieLoading.value = true
   try {
-    const res = await fetchLoginHandoffScreenCookies(props.taskId, { full: false })
+    // finish = 抓 cookie + 落 auth_session + 任务回 running（继续扫描）
+    const res = await finishLoginHandoff(props.taskId, {
+      url: (props.handoff && props.handoff.url) || props.target || '',
+      resume: true
+    })
     const data = res?.data || res || {}
     if (data.ok === false) {
       errorMessage.value = data.reason || '抓 cookie 失败'
@@ -226,7 +230,8 @@ async function captureScreenCookies() {
     if (data.stored) {
       errorMessage.value = ''
       statusMessage.value = `已落库 auth_session（${count} 个 cookie：${names}…）。`
-        + 'AI 之后的请求会自动带上这个登录态，不用再切会话。'
+        + (data.resumed ? '任务已回到 running，扫描继续。' : '登录态已存，但任务未自动继续。')
+      emit('refresh')
     } else if (count > 0) {
       errorMessage.value = `抓到 ${count} 个 cookie，但落库失败：${data.store_error || '未知原因'}`
     } else {
