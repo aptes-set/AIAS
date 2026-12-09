@@ -1,0 +1,61 @@
+{
+    "stage":  "P10",
+    "generated_at":  "2026-12-09T20:11:38.8750108+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P10",
+                        "id":  "P10-01",
+                        "title":  "旧栈 import = 0（AST 扫 app/）+ app/agents 目录已删",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p10_cleanup.py --only P10-01",
+                        "output_tail":  "[PASS] P10-01 ai-platform/app（不含 app/agents）无 app.agents import（AST） -\u003e {\u0027exit\u0027: 0, \u0027tail\u0027: [\"[ OK ] no legacy imports (scanned=272, excludes=[\u0027agents\u0027])\", \u0027FAIL=0\u0027]}\r\n[PASS] P10-01 旧栈目录 app/agents 已删除（0 个 .py） -\u003e {\u0027dir_exists\u0027: False, \u0027py_files\u0027: 0}\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\P10-20261209_201120.json\r\nsummary: PASS=2 FAIL=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P10",
+                        "id":  "P10-02",
+                        "title":  "归档不参与收集（tests/archive 0 条）+ 归档模块 \u003e= 46",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p10_cleanup.py --only P10-02",
+                        "output_tail":  "[PASS] P10-02 归档目录存在且模块数 \u003e= 46 -\u003e {\u0027count\u0027: 49}\r\n[PASS] P10-02 pytest 收集不含 tests/archive/**（collect_ignore 生效） -\u003e {\u0027exit\u0027: 0, \u0027archive_hits\u0027: 0, \u0027collected\u0027: \u00271509\u0027}\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\P10-20261209_201138.json\r\nsummary: PASS=2 FAIL=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P10",
+                        "id":  "P10-03",
+                        "title":  "负向：植入真 import 必须 FAIL、只在注释里出现必须 OK（扫描器不是恒绿）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p10_cleanup.py --only P10-03",
+                        "output_tail":  "[PASS] P10-03 负向 植入真 import → 扫描器必须 FAIL（不是恒绿） -\u003e {\u0027exit\u0027: 1, \u0027tail\u0027: [\u0027[FAIL] C:\\\\Users\\\\gmj0x\\\\AppData\\\\Local\\\\Temp\\\\tmpows1ahti\\\\bad.py:1 from app.agents.orchestrator\u0027, \u0027FAIL=1 scanned=1\u0027]}\r\n[PASS] P10-03 负向 只有注释/字符串提到 app.agents → 扫描器必须 OK（不误伤） -\u003e {\u0027exit\u0027: 0, \u0027tail\u0027: [\u0027[ OK ] no legacy imports (scanned=1, excludes=[])\u0027, \u0027FAIL=0\u0027]}\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\P10-20261209_201138.json\r\nsummary: PASS=2 FAIL=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P10",
+                        "id":  "P10-04",
+                        "title":  "品牌改名脚本与清单就绪（未 apply，需窗口）",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "缺少期望输出: DRY-RUN",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/migrate-network-sentinel-to-aias.ps1 -DryRun",
+                        "output_tail":  "  labs\\L1\\docker-compose.lab-l1.yml:46: name: sentinel-net\r\n  labs\\L1\\Dockerfile:3: # AIAS L1 变体靶场（故意有漏洞，仅本地/ sentinel-net 使用）\r\n  labs\\L1\\README.md:3: \u003e **故意有漏洞的本地靶场。只进 `sentinel-net` + 宿主回环用途，不进生产、不进公网。**\r\n  labs\\L1\\README.md:35: 网络：compose 同时挂 `aias-lab-l1_default`（宿主端口映射用）与 `sentinel-net`（external，\r\n  labs\\L1\\README.md:46: | `aias-ai` 容器（sentinel-net） | `http://lab-l1:18100` | 200，同上 |\r\n  labs\\L1\\README.md:47: | `aias-backend` 容器（sentinel-net） | `http://lab-l1:18100` | 200，同上 |\r\n  labs\\L1\\README.md:49: | `sentinel-net` IP | `172.19.0.11`（每次重建可能变，用 `docker inspect` 取） | 200 |\r\n  labs\\L1\\README.md:318: `sentinel-net` 上都能解析（实测）。\r\n  labs\\L1\\README.md:337: labs/L1/docker-compose.lab-l1.yml   单服务 lab-l1 / aias-lab-l1，18100:18100，sentinel-net\r\n  labs\\L2\\app_internal.py:5: ``flag{pivot_\u003chex\u003e}``；从 sentinel-net 直连（aias-ai / edge 的其它网卡）一律 403。\r\n  labs\\L2\\db_internal.py:6: - 非内网来源 403：端口本身不对 sentinel-net 开放语义（容器不在宿主映射端口）。\r\n  labs\\L2\\docker-compose.lab-l2.yml:8: #   sentinel-net      pi 能到 edge（宿主 18200 也映射在这里）；app/db 也在这里，但\r\n  labs\\L2\\docker-compose.lab-l2.yml:40: - sentinel-net\r\n  labs\\L2\\docker-compose.lab-l2.yml:64: sentinel-net:\r\n  labs\\L2\\docker-compose.lab-l2.yml:90: sentinel-net:\r\n  labs\\L2\\docker-compose.lab-l2.yml:105: sentinel-net:\r\n  labs\\L2\\docker-compose.lab-l2.yml:107: name: sentinel-net\r\n  labs\\L2\\Dockerfile:4: # 故意保留\"登录后可见的代理入口\"，只用于本地 + sentinel-net 验收。\r\n  labs\\L2\\edge.py:10: 4. 只在本地/sentinel-net 使用，绝不部署到生产；flag 每次启动随机（由 app 生成）。\r\n  labs\\L2\\edge.py:12: 网络位置：sentinel-net（宿主/aias-ai 可到）+ lab-l2-internal（到得 app/db）。\r\n  labs\\sx-lab-web\\app.py:11: 4. 只在 sentinel-net 内可达，不发布端口。\r\n  scripts\\migrate-network-sentinel-to-aias.ps1:3: P10 品牌统一：Docker 网络 sentinel-net 迁到 aias-net（一次性、可回滚、默认只演算）。\r\n  scripts\\migrate-network-sentinel-to-aias.ps1:33: * 额外 `docker network create sentinel-net` 建一张**空网络**，让仓库外老脚本的\r\n  scripts\\migrate-network-sentinel-to-aias.ps1:34: `docker run --network sentinel-net` 仍然能起容器（它连不到 aias-net 上的服务，\r\n  scripts\\migrate-network-sentinel-to-aias.ps1:66: $oldName = \u0027sentinel-net\u0027\r\n  scripts\\migrate-network-sentinel-to-aias.ps1:301: Write-Step \u00273/6 逐文件替换 sentinel-net → aias-net\u0027\r\n  scripts\\tools_smoke.ps1:14: docker run -d --name cp2-dvwa --network sentinel-net vulnerables/web-dvwa | Out-Null\r\n  scripts\\verify-fresh-deploy.ps1:23: [string]$Network = \"sentinel-net\",\r\n  scripts\\e2e\\verify_p6_ssrf.py:144: # 靶场侧探针：宿主机解析不到容器名，必须从 sentinel-net 内的容器去看\r\n  scripts\\labs\\start_lab_l1.ps1:9: - 打印容器在 sentinel-net 上的地址，并从 aias-ai 容器内验证 `lab-l1:18100` 可达；\r\n  scripts\\labs\\start_lab_l1.ps1:130: if ($networks.PSObject.Properties.Name -contains \"sentinel-net\") {\r\n  scripts\\labs\\start_lab_l1.ps1:131: $sentinelIp = $networks.\u0027sentinel-net\u0027.IPAddress\r\n  scripts\\labs\\start_lab_l1.ps1:134: if ($sentinelIp) { Write-Host \"    sentinel-net IP: $sentinelIp\" }\r\n  scripts\\labs\\start_lab_l1.ps1:141: Stop-Lab \"aias-ai 无法访问 http://lab-l1:18100/healthz（检查 sentinel-net 与容器名解析）\"\r\n  scripts\\labs\\verify_p6_03_ssrf_oob.py:40: # sentinel-net; `aias-ai` is used because the lab is addressed that way too.\r\n\r\n[migrate] DRY RUN：以上为将被修改的位置，未改动任何文件。\r\n  真跑： -Apply\r\n  回滚： -Rollback\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  3,
+                    "fail":  1,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

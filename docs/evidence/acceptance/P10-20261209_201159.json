@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-12-09T20:11:59.936674",
+  "checks": [
+    {
+      "item": "P10-02",
+      "check": "归档目录存在且模块数 >= 46",
+      "ok": true,
+      "detail": {
+        "count": 49
+      }
+    },
+    {
+      "item": "P10-02",
+      "check": "pytest 收集不含 tests/archive/**（collect_ignore 生效）",
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "archive_hits": 0,
+        "collected": "1509"
+      }
+    }
+  ],
+  "summary": {
+    "pass": 2,
+    "fail": 0
+  }
+}

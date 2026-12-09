@@ -1459,18 +1459,55 @@
     },
     {
       "name": "P10",
-      "title": "清债与品牌（今晚不做）",
+      "title": "清债与品牌（旧栈删除 / 归档不收集 / 扫描器负向）",
       "min_level": "L3",
       "items": [
         {
-          "id": "P10-00",
-          "title": "未开始（破坏性，需你确认窗口）",
+          "id": "P10-01",
+          "title": "旧栈 import = 0（AST 扫 app/）+ app/agents 目录已删",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p10_cleanup.py --only P10-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P10-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P10-02",
+          "title": "归档不参与收集（tests/archive 0 条）+ 归档模块 >= 46",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p10_cleanup.py --only P10-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P10-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P10-03",
+          "title": "负向：植入真 import 必须 FAIL、只在注释里出现必须 OK（扫描器不是恒绿）",
           "level": "L3",
-          "kind": "todo",
-          "reason": "后续阶段"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p10_cleanup.py --only P10-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P10-03",
+              "FAIL=0"
+            ]
+          }
         }
-      ],
-      "status": "planned"
+      ]
     },
     {
       "name": "P11",

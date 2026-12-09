@@ -1,0 +1,109 @@
+{
+    "stage":  "GLOBAL",
+    "generated_at":  "2026-12-09T18:43:19.5419683+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "GLOBAL",
+                        "id":  "G-01",
+                        "title":  "无旧控制面残留",
+                        "level":  "L0",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-no-legacy.ps1",
+                        "output_tail":  "[ OK ] backend 无 /api/ai/orchestrator|/api/ai/pentest 映射\r\n[ OK ] frontend 无 orchestrator / /api/v1/agent 引用\r\n[ OK ] legacy-redirects.js 仅含 redirect 映射（无接口/组件引用）\r\n[ OK ] ai-platform/app 无 app.agents import（AST 扫描）\r\n[ OK ] aias-ai 未挂载 /api/v1/agent/*\r\n[ OK ] 无 CP 验收脚本残留\r\n\r\n全部通过：当前只有 P 系列控制面。\r\n"
+                    },
+                    {
+                        "stage":  "GLOBAL",
+                        "id":  "G-02",
+                        "title":  "后端全量测试",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B test",
+                        "output_tail":  "[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.181 s -- in com.sentinel.sentinel_x.task.TaskTreeFindingContractIntegrationTest\r\n[INFO] Running com.sentinel.sentinel_x.task.TaskTreeServiceIntegrationTest\r\n2026-12-09T18:41:00.321+08:00  INFO 21720 --- [sentinel-x] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.sentinel.sentinel_x.task.TaskTreeServiceIntegrationTest]: TaskTreeServiceIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.\r\n2026-12-09T18:41:00.321+08:00  INFO 21720 --- [sentinel-x] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.sentinel.sentinel_x.SentinelXApplication for test class com.sentinel.sentinel_x.task.TaskTreeServiceIntegrationTest\r\n2026-12-09T18:41:00.322+08:00  INFO 21720 --- [sentinel-x] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.sentinel.sentinel_x.task.TaskTreeServiceIntegrationTest]: TaskTreeServiceIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.\r\n2026-12-09T18:41:00.322+08:00  INFO 21720 --- [sentinel-x] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.sentinel.sentinel_x.SentinelXApplication for test class com.sentinel.sentinel_x.task.TaskTreeServiceIntegrationTest\r\n2026-12-09T18:41:00.326+08:00  WARN 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=ae225fad-ccab-4868-8164-3e387d7606f2 target=https://tree-no-evidence.example\r\n2026-12-09T18:41:00.334+08:00  INFO 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=ae225fad-ccab-4868-8164-3e387d7606f2 userId=1 mode=auto tenant=public\r\n2026-12-09T18:41:00.378+08:00  WARN 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=d41f1279-50e5-42a7-b45c-6aef8c5d0c5f target=https://tree-smoke.example\r\n2026-12-09T18:41:00.386+08:00  INFO 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=d41f1279-50e5-42a7-b45c-6aef8c5d0c5f userId=1 mode=auto tenant=public\r\n2026-12-09T18:41:00.418+08:00  WARN 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=5c19f6e4-8b7b-4abb-b013-91c4c2f776f2 target=https://tree-dead.example\r\n2026-12-09T18:41:00.425+08:00  INFO 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=5c19f6e4-8b7b-4abb-b013-91c4c2f776f2 userId=1 mode=auto tenant=public\r\n2026-12-09T18:41:00.466+08:00  WARN 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=c1c07a34-878a-48fa-b4b6-b7f67459f79d target=https://tree-verified.example\r\n2026-12-09T18:41:00.474+08:00  INFO 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=c1c07a34-878a-48fa-b4b6-b7f67459f79d userId=1 mode=auto tenant=public\r\n2026-12-09T18:41:00.506+08:00  WARN 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=9f5be819-55a8-4571-afb2-494fff6c434b target=https://tree-version.example\r\n2026-12-09T18:41:00.514+08:00  INFO 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=9f5be819-55a8-4571-afb2-494fff6c434b userId=1 mode=auto tenant=public\r\n[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.209 s -- in com.sentinel.sentinel_x.task.TaskTreeServiceIntegrationTest\r\n[INFO] Running com.sentinel.sentinel_x.testsupport.AiastestCleanupTest\r\n2026-12-09T18:41:00.530+08:00  INFO 21720 --- [sentinel-x] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.sentinel.sentinel_x.testsupport.AiastestCleanupTest]: AiastestCleanupTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.\r\n2026-12-09T18:41:00.535+08:00  INFO 21720 --- [sentinel-x] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.sentinel.sentinel_x.SentinelXApplication for test class com.sentinel.sentinel_x.testsupport.AiastestCleanupTest\r\n2026-12-09T18:41:00.535+08:00  INFO 21720 --- [sentinel-x] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.sentinel.sentinel_x.testsupport.AiastestCleanupTest]: AiastestCleanupTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.\r\n2026-12-09T18:41:00.536+08:00  INFO 21720 --- [sentinel-x] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.sentinel.sentinel_x.SentinelXApplication for test class com.sentinel.sentinel_x.testsupport.AiastestCleanupTest\r\n2026-12-09T18:41:00.560+08:00  WARN 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=5345619f-dd88-41c2-83a5-2e39fc2b483e target=AIAS-TEST-cleanup-5971e593-ec5e-4c39-9c26-b7f239ee8bcd\r\n2026-12-09T18:41:00.568+08:00  INFO 21720 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=5345619f-dd88-41c2-83a5-2e39fc2b483e userId=999001 mode=auto tenant=public\r\n2026-12-09T18:41:00.638+08:00  INFO 21720 --- [sentinel-x] [           main] c.s.s.task.ReportFinalizerService        : 报告定稿 taskId=5345619f-dd88-41c2-83a5-2e39fc2b483e reportId=291776c6-b00a-4de3-b58b-d08a664d147c kind=incomplete version=100 sections=9\r\n[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.181 s -- in com.sentinel.sentinel_x.testsupport.AiastestCleanupTest\r\n[INFO] Running com.sentinel.sentinel_x.utils.SecretRedactorTest\r\n[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in com.sentinel.sentinel_x.utils.SecretRedactorTest\r\n[INFO] \r\n[INFO] Results:\r\n[INFO] \r\n[INFO] Tests run: 279, Failures: 0, Errors: 0, Skipped: 0\r\n[INFO] \r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] BUILD SUCCESS\r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] Total time:  35.379 s\r\n[INFO] Finished at: 2026-12-09T18:41:01+08:00\r\n[INFO] ------------------------------------------------------------------------\r\n"
+                    },
+                    {
+                        "stage":  "GLOBAL",
+                        "id":  "G-03",
+                        "title":  "空 volume 部署 16/16",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-fresh-deploy.ps1",
+                        "output_tail":  "=== P0-1 空 volume 部署验收（image=aias/backend:7.0） ===\r\n[PASS] 临时 MySQL（空 volume）就绪\r\n[PASS] 临时 RabbitMQ 就绪\r\n[PASS] 初始库是空的（Flyway 之前 0 张表） -\u003e tables=0\r\n[PASS] backend 空库启动并 healthy（Flyway migrate 成功） -\u003e port=18099\r\n[PASS] task_* 9 张表齐全（V18~V23 全部执行） -\u003e \r\n[PASS] flyway_schema_history 有成功记录 -\u003e applied=18\r\n[PASS] V22 复合索引 idx_task_state_updated 存在（旧缺陷的报错点）\r\n[PASS] admin 由 AdminAccountInitializer 自举（must_change_password=1） -\u003e rows=1\r\n[PASS] admin 绑定 ADMIN 角色（user_role.role_id=1）\r\n[PASS] 新装 admin 可登录（ADMIN_PASSWORD 生效） -\u003e code=200 msg=success\r\n[PASS] 首登未改密时业务接口被拦（403，符合契约） -\u003e http=403\r\n[PASS] PUT /api/user/password 改密成功 -\u003e code=200\r\n[PASS] 改密后可用新密码登录 -\u003e code=200\r\n[PASS] 已删 API 返回 HTTP 404（P0-2） -\u003e http=404\r\n[PASS] 已删 agent API 返回 HTTP 404（P0-2） -\u003e http=404\r\n[PASS] 任务 API 在新装库可用（200） -\u003e http=200\r\n\r\n=== P0-1 结果：16 passed / 0 failed ===\r\n"
+                    },
+                    {
+                        "stage":  "GLOBAL",
+                        "id":  "G-04",
+                        "title":  "AI 全量：只允许 known-red 失败",
+                        "level":  "L2",
+                        "kind":  "knownred",
+                        "status":  "PASS",
+                        "detail":  "failed=0 allowed_max=0 unexpected=0 collect_errors=0 | counts passed=1473 skipped=36 xfailed=-1 errors=-1 baseline(passed=1473 skipped=36 xfailed=0)",
+                        "exit":  0,
+                        "command":  "python -m pytest -q --no-header",
+                        "output_tail":  "........................................................................ [  4%]\r\n........................................................................ [  9%]\r\n........................................................................ [ 14%]\r\n..............................................................s..s...... [ 19%]\r\n....ss...........................sss.................................... [ 23%]\r\n........................................................................ [ 28%]\r\n........................................................................ [ 33%]\r\n........................................................................ [ 38%]\r\n.s....ssssssssssssssssssss.............................................. [ 42%]\r\n........................................................................ [ 47%]\r\n........................................................................ [ 52%]\r\n........................................................................ [ 57%]\r\n........................................................................ [ 62%]\r\n........................................................................ [ 66%]\r\n........................................................................ [ 71%]\r\n.................................................................ss..... [ 76%]\r\ns....................................................................... [ 81%]\r\n........................................................................ [ 85%]\r\n........................................................................ [ 90%]\r\n........................................................................ [ 95%]\r\n................................sssss................................    [100%]\r\n============================== warnings summary ===============================\r\ntests/test_ad_endpoint_tools.py::test_ldap_search_requires_host_and_base\r\n  C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\ldap3\\utils\\asn1.py:50: DeprecationWarning: tagMap is deprecated. Please use TAG_MAP instead.\r\n    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder\r\n\r\ntests/test_ad_endpoint_tools.py::test_ldap_search_requires_host_and_base\r\n  C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\ldap3\\utils\\asn1.py:50: DeprecationWarning: typeMap is deprecated. Please use TYPE_MAP instead.\r\n    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder\r\n\r\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\r\n1473 passed, 36 skipped, 2 warnings in 92.64s (0:01:32)\r\n"
+                    },
+                    {
+                        "stage":  "GLOBAL",
+                        "id":  "G-05",
+                        "title":  "前端测试与构建",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "npm test; npm run build",
+                        "output_tail":  "dist/static/rolldown-runtime-XKyaHtl9.js             0.72 kB │ gzip:   0.42 kB\r\ndist/static/NotFound-Dwq7L1mr.js                     0.76 kB │ gzip:   0.56 kB\r\ndist/static/vuln-BfWwK0rA.js                         0.80 kB │ gzip:   0.46 kB\r\ndist/static/tasks-DPMPgzrw.js                        1.70 kB │ gzip:   0.58 kB\r\ndist/static/scan-CzU0mold.js                         2.14 kB │ gzip:   1.02 kB\r\ndist/static/AccessView-8eErX9gj.js                   2.82 kB │ gzip:   1.44 kB\r\ndist/static/taskState-ZoQa3tGq.js                    3.19 kB │ gzip:   1.54 kB\r\ndist/static/SettingsView-DlNNScID.js                 3.45 kB │ gzip:   1.54 kB\r\ndist/static/LoginView-CScHoIiA.js                    3.52 kB │ gzip:   1.65 kB\r\ndist/static/AccountView-Cyk8IFEu.js                  3.75 kB │ gzip:   1.70 kB\r\ndist/static/WelcomeView-DocdlVEH.js                  4.79 kB │ gzip:   1.88 kB\r\ndist/static/FindingsView-C2lFlSTq.js                 5.06 kB │ gzip:   2.37 kB\r\ndist/static/ScanTasksView-Bw5zR4PP.js                5.53 kB │ gzip:   2.60 kB\r\ndist/static/AuthLabView-BomCUq9n.js                  5.95 kB │ gzip:   2.49 kB\r\ndist/static/AssetsView-B6kC9GyC.js                   6.10 kB │ gzip:   2.63 kB\r\ndist/static/LogsView-CbPdZzx5.js                     6.37 kB │ gzip:   2.75 kB\r\ndist/static/OverviewView-CXgctUAQ.js                 6.75 kB │ gzip:   2.44 kB\r\ndist/static/AiScanView-B0IQb8tN.js                   6.87 kB │ gzip:   2.99 kB\r\ndist/static/ScanNewView-Ieib4ElG.js                  7.02 kB │ gzip:   3.04 kB\r\ndist/static/AiSettingsView-fdK3-uAh.js               7.84 kB │ gzip:   3.33 kB\r\ndist/static/MonitorView-CLfU3NCi.js                  8.03 kB │ gzip:   3.24 kB\r\ndist/static/TasksView-Cv-XrHNO.js                    9.17 kB │ gzip:   3.86 kB\r\ndist/static/ReportsView-BL0H1Dus.js                 10.12 kB │ gzip:   3.95 kB\r\ndist/static/VulnsView-B9FvugEf.js                   10.20 kB │ gzip:   3.79 kB\r\ndist/static/ScanDetailView-DUim8YRn.js              20.58 kB │ gzip:   6.48 kB\r\ndist/static/purify.es-Dqk5qvad.js                   29.02 kB │ gzip:  11.45 kB\r\ndist/static/marked.esm-CbkDfXxR.js                  35.34 kB │ gzip:  10.93 kB\r\ndist/static/TaskDetailView-BnDQ1oR1.js              63.08 kB │ gzip:  19.58 kB\r\ndist/static/_plugin-vue_export-helper-AyV952rI.js   64.78 kB │ gzip:  25.43 kB\r\ndist/static/user-CDv5ph8i.js                       199.81 kB │ gzip:  70.83 kB\r\ndist/static/index-BXSfgbbu.js                      837.07 kB │ gzip: 263.60 kB\r\n\r\n✓ built in 708ms\r\n[plugin builtin:vite-reporter] \r\n(!) Some chunks are larger than 500 kB after minification. Consider:\r\n- Using dynamic import() to code-split the application\r\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeS\r\nplitting\r\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\r\n"
+                    },
+                    {
+                        "stage":  "GLOBAL",
+                        "id":  "G-06",
+                        "title":  "主库无测试残留",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_main_db_clean.ps1",
+                        "output_tail":  "task_rows=0\r\n"
+                    },
+                    {
+                        "stage":  "GLOBAL",
+                        "id":  "G-07",
+                        "title":  "代码自检（stub/占位、core 输出 schema、注册表一致性、硬编码域名、OOB 隔离）",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/audit_code_selfcheck.py",
+                        "output_tail":  "[PASS] A0 扫描范围非空 -\u003e {\u0027files\u0027: 45}\r\n[PASS] A1 新增模块无 TODO/FIXME/NotImplemented/pass 占位 -\u003e []\r\n[PASS] A2 新增模块语法可解析 -\u003e []\r\n[PASS] A3 core 工具成功输出通过 output_schema（防 output_schema_invalid 误报） -\u003e []\r\n[PASS] A4 注册表与 TOOL_NAMES 一致（不允许注册了但模型看不见的工具） -\u003e []\r\n[PASS] A5 工具总数 \u003e= 118（P3 基线 97 + P6/P12-A/P5 增量） -\u003e 122\r\n[PASS] A6 新工具 schema 与 handler 一一对应 -\u003e []\r\n[PASS] A7 新增模块无公网域名硬编码（防外呼真实站点） -\u003e []\r\n[PASS] A8 沙箱语言白名单与命令构造覆盖 5 种语言 -\u003e {\u0027missing\u0027: [], \u0027errors\u0027: []}\r\n[PASS] A9 OOB 服务层具备跨任务 403 / TTL 过期 404 -\u003e []\r\n[PASS] A10 内部/目标侧 httpx 客户端 trust_env=False（防系统代理劫持） -\u003e []\r\n{\"summary\": {\"pass\": 11, \"fail\": 0}}\r\nsummary: PASS=11 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "GLOBAL",
+                        "id":  "G-08",
+                        "title":  "矩阵规则校验（L3/L4 必须产品路径、阶段必须有负向、必须含审计门禁）",
+                        "level":  "L0",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/check-matrix-rules.py",
+                        "output_tail":  "[PASS] R0 矩阵可解析且含阶段 -\u003e 16\r\n[PASS] R1 L3/L4 条目必须是产品路径（不是看镜像/看文件） -\u003e []\r\n[PASS] R2 每个 L3+ 阶段至少一条负向用例 -\u003e []\r\n[PASS] R3 cmd 条目必须声明 expect -\u003e []\r\n[PASS] R6 expect.contains 必须是 ASCII 子串 -\u003e []\r\n[PASS] R4 GLOBAL 含代码自检 G-07 与矩阵规则 G-08 -\u003e [\u0027G-01\u0027, \u0027G-02\u0027, \u0027G-03\u0027, \u0027G-04\u0027, \u0027G-05\u0027, \u0027G-06\u0027, \u0027G-07\u0027, \u0027G-08\u0027]\r\n{\"summary\": {\"pass\": 6, \"fail\": 0}}\r\nsummary: PASS=6 FAIL=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  8,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

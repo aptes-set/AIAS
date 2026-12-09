@@ -1,0 +1,608 @@
+﻿{
+  "generated_at": "2026-12-09T20:15:25.541132",
+  "stages": [
+    {
+      "stage": "P4.5",
+      "min_level": "L3",
+      "achieved_level": "L3",
+      "max_real_level": "L3",
+      "meets_min_level": true,
+      "items": 9,
+      "cmd": 9,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 2,
+        "L2": 1,
+        "L3": 6,
+        "L4": 0,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 1,
+      "has_l3_negative": false,
+      "mock_items": [],
+      "mixed_items": [
+        "P45-07(fixture)",
+        "P45-08(fixture)"
+      ],
+      "fixture_items": [
+        "P45-07",
+        "P45-08"
+      ],
+      "evidence": {
+        "file": "P4.5-20261209_175037.json",
+        "summary": {
+          "pass": 9,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T17:51:28.4325922+08:00"
+      }
+    },
+    {
+      "stage": "P5",
+      "min_level": "L3",
+      "achieved_level": "L4",
+      "max_real_level": "L4",
+      "meets_min_level": true,
+      "items": 11,
+      "cmd": 10,
+      "manual": 1,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 0,
+        "L2": 1,
+        "L3": 5,
+        "L4": 4,
+        "L5": 1,
+        "L6": 0
+      },
+      "negatives": 2,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [
+        "P5-10(fixture)"
+      ],
+      "fixture_items": [
+        "P5-10"
+      ],
+      "evidence": {
+        "file": "P5-20261209_175128.json",
+        "summary": {
+          "pass": 10,
+          "fail": 0,
+          "todo": 0,
+          "manual": 1
+        },
+        "generated_at": "2026-12-09T17:52:36.8514792+08:00"
+      }
+    },
+    {
+      "stage": "P6",
+      "min_level": "L3",
+      "achieved_level": "L4",
+      "max_real_level": "L4",
+      "meets_min_level": true,
+      "items": 4,
+      "cmd": 4,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 0,
+        "L2": 0,
+        "L3": 2,
+        "L4": 2,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 1,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "P6-20261209_182840.json",
+        "summary": {
+          "pass": 4,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T18:29:18.5362402+08:00"
+      }
+    },
+    {
+      "stage": "P12A",
+      "min_level": "L3",
+      "achieved_level": "L4",
+      "max_real_level": "L4",
+      "meets_min_level": true,
+      "items": 6,
+      "cmd": 6,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 1,
+        "L2": 0,
+        "L3": 0,
+        "L4": 5,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 1,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "P12A-20261209_175256.json",
+        "summary": {
+          "pass": 6,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T17:53:04.7850392+08:00"
+      }
+    },
+    {
+      "stage": "RESTORE",
+      "min_level": "L3",
+      "achieved_level": "L4",
+      "max_real_level": "L4",
+      "meets_min_level": true,
+      "items": 16,
+      "cmd": 16,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 2,
+        "L2": 2,
+        "L3": 11,
+        "L4": 1,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 2,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "RESTORE-20261209_180830.json",
+        "summary": {
+          "pass": 16,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T18:09:08.6543265+08:00"
+      }
+    },
+    {
+      "stage": "P12B",
+      "min_level": "L3",
+      "achieved_level": "L4",
+      "max_real_level": "L4",
+      "meets_min_level": true,
+      "items": 5,
+      "cmd": 5,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 1,
+        "L2": 0,
+        "L3": 0,
+        "L4": 4,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 1,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "P12B-20261209_174456.json",
+        "summary": {
+          "pass": 5,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T17:45:04.7169803+08:00"
+      }
+    },
+    {
+      "stage": "P12C",
+      "min_level": "L3",
+      "achieved_level": "L4",
+      "max_real_level": "L4",
+      "meets_min_level": true,
+      "items": 6,
+      "cmd": 6,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 1,
+        "L2": 0,
+        "L3": 0,
+        "L4": 5,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 1,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "P12C-20261209_174505.json",
+        "summary": {
+          "pass": 6,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T17:45:14.3368517+08:00"
+      }
+    },
+    {
+      "stage": "P12D",
+      "min_level": "L3",
+      "achieved_level": "L0",
+      "max_real_level": "L0",
+      "meets_min_level": false,
+      "items": 7,
+      "cmd": 7,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 1,
+        "L2": 0,
+        "L3": 5,
+        "L4": 1,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 2,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [
+        "P12D-01(degraded-branch,fixture)",
+        "P12D-02(degraded-branch,fixture)",
+        "P12D-03(degraded-branch,fixture)",
+        "P12D-04(degraded-branch,fixture)",
+        "P12D-05(degraded-branch,fixture)",
+        "P12D-06(degraded-branch,fixture)",
+        "P12D-07(degraded-branch,fixture)"
+      ],
+      "fixture_items": [
+        "P12D-01",
+        "P12D-02",
+        "P12D-03",
+        "P12D-04",
+        "P12D-05",
+        "P12D-06",
+        "P12D-07"
+      ],
+      "evidence": {
+        "file": "P12D-20261209_173415.json",
+        "summary": {
+          "pass": 7,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T17:34:24.8373576+08:00"
+      }
+    },
+    {
+      "stage": "TENANT",
+      "min_level": "L3",
+      "achieved_level": "L3",
+      "max_real_level": "L3",
+      "meets_min_level": true,
+      "items": 4,
+      "cmd": 4,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 0,
+        "L2": 0,
+        "L3": 4,
+        "L4": 0,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 3,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "TENANT-20261209_181831.json",
+        "summary": {
+          "pass": 4,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T18:18:39.3336411+08:00"
+      }
+    },
+    {
+      "stage": "GLOBAL",
+      "min_level": "L3",
+      "achieved_level": "L3",
+      "max_real_level": "L3",
+      "meets_min_level": true,
+      "items": 8,
+      "cmd": 8,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 2,
+        "L1": 0,
+        "L2": 5,
+        "L3": 1,
+        "L4": 0,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 1,
+      "has_l3_negative": false,
+      "mock_items": [],
+      "mixed_items": [
+        "G-07(stub)"
+      ],
+      "fixture_items": [],
+      "evidence": {
+        "file": "GLOBAL-20261209_201204.json",
+        "summary": {
+          "pass": 8,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T20:15:02.0074019+08:00"
+      }
+    },
+    {
+      "stage": "P7",
+      "min_level": "L3",
+      "achieved_level": "L4",
+      "max_real_level": "L4",
+      "meets_min_level": true,
+      "items": 7,
+      "cmd": 7,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 3,
+        "L2": 0,
+        "L3": 3,
+        "L4": 1,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 5,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "P7-20261209_180755.json",
+        "summary": {
+          "pass": 7,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T18:08:30.5585635+08:00"
+      }
+    },
+    {
+      "stage": "P8",
+      "min_level": "L3",
+      "achieved_level": "L1",
+      "max_real_level": "L1",
+      "meets_min_level": false,
+      "items": 5,
+      "cmd": 5,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 1,
+        "L2": 0,
+        "L3": 2,
+        "L4": 2,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 2,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [
+        "P8-02(stub)",
+        "P8-03(stub)",
+        "P8-04(stub)",
+        "P8-05(stub)"
+      ],
+      "fixture_items": [],
+      "evidence": {
+        "file": "P8-20261209_173501.json",
+        "summary": {
+          "pass": 5,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T17:35:10.2046826+08:00"
+      }
+    },
+    {
+      "stage": "P9",
+      "min_level": "L5",
+      "achieved_level": "L1",
+      "max_real_level": "L0",
+      "meets_min_level": false,
+      "items": 5,
+      "cmd": 4,
+      "manual": 1,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 0,
+        "L2": 1,
+        "L3": 1,
+        "L4": 2,
+        "L5": 1,
+        "L6": 0
+      },
+      "negatives": 1,
+      "has_l3_negative": true,
+      "mock_items": [
+        "P9-01",
+        "P9-02",
+        "P9-03",
+        "P9-04"
+      ],
+      "mixed_items": [],
+      "fixture_items": [
+        "P9-01",
+        "P9-02",
+        "P9-03",
+        "P9-04"
+      ],
+      "evidence": {
+        "file": "P9-20261209_182710.json",
+        "summary": {
+          "pass": 4,
+          "fail": 0,
+          "todo": 0,
+          "manual": 1
+        },
+        "generated_at": "2026-12-09T18:28:40.5468581+08:00"
+      }
+    },
+    {
+      "stage": "P10",
+      "min_level": "L3",
+      "achieved_level": "L3",
+      "max_real_level": "L3",
+      "meets_min_level": true,
+      "items": 3,
+      "cmd": 3,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 0,
+        "L2": 2,
+        "L3": 1,
+        "L4": 0,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 1,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "P10-20261209_201142.json",
+        "summary": {
+          "pass": 3,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T20:12:00.1880289+08:00"
+      }
+    },
+    {
+      "stage": "P11",
+      "min_level": "L6",
+      "achieved_level": "L6",
+      "max_real_level": "L6",
+      "meets_min_level": true,
+      "items": 5,
+      "cmd": 4,
+      "manual": 1,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 0,
+        "L2": 0,
+        "L3": 2,
+        "L4": 1,
+        "L5": 0,
+        "L6": 2
+      },
+      "negatives": 1,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "P11-20261209_183410.json",
+        "summary": {
+          "pass": 4,
+          "fail": 0,
+          "todo": 0,
+          "manual": 1
+        },
+        "generated_at": "2026-12-09T18:34:57.3405032+08:00"
+      }
+    },
+    {
+      "stage": "P13",
+      "min_level": "L3",
+      "achieved_level": "L4",
+      "max_real_level": "L4",
+      "meets_min_level": true,
+      "items": 6,
+      "cmd": 6,
+      "manual": 0,
+      "todo": 0,
+      "by_level": {
+        "L0": 0,
+        "L1": 0,
+        "L2": 1,
+        "L3": 3,
+        "L4": 2,
+        "L5": 0,
+        "L6": 0
+      },
+      "negatives": 2,
+      "has_l3_negative": true,
+      "mock_items": [],
+      "mixed_items": [],
+      "fixture_items": [],
+      "evidence": {
+        "file": "P13-20261209_181026.json",
+        "summary": {
+          "pass": 6,
+          "fail": 0,
+          "todo": 0,
+          "manual": 0
+        },
+        "generated_at": "2026-12-09T18:10:40.0504037+08:00"
+      }
+    }
+  ]
+}
