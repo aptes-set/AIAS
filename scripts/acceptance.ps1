@@ -178,6 +178,16 @@ foreach ($stageObj in $stagesToRun) {
             "knownred" {
                 $kr = Test-KnownRed $item.command $item.cwd $item.allowlist
                 $output = $kr.output; $exit = $kr.exit; $detail = $kr.detail
+                # 2026-12-10 Q2：G-04 的传输层重试必须可观测。
+                # 测试侧会把每次重试写进 g04-retries.jsonl（并 warn 到 warnings summary），
+                # 这里把累计条数记进 detail —— 下次 GLOBAL 的 evidence JSON 直接能看到。
+                $retryLog = Join-Path $evidenceDir "g04-retries.jsonl"
+                $retryCount = 0
+                if (Test-Path $retryLog) {
+                    $retryCount = @(Get-Content $retryLog -ErrorAction SilentlyContinue |
+                                    Where-Object { $_.Trim() }).Count
+                }
+                $detail = "$detail | g04_retries_total=$retryCount"
                 $status = if ($kr.ok) { "PASS" } else { "FAIL" }
             }
             default {

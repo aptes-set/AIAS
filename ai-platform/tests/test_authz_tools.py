@@ -11,8 +11,12 @@ import hashlib
 import hmac
 import inspect
 import json
+import os
 import threading
+import time
+import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -260,22 +264,64 @@ async def test_graphql_introspection_disabled_falls_back_to_half_blind_probe():
     assert "半盲" in out["reason"]
 
 
+def _record_retry(attempt: int, error: str, elapsed_ms: int) -> None:
+    """重试必须留痕（G-04 的可观测性要求）。
+
+    两条通道，缺一不可：
+      ① `warnings.warn` → pytest 的 warnings summary 会出现在 G-04 的 output_tail 里；
+      ② 追加一行 JSON 到 docs/evidence/acceptance/g04-retries.jsonl（跨轮次可审计，
+         acceptance.ps1 会把累计条数写进 G-04 的 detail）。
+    容器里 docs/ 没挂载，写文件会失败 —— 只 warn，不抛。
+    """
+    message = f"[g04-retry] attempt={attempt} error={error[:80]} elapsed_ms={elapsed_ms}"
+    warnings.warn(message, stacklevel=2)
+    target = Path(os.getenv("G04_RETRY_LOG")
+                  or Path(__file__).resolve().parents[2] / "docs" / "evidence" / "acceptance"
+                  / "g04-retries.jsonl")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                 "test": "test_graphql_non_json_endpoint_is_explained",
+                                 "attempt": attempt, "error": error[:200],
+                                 "elapsed_ms": elapsed_ms}, ensure_ascii=False) + "\n")
+    except Exception:  # noqa: BLE001 留痕不能影响测试结果
+        pass
+
+
 @pytest.mark.asyncio
 async def test_graphql_non_json_endpoint_is_explained():
     def page(handler, parsed):
         _reply_text(handler, 200, "<html>login</html>", "text/html")
 
     with local_server({("POST", "/page"): page}) as base:
+        started = time.monotonic()
         out = await graphql_schema_dump({"url": f"{base}/page"})
+        elapsed_ms = int((time.monotonic() - started) * 1000)
         # 2026-12-10（GLOBAL G-04 实测）:全量跑时本地测试服务器偶尔 ReadError（连接被重置），
         # 于是 reason 变成"探测未完成"而不是"不是 JSON"。这里只对**传输层抖动**重试一次，
-        # 断言与判定完全不变（真·非 JSON 的语义仍必须被解释出来）。
+        # 断言与判定完全不变；重试**必须留痕**（见 _record_retry）。
         if "ReadError" in str(out.get("reason") or ""):
+            _record_retry(1, str(out.get("reason") or ""), elapsed_ms)
             out = await graphql_schema_dump({"url": f"{base}/page"})
 
     assert out["ok"] is False
     assert out["introspection_enabled"] is False
     assert "不是 JSON" in out["reason"]
+
+
+def test_retry_is_observable(tmp_path, monkeypatch):
+    """重试不能是静默的：必须同时留下 warning 与 JSONL 记录。"""
+    log = tmp_path / "retries.jsonl"
+    monkeypatch.setenv("G04_RETRY_LOG", str(log))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _record_retry(2, "ReadError(connection reset)", 37)
+    assert any("[g04-retry]" in str(item.message) for item in caught), [str(w.message) for w in caught]
+    payload = json.loads(log.read_text(encoding="utf-8").strip())
+    assert payload["attempt"] == 2
+    assert payload["elapsed_ms"] == 37
+    assert "ReadError" in payload["error"]
 
 
 @pytest.mark.asyncio

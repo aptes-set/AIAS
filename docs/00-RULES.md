@@ -77,6 +77,32 @@
 - P10 清理完成的判定：旧栈不再被构建/导入/调用，旧表无写入，旧名只在兼容说明里出现。
 ```
 
+## R6 数据删除三步法（2026-12-10 事故后新增，强制）
+
+```text
+任何 DELETE / TRUNCATE / DROP 必须三步，缺一步即违规：
+
+  ① 预检：先跑 SELECT COUNT(*)（同样的 WHERE），把数字打出来
+  ② 落盘：把 ① 的命令 + 输出写进 docs/evidence/<date>/，文件名带库名与表名
+  ③ 执行：确认 ① 的数字与预期一致，才允许 DELETE
+
+禁止：
+  - 直接 `DELETE ... WHERE <JSON 谓词>`（MySQL 对 JSON null 用 ->> 会返回字符串 'null'，
+    真值判断会误命中，见 R6 事故）
+  - 把"清理孤儿数据"和"清理业务数据"写在同一条 SQL 里
+  - 删除后不记数量（必须再跑一次 COUNT(*) 并落盘）
+
+正确/错误写法（JSON 列）：
+
+  ✗ DELETE FROM t WHERE task_id NOT IN (...) AND payload->>'$.data.url' IS NOT NULL;
+      -- JSON null 经 ->> 变成字符串 'null'，IS NOT NULL 恒真 → 误删
+  ✓ DELETE FROM t WHERE json_type(payload->'$.data.url') = 'STRING';      -- 判类型
+  ✓ DELETE FROM t WHERE payload->'$.data.url' != CAST('null' AS JSON);    -- 判值
+  ✓ 或者先 SELECT 预览：SELECT id FROM t WHERE payload->>'$.data.url' <> 'null';
+
+工具：scripts/db-safe-delete.ps1 已按三步法实现（-Preview / -Execute）。
+```
+
 ---
 
 ## 违规判定示例

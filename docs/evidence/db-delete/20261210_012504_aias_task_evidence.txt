@@ -1,0 +1,8 @@
+# db-safe-delete
+time       : 2026-12-10T01:25:05.1142594+08:00
+database   : aias
+table      : task_evidence
+where      : task_id NOT IN (SELECT id FROM task) AND json_type(payload->'$.data.url') = 'STRING'
+precheck   : 0
+expect     : 
+execute    : False

@@ -1,0 +1,15 @@
+# db-safe-delete
+time       : 2026-12-10T01:24:59.8593818+08:00
+database   : aias
+table      : task_evidence
+where      : task_id NOT IN (SELECT id FROM task) AND json_type(payload->'$.data.url') = 'STRING'
+precheck   : docker : mysql: [Warning] Using a password on the command line interface can be insecure.
+At D:\projects\AIAS\scripts\db-safe-delete.ps1:59 char:16
++ ...      $out = docker exec $Container sh -lc 'mysql -uroot -p"$MYSQL_ROO ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (mysql: [Warning...an be insecure.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+0
+expect     : 
+execute    : False

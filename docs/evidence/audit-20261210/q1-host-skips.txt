@@ -1,0 +1,36 @@
+﻿SKIPPED [1] tests\test_bench_p6.py:185: P5 real-lab bench is opt-in: set P5_REAL_LAB=1 (needs sx-lab-web)
+SKIPPED [1] tests\test_bench_p6.py:214: ��ʵ binary �г���Ҫ Linux /bin/ls ����
+SKIPPED [1] tests\test_browser_engine.py:78: playwright �����δ��װ��playwright install chromium��
+SKIPPED [1] tests\test_browser_engine.py:102: playwright �����δ��װ��playwright install chromium��
+SKIPPED [1] tests\test_catalog.py:165: migration Ŀ¼δ���أ����������ܣ�
+SKIPPED [1] tests\test_catalog.py:176: migration Ŀ¼δ���أ����������ܣ�
+SKIPPED [1] tests\test_catalog.py:186: migration Ŀ¼δ���أ����������ܣ�
+SKIPPED [1] tests\test_gadgets.py:67: migration Ŀ¼δ���أ����������ܣ�
+SKIPPED [1] tests\test_http_engine.py:45: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:53: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:61: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:69: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:75: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:81: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:88: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:94: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:100: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:108: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:114: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:120: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:126: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:133: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:139: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:153: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:166: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:170: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:174: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_http_engine.py:183: ��Ҫ compose ������backend:8080�������������� docker exec aias-ai pytest �ܱ��ļ�
+SKIPPED [1] tests\test_report_pdf.py:77: ������ weasyprint�������� aias-ai ������Ⱦ
+SKIPPED [1] tests\test_report_pdf.py:85: ������ weasyprint�������� aias-ai ������Ⱦ
+SKIPPED [1] tests\test_report_router.py:85: ������ weasyprint�������� aias-ai ���Ǵ�����
+SKIPPED [1] tests\test_tool_lock_redis.py:37: ��ʵ Redis ��Լ���ԣ������� REDIS_URL��������Ĭ�� redis://redis:6379/1��
+SKIPPED [1] tests\test_tool_lock_redis.py:52: ��ʵ Redis ��Լ���ԣ������� REDIS_URL��������Ĭ�� redis://redis:6379/1��
+SKIPPED [1] tests\test_tool_lock_redis.py:71: ��ʵ Redis ��Լ���ԣ������� REDIS_URL��������Ĭ�� redis://redis:6379/1��
+SKIPPED [1] tests\test_tool_lock_redis.py:88: ��ʵ Redis ��Լ���ԣ������� REDIS_URL��������Ĭ�� redis://redis:6379/1��
+SKIPPED [1] tests\test_tool_lock_redis.py:111: ��ʵ Redis ��Լ���ԣ������� REDIS_URL��������Ĭ�� redis://redis:6379/1��

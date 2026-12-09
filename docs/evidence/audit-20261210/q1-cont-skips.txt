@@ -1,0 +1,1 @@
+SKIPPED [1] tests/test_bench_p6.py:185: P5 real-lab bench is opt-in: set P5_REAL_LAB=1 (needs sx-lab-web)

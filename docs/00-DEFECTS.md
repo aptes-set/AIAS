@@ -106,3 +106,60 @@ P11 验收         P0/P1 门禁已回归；仍需 P10 清完旧路由测试后�
 下一步建议：**P5（报告/PoC）→ P6（OOB）→ P7 → P8 → P9 → P10 → P11**；
 P5 之前不再有硬阻塞。能力缺口（CP-4/5/6/7 的检测深度）建议新开 **P12「检测深度补齐」**，
 不要复活 CP。
+
+---
+
+## 2026-12-10 数据操作事故（已收口；规则 R6 由此新增）
+
+| 项 | 内容 |
+|---|---|
+| 编号 | INC-20261210-01 |
+| 严重度 | 中（不可恢复的测试数据丢失；业务数据未受影响） |
+| 状态 | 已收口（规则 + 工具 + 教学材料已落地） |
+
+**现象**
+
+清理"孤儿证据"时执行了：
+
+```sql
+DELETE FROM aias.task_evidence
+ WHERE task_id NOT IN (SELECT id FROM aias.task)
+   AND payload->>'$.data.url' IS NOT NULL;      -- ← 错在这里
+```
+
+MySQL 的 `->>` 对 **JSON null** 返回的是**字符串 `'null'`**（不是 SQL NULL），
+所以 `IS NOT NULL` 恒真。本意是"只删这几轮产生的、带 url 的新行"，
+实际把所有 `data.url` 为 JSON null 的旧行也一起命中了。
+
+**影响**
+
+```text
+task_evidence  147 → 23   （删除 124 行；其中 http_request 75 行，其余为带 data.url 键的旧行）
+task / scan_task / auth_session / http_exchange / vulnerability 等业务表：未受影响
+被删行全部是孤儿（task=0），不参与任何产品逻辑，也不在 G-06 判据内
+```
+
+**不可恢复原因**
+
+`AIAS-docker/backups/aias_20261209_003624.sql.gz` 的生成时间（12-09 00:36）
+早于这批证据的产生时间（12-09 15:43 起），备份里本就没有这些行，无法回滚。
+
+**为何可接受**
+
+- 这批行的统计结论已固化在提交 `49b3f94`：审计报告正文 + `docs/evidence/audit-20261210/`
+  下 13 份原始输出，报告结论不依赖这些行继续存在；
+- 它们是孤儿数据，删前删后都不影响产品行为、门禁判定与验收结论；
+- 业务表与演示数据（`scan_task=1`）完好。
+
+**后续规则（强制）**
+
+见 `docs/00-RULES.md` **R6 数据删除三步法**：
+
+```text
+① SELECT COUNT(*) 预检 → ② 命令+输出落盘 docs/evidence/ → ③ 才允许 DELETE
+禁止直接 DELETE ... WHERE <JSON 谓词>；JSON 列一律用 json_type() 判类型
+```
+
+工具：`scripts/db-safe-delete.ps1`（默认只预检；执行需 `-Execute -ExpectCount N` 且与预检一致）。
+教学材料（正确/错误谓词对照实测）见 `docs/REPORT-2026-12-10-PRE-1B.md` §1.3 与
+`docs/evidence/audit-20261210/q3-json-null-predicate.txt`。
