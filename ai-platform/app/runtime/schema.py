@@ -24,9 +24,24 @@ def validate_args(schema: dict[str, Any] | None, args: Any) -> list[str]:
     return errors
 
 
+def _validates(schema: dict[str, Any], value: Any) -> bool:
+    probe: list[str] = []
+    _validate(schema, value, "$", probe)
+    return not probe
+
+
 def _validate(schema: dict[str, Any], value: Any, path: str, errors: list[str]) -> None:
+    # 1B（NEW-07）：支持 anyOf —— "url 或 js_text 至少给一个"这种契约只能用它表达。
+    any_of = schema.get("anyOf")
+    if isinstance(any_of, list) and any_of:
+        if not any(_validates(sub, value) for sub in any_of if isinstance(sub, dict)):
+            errors.append(f"{path}: does not match any allowed shape")
+        return
+
     expected = schema.get("type")
-    if expected == "object":
+    if expected == "object" or (expected is None and ("required" in schema or "properties" in schema)):
+        # anyOf 里的子 schema 常常只写 {"required": [...]}（没有 type），
+        # 这里把"只声明 required/properties"的 schema 也按 object 处理。
         if not isinstance(value, dict):
             errors.append(f"{path}: expected object")
             return

@@ -16,6 +16,7 @@ from app.agent.observation import normalize
 from app.kernel.invoke import invoke_tool
 from app.kernel.types import InvocationContext
 
+from . import arg_hints
 from .models import DecisionFrame, RoutedTool
 from .schema import validate_args
 
@@ -67,24 +68,30 @@ class Executor:
         args: dict[str, Any] | None = None,
         *,
         approved: set[str] | None = None,
+        available: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         names = {item.name for item in routed}
         if tool_name not in names:
             raise ValueError(f"tool {tool_name!r} is not in the routed top-k set")
 
-        errors = validate_args((manifest_for(tool_name) or {}).get("input_schema"), args or {})
+        manifest = manifest_for(tool_name) or {}
+        errors = validate_args(manifest.get("input_schema"), args or {})
         if errors:
+            # 1B（任务书 ⑤a）：参数缺失必须告诉模型"该填什么"+"上一步哪些值可复用"，
+            # 否则它会用同一个 {} 反复砸（实测 10~29 次）。
+            payload = arg_hints.invalid_args_payload(
+                tool_name, manifest.get("input_schema"), errors, available)
             return {
                 "tool": tool_name,
-                "ok": False,
-                "error": "invalid_args",
-                "summary": "参数不符合 input_schema: " + "; ".join(errors[:4]),
+                "summary": payload["summary"],
                 "evidence_ids": [],
                 "artifacts": [],
                 "data": {},
                 "validation_errors": errors[:20],
                 "frame_id": frame.frame_id,
                 "hypothesis_id": frame.current_hypothesis,
+                **{k: payload[k] for k in
+                   ("ok", "error", "hint", "available", "example", "required", "optional")},
             }
 
         ctx = InvocationContext(

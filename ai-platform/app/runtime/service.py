@@ -17,10 +17,12 @@ from .models import AttemptRecord, DecisionFrame, TaskContext
 from .reasoner import Reasoner
 from .scope import normalize_scope
 from .target_model import extract_target_model
+from . import compile_args as compile_module
 from . import critic as critic_module
 from . import pause as pause_module
 from . import projection as projection_module
 from . import stagnation as stagnation_module
+from app.agent.manifest import manifest_for
 from app.security.egress import task_targets
 from .tool_router import ToolRouter
 
@@ -261,6 +263,18 @@ def _previous_next_action(events: list[dict[str, Any]]) -> str:
     return previous
 
 
+def _last_observation(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """最近一次工具 observation（供参数编译复用 url/session/token）。"""
+    for event in reversed(events or []):
+        if event.get("type") != "observation":
+            continue
+        payload = _payload_of(event)
+        observation = payload.get("observation")
+        if isinstance(observation, dict):
+            return observation
+    return {}
+
+
 def _session_digest(tree: dict[str, Any] | None, events: list[dict[str, Any]]) -> dict[str, Any]:
     """Session state used by manifest preconditions (requires_session)."""
     sessions: list[dict[str, str]] = []
@@ -441,14 +455,30 @@ class ReasoningRuntime:
             stagnation_limit=limit,
         )
         frame = await self.reasoner.decide(context)
-        outcome = self.router.route_detailed(frame, context, history=_history(tree))
+        # 1B（任务书 ⑤b）：连续 3 次 invalid_args 的工具在本任务内熔断，不再进路由。
+        disabled_tools = {str(x) for x in (runtime_context.get("disabled_tools") or []) if x}
+        outcome = self.router.route_detailed(frame, context, history=_history(tree),
+                                             exclude=disabled_tools)
         routed = outcome.tools
 
         chosen = tool_name or (routed[0].name if routed else None)
         if chosen is None:
             reason = outcome.empty_reason or "no tool satisfies scope/risk/preconditions"
             raise ValueError(f"no routed tool available: {reason}")
-        args = tool_args or self._default_args(chosen, task, len(tree.get("attempts") or []))
+        manifest = manifest_for(chosen) or {}
+        input_schema = manifest.get("input_schema") or {}
+        last_observation = _last_observation(events)
+        available = compile_module.build_available(task, last_observation, context.session)
+        if tool_args:
+            args, arg_sources, compiled = dict(tool_args), {"*": "explicit"}, False
+        else:
+            target_args = self._default_args(chosen, task, len(tree.get("attempts") or []))
+            args, arg_sources = compile_module.compile_args(
+                chosen, frame, schema=input_schema, target_args=target_args,
+                observation=last_observation, session=context.session,
+            )
+            compiled = True
+        missing_args = compile_module.missing_required(input_schema, args)
         # P4.5 critic：只在「准备 confirmed/verified」时审证据；不选工具、不改路线。
         # 证据不齐 → 降级 args（status=candidate/verifying）+ 写 critic_rejected 事件；
         # 证据齐全 → 原样放行且不写事件。
@@ -529,8 +559,24 @@ class ReasoningRuntime:
                 "capability": frame.required_capability,
                 "candidates": [item.model_dump(mode="json") for item in routed],
                 "filtered_reasons": list(outcome.filtered_reasons),
+                "excluded_by_circuit": sorted(disabled_tools),
             },
         )
+        if compiled:
+            # 任务书 ④：每次编译都要能追责 —— 每个参数从哪来 + 缺什么。
+            await self.client.append_event(
+                task_id,
+                "compiled_args",
+                {
+                    "frame_id": frame.frame_id,
+                    "tool": chosen,
+                    "args": args,
+                    "sources": arg_sources,
+                    "missing_required": missing_args,
+                    "next_action": str(frame.next_action)[:400],
+                    "args_hint_keys": sorted((frame.args_hint or {}).keys()),
+                },
+            )
         await self.client.append_event(
             task_id,
             "tool_call",
@@ -548,7 +594,10 @@ class ReasoningRuntime:
                 chosen,
                 args,
                 approved=set(context.approved),
+                available=available,
             )
+        # 1B：连续 3 次 invalid_args → 本任务内熔断（写 tool_disabled_for_task）
+        await self._track_invalid_args(task_id, chosen, observation, runtime_context)
         # 批 1（NEW-03）：验证码暂停 → captcha_required（不再是"成功但空"的假证据）。
         # 状态机推进在 worker._maybe_captcha_wait 里，这里只改 observation 语义。
         captcha_paused = pause_module.apply(observation)
@@ -752,6 +801,48 @@ class ReasoningRuntime:
             await setter(task_id, context=context)
         except Exception as exc:
             logger.warning("runtime put_context %s failed: %s", task_id, exc)
+
+    async def _track_invalid_args(self, task_id: str, tool: str,
+                                  observation: dict[str, Any],
+                                  runtime_context: dict[str, Any]) -> None:
+        """1B（任务书 ⑤b/⑤c）：同一工具连续 3 次 invalid_args → 本任务内熔断。
+
+        为什么记在 task_context 里而不是内存：worker 重启/多进程后仍然生效，
+        否则"模型反复用空参数砸同一个工具"会在每次重启后重来一遍。
+        """
+        streak = runtime_context.get("invalid_args_streak")
+        if not isinstance(streak, dict):
+            streak = {}
+            runtime_context["invalid_args_streak"] = streak
+        disabled = [str(x) for x in (runtime_context.get("disabled_tools") or []) if x]
+        is_invalid = str(observation.get("error") or "") == "invalid_args"
+        if not is_invalid:
+            if streak.pop(tool, None) is not None:
+                await self._save_runtime_context(task_id, runtime_context)
+            return
+        streak[tool] = int(streak.get(tool) or 0) + 1
+        count = streak[tool]
+        try:
+            await self.client.append_event(task_id, "invalid_args", {
+                "tool": tool, "streak": count,
+                "hint": str(observation.get("hint") or "")[:300],
+                "missing": observation.get("required") or [],
+                "available": observation.get("available") or {},
+            })
+        except Exception as exc:  # noqa: BLE001 事件写失败不影响主流程
+            logger.warning("record invalid_args event failed: %s", exc)
+        if count >= 3 and tool not in disabled:
+            disabled.append(tool)
+            runtime_context["disabled_tools"] = disabled
+            try:
+                await self.client.append_event(task_id, "tool_disabled_for_task", {
+                    "tool": tool, "streak": count,
+                    "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+                    "hint": str(observation.get("hint") or "")[:300],
+                })
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("record tool_disabled_for_task failed: %s", exc)
+        await self._save_runtime_context(task_id, runtime_context)
 
     @staticmethod
     def _known_evidence(context: TaskContext,

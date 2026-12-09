@@ -68,6 +68,7 @@ Schema:
   "required_capability": "recon.http|recon.browser|recon.js|auth.login|auth.jwt|auth.oauth|authz.idor|authz.bfla|web.sqli|web.xss|web.ssrf|web.upload|web.lfi|web.deserialization|web.command_injection|business.logic|business.race|network.pivot|internal.ad|oob.dns|oob.http|cloud.aws|cloud.k8s|ics.ot|web3.chain|ctf.flag|crypto.attack|binary.exploit|forensics.evidence|endpoint.host|privacy.scan|tool.discover|code.exec|report.poc",
   "options": [{"action": "...", "expected": "..."}],
   "next_action": "one concrete next action",
+  "args_hint": {"url": "http://host/path", "method": "GET", "body": "..."},
   "expected_result": "observable result",
   "risk": "low|medium|high|critical",
   "stop_condition": "when to stop this hypothesis",
@@ -77,6 +78,14 @@ Schema:
 Rules:
 - exactly one current_hypothesis
 - next_action must differ from the previous frame's next_action and from recent actions
+- next_action must name the concrete target of this step: a full URL or at least the path
+  (for example "/api/v1/orders/7?user_id=8"), plus the method when it is not GET.
+  The runtime compiles tool arguments from this text; an abstract plan such as
+  "verify the authorization boundary" produces an unusable call.
+- args_hint carries the tool arguments for this next_action (url/method/body/headers...).
+  Only include keys you are sure about; omit anything uncertain.
+- if a required argument has never been observed (a channel_id, a sessionId, a captcha
+  code), say so in gap instead of inventing a value
 - if user_intent explicitly names a capability (for example authz.idor), required_capability must be that capability
 - respect read_only and max_risk
 - do not claim a vulnerability without evidence

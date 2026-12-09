@@ -293,8 +293,10 @@ class ToolRouter:
         *,
         history: dict[str, dict[str, Any]] | None = None,
         top_k: int | None = None,
+        exclude: set[str] | None = None,
     ) -> list[RoutedTool]:
-        return self.route_detailed(frame, context, history=history, top_k=top_k).tools
+        return self.route_detailed(frame, context, history=history, top_k=top_k,
+                                   exclude=exclude).tools
 
     def route_detailed(
         self,
@@ -303,8 +305,10 @@ class ToolRouter:
         *,
         history: dict[str, dict[str, Any]] | None = None,
         top_k: int | None = None,
+        exclude: set[str] | None = None,
     ) -> RouteOutcome:
         history = history or {}
+        exclude = {str(x) for x in (exclude or set()) if x}
         scope = context.scope or {}
         allowed = context.allowed_capabilities or list(scope.get("allowed_capabilities") or [])
         max_risk = RISK_ORDER.get(
@@ -336,7 +340,10 @@ class ToolRouter:
             domains = {str(item) for item in (manifest.get("domains") or [])}
 
             reason = ""
-            if RISK_ORDER.get(risk, 3) > max_risk:
+            if name in exclude:
+                # 1B：连续 3 次 invalid_args 的工具本任务内熔断（service._track_invalid_args）
+                reason = "disabled_after_invalid_args"
+            elif RISK_ORDER.get(risk, 3) > max_risk:
                 reason = f"risk_blocked:{risk}>max_risk={max_risk}"
             elif context.read_only and side_effects != "read":
                 reason = f"read_only_blocked:side_effects={side_effects}"

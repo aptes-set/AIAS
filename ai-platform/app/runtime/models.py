@@ -70,6 +70,10 @@ class DecisionFrame(BaseModel):
     options: list[DecisionOption] = Field(default_factory=list)
     next_action: str
     expected_result: str = ""
+    # 1B（2026-12-10）：模型可以顺手把"这一步要用的工具参数"结构化交出来。
+    # 可选字段 —— 没有它时行为完全不变（service 会从 next_action / 上一步 observation /
+    # task.target 里编译，见 runtime/compile_args.py）。
+    args_hint: dict[str, Any] = Field(default_factory=dict)
     risk: Risk = "low"
     stop_condition: str = ""
     decision: DecisionKind = "continue"
@@ -80,6 +84,30 @@ class DecisionFrame(BaseModel):
         if not value or not value.strip():
             raise ValueError("decision frame fields must not be blank")
         return value.strip()
+
+    @field_validator("args_hint")
+    @classmethod
+    def _bounded_args_hint(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """只留可序列化的标量/数组/对象，且每个值有界（防止模型贴整页 HTML）。"""
+        def _clip(item: Any, depth: int = 0) -> Any:
+            if depth > 2:
+                return None
+            if isinstance(item, str):
+                return item[:2000]
+            if isinstance(item, (int, float, bool)) or item is None:
+                return item
+            if isinstance(item, list):
+                return [_clip(x, depth + 1) for x in item[:20]]
+            if isinstance(item, dict):
+                return {str(k)[:64]: _clip(v, depth + 1) for k, v in list(item.items())[:20]}
+            return None
+
+        clean: dict[str, Any] = {}
+        for key, val in list((value or {}).items())[:20]:
+            clipped = _clip(val)
+            if clipped not in (None, "", [], {}):
+                clean[str(key)[:64]] = clipped
+        return clean
 
     @field_validator("options")
     @classmethod
