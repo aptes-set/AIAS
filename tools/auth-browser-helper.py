@@ -24,6 +24,7 @@ import base64
 import hashlib
 import json
 import os
+import concurrent.futures
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
@@ -400,7 +401,17 @@ _screen_pw = None
 _screen_browser = None
 _screen_context = None
 _screen_page = None
-_screen_lock = threading.Lock()
+# Playwright Sync 对象跟线程绑定：必须由一个**长期存活**的线程创建并持有。
+# 用一次性 threading.Thread 会让对象随线程退出而失效，下次调用报
+# "cannot switch to a different thread (which happens to have exited)"（用户实测）。
+_SCREEN_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
+    max_workers=1, thread_name_prefix="screen")
+
+
+def _screen_call(fn, *args, timeout: int = 120):
+    """把 screen 相关操作投递到同一个线程执行，保证 Playwright 对象始终在同一线程。"""
+    future = _SCREEN_EXECUTOR.submit(fn, *args)
+    return future.result(timeout=timeout)
 
 
 def _show_screen_sync(url: str) -> dict[str, Any]:
@@ -415,24 +426,23 @@ def _show_screen_sync(url: str) -> dict[str, Any]:
     global _screen_pw, _screen_browser, _screen_context, _screen_page
     from playwright.sync_api import sync_playwright
 
-    with _screen_lock:
-        if _screen_browser is None:
-            _screen_pw = sync_playwright().start()
-            _screen_browser = _screen_pw.chromium.launch(
-                headless=False, args=LAUNCH_ARGS or ["--no-sandbox", "--disable-dev-shm-usage"])
-        if _screen_context is None:
-            _screen_context = _screen_browser.new_context(
-                viewport={"width": 1440, "height": 900}, ignore_https_errors=True)
-        if _screen_page is None or _screen_page.is_closed():
-            _screen_page = _screen_context.new_page()
-        _screen_page.goto(url, wait_until="domcontentloaded", timeout=60000)
-        try:
-            _screen_page.wait_for_load_state("networkidle", timeout=3000)
-        except Exception:  # noqa: BLE001
-            pass
-        _screen_page.bring_to_front()
-        return {"ok": True, "url": _screen_page.url, "title": _screen_page.title(),
-                "visible": True, "novnc": True}
+    if _screen_browser is None:
+        _screen_pw = sync_playwright().start()
+        _screen_browser = _screen_pw.chromium.launch(
+            headless=False, args=LAUNCH_ARGS or ["--no-sandbox", "--disable-dev-shm-usage"])
+    if _screen_context is None:
+        _screen_context = _screen_browser.new_context(
+            viewport={"width": 1440, "height": 900}, ignore_https_errors=True)
+    if _screen_page is None or _screen_page.is_closed():
+        _screen_page = _screen_context.new_page()
+    _screen_page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    try:
+        _screen_page.wait_for_load_state("networkidle", timeout=3000)
+    except Exception:  # noqa: BLE001
+        pass
+    _screen_page.bring_to_front()
+    return {"ok": True, "url": _screen_page.url, "title": _screen_page.title(),
+            "visible": True, "novnc": True}
 
 
 def _show_screen(body: dict[str, Any]) -> dict[str, Any]:
@@ -440,21 +450,13 @@ def _show_screen(body: dict[str, Any]) -> dict[str, Any]:
     url = str(body.get("url") or "").strip()
     if not url.startswith("http"):
         raise HelperError("url 必填且必须是绝对地址", status=400)
-    box: dict[str, Any] = {}
-
-    def work() -> None:
-        try:
-            box.update(_show_screen_sync(url))
-        except Exception as exc:  # noqa: BLE001
-            box.update({"ok": False, "error": "screen_failed",
-                        "reason": f"{type(exc).__name__}: {str(exc)[:200]}"})
-
-    thread = threading.Thread(target=work, name="screen-show", daemon=True)
-    thread.start()
-    thread.join(timeout=120)
-    if not box:
+    try:
+        return _screen_call(_show_screen_sync, url, timeout=120)
+    except concurrent.futures.TimeoutError:
         return {"ok": False, "error": "screen_timeout", "reason": "有头窗口 120s 内没有打开"}
-    return box
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": "screen_failed",
+                "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
 def _screen_cookies_sync(full: bool) -> dict[str, Any]:
@@ -483,18 +485,12 @@ def _screen_cookies_sync(full: bool) -> dict[str, Any]:
 
 def _screen_cookies(body: dict[str, Any]) -> dict[str, Any]:
     """把有头窗口里当前的 cookie 交出来（人已经在 noVNC 里登录完成时用）。"""
-    box: dict[str, Any] = {}
-
-    def work() -> None:
-        try:
-            box.update(_screen_cookies_sync(bool(body.get("full"))))
-        except Exception as exc:  # noqa: BLE001
-            box.update({"ok": False, "error": "cookie_failed", "reason": str(exc)[:200]})
-
-    thread = threading.Thread(target=work, name="screen-cookies", daemon=True)
-    thread.start()
-    thread.join(timeout=60)
-    return box or {"ok": False, "error": "cookie_timeout"}
+    try:
+        return _screen_call(_screen_cookies_sync, bool(body.get("full")), timeout=60)
+    except concurrent.futures.TimeoutError:
+        return {"ok": False, "error": "cookie_timeout"}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": "cookie_failed", "reason": str(exc)[:200]}
 
 
 def _refresh(body: dict[str, Any]) -> dict[str, Any]:

@@ -75,18 +75,15 @@
 
     <div v-if="handoff" class="auth-banner" role="note" data-test="real-screen-hint"
          style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <span>
-        遇到滑块、点选、扫码、人脸、或者一直加载不出来的验证码？
-        <b>直接在真实画面里操作</b>——那就是后台浏览器的屏幕，你在上面做，我这边接着跑。
+      <span class="small">
+        滑块、点选、扫码、人脸、多步登录 → 在真实画面里操作（那就是后台浏览器的屏幕）。
       </span>
-      <el-button type="primary" size="small" @click="openRealScreen" data-test="open-real-screen">
-        打开真实画面（noVNC）
-      </el-button>
-      <el-button size="small" :loading="screenLoading" @click="openRealScreen" data-test="open-real-screen-2">
+      <el-button type="primary" size="small" :loading="screenLoading"
+                 @click="openRealScreen" data-test="open-real-screen">
         打开真实画面
       </el-button>
-      <el-button size="small" @click="reprobe" :loading="loading">做完后刷新表单</el-button>
-      <el-button size="small" type="success" @click="captureScreenCookies" data-test="capture-cookies">
+      <el-button size="small" type="success" :loading="cookieLoading"
+                 @click="captureScreenCookies" data-test="capture-cookies">
         我已在画面里登录完成
       </el-button>
     </div>
@@ -268,6 +265,7 @@ const submitting = ref(false)
 const sendingCode = ref(false)
 const captchaLoading = ref(false)
 const screenLoading = ref(false)
+const cookieLoading = ref(false)
 const browserLoading = ref(false)
 const browserSession = ref(null)
 const errorMessage = ref('')
@@ -318,6 +316,7 @@ async function openRealScreen() {
 
 /** 人在 noVNC 里登录完成后：抓 cookie 回填（true=确认登录完成） */
 async function captureScreenCookies() {
+  cookieLoading.value = true
   try {
     const res = await fetchLoginHandoffScreenCookies(props.taskId, { full: false })
     const data = res?.data || res || {}
@@ -333,6 +332,8 @@ async function captureScreenCookies() {
     }
   } catch (e) {
     errorMessage.value = e?.message || '抓 cookie 失败'
+  } finally {
+    cookieLoading.value = false
   }
 }
 
@@ -686,7 +687,8 @@ async function submit() {
         statusMessage.value = ''
         errorMessage.value = siteText
           ? `站点返回：${siteText}`
-          : '提交后仍停留在登录页（账号/密码可能有误，或该站点需要二次验证）'
+          : '站点未通过但没给错误文案（常见：验证码与图不配对、密码错，'
+            + '或 CSRF token 已过期）。建议直接用「打开真实画面」登录。'
         if (fillErrors.length) {
           errorMessage.value += `（未填上的字段：${fillErrors.join(', ')}）`
         }
