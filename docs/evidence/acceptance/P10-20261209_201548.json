@@ -1,0 +1,30 @@
+{
+  "generated_at": "2026-12-09T20:15:48.515475",
+  "checks": [
+    {
+      "item": "P10-01",
+      "check": "ai-platform/app（不含 app/agents）无 app.agents import（AST）",
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "tail": [
+          "[ OK ] no legacy imports (scanned=272, excludes=['agents'])",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "item": "P10-01",
+      "check": "旧栈目录 app/agents 已删除（0 个 .py）",
+      "ok": true,
+      "detail": {
+        "dir_exists": false,
+        "py_files": 0
+      }
+    }
+  ],
+  "summary": {
+    "pass": 2,
+    "fail": 0
+  }
+}
