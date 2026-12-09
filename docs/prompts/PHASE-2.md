@@ -1,7 +1,6 @@
 # P 系列收口 · 单 Phase 执行 Prompt
 
-> 这是 **Phase 2** 的独立执行指令（单 Phase 可单独发给一个会话）。
-> 全部 8 个 Phase 的完整版见 `docs/PROMPT-MASTER-2026-12-10-ALL-PHASES.md`。
+> 这是给**一个会话**跑完全部剩余工作的总指令。
 > 基线：AIAS `640e8d7`（分支 `v8-clean`）／AIAS-docker `c837d1a`（分支 `main`）
 > 生成时间：2026-12-10 · 拆分为 8 份独立 prompt（`docs/prompts/PHASE-1..8.md`），内容与本文一致
 
@@ -186,8 +185,9 @@ powershell -File scripts\db-safe-delete.ps1 -Table task -Where "1=1" -ExpectCoun
 
 ---
 
-> 全部 8 个 Phase 的完整内容见 `docs/PROMPT-MASTER-2026-12-10-ALL-PHASES.md`。
-> 前置与后续：Phase 2 完成并通过闸门后，才能进入 Phase 3。
+> 这是 **Phase 2** 的独立执行指令（单 Phase 可单独发给一个会话）。
+> 全部 8 个 Phase 的完整版见 `docs/PROMPT-MASTER-2026-12-10-ALL-PHASES.md`。
+> 前置与后续：通过本 Phase 闸门后才能进入 Phase 3。
 
 ---
 
@@ -332,6 +332,36 @@ docs/STATE-MASTER.md 更新
 
 ---
 
+## 2.5 补：BYOK「无 key → waiting_user」的 L3 真实链路（N-18）
+
+### 背景
+
+```text
+现状：只有单测证据（L1，tests/test_runtime_ai_byok.py -k missing_*）
+缺口：真实任务在"用户没配 key"时，worker 是否真的转 waiting_user 并给出可读提示，
+      从未在真栈上验证过
+```
+
+### 要做的
+
+```text
+① 建一个 BYOK 任务（不带用户 key），让 worker 真跑一步
+② 断言：任务转 waiting_user，且事件 llm_credentials_missing 存在
+③ 断言：前端面板显示"需要配置 AI key"，不是静默卡住
+④ 配上 key 后恢复（resume）→ 任务能继续
+```
+
+### 验收
+
+```text
+① 真栈：任务状态 waiting_user 且事件齐全（贴事件流）
+② 前端：出现明确的 key 缺失提示（截图）
+③ 配 key 后 resume → 下一步有真实 http_exchange
+④ 负向：key 配错（无效 key）→ 仍转 waiting_user，不许卡在 running
+```
+
+---
+
 ---
 
 # 附录 A · 验收标准总表（速查）
@@ -355,6 +385,9 @@ docs/STATE-MASTER.md 更新
 | 5 | 迁移 | ai_session 17 条 hash 一致；crawl_* 行数一致 |
 | 6 | L5 | ≥10 阶段（目标 15） |
 | 7 | L6 | ≥5 阶段；B1+B2 各 GLOBAL 9/9 |
+| 1 | P9 reports 空/错态（N-28） | 空态有文案、错态有重试、不同时空态块 |
+| 2 | BYOK 无 key（N-18） | 真栈转 waiting_user + 前端提示 + 配 key 可恢复 |
+| 3 | P8-04 真模型抗注入 | 3 类注入 × 3 次，被注入成功 0 次 |
 | 8 | 自检 | 8 项自查全答，7 条否决全过 |
 
 # 附录 B · 红线文件（非任务要求不许碰）
@@ -383,4 +416,16 @@ git diff --stat <phase 起点>..HEAD -- ai-platform/app/runtime/models.py ai-pla
 3. 确认基线：git log -3、GLOBAL 跑一次、主库 task=0
 4. 创建 STATE-MASTER，填入"当前 Phase: 1"
 5. 开始 Phase 1 的 1.1（越权判定器），先写 verify_authz.py 再写产品代码
+```
+
+# 附录 D · 不在本次执行范围（需产品决策）
+
+```text
+N-23  auth_session 的 tenant/actor 仍由调用方给出。
+      多租户正式上线前必须由产品定义 tenant 来源，三选一：
+        ① JWT claim（后端签发时写入 tenant_id）
+        ② 请求头（网关注入 X-Tenant-Id，后端校验签名）
+        ③ 后端在 auth_session 创建时自动下发（按 engagement 归属推导）
+      这是产品/架构决策，不是技术任务，本次不实现，仅登记。
+      影响：多租户环境下，auth_session 可能被跨租户引用（当前靠调用方自觉）。
 ```

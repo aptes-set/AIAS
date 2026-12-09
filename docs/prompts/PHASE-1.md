@@ -1,7 +1,6 @@
 # P 系列收口 · 单 Phase 执行 Prompt
 
-> 这是 **Phase 1** 的独立执行指令（单 Phase 可单独发给一个会话）。
-> 全部 8 个 Phase 的完整版见 `docs/PROMPT-MASTER-2026-12-10-ALL-PHASES.md`。
+> 这是给**一个会话**跑完全部剩余工作的总指令。
 > 基线：AIAS `640e8d7`（分支 `v8-clean`）／AIAS-docker `c837d1a`（分支 `main`）
 > 生成时间：2026-12-10 · 拆分为 8 份独立 prompt（`docs/prompts/PHASE-1..8.md`），内容与本文一致
 
@@ -186,8 +185,9 @@ powershell -File scripts\db-safe-delete.ps1 -Table task -Where "1=1" -ExpectCoun
 
 ---
 
-> 全部 8 个 Phase 的完整内容见 `docs/PROMPT-MASTER-2026-12-10-ALL-PHASES.md`。
-> 前置与后续：Phase 1 完成并通过闸门后，才能进入 Phase 2。
+> 这是 **Phase 1** 的独立执行指令（单 Phase 可单独发给一个会话）。
+> 全部 8 个 Phase 的完整版见 `docs/PROMPT-MASTER-2026-12-10-ALL-PHASES.md`。
+> 前置与后续：通过本 Phase 闸门后才能进入 Phase 2。
 
 ---
 
@@ -399,6 +399,37 @@ docs/STATE-MASTER.md 更新
 
 ---
 
+## 1.7 补：P9 reports 页空/错态 + UI 观感（N-28 残留）
+
+### 背景
+
+```text
+N-28 已把 P9 的载/空/错三态换成真后端故障注入，但遗留两条：
+  ① reports 页的空态与错态仍未覆盖（report 有真数据，清库会毁其它阶段证据）
+  ② UI 观感：错态下错误横幅横跨整行；"还没任务"的空态块与错误提示同时渲染
+```
+
+### 要做的
+
+```text
+① reports 页空态：用一个没有 report 的任务进 /reports，断言显示空态文案（不是白屏、不是 500）
+② reports 页错态：注入后端 500（复用 P9 已有的故障注入方式），断言显示错误态 + 重试按钮可点
+③ 错态时错误横幅不跨整行（改容器宽度/换行），"还没任务"空态块与错误不同时出现
+④ 三态（载/空/错）截图各一张，进 docs/evidence/
+```
+
+### 验收
+
+```text
+① 空态：无 report 的任务 → 页面显示"还没有报告"类文案，无 JS 报错
+② 错态：注入 500 → 显示错误提示 + 重试按钮；点重试后恢复
+③ 错态下不同时出现"还没任务"空态块（DOM 断言，不是肉眼）
+④ 三条截图落在 docs/evidence/p9-reports-*.png
+⑤ GLOBAL 9/9（P9 相关 stage 不回归）
+```
+
+---
+
 ---
 
 # 附录 A · 验收标准总表（速查）
@@ -422,6 +453,9 @@ docs/STATE-MASTER.md 更新
 | 5 | 迁移 | ai_session 17 条 hash 一致；crawl_* 行数一致 |
 | 6 | L5 | ≥10 阶段（目标 15） |
 | 7 | L6 | ≥5 阶段；B1+B2 各 GLOBAL 9/9 |
+| 1 | P9 reports 空/错态（N-28） | 空态有文案、错态有重试、不同时空态块 |
+| 2 | BYOK 无 key（N-18） | 真栈转 waiting_user + 前端提示 + 配 key 可恢复 |
+| 3 | P8-04 真模型抗注入 | 3 类注入 × 3 次，被注入成功 0 次 |
 | 8 | 自检 | 8 项自查全答，7 条否决全过 |
 
 # 附录 B · 红线文件（非任务要求不许碰）
@@ -450,4 +484,16 @@ git diff --stat <phase 起点>..HEAD -- ai-platform/app/runtime/models.py ai-pla
 3. 确认基线：git log -3、GLOBAL 跑一次、主库 task=0
 4. 创建 STATE-MASTER，填入"当前 Phase: 1"
 5. 开始 Phase 1 的 1.1（越权判定器），先写 verify_authz.py 再写产品代码
+```
+
+# 附录 D · 不在本次执行范围（需产品决策）
+
+```text
+N-23  auth_session 的 tenant/actor 仍由调用方给出。
+      多租户正式上线前必须由产品定义 tenant 来源，三选一：
+        ① JWT claim（后端签发时写入 tenant_id）
+        ② 请求头（网关注入 X-Tenant-Id，后端校验签名）
+        ③ 后端在 auth_session 创建时自动下发（按 engagement 归属推导）
+      这是产品/架构决策，不是技术任务，本次不实现，仅登记。
+      影响：多租户环境下，auth_session 可能被跨租户引用（当前靠调用方自觉）。
 ```

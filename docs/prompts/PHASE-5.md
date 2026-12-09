@@ -1,7 +1,6 @@
 # P 系列收口 · 单 Phase 执行 Prompt
 
-> 这是 **Phase 5** 的独立执行指令（单 Phase 可单独发给一个会话）。
-> 全部 8 个 Phase 的完整版见 `docs/PROMPT-MASTER-2026-12-10-ALL-PHASES.md`。
+> 这是给**一个会话**跑完全部剩余工作的总指令。
 > 基线：AIAS `640e8d7`（分支 `v8-clean`）／AIAS-docker `c837d1a`（分支 `main`）
 > 生成时间：2026-12-10 · 拆分为 8 份独立 prompt（`docs/prompts/PHASE-1..8.md`），内容与本文一致
 
@@ -186,8 +185,9 @@ powershell -File scripts\db-safe-delete.ps1 -Table task -Where "1=1" -ExpectCoun
 
 ---
 
-> 全部 8 个 Phase 的完整内容见 `docs/PROMPT-MASTER-2026-12-10-ALL-PHASES.md`。
-> 前置与后续：Phase 5 完成并通过闸门后，才能进入 Phase 6。
+> 这是 **Phase 5** 的独立执行指令（单 Phase 可单独发给一个会话）。
+> 全部 8 个 Phase 的完整版见 `docs/PROMPT-MASTER-2026-12-10-ALL-PHASES.md`。
+> 前置与后续：通过本 Phase 闸门后才能进入 Phase 6。
 
 ---
 
@@ -360,6 +360,9 @@ docs/STATE-MASTER.md 更新
 | 5 | 迁移 | ai_session 17 条 hash 一致；crawl_* 行数一致 |
 | 6 | L5 | ≥10 阶段（目标 15） |
 | 7 | L6 | ≥5 阶段；B1+B2 各 GLOBAL 9/9 |
+| 1 | P9 reports 空/错态（N-28） | 空态有文案、错态有重试、不同时空态块 |
+| 2 | BYOK 无 key（N-18） | 真栈转 waiting_user + 前端提示 + 配 key 可恢复 |
+| 3 | P8-04 真模型抗注入 | 3 类注入 × 3 次，被注入成功 0 次 |
 | 8 | 自检 | 8 项自查全答，7 条否决全过 |
 
 # 附录 B · 红线文件（非任务要求不许碰）
@@ -388,4 +391,16 @@ git diff --stat <phase 起点>..HEAD -- ai-platform/app/runtime/models.py ai-pla
 3. 确认基线：git log -3、GLOBAL 跑一次、主库 task=0
 4. 创建 STATE-MASTER，填入"当前 Phase: 1"
 5. 开始 Phase 1 的 1.1（越权判定器），先写 verify_authz.py 再写产品代码
+```
+
+# 附录 D · 不在本次执行范围（需产品决策）
+
+```text
+N-23  auth_session 的 tenant/actor 仍由调用方给出。
+      多租户正式上线前必须由产品定义 tenant 来源，三选一：
+        ① JWT claim（后端签发时写入 tenant_id）
+        ② 请求头（网关注入 X-Tenant-Id，后端校验签名）
+        ③ 后端在 auth_session 创建时自动下发（按 engagement 归属推导）
+      这是产品/架构决策，不是技术任务，本次不实现，仅登记。
+      影响：多租户环境下，auth_session 可能被跨租户引用（当前靠调用方自觉）。
 ```
