@@ -138,6 +138,8 @@ async def login_handoff(task_id: str, request: LoginHandoffRequest) -> dict[str,
     """
     try:
         probed = await captcha_helper.probe(request.url, task_id, request.settle_ms)
+    except captcha_helper.SessionExpired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except captcha_helper.HelperUnavailable as exc:
         raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {exc}") from exc
 
@@ -179,6 +181,9 @@ async def login_handoff_answer(task_id: str,
             fields=request.fields, submit=request.submit,
             submit_selector=request.submit_selector,
         )
+    except captcha_helper.SessionExpired as exc:
+        # 409 而不是 5xx：前端要能提示"会话过期，请重新探测"，Java 侧也会透传 detail
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except captcha_helper.HelperUnavailable as exc:
         raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {exc}") from exc
     payload = dict(result)

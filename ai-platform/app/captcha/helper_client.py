@@ -21,7 +21,16 @@ TIMEOUT = float(os.getenv("CAPTCHA_HELPER_TIMEOUT", "120"))
 
 
 class HelperUnavailable(RuntimeError):
-    """helper 不可达或返回错误。调用方必须把它当失败，不能当"无验证码"。"""
+    """helper 不可达或返回 5xx。调用方必须把它当失败，不能当"无验证码"。"""
+
+
+class SessionExpired(RuntimeError):
+    """helper 说这个 session 不存在（404）。
+
+    实测踩到：handoff 容器重启 / 会话 TTL 到期后，前端还拿着旧 session_id 提交，
+    helper 返回 404，被包成 5xx，用户看到的是"AI 服务暂不可用"——
+    完全不可解释。这条必须单独区分，前端要提示"重新探测"。
+    """
 
 
 async def _post(path: str, payload: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
@@ -35,6 +44,9 @@ async def _post(path: str, payload: dict[str, Any], timeout: float | None = None
         body = resp.json()
     except ValueError:
         body = {"ok": False, "error": (resp.text or "")[:200]}
+    if resp.status_code == 404 or body.get("error") == "unknown session":
+        raise SessionExpired(
+            f"helper {path}: session 不存在或已过期（容器重启/TTL 到期），请重新探测登录页")
     if resp.status_code >= 400:
         raise HelperUnavailable(
             f"helper {path} HTTP {resp.status_code}: {str(body.get('error') or '')[:200]}")
