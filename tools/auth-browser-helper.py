@@ -502,8 +502,11 @@ def _answer(body: dict[str, Any]) -> dict[str, Any]:
     if not session_id:
         raise HelperError("missing session_id", status=400)
     value = str(body.get("value") or "").strip()
-    if not value:
-        raise HelperError("missing value", status=400)
+    fields = body.get("fields") or {}
+    # 没有验证码的站点只填账号密码，value 天然是空串；
+    # 只有"既没 value 也没 fields"才算缺参（以前这里直接 400，导致无验证码站点永远提交不了）
+    if not value and not fields:
+        raise HelperError("missing value or fields", status=400)
     session = _session(session_id, task_id)
     page = session["page"]
     selector = str(body.get("selector") or "")
@@ -518,10 +521,14 @@ def _answer(body: dict[str, Any]) -> dict[str, Any]:
         })()""") or ""
     if not selector:
         return {"ok": False, "error": "captcha_input_not_found", "page_url": page.url}
-    fill_result = _fill_fields(page, body.get("fields") or {})
-    if not fill_result["filled"]:
+    fill_result = _fill_fields(page, fields)
+    if not fill_result["filled"] and value:
         page.fill(selector, value)
         fill_result["filled"]["value"] = {"selector": selector, "len": len(value)}
+    if not fill_result["filled"]:
+        return {"ok": False, "error": "nothing_filled",
+                "reason": "既没有可填字段也没有 value（检查 fields 的 key 是否为 username/password）",
+                "page_url": page.url}
     submitted = False
     if bool(body.get("submit")):
         target = str(body.get("submit_selector") or "") or _find_submit_selector(page)

@@ -192,7 +192,12 @@ async def login_handoff_answer(task_id: str,
         # 409 而不是 5xx：前端要能提示"会话过期，请重新探测"，Java 侧也会透传 detail
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except captcha_helper.HelperUnavailable as exc:
-        raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {exc}") from exc
+        text = str(exc)
+        # helper 的 400/422 是"参数/页面结构问题"，不是服务不可用：
+        # 原样返回 4xx，别让前端看到"AI 服务暂不可用"这种误导文案
+        if "HTTP 400" in text or "HTTP 422" in text:
+            raise HTTPException(status_code=422, detail=text) from exc
+        raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {text}") from exc
     payload = dict(result)
     payload["source"] = "url_probe"
     client = TaskRuntimeClient()
