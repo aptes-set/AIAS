@@ -1,0 +1,376 @@
+{
+  "generated_at": "20261209T053521Z",
+  "base": "http://127.0.0.1:18082",
+  "duration_seconds": 1.81,
+  "passed": 54,
+  "total": 54,
+  "results": [
+    {
+      "check": "E2E 测试用户登录",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-08 任务详情字段 scope",
+      "ok": true,
+      "detail": {
+        "e2e": "AIAS-TEST",
+        "allowed_capabilities": [
+          "recon.http",
+          "auth.login"
+        ]
+      }
+    },
+    {
+      "check": "P2-08 任务详情字段 treeVersion 可空存在",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-08 任务详情字段 reportKind 存在",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-08 任务详情字段 findingCount 存在",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "check": "P2-11 任务列表分页结构",
+      "ok": true,
+      "detail": [
+        "items",
+        "total",
+        "page",
+        "size"
+      ]
+    },
+    {
+      "check": "P2-11 任务列表分页 total>=1",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "check": "P2-04 事件格式含 seq/type/payload/createdAt",
+      "ok": true,
+      "detail": 3
+    },
+    {
+      "check": "P2-03 stop 后停在 stopped",
+      "ok": true,
+      "detail": "stopped"
+    },
+    {
+      "check": "P2-03 stop 生成 incomplete 报告",
+      "ok": true,
+      "detail": "incomplete"
+    },
+    {
+      "check": "P2-03 报告含 markdown",
+      "ok": true,
+      "detail": 1401
+    },
+    {
+      "check": "P2-03 重复 stop 返回同一份报告",
+      "ok": true,
+      "detail": "c55f7259-e476-4047-aec4-98147f8d53f6"
+    },
+    {
+      "check": "P2-04 SSE 事件 id/event/data 格式",
+      "ok": true,
+      "detail": [
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    {
+      "check": "P2-04 SSE Last-Event-ID 从正确 cursor 开始",
+      "ok": true,
+      "detail": [
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    {
+      "check": "P2-04 SSE 终态 done 带 state",
+      "ok": true,
+      "detail": "data: {\"type\":\"done\",\"state\":\"stopped\"}"
+    },
+    {
+      "check": "P2-06 running → waiting_user",
+      "ok": true,
+      "detail": "waiting_user"
+    },
+    {
+      "check": "P2-06 waiting_user 有事件",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-06 waiting_user resume → running",
+      "ok": true,
+      "detail": "running"
+    },
+    {
+      "check": "P2-06 running → waiting_captcha",
+      "ok": true,
+      "detail": "waiting_captcha"
+    },
+    {
+      "check": "P2-06 waiting_captcha 有事件",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-06 waiting_captcha resume → running",
+      "ok": true,
+      "detail": "running"
+    },
+    {
+      "check": "P2-06 running → waiting_credential",
+      "ok": true,
+      "detail": "waiting_credential"
+    },
+    {
+      "check": "P2-06 waiting_credential 有事件",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-06 waiting_credential resume → running",
+      "ok": true,
+      "detail": "running"
+    },
+    {
+      "check": "P2-06 running → waiting_approval",
+      "ok": true,
+      "detail": "waiting_approval"
+    },
+    {
+      "check": "P2-06 waiting_approval 有事件",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-06 waiting_approval resume → running",
+      "ok": true,
+      "detail": "running"
+    },
+    {
+      "check": "P2-06 running → waiting_login",
+      "ok": true,
+      "detail": "waiting_login"
+    },
+    {
+      "check": "P2-06 waiting_login 有事件",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-06 waiting_login resume → running",
+      "ok": true,
+      "detail": "running"
+    },
+    {
+      "check": "P2-09 干预接口返回事件",
+      "ok": true,
+      "detail": "intervention_note"
+    },
+    {
+      "check": "P2-10 时间线包含状态变更",
+      "ok": true,
+      "detail": [
+        "intervention_note",
+        "state_changed"
+      ]
+    },
+    {
+      "check": "P2-10 时间线包含干预",
+      "ok": true,
+      "detail": [
+        "intervention_note",
+        "state_changed"
+      ]
+    },
+    {
+      "check": "P4-12 证据详情可读",
+      "ok": true,
+      "detail": "cca11542-92b0-40dd-a1ff-34f665fd30a1"
+    },
+    {
+      "check": "P2-10 时间线合并证据表",
+      "ok": true,
+      "detail": "cca11542-92b0-40dd-a1ff-34f665fd30a1"
+    },
+    {
+      "check": "P2-07 Adapter 列表（不写死字段）",
+      "ok": true,
+      "detail": [
+        "aias-local",
+        "lab-login"
+      ]
+    },
+    {
+      "check": "P2-07 多步骤 challenge",
+      "ok": true,
+      "detail": [
+        "credentials",
+        "verify"
+      ]
+    },
+    {
+      "check": "P2-07 动态字段含多类型",
+      "ok": true,
+      "detail": [
+        "email",
+        "password"
+      ]
+    },
+    {
+      "check": "P2-07 展示登录页 URL",
+      "ok": true,
+      "detail": "/auth-lab/login"
+    },
+    {
+      "check": "P2-07 字段含原始 label + 中文 label",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-07 challenge 绑定会话 token",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-07 进入 waiting_login",
+      "ok": true,
+      "detail": "waiting_login"
+    },
+    {
+      "check": "P2-07 发送验证码（人工触发）",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "check": "P2-07 验证码按钮冷却时间",
+      "ok": true,
+      "detail": 30
+    },
+    {
+      "check": "P2-07 第一步通过并返回下一步",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "next": {
+          "id": "verify",
+          "title": "verify",
+          "fields": [
+            {
+              "key": "email_code",
+              "label": "邮箱验证码",
+              "label_orig": "Email code",
+              "type": "sms_code",
+              "required": true,
+              "autocomplete": "one-time-code"
+            },
+            {
+              "key": "captchaCode",
+              "label": "图形验证码",
+              "label_orig": "Captcha",
+              "type": "captcha",
+              "required": true
+            },
+            {
+              "key": "question",
+              "label": "安全问题",
+              "label_orig": "Security question",
+              "type": "select",
+              "required": true,
+              "options": [
+                "母亲的名字",
+                "第一所学校",
+                "最喜欢的城市"
+              ]
+            },
+            {
+              "key": "invite",
+              "label": "邀请码",
+              "label_orig": "Invite code",
+              "type": "text",
+              "required": false
+            },
+            {
+              "key": "nickname",
+              "label": "昵称",
+              "label_orig": "Nickname",
+              "type": "text",
+              "required": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "check": "P2-07 错误验证码保持可重试",
+      "ok": true,
+      "detail": "邮箱验证码错误或已过期"
+    },
+    {
+      "check": "P2-07 错误验证码仍在等待态",
+      "ok": true,
+      "detail": "waiting_login"
+    },
+    {
+      "check": "P2-07 正确验证码登录成功",
+      "ok": true,
+      "detail": "登录完成"
+    },
+    {
+      "check": "P2-07 产生 auth_completed/local_login 事件",
+      "ok": true,
+      "detail": [
+        "waiting_login",
+        "auth_step",
+        "login_failed",
+        "auth_completed",
+        "local_login",
+        "state_changed"
+      ]
+    },
+    {
+      "check": "P2-07 写入 session 证据",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "check": "P2-07 成功后 running",
+      "ok": true,
+      "detail": "running"
+    },
+    {
+      "check": "P2-07 会话仅当前任务可用（跨任务拒绝）",
+      "ok": true,
+      "detail": {
+        "code": 30001,
+        "message": "session 属于其他任务，禁止跨任务复用"
+      }
+    },
+    {
+      "check": "P2-07 新任务拿到自己的 token",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "P2-02 测试任务精确清理",
+      "ok": true,
+      "detail": "0"
+    }
+  ]
+}

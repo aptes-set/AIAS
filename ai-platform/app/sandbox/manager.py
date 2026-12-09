@@ -24,7 +24,7 @@ import subprocess
 import sys
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from app.sandbox.bwrap import build_argv, bwrap_version, find_bwrap
@@ -34,7 +34,47 @@ from app.sandbox.snapshots import SnapshotError, SnapshotStore
 
 logger = logging.getLogger(__name__)
 
-ALLOWED_LANGUAGES = {"python", "bash"}
+ALLOWED_LANGUAGES = {"python", "bash", "java", "php", "node"}
+
+# JVM 在 1GB 地址空间里起不来（实测），单列一个下限；物理内存仍受 profile/cgroup 约束。
+JAVA_MIN_ADDRESS_SPACE_MB = 3072
+# 小堆 + 关压缩类指针：让 JVM 的虚拟保留量落进 3GB AS，同时 RSS 保持 ~200MB。
+JAVA_VM_FLAGS = (
+    "-XX:-UseCompressedClassPointers -Xmx256m -Xss512k "
+    "-XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m"
+)
+
+JAVA_SUFFIX = ".java"
+JAVA_CLASS_RE = re.compile(
+    r"(?:^|[\s;{])(?:public\s+)?(?:final\s+|abstract\s+)?class\s+([A-Za-z_$][\w$]*)")
+JAVA_PUBLIC_CLASS_RE = re.compile(
+    r"(?:^|[\s;{])public\s+(?:final\s+|abstract\s+)?class\s+([A-Za-z_$][\w$]*)")
+
+
+def language_plan(language: str, code: str) -> tuple[str, str, list[str]]:
+    """返回 (脚本后缀, 文件名, argv)。文件名不含 .sx/ 前缀，供单元测试直接断言。
+
+    java 特殊：javac 要求 public class 名与文件名一致，所以从代码里取类名；
+    取不到就退回 Main（对应"没写 public class"的常见片段）。
+    """
+    if language == "python":
+        return ".py", "", ["python3", "-u", "SCRIPT"]
+    if language == "bash":
+        return ".sh", "", ["bash", "SCRIPT"]
+    if language == "php":
+        return ".php", "", ["php", "SCRIPT"]
+    if language == "node":
+        return ".js", "", ["node", "SCRIPT"]
+    if language == "java":
+        public = JAVA_PUBLIC_CLASS_RE.search(code or "")
+        any_class = JAVA_CLASS_RE.search(code or "")
+        cls = (public.group(1) if public else (any_class.group(1) if any_class else "Main"))
+        return JAVA_SUFFIX, cls, [
+            "bash", "-c",
+            f"cd /work/.sx && javac -J-XX:-UseCompressedClassPointers -J-Xmx256m -J-XX:MaxMetaspaceSize=192m {cls}.java"
+            f" && java {JAVA_VM_FLAGS} -cp . {cls}",
+        ]
+    raise ValueError(f"unsupported language: {language}")
 DEFAULT_ROOT = "/var/lib/sentinel/tasks"
 DEFAULT_TIMEOUT = 60
 MAX_TIMEOUT = 1200
@@ -772,6 +812,12 @@ class TaskSandboxManager:
             )
 
         prof = resolve_profile(profile)
+        # JVM 的**虚拟地址空间**需求远大于 RSS（Metaspace/CodeCache/线程栈都算 AS）。
+        # standard 档 1GB RLIMIT_AS 下 java 连 JVM 都起不来（实测：Failed to reserve
+        # memory for metaspace），所以 java 单独抬到 3GB AS；堆仍由 -Xmx 限制，
+        # 物理内存不会跟着涨（容器 cgroup 兜底）。
+        if language == "java" and prof.memory_mb < JAVA_MIN_ADDRESS_SPACE_MB:
+            prof = replace(prof, memory_mb=JAVA_MIN_ADDRESS_SPACE_MB)
         timeout = max(1, min(int(timeout or prof.timeout_s), self.max_timeout))
         network = bool(network)
         transient = not task_id
@@ -895,16 +941,16 @@ class TaskSandboxManager:
         script_dir = state.workdir / ".sx"
         script_dir.mkdir(parents=True, exist_ok=True)
         self._write_apt_config(script_dir)
-        suffix = "py" if language == "python" else "sh"
-        name = f"exec-{uuid.uuid4().hex[:10]}.{suffix}"
+        suffix, java_class, template = language_plan(language, code)
+        name = f"{java_class}.java" if language == "java" else \
+            f"exec-{uuid.uuid4().hex[:10]}{suffix}"
+        if language == "java" and not java_class:
+            raise ValueError("java class name not resolvable")
         script = script_dir / name
         script.write_text(code, encoding="utf-8", newline="\n")
         os.chmod(script, 0o700)
 
-        if language == "python":
-            cmd = ["python3", "-u", f"/work/.sx/{name}"]
-        else:
-            cmd = ["bash", f"/work/.sx/{name}"]
+        cmd = [f"/work/.sx/{name}" if part == "SCRIPT" else part for part in template]
 
         argv = build_argv(
             rootfs=state.overlay.merged,

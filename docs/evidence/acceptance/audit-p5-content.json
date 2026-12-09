@@ -1,0 +1,54 @@
+{
+  "audit": "p5-content-and-replay",
+  "results": [
+    {
+      "check": "报告包含真实 finding 标题",
+      "ok": true,
+      "detail": {
+        "chars": 2126
+      }
+    },
+    {
+      "check": "报告包含真实 PoC 名称与请求行",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "报告包含真实 evidence id",
+      "ok": true,
+      "detail": "4e01098b-b1fe-40f6-afb1-3fed3f0aa818"
+    },
+    {
+      "check": "第五段不是整段 insufficient_data",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "OOB token 分配（回放 oracle）",
+      "ok": true,
+      "detail": {
+        "token_len": 32
+      }
+    },
+    {
+      "check": "replay 返回 200 且 matched",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "matchedExpected": true,
+        "url": "http://ai-platform:8100/oob/http/6d39e140e21a5edefe4b82a1fbcb7f56/audit-replay"
+      }
+    },
+    {
+      "check": "replay 真的发到目标（OOB 回连 +1）",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 1
+      }
+    }
+  ],
+  "pass": 7,
+  "fail": 0,
+  "generated_at": "2026-12-09T05:32:28.846938+00:00"
+}

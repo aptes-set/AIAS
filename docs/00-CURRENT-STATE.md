@@ -28,7 +28,7 @@
 >   + `oob_probe`/`oob_poll` 工具；L1 盲 SSRF 靶场真实回连 → `task_evidence(oob_callback)`。
 > - **P12-A 5/5 PASS**：`graphql_schema_dump` / `jwt_inspect` / `jwt_forge` / `oauth_flow_map` /
 >   `js_api_extract` 五个感知工具 + L1 变体靶场（`labs/L1`，variant a/b）首杀率 **4/4**。
-> - 工具目录 97 → **106**（+OOB 2、+P12-A 5、+报告 2）；AI 全量 **1672 passed / 27 known-red**（无新增红）。
+> - 工具目录 97 → **106**（+OOB 2、+P12-A 5、+报告 2）；AI 全量 **1687 passed / 27 known-red**（无新增红）。
 > - 实现契约：[docs/contracts/v8/P5-P6-P12A-CONTRACT.md](contracts/v8/P5-P6-P12A-CONTRACT.md)；
 >   P5 明细与未完成项见 `docs/NIGHT-REPORT-2026-12-09.md`。
 
@@ -211,7 +211,7 @@ backend → RabbitMQ scan_task_queue → engine
 |---|---|---|
 | 前端 | **31 passed / 7 files** | `npm test`；`npm run build` 通过；含任务流、AUTH 面板、决策板/攻击链 |
 | AI（本轮相关） | **141 passed** | runtime 契约 63 + auth 78；另有真实 DeepSeek 8/8 探针 |
-| AI（全量） | **1672 passed / 27 failed / 36 skipped** | 27 failed 全部是 known-red（cp4/cp5/cp6/pentest/ai_strategy/cve_planner 旧路由测试），归 P10；skipped 是需要 compose 内网/真实 Redis/playwright 浏览器的集成用例 |
+| AI（全量） | **1687 passed / 27 failed / 36 skipped** | 27 failed 全部是 known-red（cp4/cp5/cp6/pentest/ai_strategy/cve_planner 旧路由测试），归 P10；skipped 是需要 compose 内网/真实 Redis/playwright 浏览器的集成用例 |
 | Java | **270 passed / 0 failed** | 独立测试库 `aias_test`（Flyway 自动建表）；P5 新增 ReportFinalizer/TaskPoc/FindingPocGate/PDF 契约（+21） |
 | Engine | **293 passed / 0 failed** | `engine/pytest.ini` 固定 importlib 模式；SMB/指纹/数据流用例对齐现状 |
 | 真实栈 E2E | **54/54** | `scripts/e2e/verify_stack.py`：P2-03/04/06/08/09/10/11、P2-07 全流程、P4-12 |

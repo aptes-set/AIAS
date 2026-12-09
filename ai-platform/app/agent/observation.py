@@ -25,7 +25,11 @@ def normalize(tool: str, result: Any) -> dict[str, Any]:
     return {
         "tool": tool,
         "ok": not bool(doc.get("error")),
-        "error": doc.get("error"),
+        # 必须是字符串：core 工具的输出 schema 里 error 声明为 string，
+        # 成功时给 None 会让严格校验判成 output_schema_invalid（P3/P4 真栈缺陷，
+        # 表现为"工具明明成功、模型却收到失败"）。空串在下游 if observation.get("error")
+        # 判断里同样是假，语义不变。
+        "error": str(doc.get("error") or ""),
         "summary": _summary(doc),
         "data": _data(doc),
         "verified": bool(doc.get("verified") or doc.get("is_verified") or doc.get("confirmed")),

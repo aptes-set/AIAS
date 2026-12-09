@@ -1,0 +1,36 @@
+{
+  "stage": "P5",
+  "only": "P5-04",
+  "generated_at": "2026-12-09T05:35:45.939473+00:00",
+  "base": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "item": "P5-04",
+      "check": "报告九段齐全（固定中文标题）",
+      "ok": true,
+      "detail": "9/9"
+    },
+    {
+      "item": "P5-04",
+      "check": "five_lens 五视角齐全",
+      "ok": true,
+      "detail": [
+        "attack_surface",
+        "business",
+        "code_audit",
+        "dataflow",
+        "evidence_chain"
+      ]
+    },
+    {
+      "item": "P5-04",
+      "check": "thinking/推理草稿不进报告正文",
+      "ok": true,
+      "detail": {
+        "markdown_chars": 1369
+      }
+    }
+  ],
+  "pass": 3,
+  "fail": 0
+}

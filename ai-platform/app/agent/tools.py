@@ -672,7 +672,9 @@ TOOL_EXECUTE_CODE = {
         "parameters": {
             "type": "object",
             "properties": {
-                "language": {"type": "string", "enum": ["python", "bash"], "description": "python 或 bash"},
+                "language": {"type": "string",
+                             "enum": ["python", "bash", "php", "node", "java"],
+                             "description": "python / bash / php / node / java（P4.5 沙箱多语言）"},
                 "code": {"type": "string", "description": "完整可执行代码，必须自包含所有输入数据"},
                 "timeout": {"type": "integer", "default": 60, "description": "秒，默认 60，最大 300"},
                 "stdin": {"type": "string", "default": "", "description": "可选，喂给脚本的标准输入"},

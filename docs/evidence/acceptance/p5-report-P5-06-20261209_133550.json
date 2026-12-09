@@ -1,0 +1,31 @@
+{
+  "stage": "P5",
+  "only": "P5-06",
+  "generated_at": "2026-12-09T05:35:50.109080+00:00",
+  "base": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "item": "P5-06",
+      "check": "重复 finalize 返回同一 report_id",
+      "ok": true,
+      "detail": {
+        "first": "005c2766-ae23-4366-8404-5b7fcace8544",
+        "again": "005c2766-ae23-4366-8404-5b7fcace8544"
+      }
+    },
+    {
+      "item": "P5-06",
+      "check": "regenerate 仍是同一 report_id（内容重写）",
+      "ok": true,
+      "detail": "005c2766-ae23-4366-8404-5b7fcace8544"
+    },
+    {
+      "item": "P5-06",
+      "check": "库中只有一份报告",
+      "ok": true,
+      "detail": "1"
+    }
+  ],
+  "pass": 3,
+  "fail": 0
+}

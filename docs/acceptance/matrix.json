@@ -59,7 +59,7 @@
         {
           "id": "P45-04",
           "title": "负向：旧实现 6 步 finalize 不再发生（单测覆盖）",
-          "level": "L4",
+          "level": "L1",
           "kind": "cmd",
           "cwd": "ai-platform",
           "command": "python -m pytest tests/test_runtime_p45_budget.py -q -k six_steps",
@@ -69,18 +69,18 @@
         },
         {
           "id": "P45-05",
-          "title": "沙箱多语言：java/php/node 可用（JDK17 temurin + PHP8 + Node20）",
+          "title": "沙箱多语言：execute_code 产品路径可跑 python/bash/php/node/java",
           "level": "L3",
           "kind": "cmd",
           "cwd": ".",
-          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_sandbox.ps1 -Part langs",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/check_sandbox_langs.py",
           "expect": {
             "exit": 0,
             "contains": [
-              "openjdk version \"17",
-              "javac 17",
-              "PHP 8.4",
-              "v20."
+              "[PASS] P45-05 php",
+              "[PASS] P45-05 node",
+              "[PASS] P45-05 java",
+              "FAIL=0"
             ]
           }
         },
@@ -114,31 +114,31 @@
         },
         {
           "id": "P45-07",
-          "title": "上下文投影有界（单测 + 真栈函数级）",
+          "title": "上下文投影有界（真栈事件级：reasoner 收到 <=4000 字符六段投影）",
           "level": "L3",
           "kind": "cmd",
           "cwd": ".",
-          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_runtime.ps1 -What projection",
+          "command": "python scripts/e2e/verify_p45_events.py",
           "expect": {
             "exit": 0,
             "contains": [
-              "10 passed",
-              "True ['budget'"
+              "[PASS] P45-07",
+              "FAIL=0"
             ]
           }
         },
         {
           "id": "P45-08",
-          "title": "停滞检测事件（不终止任务）",
+          "title": "停滞检测 + critic 拒绝（真栈事件级：task_event 落库、仅提示不终止）",
           "level": "L3",
           "kind": "cmd",
           "cwd": ".",
-          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_runtime.ps1 -What stagnation",
+          "command": "python scripts/e2e/verify_p45_events.py",
           "expect": {
             "exit": 0,
             "contains": [
-              "7 passed",
-              "stagnation-ok True"
+              "[PASS] P45-08",
+              "FAIL=0"
             ]
           }
         }
