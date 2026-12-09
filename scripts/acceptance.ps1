@@ -44,12 +44,22 @@ $results = @()
 function Run-Command([string]$command, [string]$cwd) {
     $out = ""
     $code = 0
+    # 2026-12-10 审计 NEW-05：`a; b` 的 $LASTEXITCODE 只反映 b。
+    # 矩阵规则 R7 已经禁止串联，这里是二道闸（防止有人绕过 check-matrix-rules 直接改矩阵）。
+    if ($command -match ';|&&|\|\|') {
+        return @{ output = "[refused] 命令含串联（; && ||），退出码只反映最后一条，拒绝判定"; exit = 127 }
+    }
     Push-Location $root
     try {
         if ($cwd -and $cwd -ne ".") { Push-Location (Join-Path $root $cwd) }
         $out = & powershell -NoProfile -ExecutionPolicy Bypass -Command $command 2>&1 | Out-String
-        $code = $LASTEXITCODE
-        if ($null -eq $code) { $code = 0 }
+        if ($null -eq $LASTEXITCODE) {
+            # 没有可信退出码：按失败处理，不允许"静默 0"。
+            $out = "$out`n[no-exit-code] 命令没有产生退出码，验收无法判定成败"
+            $code = 127
+        } else {
+            $code = $LASTEXITCODE
+        }
     } catch {
         $out = "$out`n[exception] $($_.Exception.Message)"
         $code = 1

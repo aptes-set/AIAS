@@ -13,6 +13,9 @@
   R5 标了 status=planned 的阶段（本夜不做）不参与 R1/R2。
   R6 expect.contains 必须是 ASCII 子串（B9：中文片段会被控制台编码毁掉，
      结果要么永远匹配不上、要么匹配的是乱码，等于没验）。
+  R7 一条 cmd 里不许出现命令串联（; && || |）。acceptance.ps1 用
+     `powershell -Command <cmd>` 执行，$LASTEXITCODE 只反映**最后一条**命令，
+     "npm test; npm run build" 会让测试红也判绿（2026-12-10 审计 NEW-05）。
 
 用法：python scripts/check-matrix-rules.py
 """
@@ -44,6 +47,8 @@ WEAK = re.compile(
     re.IGNORECASE,
 )
 LEVEL_ORDER = {"L0": 0, "L1": 1, "L2": 2, "L3": 3, "L4": 4, "L5": 5, "L6": 6}
+# R7：命令串联会让验收脚本只看最后一条的退出码（NEW-05 的根因）
+CHAIN = re.compile(r";|&&|\|\|")
 
 
 def record(name: str, ok: bool, detail=None) -> None:
@@ -58,6 +63,7 @@ def main() -> int:
 
     weak_level, no_negative, bad_expect = [], [], []
     non_ascii_needles = []
+    chained = []
     in_scope = []
 
     for stage in stages:
@@ -78,6 +84,8 @@ def main() -> int:
                     weak_level.append(f"{item.get('id')}: 命令形态过弱（只看存在性）")
             if item.get("kind") == "cmd" and not item.get("expect"):
                 bad_expect.append(str(item.get("id")))
+            if CHAIN.search(command):
+                chained.append(f"{item.get('id')}: {command[:80]}")
             needles = (item.get("expect") or {}).get("contains") or []
             if isinstance(needles, str):
                 needles = [needles]
@@ -104,6 +112,7 @@ def main() -> int:
     record("R2 每个 L3+ 阶段至少一条负向用例", not no_negative, no_negative)
     record("R3 cmd 条目必须声明 expect", not bad_expect, bad_expect[:8])
     record("R6 expect.contains 必须是 ASCII 子串", not non_ascii_needles, non_ascii_needles[:8])
+    record("R7 cmd 不允许命令串联（退出码只看最后一条）", not chained, chained[:8])
 
     globals_stage = next((s for s in stages if s.get("name") == "GLOBAL"), None)
     gids = {i.get("id") for i in (globals_stage or {}).get("items", [])}

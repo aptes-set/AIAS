@@ -1130,14 +1130,31 @@
           "allowlist": "docs/acceptance/known-red.json"
         },
         {
-          "id": "G-05",
-          "title": "前端测试与构建",
+          "id": "G-05a",
+          "title": "前端单元测试（vitest，独立条目：禁止与 build 串联）",
           "level": "L2",
           "kind": "cmd",
           "cwd": "frontend",
-          "command": "npm test; npm run build",
+          "command": "npm test",
           "expect": {
-            "exit": 0
+            "exit": 0,
+            "contains": [
+              "Tests"
+            ]
+          }
+        },
+        {
+          "id": "G-05b",
+          "title": "前端构建（vue-tsc + vite build）",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": "frontend",
+          "command": "npm run build",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "built in"
+            ]
           }
         },
         {
