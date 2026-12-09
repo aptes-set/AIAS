@@ -280,6 +280,17 @@ async def _dispatch_http_request(args: dict, user_id: int, task_id: str) -> dict
 
     store = get_store()
     cur = store.current(user_id)
+    # 自动带上登录态：没有显式 sessionId、当前也没选中会话时，
+    # 尝试恢复本任务落库过的会话（画面登录产生的 screen-login）。
+    # 为什么需要：内存会话是进程内的，worker 重启/多进程后 current 就是空，
+    # 工具会悄悄变成匿名请求 —— 用户要的是"登录一次，后面自动带着"。
+    if cur is None and not args.get("sessionId") and task_id:
+        try:
+            await _dispatch_session_switch({"sessionId": "screen-login"},
+                                           user_id=user_id, task_id=task_id)
+            cur = store.current(user_id)
+        except Exception:  # noqa: BLE001 恢复失败就按匿名走，不阻塞
+            cur = None
     sid = args.get("sessionId") or (cur.session_id if cur else None)
     sess = store.get(sid, user_id) if sid else None
 
