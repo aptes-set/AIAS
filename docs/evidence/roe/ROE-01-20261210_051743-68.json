@@ -1,0 +1,10 @@
+{
+  "case": "ROE-01",
+  "ok": true,
+  "expect": "无交战 construct 工具被拒 且 目标 0 连接",
+  "got": "blocked=True,rule=roe.no_engagement,connections=0",
+  "extra": {
+    "reason": "http_request（construct 族）需要交战授权：无授权任务只允许只读公网知识查询",
+    "connections": 0
+  }
+}

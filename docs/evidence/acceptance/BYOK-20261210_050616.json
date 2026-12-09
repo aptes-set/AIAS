@@ -1,0 +1,25 @@
+{
+    "stage":  "BYOK",
+    "generated_at":  "2026-12-10T05:09:44.1020988+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "BYOK",
+                        "id":  "BYOK-01",
+                        "title":  "负向：无 key 必须转 waiting_user + llm_credentials_missing（不许静默跑），配 key 后 resume 有真 http 证据",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_byok.py --all",
+                        "output_tail":  "[FAIL] BYOK 登录失败：拿不到 accessToken\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  0,
+                    "fail":  1,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

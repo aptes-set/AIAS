@@ -1,0 +1,22 @@
+﻿fix(L5): 修掉空栈根因（首次登录强制改密）→ L5 从 8 升到 11/15
+
+根因：新卷上 AdminAccountInitializer 建的管理员带 must_change_password=1，
+MustChangePasswordInterceptor 对所有非白名单 /api/** 返回 403 40301；登录本身成功（token 有），
+所以之前按'登录失败'误判成'缺空栈数据'。
+
+修复
+- 新增 scripts/e2e/_lab_auth.py：login_with_bootstrap（看见 data.mustChangePassword 就 PUT /api/user/password
+  改密再登录，密码缓存 /tmp/aias_admin_pw 复用；captcha 读取双通道：容器内直连 redis、宿主退回 docker exec）
+- 接入 verify_mcp / verify_pivot / verify_proto / verify_roe / verify_byok
+- l5_gate：补 MCP/PROTO/ROE/PIVOT 负向映射；browser-handoff 显式点名（profiles 导致 no service selected）；
+  scan_task dump 把 stderr 分开（mysqldump 密码警告曾把 SQL 打坏成 ERROR 1064）
+
+实测（都是 down -v 后的干净栈）
+- MCP   2 轮各 5 passed + 负向 PASS -> L5（signoff MCP-l5-20261210_052855.json）
+- PIVOT 2 轮各 4 passed + 负向 PASS -> L5（PIVOT-l5-20261210_053047.json）
+- PROTO 2 轮各 4 passed + 负向 PASS -> L5
+- L5 合计 11/15：AUTHZ,LAB-IDOR,LAB-PH,LAB-RL,PH,EXP,TREE,P3B,MCP,PIVOT,PROTO
+- 未达：BYOK（clean 后 BYOK-01 红，planning 无 key 不转 waiting_user）、ROE（ROE-03 用例需自建 engagement）
+- GLOBAL 仍 9/9（GLOBAL-20261210_052247.json，G-04 passed=1760）
+
+文档：PHASE-6 重写、FINAL 的 16 项/L5 矩阵/未做项/建议同步、STATE-MASTER 更新

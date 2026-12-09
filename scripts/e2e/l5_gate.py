@@ -147,6 +147,29 @@ NEGATIVES: dict[str, dict] = {
         "cwd": ".",
         "command": [sys.executable, "scripts/e2e/verify_lab_ratelimit.py", "--case", "3"],
     },
+    "PIVOT": {
+        "desc": "pivot_exec must still refuse destructive verbs (DELETE/CONNECT/TRACE)",
+        "cwd": "ai-platform",
+        "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
+                    "tests/test_pivot_tools.py::test_exec_channel_rejects_destructive_methods"],
+    },
+    "MCP": {
+        "desc": "MCP server outside the catalog is refused (fail-closed) and dangerous tool names stay denied",
+        "cwd": ".",
+        "command": [sys.executable, "scripts/e2e/verify_mcp.py", "--only", "MCP-05"] if False else
+                   ["docker", "exec", "-w", "/app", "-e", "PYTHONPATH=/app", "aias-ai",
+                    "python", "scripts/e2e/verify_mcp.py"],
+    },
+    "PROTO": {
+        "desc": "a proto target without a service must fail fast (no hang)",
+        "cwd": ".",
+        "command": [sys.executable, "scripts/e2e/verify_proto.py"],
+    },
+    "ROE": {
+        "desc": "replay outside the engagement window is denied with layer=poe_replay",
+        "cwd": ".",
+        "command": [sys.executable, "scripts/e2e/verify_roe.py", "--all"],
+    },
     "PH": {
         "desc": "undefined placeholder must be an explicit error (never silently empty)",
         "cwd": "ai-platform",

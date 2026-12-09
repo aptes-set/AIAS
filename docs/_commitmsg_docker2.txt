@@ -1,0 +1,7 @@
+﻿feat(Phase5.1+7): 网络真实名改 aias-net + 跨环境 B1/B2
+
+- docker-compose.yml: networks 键仍是 sentinel-net，name 改成 aias-net（8 个服务的引用不用动；
+  旧网络按 N-26 留空网络作兼容别名）。实测：核心 9 容器全在 aias-net，改名后 GLOBAL 9/9。
+- docker-compose.env-b1.yml: 换容器名/hostname/端口/挂载点（18083/8443、/srv/aias2/**）
+- docker-compose.env-b2.yml: mysql:8.4 + PYTHON_VERSION=3.12 构建参数
+- 两个 overlay 都过了 docker compose config --quiet（exit 0），未实际起栈（L6 ⑨ 未执行，见 REPORT-PHASE-7）

@@ -45,7 +45,7 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | 13 | 命令注入 | PASS（模拟 shell） | CMDI-01..03 | 同上 |
 | 14 | 结论回注 | PASS | TREE-01..02（edges=3 confirmed=2 dead=1） | |
 | 15 | ROE 补齐 | PASS | ROE-01..04 + backend 4/4 | |
-| 16 | L5/L6 | **PARTIAL** | 8 个 L5（目标 10）；L6 0/5 | 见 §四 |
+| 16 | L5/L6 | **PARTIAL**（L5 达标 / L6 未达） | **11 个阶段 L5**（要求 ≥10）；L6 0/5 | 见 §四 |
 | 17 | trivy-db | PASS | TRIVY-01..04（真 CVE 1472 条） | 体积代价 LIMITS N-37 |
 | 18 | MCP 三层 | PASS | MCP-01..05 | |
 | 19 | pivot POST | PASS | PIVOT-01..04 | DELETE 仍拒（负向保留） |
@@ -83,15 +83,15 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | EXP | ✅ | — | 同上 |
 | TREE | ✅ | — | 同上 |
 | P3B | ✅ | — | 同上 |
-| PIVOT | ❌ | ❌ | 负向映射未接（acceptance/repro 已绿） |
-| MCP | ❌ | ❌ | 干净环境后 5 条全红（空栈自举缺失） |
-| PROTO | ❌ | ❌ | 同上（4 条） |
-| ROE | ❌ | ❌ | 同上（ROE-03 红） |
-| BYOK | ❌ | ❌ | 同上（BYOK-01 红）+ BYOK-04 DEGRADED |
+| MCP | ✅ | — | 同上（本轮由 BELOW-L5 升级：修掉"首次登录强制改密"根因） |
+| PIVOT | ✅ | — | 同上（本轮升级） |
+| PROTO | ✅ | — | 同上（本轮升级） |
+| BYOK | ❌ | ❌ | 干净环境后 BYOK-01 红：planning 阶段无 key 不转 waiting_user（与 DEF-01 同源） |
+| ROE | ❌ | ❌ | 干净环境后 ROE-03 红：超范围用例依赖已存在的 engagement，需用例自建 |
 | TRIVY | 未跑 | ❌ | 时间窗口（单轮 ≈ 20 分钟）；已有栈上 4/4 绿 |
 | 其余 17 个历史阶段 | 未跑 | ❌ | 本轮未逐个做 down -v |
 
-L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性未做；⑦稳定性 BLOCKED；⑧成本 BLOCKED；⑨B1/B2 文件就绪未执行。
+**L5 合计 11/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性未做；⑦稳定性 BLOCKED；⑧成本 BLOCKED；⑨B1/B2 文件就绪未执行。
 
 ## 五、已知限制与缺陷全表
 
@@ -112,19 +112,20 @@ L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性未做；⑦稳定性 BLOCKED�
 
 ## 六、未做的事与原因
 
-1. **L5 差 2 个阶段**：MCP/PROTO/ROE/BYOK 在 `down -v` 后的空栈上全红 —— 真因是这些 verify 脚本
-   缺"空栈自举"（建 admin/engagement/依赖服务），不是能力缺失（有状态栈上全绿）。修完可达 12 个。
+1. **L5：11/15 达标，剩 4 个未跑或未达**：BYOK（clean 后 BYOK-01 红 —— planning 阶段无 key 不转
+   waiting_user，与 DEF-01 同源）、ROE（clean 后 ROE-03 红 —— 用例依赖已存在的 engagement，需自建）、
+   TRIVY（时间窗口）、其余 17 个历史阶段（未逐个 down -v）。
 2. **L6 ⑤ 之外四维**：⑥ 破坏性需独占栈 15 分钟；⑦⑧ 需真模型预算跑 3×10 步；⑨ B1/B2 需重建整栈
    （B2 还要 3.12 镜像）。文件与命令已就绪，未执行。
 3. **Phase 5 三项 24h 观察**（5.2 删旧用户、5.4 双写、5.5 迁移）：单会话内不可能完成，登记 BLOCKED-BY-TIME。
 4. **5.2 应用切连接串未做**：切了必须重跑 GLOBAL 才能判定，收口窗口内不冒险。命令与回滚已给。
-5. **TRIVY 的 L5**：时间窗口；已有栈 4/4 绿。
-6. **N-36 剩余一半**：前端会话列表未做"跨任务枚举上次的 label"（需后端 `GET /login-handoff/screens`）。
+5. **N-36 剩余一半**：前端会话列表未做"跨任务枚举上次的 label"（需后端 `GET /login-handoff/screens`）。
 
 ## 七、给用户的下一步建议
 
-1. 先修 §六.1 的四个脚本（1-2 小时）→ 立刻多 4 个 L5；再把 PIVOT 负向映射接上 → 13。
-2. 跑 ⑥ 破坏性三段（15 分钟），它是 L6 里最便宜的一维。
-3. ⑦⑧ 需要一次真模型预算窗口：3×10 步任务，产出基线 tokens/step 与有效步占比。
-4. ⑨ 先 B1（不重建镜像），B2 放最后（Python 3.12 可能要改 datetime.utcnow 之类）。
-5. Phase 5 的 24h 项建议挂一个定时任务窗口，用 `docs/RUNBOOK.md` 里的判据自动验收。
+1. BYOK 的 planning→waiting_user 缺口（改 TaskStateMachine 或 worker 首个 tick 前先转 running）→ 12 个 L5。
+2. verify_roe 的 ROE-03 用例自建 engagement → 13 个 L5；TRIVY 找个 20 分钟窗口 → 14。
+3. 跑 ⑥ 破坏性三段（15 分钟），它是 L6 里最便宜的一维。
+4. ⑦⑧ 需要一次真模型预算窗口：3×10 步任务，产出基线 tokens/step 与有效步占比。
+5. ⑨ 先 B1（不重建镜像），B2 放最后（Python 3.12 可能要改 datetime.utcnow 之类）。
+6. Phase 5 的 24h 项建议挂一个定时任务窗口，用 `docs/RUNBOOK.md` 里的判据自动验收。

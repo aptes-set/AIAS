@@ -124,14 +124,12 @@ class Api:
         self.token = ""
 
     def login(self) -> bool:
-        captcha = self.client.get("/api/captcha").json() or {}
-        captcha_id = str(captcha.get("captchaId") or "")
-        body = self.client.post("/api/auth/login", json={
-            "username": ADMIN_USERNAME, "password": ADMIN_PASSWORD,
-            "captchaId": captcha_id,
-            "captchaCode": redis_captcha(captcha_id) if captcha_id else "",
-        }).json()
-        self.token = str(((body.get("data") or {}).get("accessToken")) or "")
+        # 首次登录（新卷）会撞 must_change_password：走共享 bootstrap 自动改密再登录，
+        # 否则所有写接口都是 403 "请先修改密码"（L5 空栈上的真因）。
+        from _lab_auth import login_with_bootstrap  # noqa: PLC0415
+
+        token, _password = login_with_bootstrap(self.client)
+        self.token = token
         return bool(self.token)
 
     def headers(self) -> dict[str, str]:

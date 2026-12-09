@@ -83,18 +83,11 @@ class Api:
         self.token = ""
 
     def login(self) -> None:
-        captcha_id = (self.client.get("/api/captcha").json() or {}).get("captchaId")
-        pwd = env_value("REDIS_PASSWORD", "local_redis_123")
-        code = subprocess.run(
-            ["docker", "exec", "aias-redis", "redis-cli", "-a", pwd, "--no-auth-warning",
-             "GET", f"captcha:{captcha_id}"],
-            capture_output=True, text=True, timeout=30).stdout.strip()
-        body = self.client.post("/api/auth/login", json={
-            "username": env_value("ADMIN_USERNAME", "admin"),
-            "password": env_value("ADMIN_PASSWORD", "Sentinel@Test2026"),
-            "captchaId": captcha_id, "captchaCode": code,
-        }).json()
-        self.token = ((body.get("data") or {}).get("accessToken") or "")
+        # 首次登录（新卷）→ must_change_password：共享 bootstrap 自动改密再登录
+        from _lab_auth import login_with_bootstrap  # noqa: PLC0415
+
+        token, _password = login_with_bootstrap(self.client)
+        self.token = token
 
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"}

@@ -1,0 +1,145 @@
+"""First-login bootstrap for the lab acceptance scripts.
+
+Why this exists (found 2026-12-10 in the L5 gates): the backend creates the admin
+account with ``must_change_password=1``. On a *fresh* volume every write API then
+answers ``403 {"code":40301,"message":"首次登录（或密码被重置），请先修改密码"}``.
+That made MCP/PROTO/ROE/BYOK fail right after ``docker compose down -v`` — not a
+capability gap, a bootstrap gap.
+
+Contract:
+* ``ensure_admin(client)`` logs in, and when it sees ``40301`` it calls
+  ``PUT /api/user/password`` with a deterministic new password and logs in again.
+* The working password is cached outside the repo (``$AIAS_E2E_STATE`` or
+  ``/tmp/aias_admin_pw``) so the *next* script in the same stack reuses it instead
+  of resetting again.
+* Nothing here weakens an assertion: if the password cannot be changed, the
+  caller sees the original error and its checks still fail.
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
+DEFAULT_PASSWORD = os.getenv("ADMIN_PASSWORD", "Sentinel@Test2026")
+NEXT_PASSWORD = os.getenv("ADMIN_PASSWORD_ROTATED", "Sentinel@Test2026b")
+MUST_CHANGE_CODE = 40301
+STATE_PATH = pathlib.Path(os.getenv("AIAS_E2E_STATE", "/tmp/aias_admin_pw"))
+
+
+def _redis_code(captcha_id: str) -> str:
+    """Read the captcha plaintext from Redis (lab only; see LIMITS N-35).
+
+    Two transports on purpose: inside the aias-ai container there is no docker
+    CLI (and `redis` resolves by service name), while on the host the redis
+    container has no published port. Try the direct client first, then fall back
+    to `docker exec`.
+    """
+    if not captcha_id:
+        return ""
+    password = os.getenv("REDIS_PASSWORD", "local_redis_123")
+    host = os.getenv("REDIS_HOST") or "redis"
+    port = int(os.getenv("REDIS_PORT") or 6379)
+    try:
+        import redis  # noqa: PLC0415
+
+        for db in range(0, 4):
+            client = redis.Redis(host=host, port=port, db=db, password=password or None,
+                                 decode_responses=True, socket_timeout=3)
+            try:
+                value = client.get(f"captcha:{captcha_id}")
+            except Exception:  # noqa: BLE001
+                continue
+            if value:
+                return str(value)
+        return ""
+    except Exception:  # noqa: BLE001
+        pass
+    last = ""
+    for db in range(0, 4):
+        try:
+            proc = subprocess.run(
+                ["docker", "exec", "aias-redis", "redis-cli", "-a", password,
+                 "--no-auth-warning", "-n", str(db), "GET", f"captcha:{captcha_id}"],
+                capture_output=True, text=True, timeout=30,
+            )
+        except FileNotFoundError:
+            return ""
+        value = (proc.stdout or "").strip()
+        last = value
+        if value and not value.startswith("ERR"):
+            return value
+    return "" if last.startswith("ERR") else last
+
+
+def _post_login(client, password: str) -> dict:
+    captcha_id = (client.get("/api/captcha").json() or {}).get("captchaId")
+    return client.post(
+        "/api/auth/login",
+        json={
+            "username": ADMIN_USERNAME,
+            "password": password,
+            "captchaId": captcha_id,
+            "captchaCode": _redis_code(captcha_id),
+        },
+    ).json() or {}
+
+
+def _read_state() -> str:
+    try:
+        return STATE_PATH.read_text(encoding="utf-8").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _write_state(password: str) -> None:
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        STATE_PATH.write_text(password, encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def login_with_bootstrap(client) -> tuple[str, str]:
+    """Return ``(token, password_used)``; rotates the first-login password once.
+
+    The flag is ``data.mustChangePassword = true`` on the login response (the
+    business APIs then answer 40301). We rotate *before* touching any business
+    endpoint, otherwise every write call fails with "请先修改密码".
+    """
+    candidates = [p for p in (_read_state(), DEFAULT_PASSWORD) if p]
+    body: dict = {}
+    for password in candidates:
+        body = _post_login(client, password)
+        data = body.get("data") or {}
+        token = data.get("accessToken") or ""
+        if token and not data.get("mustChangePassword"):
+            _write_state(password)
+            return token, password
+        if not token:
+            if int(body.get("code") or 0) != MUST_CHANGE_CODE:
+                return "", password
+            continue
+        # Correct password, but the account must rotate it before anything else.
+        rotated = NEXT_PASSWORD if password != NEXT_PASSWORD else DEFAULT_PASSWORD
+        client.put(
+            "/api/user/password",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"oldPassword": password, "newPassword": rotated},
+        )
+        body = _post_login(client, rotated)
+        data = body.get("data") or {}
+        token = data.get("accessToken") or ""
+        if token and not data.get("mustChangePassword"):
+            _write_state(rotated)
+            return token, rotated
+    return "", candidates[0] if candidates else DEFAULT_PASSWORD
+
+
+def describe_failure(body: dict) -> str:
+    return json.dumps(
+        {"code": body.get("code"), "message": (body.get("message") or "")[:120]},
+        ensure_ascii=False,
+    )
