@@ -1,0 +1,36 @@
+﻿feat(P系列): Phase 1-4 收口 —— 越权判定器/靶场、能力缺口 A+B、扫描器与通道
+
+Phase 1 越权闭环
+- app/runtime/authz_compare.py：4 种 verdict（confirmed/refuted/inconclusive/partial），双向验证 + 身份基线
+- app/runtime/authz_hint.py + service.py：事件 authz_need_detected（UI 提示第二条账号）
+- labs/idor（18181 safe / 18182 vuln）、labs/placeholder（18191）、labs/ratelimit（18192）
+- 前端：会话列表 + 越权提示条 + reports 页空/错态互斥（npm test 83 passed）
+- matrix：AUTHZ-01..05 / LAB-IDOR-01..03 / LAB-PH-01..02 / LAB-RL-01..03 / P9-06..07
+
+Phase 2 能力缺口 A
+- placeholder.py（{{stepN.field}}/{{session.cookie}}/{{last.*}}）+ executor/service 接线
+- tree_feedback.py（结论回注，边必须带 evidence_ids）
+- ROE 两路径（工具层 + backend PoC replay）+ business/coverage 提示
+- BYOK：worker 级 401 兜底（DEF-01 仍 DEGRADED，见报告）
+
+Phase 3 能力缺口 B
+- business_model/business_rules、flag_probe、source_audit、phar_hunter、cmdi_hunter
+- labs/business、labs/source、labs/phar、labs/cmdi、labs/flag
+- P8-04 真模型抗注入 9/9（容器内 deepseek-chat）
+
+Phase 4 扫描器与通道
+- trivy_db（内置离线库 + 状态判定 + decorate）、engine/Dockerfile 烘焙 db
+- MCP 三层（catalog/state/gate/audit/enable + config/mcp_builtin.json）
+- pivot 放开 POST/PUT/PATCH（DELETE 仍拒）+ proto_once（gopher/redis/mysql 单次请求）
+- 工具层补丁：pivot_exec 转发 mode/proto/body；container_image_scan 接 decorate
+
+闸门
+- GLOBAL 9/9 PASS（G-04 passed=1760）
+- 新增 stage 全绿：AUTHZ 5/5、LAB-* 7/7、P3B 15/15、TRIVY 4/4、MCP 5/5、PIVOT 4/4、PROTO 4/4、PH 2/2、EXP 2/2、ROE 4/4、TREE 2/2、BYOK 1/1(3 cases)
+- 主库 task=0（db-safe-delete 三步法，证据 docs/evidence/db-delete/）
+- 红线 5 文件 git diff 为空
+
+文档
+- 新增 docs/STATE-MASTER.md / DECISIONS.md（D-001..D-011）/ RUNBOOK.md
+- 新增 Phase 1/2/3/4 报告 + docs/work/{ui-phase1,phase2,phase3,phase4}.md
+- N-23：InternalAuthSessionController 三层归属校验 + 5 条集成测试

@@ -1,0 +1,31 @@
+{
+  "project": "java",
+  "language": "java",
+  "note": "1 SQL injection (concat + executeQuery) and 1 native deserialization (ObjectInputStream/readObject)",
+  "expected": [
+    {
+      "file": "src/main/java/com/example/demo/UserController.java",
+      "line": 17,
+      "type": "sql_injection",
+      "why": "SELECT built by concatenating request.getParameter(\"name\")"
+    },
+    {
+      "file": "src/main/java/com/example/demo/UserController.java",
+      "line": 18,
+      "type": "sql_injection",
+      "why": "tainted sql variable handed to executeQuery"
+    },
+    {
+      "file": "src/main/java/com/example/demo/SessionRestore.java",
+      "line": 12,
+      "type": "insecure_deserialization",
+      "why": "new ObjectInputStream over Base64-decoded user payload"
+    },
+    {
+      "file": "src/main/java/com/example/demo/SessionRestore.java",
+      "line": 13,
+      "type": "insecure_deserialization",
+      "why": "readObject() on an attacker-influenced stream"
+    }
+  ]
+}

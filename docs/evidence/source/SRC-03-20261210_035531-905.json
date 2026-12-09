@@ -1,0 +1,18 @@
+{
+  "case": "SRC-03",
+  "ok": true,
+  "expect": "file_line_type+evidence_matches_source",
+  "got": "hits=7 shape_ok=True mismatches=0",
+  "extra": {
+    "rendered": [
+      "src/main/java/com/example/demo/SessionRestore.java:12:insecure_deserialization",
+      "src/main/java/com/example/demo/SessionRestore.java:13:insecure_deserialization",
+      "src/main/java/com/example/demo/UserController.java:17:sql_injection",
+      "src/main/java/com/example/demo/UserController.java:18:sql_injection",
+      "index.php:9:file_inclusion",
+      "index.php:13:command_injection",
+      "app.js:23:prototype_pollution"
+    ],
+    "mismatches": []
+  }
+}

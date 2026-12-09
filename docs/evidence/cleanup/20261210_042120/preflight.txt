@@ -1,0 +1,13 @@
+﻿PREFLIGHT 20261210_042120
+cmd: docker exec aias-mysql mysql -uroot -p*** -N -B -e "<counts>" aias
+task	11
+task_event	866
+task_evidence	115
+task_attempt	23
+task_transition	88
+task_scope	11
+task_context	19
+task_tree	35
+task_finding	0
+auth_session	5
+scan_task	1

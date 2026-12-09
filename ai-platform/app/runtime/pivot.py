@@ -12,9 +12,21 @@ P7 把"已拿下的会话"变成一条**可观测、可断开、有 TTL** 的通
 - I3：会话必须属于当前 task（后端内部端点对跨 task 直接 404，这里再挡一层）。
 - I8：所有失败都是结构化字典，不外抛异常。
 - I9：只依赖 httpx + app.security.egress，不 import 旧 agents 包（旧控制面已退役）。
+
+N-25 的两处扩展（都在本文件里，工具层传参即可）：
+
+- **写方法**：入口不只代理 GET/HEAD。很多验证必须 POST/PUT/PATCH（登录、改密、
+  越权写、表单注入），所以通道放开 ``GET/HEAD/POST/PUT/PATCH``，body 支持
+  ``raw`` / ``json`` / ``form`` 三种编码；``DELETE`` 等破坏性方法仍默认拒绝
+  （返回 ``method_not_supported_by_channel`` + ``destructive=true``）。
+- **单次协议请求**：``mode="proto"`` + ``proto=gopher|redis|mysql`` 走
+  :mod:`app.runtime.proto_once`（发一次、收一次、断开，不建持久隧道）。
+  协议目标同样要过 ROE → egress → scope 三道检查，并且每次调用写
+  ``proto_once`` 事件（``{proto, target, bytes_sent, bytes_recv}``）。
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
@@ -38,8 +50,15 @@ DEFAULT_TTL = 900
 MIN_TTL = 30
 MAX_TTL = 7200
 MAX_PREVIEW = 500
-# 通道能力：入口是"登录后可见的代理参数"，只支持读方法
-CHANNEL_METHODS = ("GET", "HEAD")
+MAX_BODY = 64 * 1024
+# 通道能力：入口是"登录后可见的代理参数"，放开读 + 写类安全方法
+CHANNEL_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH")
+# 破坏性方法永远不走通道（误 DELETE 一次就可能毁掉靶场/客户资产）
+DESTRUCTIVE_METHODS = ("DELETE", "TRACE", "CONNECT")
+# 带 body 的方法：GET/HEAD 带 body 是协议噪声，直接拒，别让模型以为发了
+BODY_METHODS = ("POST", "PUT", "PATCH")
+# 单次协议请求支持的协议（第二层，不是隧道）
+PROTO_MODES = ("gopher", "redis", "mysql")
 
 
 # ---------------------------------------------------------------- 通道模型
@@ -405,16 +424,181 @@ def _build_entry_url(channel: PivotChannel, inner_url: str) -> str:
                        parsed.params, urlencode(query), parsed.fragment))
 
 
+def _encode_body(*, body: Any = None, json_body: Any = None, form: Any = None,
+                 content_type: str = "") -> tuple[bytes | None, dict[str, str], str]:
+    """把 body 的三种编码收敛成 (payload, headers, encoding)。
+
+    - ``json_body`` → ``application/json``（dict/list 直接序列化）
+    - ``form`` → ``application/x-www-form-urlencoded``（登录/表单注入最常用）
+    - ``body`` → raw 字节/字符串；``content_type`` 可覆盖
+    """
+    if json_body is not None:
+        raw = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+        return raw, {"Content-Type": content_type or "application/json"}, "json"
+    if form is not None:
+        if isinstance(form, str):
+            raw = form.encode("utf-8")
+        else:
+            raw = urlencode(form, doseq=True).encode("utf-8")
+        return (raw, {"Content-Type": content_type
+                      or "application/x-www-form-urlencoded"}, "form")
+    if body is not None:
+        if isinstance(body, (bytes, bytearray)):
+            raw = bytes(body)
+        elif isinstance(body, str):
+            raw = body.encode("utf-8")
+        else:
+            raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        return raw, {"Content-Type": content_type or "application/octet-stream"}, "raw"
+    return None, {}, "none"
+
+
+async def _emit_event(task_id: str, event_type: str, payload: dict[str, Any]) -> bool:
+    """写 task_event（复用 runtime 既有写入路径 ``TaskRuntimeClient.append_event``）。
+
+    审计失败不改变"这一次请求已经发生"的事实，只记 warning。
+    """
+    if not task_id:
+        return False
+    try:
+        from app.runtime.client import TaskRuntimeClient  # noqa: PLC0415 避免 import 环
+
+        await TaskRuntimeClient().append_event(task_id, event_type, payload)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("pivot 事件写入失败 task=%s type=%s: %s", task_id, event_type, exc)
+        return False
+
+
+async def exec_proto(
+    *,
+    task_id: str,
+    proto: str,
+    target: str = "",
+    host: str = "",
+    port: int = 0,
+    payload: bytes | str | None = None,
+    commands: list[Any] | None = None,
+    user: str = "",
+    passwd: str = "",
+    path: str = "",
+    timeout: float | None = None,
+    user_id: int = 0,
+    emit: bool = True,
+) -> dict[str, Any]:
+    """单次协议请求（N-25 第二层）：过 ROE/egress/scope 后发一次，写 ``proto_once`` 事件。
+
+    ``target`` 支持 ``host:port``；也接受分别给 ``host`` / ``port``。
+    这里**不建隧道**：调用返回即连接已关闭（见 :mod:`app.runtime.proto_once`）。
+    """
+    from app.runtime import proto_once  # noqa: PLC0415 懒加载，避免 op 未用时的开销
+
+    proto = str(proto or "").strip().lower()
+    if proto not in PROTO_MODES:
+        return {"ok": False, "error": "proto_not_supported", "proto": proto,
+                "reason": f"mode=proto 只支持 {list(PROTO_MODES)}",
+                "supported": list(PROTO_MODES)}
+    if not task_id:
+        return {"ok": False, "error": "task_id_required",
+                "reason": "proto 请求必须在一个 task 里（scope/ROE 校验需要）"}
+    if target and (not host or not port):
+        raw = target if "://" in target else f"tcp://{target}"
+        _, host, port, _ = split_url(raw)
+    host = str(host or "").strip()
+    try:
+        port = int(port or 0)
+    except (TypeError, ValueError):
+        port = 0
+    if not host or not port:
+        return {"ok": False, "error": "target_required",
+                "reason": "需要 target=host:port（或 host+port）"}
+
+    probe_url = f"http://{host}:{port}/"
+    try:
+        scope = await fetch_task_scope(task_id, user_id)
+    except Exception as exc:  # noqa: BLE001 fail-closed
+        return {"ok": False, "error": "out_of_scope", "layer": "scope",
+                "reason": f"task scope unavailable (fail-closed): {type(exc).__name__}: {exc}",
+                "target": proto_once.target_of(host, port)}
+    allowed, reason, layer = check_target(probe_url, scope)
+    if not allowed:
+        logger.info("proto 越界拒绝 proto=%s target=%s layer=%s", proto, probe_url, layer)
+        return {"ok": False, "error": "out_of_scope", "layer": layer, "reason": reason,
+                "target": proto_once.target_of(host, port), "proto": proto}
+
+    started = time.time()
+    if proto == "gopher":
+        if payload is None:
+            return {"ok": False, "error": "payload_required", "proto": proto,
+                    "reason": "gopher 需要 payload（原始字节/字符串）"}
+        result = proto_once.gopher_once(host, port, payload, timeout=timeout)
+    elif proto == "redis":
+        cmds = list(commands or [])
+        if not cmds:
+            return {"ok": False, "error": "commands_required", "proto": proto,
+                    "reason": "redis 需要 commands，如 [[\"SET\",\"k\",\"v\"]]"}
+        result = proto_once.redis_once(host, port, cmds, timeout=timeout)
+    else:
+        if not path:
+            return {"ok": False, "error": "path_required", "proto": proto,
+                    "reason": "mysql 需要 path（LOAD_FILE 目标）或 sql: 前缀的查询"}
+        result = proto_once.mysql_read_file(host, port, user, passwd, path,
+                                            timeout=timeout)
+    result.setdefault("elapsed_ms", int((time.time() - started) * 1000))
+    result["task_id"] = task_id
+    result["mode"] = "proto"
+    if emit:
+        event_payload = proto_once.as_event(result)
+        event_payload["task_id"] = task_id
+        result["event"] = {
+            "type": "proto_once",
+            "written": await _emit_event(task_id, "proto_once", event_payload),
+            "payload": event_payload,
+        }
+    return result
+
+
 async def exec_channel(
     *,
     task_id: str,
-    channel_id: str,
+    channel_id: str = "",
     method: str = "GET",
     path: str = "",
     url: str = "",
     user_id: int = 0,
+    mode: str = "http",
+    proto: str = "",
+    proto_target: str = "",
+    proto_host: str = "",
+    proto_port: int = 0,
+    payload: bytes | str | None = None,
+    commands: list[Any] | None = None,
+    db_user: str = "",
+    db_passwd: str = "",
+    db_path: str = "",
+    proto_timeout: float | None = None,
+    body: Any = None,
+    json_body: Any = None,
+    form: Any = None,
+    content_type: str = "",
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """通过通道发一次请求（真正落地的是入口的代理参数）。"""
+    """通过通道发一次请求（真正落地的是入口的代理参数）。
+
+    ``mode="http"``（默认）走通道；``mode="proto"`` 走单次协议请求
+    （:func:`exec_proto`，不需要 channel，但同样受 scope 约束）。
+    """
+    if str(mode or "http").lower() == "proto":
+        return await exec_proto(
+            task_id=task_id, proto=proto, target=proto_target, host=proto_host,
+            port=proto_port, payload=payload, commands=commands, user=db_user,
+            passwd=db_passwd, path=db_path, timeout=proto_timeout, user_id=user_id)
+
+    if not channel_id:
+        # 未 pivot_open 就执行：错误码保持原样（负向用例不回归）
+        return {"ok": False, "error": "channel_id_required",
+                "reason": "pivot_exec needs a channel_id from pivot_open"}
+
     with _LOCK:
         channel = _CHANNELS.get(channel_id)
     if channel is None:
@@ -431,8 +615,24 @@ async def exec_channel(
 
     verb = (method or "GET").upper()
     if verb not in CHANNEL_METHODS:
-        return {"ok": False, "error": "method_not_supported_by_channel", "channel_id": channel_id,
-                "reason": f"entry only proxies {list(CHANNEL_METHODS)}", "method": verb}
+        destructive = verb in DESTRUCTIVE_METHODS
+        return {"ok": False, "error": "method_not_supported_by_channel",
+                "channel_id": channel_id, "method": verb,
+                "destructive": destructive,
+                "allowed_methods": list(CHANNEL_METHODS),
+                "reason": (f"通道只代理 {list(CHANNEL_METHODS)}；"
+                           + (f"{verb} 是破坏性方法，默认拒绝" if destructive
+                              else f"{verb} 不在允许列表"))}
+
+    raw_body, body_headers, encoding = _encode_body(
+        body=body, json_body=json_body, form=form, content_type=content_type)
+    if raw_body is not None and verb not in BODY_METHODS:
+        return {"ok": False, "error": "body_not_allowed_for_method",
+                "channel_id": channel_id, "method": verb,
+                "reason": f"{verb} 不带 body；写类方法才有 body（{list(BODY_METHODS)}）"}
+    if raw_body is not None and len(raw_body) > MAX_BODY:
+        return {"ok": False, "error": "body_too_large", "channel_id": channel_id,
+                "length": len(raw_body), "limit": MAX_BODY}
 
     inner_url = (url or "").strip() or _join_target(channel.target, path)
     if not inner_url:
@@ -450,12 +650,17 @@ async def exec_channel(
                 "url": inner_url, "channel_id": channel_id}
 
     request_url = _build_entry_url(channel, inner_url)
+    extra_headers = {str(k): str(v) for k, v in (headers or {}).items()}
+    merge_headers = {**channel.headers, **body_headers, **extra_headers}
+    request_kwargs: dict[str, Any] = {"headers": merge_headers, "cookies": channel.cookies}
+    if raw_body is not None:
+        # 只有真带 body 才传 content：GET/HEAD 的调用形状保持与旧版逐字一致
+        request_kwargs["content"] = raw_body
     started = time.time()
     try:
         async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, trust_env=False,
                                      follow_redirects=False) as client:
-            resp = await client.request(verb, request_url,
-                                        headers=channel.headers, cookies=channel.cookies)
+            resp = await client.request(verb, request_url, **request_kwargs)
     except Exception as exc:  # noqa: BLE001 网络失败也是结构化结果
         return {"ok": False, "error": "channel_request_failed", "channel_id": channel_id,
                 "url": inner_url, "reason": f"{type(exc).__name__}: {exc}"}
@@ -490,6 +695,10 @@ async def exec_channel(
         "ok": True,
         "channel_id": channel_id,
         "url": inner_url,
+        "method": verb,
+        "mode": "http",
+        "body_encoding": encoding,
+        "request_body_bytes": len(raw_body or b""),
         "status": resp.status_code,
         "upstream_status": upstream_status,
         "length": len(body),

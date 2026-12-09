@@ -1,0 +1,10 @@
+# db-safe-delete
+time       : 2026-12-10T04:22:05.1640328+08:00
+database   : aias
+table      : auth_session
+where      : task_id IS NOT NULL
+precheck   : 5
+expect     : 5
+execute    : True
+deleted    : 5
+remaining  : 0

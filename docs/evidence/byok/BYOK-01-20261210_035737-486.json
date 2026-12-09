@@ -1,0 +1,16 @@
+{
+  "case": "BYOK-01",
+  "tag": "FAIL",
+  "ok": false,
+  "expect": "无 key：state=waiting_user 且 llm_credentials_missing 事件存在",
+  "got": "before=planning,running=planning,after=planning,missing_events=1",
+  "degraded": "",
+  "extra": {
+    "task_id": "894298a4-2b69-496c-8df8-9832ba2140d1",
+    "event_types": [
+      "state_changed",
+      "llm_credentials_missing"
+    ],
+    "env_key_present_in_process": false
+  }
+}

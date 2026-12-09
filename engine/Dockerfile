@@ -1,10 +1,52 @@
 # syntax=docker/dockerfile:1
+
+# ==========================================================================
+# N-20：trivy 漏洞库烘焙（builder stage，必须先于运行镜像声明）
+# ==========================================================================
+# 为什么单独 stage：下载 db 只需要 trivy + wget，没必要让最终镜像背着构建期的
+# apt 列表/临时文件；运行镜像只 COPY ``/root/.cache/trivy/db`` 这一份数据。
+#
+# 为什么失败必须让 build 失败：镜像"装了 trivy 但没有库"时，运行时只剩
+# ``--skip-db-update`` 一条路 —— 扫镜像只能列层、给不出 CVE，历史上被模型当成
+# "0 漏洞"（N-20）。所以这里两条硬线：
+#   1. ``|| exit 1``：下载失败立即失败，绝不"装好就过"；
+#   2. ``test -s``：下完校验文件真的落盘（0 字节也算失败）。
+FROM python:3.13-slim AS trivy-db
+
+ARG TRIVY_VERSION=0.77.0
+
+RUN export http_proxy="${HTTP_PROXY:-}" https_proxy="${HTTPS_PROXY:-}" \
+           HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" ; \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates wget \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN export http_proxy="${HTTP_PROXY:-}" https_proxy="${HTTPS_PROXY:-}" \
+           HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" ; \
+    wget -q "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -O /tmp/trivy.tgz \
+ && tar -xzf /tmp/trivy.tgz -C /usr/local/bin trivy \
+ && chmod +x /usr/local/bin/trivy \
+ && rm -f /tmp/trivy.tgz \
+ && trivy --version
+
+# 离线漏洞库快照（传输约 150MB / 落盘后 ~2GB，含 metadata.json）
+RUN export http_proxy="${HTTP_PROXY:-}" https_proxy="${HTTPS_PROXY:-}" \
+           HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" ; \
+    trivy image --download-db-only --cache-dir /root/.cache/trivy \
+    || { echo "FATAL N-20: trivy db download failed" >&2; exit 1; } ; \
+    test -s /root/.cache/trivy/db/trivy.db \
+    || { echo "FATAL N-20: /root/.cache/trivy/db/trivy.db missing after download" >&2; exit 1; } ; \
+    ls -l /root/.cache/trivy/db
+
+# ==========================================================================
+# 运行镜像（trivy/kube-bench 侧车，也是 engine 本体）
+# ==========================================================================
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     NUCLEI_TEMPLATES_DIR=/app/nuclei-templates \
-    KUBE_BENCH_NODE_REPORT=/app/data/kube-bench/node-report.json
+    KUBE_BENCH_NODE_REPORT=/app/data/kube-bench/node-report.json \
+    TRIVY_CACHE_DIR=/app/.trivy-cache
 
 WORKDIR /app
 
@@ -58,6 +100,16 @@ RUN export http_proxy="${HTTP_PROXY:-}" https_proxy="${HTTPS_PROXY:-}" \
  && ln -sf /usr/local/bin/trivy /usr/bin/trivy \
  && rm -f /tmp/trivy.tgz \
  && trivy --version
+
+# N-20：把 builder stage 下好的漏洞库搬进运行镜像（单层 COPY，不做 cp 以免翻倍）。
+# 库落在 trivy 的 ``--cache-dir`` 语义位置：/app/.trivy-cache/db/trivy.db。
+# 数字 uid/gid = 后面 useradd 创建的 sentinel（10002），避免 COPY 后还要 chown。
+COPY --from=trivy-db --chown=10002:10002 /root/.cache/trivy/db /app/.trivy-cache/db
+
+# 落盘自证：库没进来就让 build 失败（"装了 trivy 没库"= N-20 的假成功）
+RUN test -s /app/.trivy-cache/db/trivy.db \
+ && echo "N-20 trivy db baked:" \
+ && ls -l /app/.trivy-cache/db/*.db /app/.trivy-cache/db/metadata.json
 
 RUN export http_proxy="${HTTP_PROXY:-}" https_proxy="${HTTPS_PROXY:-}" \
            HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" ; \

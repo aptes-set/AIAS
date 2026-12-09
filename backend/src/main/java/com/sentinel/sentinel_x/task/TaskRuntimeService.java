@@ -56,6 +56,14 @@ public interface TaskRuntimeService {
 
     TaskView getExternal(String taskId);
 
+    /**
+     * N-23: real owner of a task (null when the task does not exist).
+     *
+     * <p>Internal write endpoints (auth_session create/read) use this to stop
+     * trusting a caller-declared {@code X-User-Id}.</p>
+     */
+    Long ownerOf(String taskId);
+
     /** Internal execution runtime: append one durable event. */
     TaskEventView appendExternalEvent(String taskId, String type, Object payload);
 

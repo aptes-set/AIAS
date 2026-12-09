@@ -275,25 +275,29 @@ async def test_open_channel_denied_without_roe(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_exec_channel_rejects_write_methods(monkeypatch):
-    """B6 边界：通道是“入口代理参数”式 HTTP 转发，只支持 GET/HEAD。
+async def test_exec_channel_rejects_destructive_methods(monkeypatch):
+    """B6 边界（N-25 修订）：通道放开 GET/HEAD/POST/PUT/PATCH，破坏性方法仍拒。
 
-    它不是任意 TCP 隧道：不能发 POST/PUT（没有请求体转发语义），也不能跑
-    MySQL/Redis/SMB 这种非 HTTP 协议。这里把边界钉成负向用例：
-    写方法必须在**发出请求之前**被拒，且不许留下任何出站痕迹。
+    改动原因：2026-12-10 Phase-4 N-25 明确要求放开写方法（POST/PUT/PATCH）以支持
+    "登录 / 改密 / 越权写 / 表单注入"这类必须带 body 的验证；本用例因此从"拒绝所有
+    写方法"收窄为"拒绝破坏性方法"。写方法放开的正面用例见 ``tests/test_pivot_post.py``。
+
+    仍然成立的部分：DELETE/CONNECT/TRACE 必须在**发出请求之前**被拒，且不许留下
+    任何出站痕迹；通道依然不是任意 TCP 隧道（非 HTTP 协议走 mode=proto 单次请求）。
     """
     _patch_session(monkeypatch)
     _patch_scope(monkeypatch)
     _patch_asset(monkeypatch)
     opened = await pivot.open_channel(task_id="task-a", session_id="s1",
                                       entry_url=ENTRY, target=TARGET)
-    for verb in ("POST", "PUT", "DELETE", "PATCH", "CONNECT"):
+    for verb in ("DELETE", "CONNECT", "TRACE"):
         result = await pivot.exec_channel(task_id="task-a", channel_id=opened["channel_id"],
                                           method=verb, path="/internal/flag")
         assert result["ok"] is False, verb
         assert result["error"] == "method_not_supported_by_channel", verb
         assert result["method"] == verb
-    assert _FakeClient.calls == [], "不支持的动词一个请求都不许发出去"
+        assert result["destructive"] is True, verb
+    assert _FakeClient.calls == [], "破坏性动词一个请求都不许发出去"
 
 
 @pytest.mark.asyncio

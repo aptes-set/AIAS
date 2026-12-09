@@ -260,6 +260,21 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         return view(requireTask(taskId));
     }
 
+    /**
+     * N-23: the true owner of a task, or null when the task does not exist.
+     *
+     * <p>Internal endpoints must not trust a caller-declared {@code X-User-Id};
+     * they compare it against this value (and write it under this value).</p>
+     */
+    @Override
+    public Long ownerOf(String taskId) {
+        if (taskId == null || taskId.isBlank()) {
+            return null;
+        }
+        TaskRecord task = taskMapper.selectById(taskId);
+        return task == null ? null : task.getUserId();
+    }
+
     @Override
     public TaskEventPage events(Long userId, String taskId, long since) {
         return eventPage(requireOwned(userId, taskId), since);

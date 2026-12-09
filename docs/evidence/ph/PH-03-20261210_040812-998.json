@@ -1,0 +1,9 @@
+{
+  "case": "PH-03",
+  "ok": true,
+  "expect": "error=placeholder_cycle（不抛递归栈）",
+  "got": "ok=False,error=placeholder_cycle",
+  "extra": {
+    "summary": "占位符循环引用：last.body.x -> last.body.x"
+  }
+}

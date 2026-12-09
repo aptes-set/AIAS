@@ -1,0 +1,19 @@
+{
+  "project": "php",
+  "language": "php",
+  "note": "1 local file inclusion (include of a superglobal-tainted path) and 1 command injection (shell_exec concat)",
+  "expected": [
+    {
+      "file": "index.php",
+      "line": 9,
+      "type": "file_inclusion",
+      "why": "include of $page which comes straight from $_GET"
+    },
+    {
+      "file": "index.php",
+      "line": 13,
+      "type": "command_injection",
+      "why": "shell_exec with $target from $_POST concatenated into the command"
+    }
+  ]
+}

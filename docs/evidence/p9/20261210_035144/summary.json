@@ -1,0 +1,68 @@
+{
+  "stage": "P9",
+  "generated_at": "2026-12-09T19:51:44.838360+00:00",
+  "frontend": "https://localhost",
+  "backend": "http://127.0.0.1:18082",
+  "timestamp": "20261210_035144",
+  "only": [
+    "P9-04"
+  ],
+  "checks": [
+    {
+      "id": "P9-04",
+      "check": "negative_control detects planted legacy surfaces",
+      "ok": true,
+      "detail": {
+        "hits": 3,
+        "kinds": [
+          "endpoint",
+          "import",
+          "path"
+        ]
+      }
+    },
+    {
+      "id": "P9-04",
+      "check": "negative_control rejected",
+      "ok": true,
+      "detail": {
+        "hits": 3
+      }
+    },
+    {
+      "id": "P9-04",
+      "check": "real frontend/src has no legacy surface",
+      "ok": true,
+      "detail": {
+        "files": 55,
+        "hits": []
+      }
+    },
+    {
+      "id": "P9-04",
+      "check": "whitelist entries exist in tree (not vacuous)",
+      "ok": true,
+      "detail": {
+        "authorized_pentest": true,
+        "/admin/users": true
+      }
+    },
+    {
+      "id": "P9-04",
+      "check": "no legacy view files on disk",
+      "ok": true,
+      "detail": {
+        "files": []
+      }
+    }
+  ],
+  "observations": [],
+  "faults": [],
+  "fixtures": [],
+  "routes": [],
+  "screenshots": [],
+  "shim_false_checks": 0,
+  "shim_true_checks": 0,
+  "pass": 5,
+  "fail": 0
+}

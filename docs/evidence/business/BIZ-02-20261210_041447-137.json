@@ -1,0 +1,82 @@
+{
+  "case": "BIZ-02",
+  "ok": true,
+  "expect": "legal_flow_x5_hits=0",
+  "got": "rounds=5 hits=0 all_200=True",
+  "extra": {
+    "expected_total": 6498,
+    "rounds": [
+      {
+        "round": 1,
+        "codes": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "server_total": 6498,
+        "hits": 0
+      },
+      {
+        "round": 2,
+        "codes": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "server_total": 6498,
+        "hits": 0
+      },
+      {
+        "round": 3,
+        "codes": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "server_total": 6498,
+        "hits": 0
+      },
+      {
+        "round": 4,
+        "codes": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "server_total": 6498,
+        "hits": 0
+      },
+      {
+        "round": 5,
+        "codes": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "server_total": 6498,
+        "hits": 0
+      }
+    ],
+    "hits": []
+  }
+}

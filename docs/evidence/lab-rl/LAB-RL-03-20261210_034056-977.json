@@ -1,0 +1,10 @@
+{
+  "case": "LAB-RL-03",
+  "ok": true,
+  "expect": "wrong429_right200_reset",
+  "got": "wrong=429,right=200,after=200,png=200",
+  "extra": {
+    "captcha_code": "7336",
+    "png_bytes": 709
+  }
+}

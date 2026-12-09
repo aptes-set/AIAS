@@ -489,6 +489,22 @@ async def login_handoff_finish(task_id: str,
         user_id=user_id, task_id=task_id)
     auth_session_id = str(created.get("auth_session_id") or "")
 
+    # N-23：后端不再信任调用方声明的 user_id。归属不一致时后端返回 400，
+    # 这里必须把 400 原样透出（不静默重试、不假装已落库），否则用户看到"登录完成"
+    # 但登录态其实一行都没写。
+    session_error = str(created.get("auth_session_error") or "")
+    if session_error.startswith("HTTP 400"):
+        await client.append_event(task_id, "login_finish_failed", {
+            "reason": "auth_session_owner_mismatch",
+            "backend_error": session_error[:300],
+            "user_id": user_id,
+        })
+        raise HTTPException(
+            status_code=400,
+            detail=("登录态落库被拒绝：X-User-Id 与任务归属不一致（auth_session 未写入）。"
+                    f"后端原文：{session_error}"),
+        )
+
     resumed = False
     if body.resume:
         try:

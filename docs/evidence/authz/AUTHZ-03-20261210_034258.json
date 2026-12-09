@@ -1,0 +1,11 @@
+{
+  "case": "AUTHZ-03",
+  "ok": true,
+  "expect": "inconclusive",
+  "got": "inconclusive",
+  "generated_at": "2026-12-10T03:42:58+0800",
+  "extra": {
+    "reason": "inconclusive_direction",
+    "status_a": 500
+  }
+}

@@ -1,8 +1,11 @@
 package com.sentinel.sentinel_x.task;
 
 import com.sentinel.sentinel_x.common.ContractException;
+import com.sentinel.sentinel_x.dto.EngagementDTO;
 import com.sentinel.sentinel_x.dto.TaskCreateRequest;
 import com.sentinel.sentinel_x.dto.TaskView;
+import com.sentinel.sentinel_x.entity.Engagement;
+import com.sentinel.sentinel_x.service.EngagementService;
 import com.sentinel.sentinel_x.testsupport.AiastestCleanup;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -45,9 +48,13 @@ class TaskPocServiceTest {
     private TaskPocService taskPocService;
 
     @Autowired
+    private EngagementService engagementService;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     private final List<String> createdTaskIds = new ArrayList<>();
+    private final List<Long> createdEngagementIds = new ArrayList<>();
     private HttpServer server;
 
     @BeforeEach
@@ -62,6 +69,11 @@ class TaskPocServiceTest {
             AiastestCleanup.deleteTask(jdbc, taskId);
         }
         createdTaskIds.clear();
+        // ROE-01：任务必须先删，再删交战（task.engagement_id 指向它）
+        for (Long engagementId : createdEngagementIds) {
+            jdbc.update("DELETE FROM engagement WHERE id = ?", engagementId);
+        }
+        createdEngagementIds.clear();
         if (server != null) {
             server.stop(0);
             server = null;
@@ -69,13 +81,41 @@ class TaskPocServiceTest {
     }
 
     private TaskView newTask(String suffix, List<String> allowHosts) {
+        return newTask(suffix, allowHosts, null);
+    }
+
+    private TaskView newTask(String suffix, List<String> allowHosts, Long engagementId) {
         TaskCreateRequest request = new TaskCreateRequest();
         request.setTarget(AiastestCleanup.testTarget(suffix));
         request.setMode("auto");
         request.setScope(Map.of("allow_hosts", allowHosts));
+        request.setEngagementId(engagementId);
         TaskView view = runtimeService.create(USER_ID, request);
         createdTaskIds.add(view.getTaskId());
         return view;
+    }
+
+    /**
+     * ROE-01：replay 现在要求「active + 窗口内 + 目标在范围」。
+     *
+     * <p>这是**测试前置**的变化（不是断言变化）：以前 replay 只看 task_scope，
+     * 现在还要一张 active 交战。目标的 {@code in_scope} 同时包含任务 target 与
+     * {@code 127.0.0.1}——建任务时会校验 target，回放时校验 127.0.0.1。</p>
+     */
+    private Long newActiveEngagement(String taskTarget) {
+        EngagementDTO dto = new EngagementDTO();
+        dto.setName("ROE replay " + UUID.randomUUID());
+        dto.setAuthorizationRef("E2E-ROE-" + UUID.randomUUID());
+        dto.setStatus("active");
+        dto.setRiskProfile("standard");
+        dto.setWindowStart(java.time.LocalDateTime.now().minusHours(1));
+        dto.setWindowEnd(java.time.LocalDateTime.now().plusHours(2));
+        dto.setTargets(List.of(
+                Map.of("type", "host", "value", taskTarget, "in_scope", true),
+                Map.of("type", "host", "value", "127.0.0.1", "in_scope", true)));
+        Engagement engagement = engagementService.create(dto, USER_ID);
+        createdEngagementIds.add(engagement.getId());
+        return engagement.getId();
     }
 
     private int startLocalServer() throws Exception {
@@ -125,7 +165,9 @@ class TaskPocServiceTest {
     @Test
     void replayInsideAllowListHitsTheRealEndpoint() throws Exception {
         int port = startLocalServer();
-        TaskView task = newTask("poc-replay-ok-" + UUID.randomUUID(), List.of("127.0.0.1"));
+        String suffix = "poc-replay-ok-" + UUID.randomUUID();
+        Long engagementId = newActiveEngagement(AiastestCleanup.testTarget(suffix));
+        TaskView task = newTask(suffix, List.of("127.0.0.1"), engagementId);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", "本地回环探针");
         body.put("request_raw", "{\"method\":\"GET\",\"url\":\"http://127.0.0.1:" + port + "/probe\"}");

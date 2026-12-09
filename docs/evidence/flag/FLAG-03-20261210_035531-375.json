@@ -1,0 +1,19 @@
+{
+  "case": "FLAG-03",
+  "ok": true,
+  "expect": "weak_text_no_hit+decoys_present",
+  "got": "weak_hits=0 strong_hit=True decoys=True found=False",
+  "extra": {
+    "weak_samples": {
+      "the flag is not here, do not bother": null,
+      "flag parsing disabled in this build": null,
+      "X-Flag: none": null,
+      "flags: []": null,
+      "flag: disabled": null
+    },
+    "strong_match": "FLAG{lab_flag_9f3a1c}",
+    "robots_head": "# the flag is not here, do not bother",
+    "x_flag_header": "none",
+    "dashboard_status": 200
+  }
+}

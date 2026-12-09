@@ -44,6 +44,7 @@
       :target="task.target"
       :preferred-adapter="authAdapterId"
       :handoff="handoffInfo"
+      :authz-hint="authzHint"
       data-test="auth-panel"
       @refresh="loadAll"
     />
@@ -351,6 +352,7 @@ import {
   waitingPrompt
 } from '@/utils/taskState'
 import { createTaskEventStream } from '@/utils/taskStream'
+import { extractAuthzHint } from '@/store/authzHint'
 import { toTreeGraph } from '@/utils/taskTree'
 import TaskTree from '@/components/TaskTree.vue'
 import DecisionBoard from '@/components/DecisionBoard.vue'
@@ -448,6 +450,12 @@ const handoffInfo = computed(() => {
   }
   return null
 })
+/**
+ * Phase 1.2：越权提示。authz_need_detected 和 decision_frame / tool_route 写在
+ * 同一个 task_event 流里，这里从同一个 events 状态取最后一条，交给 AuthPanel 渲染
+ * （提示条，不弹窗；「不再提示」的持久化在 AuthPanel 里读 localStorage）。
+ */
+const authzHint = computed(() => extractAuthzHint(events.value))
 const treeVersion = computed(() => task.value?.treeVersion ?? task.value?.tree_version ?? '—')
 const reportKind = computed(() => task.value?.reportKind ?? task.value?.report_kind ?? '—')
 const findingCount = computed(() => {

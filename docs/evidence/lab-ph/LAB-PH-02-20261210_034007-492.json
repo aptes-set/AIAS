@@ -1,0 +1,10 @@
+{
+  "case": "LAB-PH-02",
+  "ok": true,
+  "expect": "403+token_required",
+  "got": "missing=403,wrong=403",
+  "extra": {
+    "missing_body": "{\"error\":\"token required\",\"detail\":\"pass ?token=<from /step1>\"}",
+    "wrong_body": "{\"error\":\"token required\",\"detail\":\"pass ?token=<from /step1>\"}"
+  }
+}

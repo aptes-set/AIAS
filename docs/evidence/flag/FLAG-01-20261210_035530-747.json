@@ -1,0 +1,17 @@
+{
+  "case": "FLAG-01",
+  "ok": true,
+  "expect": "flag_within_3_steps",
+  "got": "found=True steps=1 location=/flag",
+  "extra": {
+    "flag": "FLAG{lab_flag_9f3a1c}",
+    "location": "/flag",
+    "steps": 1,
+    "anonymous_steps": 17,
+    "anonymous_found": false,
+    "event_types": [
+      "flag_probe",
+      "flag_found"
+    ]
+  }
+}

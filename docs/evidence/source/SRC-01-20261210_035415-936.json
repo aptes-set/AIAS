@@ -1,0 +1,47 @@
+{
+  "case": "SRC-01",
+  "ok": true,
+  "expect": "projects_matched>=2of3",
+  "got": "detected=3/3 full=3/3",
+  "extra": {
+    "types": {
+      "java": [
+        "insecure_deserialization",
+        "sql_injection"
+      ],
+      "php": [
+        "command_injection",
+        "file_inclusion"
+      ],
+      "node": [
+        "prototype_pollution"
+      ]
+    },
+    "coverage": {
+      "java": 1.0,
+      "php": 1.0,
+      "node": 1.0
+    },
+    "hits": {
+      "java": 4,
+      "php": 2,
+      "node": 1
+    },
+    "locations": {
+      "java": [
+        "src/main/java/com/example/demo/SessionRestore.java:12:insecure_deserialization",
+        "src/main/java/com/example/demo/SessionRestore.java:13:insecure_deserialization",
+        "src/main/java/com/example/demo/UserController.java:17:sql_injection",
+        "src/main/java/com/example/demo/UserController.java:18:sql_injection"
+      ],
+      "php": [
+        "index.php:9:file_inclusion",
+        "index.php:13:command_injection"
+      ],
+      "node": [
+        "app.js:23:prototype_pollution"
+      ]
+    },
+    "missing": {}
+  }
+}

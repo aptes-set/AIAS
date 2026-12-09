@@ -36,6 +36,21 @@
       </span>
     </div>
 
+    <!-- Phase 1.2：只有事件流里出现 authz_need_detected 才出现这条提示（提示条，不是弹窗）。
+         默认只有 1 个登录位；点「加一个对比账号」才长出第二位并收起提示。 -->
+    <div v-if="showAuthzHint" class="auth-banner auth-banner--authz" role="status" data-test="authz-hint">
+      <div class="auth-banner__main">
+        <strong>检测到可能需要验证越权</strong>
+        <p data-test="authz-hint-text">检测到可能需要验证越权：{{ authzHintEndpoint }}。要验证"用户 A 能否访问用户 B 的数据"需要两个账号。</p>
+        <p v-if="authzHintReason" class="small auth-banner__reason" data-test="authz-hint-reason">{{ authzHintReason }}</p>
+      </div>
+      <div class="auth-banner__actions">
+        <el-button type="primary" data-test="authz-add-compare" @click="addCompareSession">加一个对比账号</el-button>
+        <el-button data-test="authz-not-now" @click="snoozeAuthzHint">暂不需要</el-button>
+        <el-button text data-test="authz-never" @click="dismissAuthzHintForever">不再提示</el-button>
+      </div>
+    </div>
+
     <div v-if="showBlocked" class="auth-banner auth-banner--blocked" role="alert" data-test="biometric-banner">
       <div>
         <strong>该站点要求刷脸验证</strong>
@@ -73,23 +88,79 @@
       </el-button>
     </div>
 
-    <div v-if="handoff" class="auth-banner" role="note" data-test="real-screen-hint"
-         style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <div v-if="handoff" class="auth-banner" role="note" data-test="real-screen-hint">
       <div class="auth-screen__text">
         <p class="auth-screen__title">在真实画面里登录</p>
         <p class="auth-screen__desc">那就是后台浏览器的屏幕。滑块、点选、扫码、人脸、多步，按真人方式处理。</p>
       </div>
-      <div class="auth-screen__actions">
-        <el-button class="auth-screen__primary" :loading="screenLoading"
-                   @click="openRealScreen" data-test="open-real-screen">
-          打开真实画面
-        </el-button>
-        <el-button class="auth-screen__secondary" :loading="cookieLoading"
-                   @click="captureScreenCookies" data-test="capture-cookies">
-          我已在画面里登录完成
-        </el-button>
-      </div>
     </div>
+
+    <!-- Phase 1.2：会话列表（每个 label 一行）。label 与后端 screen-login-<label> 一一对应，
+         多账号（A 看 B 的数据）靠这里各开各的 context，互不覆盖。
+         默认 1 位；没有探测会话（adapter 模式）时不占位，只有真的加了对比账号才出现。 -->
+    <section v-if="handoff || sessions.length > 1" class="auth-sessions" data-test="session-list">
+      <header class="auth-sessions__head">
+        <h3 class="auth-sessions__title">登录会话</h3>
+        <span class="small" data-test="session-count">{{ sessions.length }}/{{ maxSessionLabels }}</span>
+      </header>
+      <ul class="auth-sessions__list">
+        <li
+          v-for="(session, index) in sessions"
+          :key="session.label"
+          class="auth-session"
+          data-test="session-row"
+          :data-session-label="session.label"
+        >
+          <span class="auth-session__name">
+            <i class="auth-session__dot" :class="{ 'is-ready': session.cookies > 0 }"></i>
+            <span class="mono" data-test="session-label">{{ session.label }}</span>
+            <span v-if="session.cookies" class="small auth-session__cookies" data-test="session-cookies">{{ session.cookies }} 个 cookie</span>
+          </span>
+          <span class="auth-session__actions">
+            <el-button
+              size="small"
+              :loading="session.busy === 'screen'"
+              :data-test="index === 0 ? 'open-real-screen' : `open-real-screen-${session.label}`"
+              @click="openRealScreen(session.label)"
+            >
+              打开真实画面
+            </el-button>
+            <el-button
+              size="small"
+              :loading="session.busy === 'finish'"
+              :data-test="index === 0 ? 'capture-cookies' : `capture-cookies-${session.label}`"
+              @click="captureScreenCookies(session.label)"
+            >
+              我已完成登录
+            </el-button>
+            <el-button
+              size="small"
+              text
+              type="danger"
+              :disabled="sessions.length <= 1 || Boolean(session.busy)"
+              :data-test="`session-delete-${session.label}`"
+              @click="removeSession(session)"
+            >
+              删除
+            </el-button>
+          </span>
+        </li>
+      </ul>
+      <footer class="auth-sessions__foot">
+        <el-button
+          size="small"
+          :disabled="sessions.length >= maxSessionLabels"
+          data-test="session-new"
+          @click="addSession()"
+        >
+          + 新建会话
+        </el-button>
+        <span v-if="sessions.length >= maxSessionLabels" class="small auth-sessions__limit" data-test="session-limit-hint">
+          最多 {{ maxSessionLabels }} 个会话，先删除不用的会话
+        </span>
+        <span v-else class="small">新会话按 primary / secondary 顺序命名</span>
+      </footer>
+    </section>
 
     <!-- 2026-12-10 审计 NEW-13：statusMessage 之前只赋值不渲染 —— 点"我已在画面里登录
          完成"成功后界面毫无反馈（用户报的"成功也像没反应"）。状态与错误都必须自己占一行。 -->
@@ -186,7 +257,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { CopyDocument, Link, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha, showLoginHandoffScreen, fetchLoginHandoffScreenCookies, finishLoginHandoff } from '@/api/tasks'
+import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha, showLoginHandoffScreen, fetchLoginHandoffScreenCookies, finishLoginHandoff, closeLoginHandoffScreen } from '@/api/tasks'
+import { dismissAuthzHint, readAuthzHintDismissed } from '@/store/authzHint'
 
 const props = defineProps({
   taskId: { type: String, required: true },
@@ -197,9 +269,22 @@ const props = defineProps({
   preferredAdapter: { type: String, default: '' },
   // 自由 URL 模式：来自 auth_step 事件（payload.source = 'url_probe'）
   // 结构见 app/routers/runtime.py 的 login-handoff 返回
-  handoff: { type: Object, default: null }
+  handoff: { type: Object, default: null },
+  // Phase 1.2：来自事件流最后一条 authz_need_detected（TaskDetailView 用
+  // store/authzHint.js 的 extractAuthzHint 从同一个 events 状态里取）。
+  authzHint: { type: Object, default: null }
 })
 const emit = defineEmits(['refresh'])
+
+/** 后端 helper 的 AUTH_HELPER_MAX_LABELS 默认 4：超过就只报错，所以这里的上限对齐。 */
+const MAX_SESSION_LABELS = 4
+/** 新会话的默认 label 顺序（后端 sessionId = screen-login-<label>）。 */
+const SESSION_LABEL_ORDER = ['primary', 'secondary', 'tertiary', 'quaternary']
+
+const sessions = ref([])
+const maxSessionLabels = MAX_SESSION_LABELS
+const authzHintDismissed = ref(readAuthzHintDismissed())
+const authzHintSnoozed = ref(false)
 
 const adapters = ref([])
 const adapterId = ref('')
@@ -225,6 +310,7 @@ watch(() => props.handoff, (info) => {
   if (!info || !info.session_id) return
   // 自由 URL 优先于 adapter：清掉 adapter 选择，避免两套数据混在一起
   adapterId.value = ''
+  ensureSessions(info.label)
   applyHandoff(info)
 }, { immediate: true })
 
@@ -238,43 +324,154 @@ const vncUrl = computed(() => {
   return `http://${host}:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1`
 })
 
-/** 2A/T4：画面会话 label（默认 primary；UI 里选 label 的列表留批 2B） */
+/** 2A/T4：画面会话 label（默认 primary；多账号列表见下面的 sessions） */
 const screenLabel = computed(() => String((props.handoff && props.handoff.label) || 'primary')
   .toLowerCase())
 
-async function openRealScreen() {
+/* ---------------- Phase 1.2：登录会话列表（每个 label 一个登录位） ---------------- */
+
+function makeSession(label) {
+  return { label: String(label || 'primary').toLowerCase(), busy: '', cookies: 0 }
+}
+
+/** 第一个登录位的 label：优先用探测结果里的 label，否则用后端默认的 primary。 */
+function seedLabel(preferred) {
+  const text = String(preferred || '').trim().toLowerCase()
+  if (!text) return 'primary'
+  // 探测会话自带的 'user-requested' 之类不当作账号名，多人对比统一从 primary 起
+  return SESSION_LABEL_ORDER.includes(text) ? text : 'primary'
+}
+
+/** 默认只有 1 个登录位；已有列表时不再重置（避免轮询/重渲染把用户删掉的会话长回来）。 */
+function ensureSessions(preferred) {
+  if (sessions.value.length) return sessions.value
+  sessions.value = [makeSession(seedLabel(preferred))]
+  return sessions.value
+}
+
+/** 下一个可用 label：primary → secondary → tertiary → quaternary。 */
+function nextSessionLabel() {
+  const used = new Set(sessions.value.map((item) => item.label))
+  const free = SESSION_LABEL_ORDER.find((label) => !used.has(label))
+  return free || ''
+}
+
+/**
+ * 新增一个登录位。达到上限（4）时不再新增，返回 null，
+ * 由按钮的 disabled 与「先删除不用的会话」提示兜住。
+ */
+function addSession(label = '') {
+  if (sessions.value.length >= MAX_SESSION_LABELS) return null
+  const next = String(label || nextSessionLabel() || '').trim().toLowerCase()
+  if (!next || sessions.value.some((item) => item.label === next)) return null
+  sessions.value = [...sessions.value, makeSession(next)]
+  return next
+}
+
+/** 「加一个对比账号」：长出第二个登录位，提示条随即收起（需求已满足）。 */
+function addCompareSession() {
+  // 还没有任何登录位（例如探测会话还没回来）时先补上 primary，再加对比账号
+  ensureSessions(props.handoff && props.handoff.label)
+  const label = addSession(nextSessionLabel() || 'secondary')
+  if (!label) {
+    ElMessage.warning('已经到 4 个会话上限，先删除不用的会话')
+    return
+  }
+  authzHintSnoozed.value = true
+  statusMessage.value = `已新增会话 ${label}，请在这个登录位里登录另一个账号。`
+}
+
+/** 删除只影响这一个 label（后端 screen/close 按 label 释放 context）。 */
+async function removeSession(target) {
+  if (!target || sessions.value.length <= 1) {
+    ElMessage.warning('至少要保留一个登录位')
+    return
+  }
+  if (target.busy) return
+  target.busy = 'delete'
+  errorMessage.value = ''
+  try {
+    const res = await closeLoginHandoffScreen(props.taskId, { label: target.label })
+    const data = res?.data || res || {}
+    if (data.ok === false) {
+      errorMessage.value = `删除会话 ${target.label} 失败：${data.reason || data.error || '未知原因'}`
+      return
+    }
+    const rest = sessions.value.filter((item) => item.label !== target.label)
+    sessions.value = rest.length ? rest : [makeSession('primary')]
+    reconcileServerLabels(data, sessions.value.map((item) => item.label))
+    statusMessage.value = `已删除会话 ${target.label}，其它会话不受影响。`
+  } catch (e) {
+    errorMessage.value = e?.message || `删除会话 ${target.label} 失败`
+  } finally {
+    target.busy = ''
+  }
+}
+
+/** 后端在 screen / screen-close 的响应里会带 labels（真实存在的画面会话）；
+ *  有就以后端为准（事实优先），没有就只用本地列表。 */
+function normalizeLabel(item) {
+  const raw = typeof item === 'string'
+    ? item
+    : (item && (item.label || item.sessionId || item.session_id)) || ''
+  let text = String(raw).trim().toLowerCase()
+  // helper 可能回 screen-login-<label> 形态的 sessionId，UI 只显示 label 本体
+  if (text.startsWith('screen-login-')) text = text.slice('screen-login-'.length)
+  return text === 'screen-login' ? '' : text
+}
+
+function reconcileServerLabels(data, fallbackLabels) {
+  const serverLabels = Array.isArray(data?.labels)
+    ? data.labels.map(normalizeLabel).filter(Boolean)
+    : []
+  const labels = serverLabels.length ? serverLabels.slice(0, MAX_SESSION_LABELS) : fallbackLabels
+  if (!labels.length) return
+  const known = new Map(sessions.value.map((item) => [item.label, item]))
+  sessions.value = labels.map((label) => known.get(label) || makeSession(label))
+}
+
+async function openRealScreen(label = '') {
   if (!vncUrl.value) return
   const url = (props.handoff && props.handoff.url) || props.target || ''
+  const target = String(label || screenLabel.value).toLowerCase()
+  const row = sessions.value.find((item) => item.label === target)
   // 先在后台浏览器里真正打开这个页面（有头窗口），否则 noVNC 连上去是一片黑
   try {
     if (url) {
       screenLoading.value = true
+      if (row) row.busy = 'screen'
       const res = await showLoginHandoffScreen(props.taskId, {
         url,
-        label: screenLabel.value
+        label: target
       })
       const data = res?.data || res || {}
       if (data.ok === false) {
         errorMessage.value = `打开真实画面失败：${data.reason || data.error || '未知原因'}`
+      } else {
+        reconcileServerLabels(data, sessions.value.map((item) => item.label))
       }
     }
   } catch (e) {
     errorMessage.value = e?.message || '打开真实画面失败'
   } finally {
     screenLoading.value = false
+    if (row) row.busy = ''
   }
   window.open(vncUrl.value, '_blank', 'noopener')
 }
 
 /** 人在 noVNC 里登录完成后：抓 cookie 回填（true=确认登录完成） */
-async function captureScreenCookies() {
+async function captureScreenCookies(label = '') {
+  const target = String(label || screenLabel.value).toLowerCase()
+  const row = sessions.value.find((item) => item.label === target)
   cookieLoading.value = true
+  if (row) row.busy = 'finish'
   try {
     // finish = 抓 cookie + 落 auth_session + 任务回 running（继续扫描）
     const res = await finishLoginHandoff(props.taskId, {
       url: (props.handoff && props.handoff.url) || props.target || '',
       resume: true,
-      label: screenLabel.value
+      label: target
     })
     const data = res?.data || res || {}
     if (data.ok === false) {
@@ -287,6 +484,7 @@ async function captureScreenCookies() {
       errorMessage.value = ''
       statusMessage.value = `已落库 auth_session（${count} 个 cookie：${names}…）。`
         + (data.resumed ? '任务已回到 running，扫描继续。' : '登录态已存，但任务未自动继续。')
+      if (row) row.cookies = count
       emit('refresh')
     } else if (count > 0) {
       errorMessage.value = `抓到 ${count} 个 cookie，但落库失败：${data.store_error || '未知原因'}`
@@ -297,7 +495,35 @@ async function captureScreenCookies() {
     errorMessage.value = e?.message || '抓 cookie 失败'
   } finally {
     cookieLoading.value = false
+    if (row) row.busy = ''
   }
+}
+
+/* ---------------- Phase 1.2：越权提示（authz_need_detected） ---------------- */
+
+const authzHintEndpoint = computed(() => String(props.authzHint?.endpoint || '（后端未提供端点）'))
+const authzHintReason = computed(() => String(props.authzHint?.reason || ''))
+
+/**
+ * 只在三件事同时成立时渲染提示条：
+ *   1. 事件流里确实有 authz_need_detected（props.authzHint 非空）；
+ *   2. 用户没点过「不再提示」（localStorage.authz_hint_dismissed）；
+ *   3. 还没加过对比账号（sessions < 2）—— 有两个登录位就不需要再提示。
+ */
+const showAuthzHint = computed(() => Boolean(props.authzHint)
+  && !authzHintDismissed.value
+  && !authzHintSnoozed.value
+  && sessions.value.length < 2)
+
+/** 「暂不需要」：本次页面内收起，不写本地存储。 */
+function snoozeAuthzHint() {
+  authzHintSnoozed.value = true
+}
+
+/** 「不再提示」：写 localStorage，刷新后不再出现。 */
+function dismissAuthzHintForever() {
+  dismissAuthzHint()
+  authzHintDismissed.value = true
 }
 
 const showBlocked = computed(() => blockedBiometric.value || props.state === 'blocked_biometric')
@@ -935,6 +1161,119 @@ watch(() => props.preferredAdapter, (next) => {
 .auth-banner--blocked {
   border-color: rgba(215, 0, 21, 0.22);
   background: rgba(215, 0, 21, 0.045);
+}
+
+/* Phase 1.2 越权提示条：注意是"条"，不是弹窗；窄屏时按钮换行而不是把文字挤成竖列。 */
+.auth-banner--authz {
+  border-color: rgba(0, 113, 227, 0.24);
+  background: rgba(0, 113, 227, 0.04);
+}
+
+.auth-banner__main {
+  flex: 1 1 320px;
+  min-width: 240px;
+}
+
+.auth-banner__reason {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.auth-banner__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+/* Phase 1.2 会话列表：一行一个 label，按钮不换行挤在一起。 */
+.auth-sessions {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.auth-sessions__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.auth-sessions__title {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-sessions__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth-session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+
+.auth-session__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.auth-session__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex: none;
+}
+
+.auth-session__dot.is-ready {
+  background: var(--green);
+}
+
+.auth-session__cookies {
+  color: var(--green);
+}
+
+.auth-session__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.auth-sessions__foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.auth-sessions__limit {
+  color: var(--orange);
 }
 
 .auth-banner strong {

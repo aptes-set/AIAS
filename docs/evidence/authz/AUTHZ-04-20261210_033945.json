@@ -1,0 +1,12 @@
+{
+  "case": "AUTHZ-04",
+  "ok": true,
+  "expect": "partial",
+  "got": "partial",
+  "generated_at": "2026-12-10T03:39:45+0800",
+  "extra": {
+    "a_to_b": "confirmed",
+    "b_to_a": "refuted",
+    "reason": "one_direction_only"
+  }
+}

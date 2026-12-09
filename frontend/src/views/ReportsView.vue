@@ -28,9 +28,17 @@
         <span class="toolbar__count">{{ total }} 份报告</span>
       </div>
 
-      <div v-if="error" class="inline-error" data-test="report-error">{{ error }}</div>
-      <div v-if="loading" class="skeleton-list">
+      <!-- P9/N-28：载态 / 错态 / 空态 / 列表 四选一（v-if / v-else-if 互斥，不靠 CSS 隐藏）。
+           错态下绝不能再渲染"还没有报告"，否则用户以为真的没数据。 -->
+      <div v-if="loading" class="skeleton-list" data-test="report-loading">
         <div v-for="i in 5" :key="i" class="skeleton-row"></div>
+      </div>
+      <div v-else-if="error" class="state-notice" role="alert" data-test="report-error">
+        <div class="state-notice__body">
+          <strong class="state-notice__title">报告加载失败</strong>
+          <p class="state-notice__text" data-test="report-error-text">{{ error }}</p>
+        </div>
+        <el-button type="primary" size="small" :loading="loading" data-test="report-retry" @click="load">重试</el-button>
       </div>
       <div v-else-if="!rows.length" class="empty-state" data-test="report-empty">
         <span class="empty-state__icon"><el-icon><Document /></el-icon></span>
@@ -188,10 +196,16 @@ async function load() {
     const res = await request.get('/reports', {
       params: { pageNum: pageNum.value, pageSize, keyword: keyword.value || undefined }
     })
-    rows.value = res.data?.records || []
-    total.value = Number(res.data?.total || 0)
+    // 统一 Result 包装：HTTP 200 + code=50000 也算失败（request 拦截器通常已经 reject，
+    // 这里再兜一层，避免把错误包装成"空列表 + 空态"骗用户）。
+    if (res && res.code != null && Number(res.code) !== 200) {
+      throw new Error(res.message || res.msg || `报告接口返回 code=${res.code}`)
+    }
+    rows.value = res?.data?.records || []
+    total.value = Number(res?.data?.total || 0)
   } catch (e) {
     rows.value = []
+    total.value = 0
     error.value = e?.message || '报告加载失败'
   } finally {
     loading.value = false
@@ -341,7 +355,31 @@ onMounted(async () => {
 .cell-main { color: var(--text); font-size: 13px; font-weight: 550; }
 .cell-sub { margin-top: 2px; color: var(--text-3); font-size: 11px; }
 .pager { display: flex; justify-content: flex-end; margin-top: 14px; }
-.inline-error { padding: 10px 12px; margin-bottom: 12px; border: 1px solid rgba(215, 0, 21, 0.18); border-radius: 8px; background: rgba(215, 0, 21, 0.05); color: var(--red); font-size: 12.5px; }
+/* 错态横条：不再横跨整行（限宽 + 内容换行），按钮跟在文字后面而不是被拉到最后。 */
+.state-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 640px;
+  margin-bottom: 12px;
+  padding: 11px 13px;
+  border: 1px solid rgba(215, 0, 21, 0.18);
+  border-radius: 8px;
+  background: rgba(215, 0, 21, 0.05);
+  color: var(--red);
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+.state-notice__body { flex: 1 1 220px; min-width: 0; }
+.state-notice__title { display: block; font-size: 12.5px; font-weight: 600; }
+.state-notice__text {
+  margin: 3px 0 0;
+  color: var(--text-2);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .skeleton-list { display: flex; flex-direction: column; gap: 10px; }
 .skeleton-row { height: 52px; border-radius: 8px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }

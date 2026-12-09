@@ -1,0 +1,10 @@
+{
+  "case": "ROE-04",
+  "ok": true,
+  "expect": "active+窗口内+范围内 → replay 真发且 200",
+  "got": "http=200,upstream=200,matched=True,elapsed=81",
+  "extra": {
+    "url": "http://aias-backend:8080/actuator/health",
+    "events": 0
+  }
+}

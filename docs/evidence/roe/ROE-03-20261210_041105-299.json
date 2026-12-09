@@ -1,0 +1,43 @@
+{
+  "case": "ROE-03",
+  "ok": true,
+  "expect": "范围外/过期的 replay 都 409 且事件 layer=poe_replay",
+  "got": "out_of_scope_http=409,expired_http=409,layer=['poe_replay'],expired_code=['engagement_out_of_window']",
+  "extra": {
+    "create_status": 200,
+    "scope_code": "ROE_DENIED",
+    "exp_code": "ROE_DENIED",
+    "out_of_scope_event": [
+      {
+        "code": "target_out_of_scope",
+        "host": "aias-backend",
+        "layer": "poe_replay",
+        "action": "poc_replay",
+        "active": false,
+        "reason": "target aias-backend is not in engagement targets (in_scope)",
+        "status": "active",
+        "task_id": "d37d80e3-b14a-4a6a-bc71-172fcf7440b3",
+        "window_end": "2026-12-10T06:11:04",
+        "window_start": "2026-12-10T03:11:04",
+        "engagement_id": 112,
+        "authorization_ref": "E2E-ROE-041104"
+      }
+    ],
+    "expired_event": [
+      {
+        "code": "engagement_out_of_window",
+        "host": "aias-backend",
+        "layer": "poe_replay",
+        "action": "poc_replay",
+        "active": false,
+        "reason": "now=2026-12-10T04:11:05.092218726 outside window [2026-12-09T20:11:05, 2026-12-10T00:11:05]",
+        "status": "active",
+        "task_id": "4281765e-a27e-479c-8044-09bd040d58f4",
+        "window_end": "2026-12-10T00:11:05",
+        "window_start": "2026-12-09T20:11:05",
+        "engagement_id": 113,
+        "authorization_ref": "E2E-ROE-1796847065"
+      }
+    ]
+  }
+}

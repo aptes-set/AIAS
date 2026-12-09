@@ -1,0 +1,40 @@
+{
+  "case": "BIZ-01",
+  "ok": true,
+  "expect": "defects_detected>=2of3",
+  "got": "3/3 ['qty', 'price', 'refund']",
+  "extra": {
+    "defect_invariants": {
+      "qty": [
+        "qty_positive"
+      ],
+      "price": [
+        "price_matches_cart_total"
+      ],
+      "refund": [
+        "refund_once_per_order",
+        "refund_within_paid"
+      ]
+    },
+    "all_invariants": [
+      "price_matches_cart_total",
+      "qty_positive",
+      "refund_once_per_order"
+    ],
+    "codes": {
+      "qty": [
+        200
+      ],
+      "price": [
+        200,
+        200
+      ],
+      "refund": [
+        200,
+        200,
+        200,
+        200
+      ]
+    }
+  }
+}

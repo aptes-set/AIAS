@@ -1,0 +1,20 @@
+{
+  "case": "BYOK-02",
+  "tag": "PASS",
+  "ok": true,
+  "expect": "事件 payload 带 action=open_ai_settings + 中文提示（前端据此弹「配置 AI Key」）",
+  "got": "action=open_ai_settings,hint=去「设置 → AI 配置」填写你的 API Key（BYOK，费用由你自行承担）",
+  "degraded": "",
+  "extra": {
+    "payload": {
+      "hint": "去「设置 → AI 配置」填写你的 API Key（BYOK，费用由你自行承担）",
+      "model": "",
+      "retry": false,
+      "action": "open_ai_settings",
+      "reason": "llm_credentials_missing",
+      "provider": "",
+      "configured": false
+    },
+    "task_id": "9b0b0f4c-de7c-4c8d-833d-2824cf59ba53"
+  }
+}

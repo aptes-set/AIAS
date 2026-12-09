@@ -461,6 +461,10 @@ class ReasoningRuntime:
         self.router = router or ToolRouter()
         self.executor = executor or Executor()
         self.client = client or TaskRuntimeClient()
+        # 批 2：跨步骤占位符（{{stepN.field}} / {{last.body.x}}）要引用"前几步的 observation"。
+        # 这里只保留最近 20 步的 observation（进程内），重启后从空开始 —— 这是已知边界，
+        # 记录在 docs/00-LIMITS-AND-EXCLUSIONS.md；不为了它新增一张表。
+        self._step_history: dict[str, list[dict[str, Any]]] = {}
 
     async def step(
         self,
@@ -596,6 +600,17 @@ class ReasoningRuntime:
             }
 
         await self.client.append_event(task_id, "decision_frame", frame.model_dump(mode="json"))
+        # Phase 1.2: tell the UI that this step probably needs a second account.
+        # Emitted once per frame at most; the frontend dedupes and honours the
+        # "don't ask again" flag (localStorage authz_hint_dismissed).
+        try:
+            from .authz_hint import detect_authz_need
+
+            hint = detect_authz_need(frame)
+            if hint:
+                await self.client.append_event(task_id, "authz_need_detected", hint)
+        except Exception as exc:  # noqa: BLE001 - a hint must never break the loop
+            logger.debug("authz hint skipped: %s", exc)
         await self.client.append_event(
             task_id,
             "tool_route",
@@ -640,7 +655,34 @@ class ReasoningRuntime:
                 args,
                 approved=set(context.approved),
                 available=available,
+                # 2A 批 2：跨步骤占位符（{{stepN.field}} / {{last.body.x}}）需要"前几步的
+                # observation"和"当前会话"；两者都从已有的树/上下文里取，不新增状态。
+                history=list(self._step_history.get(task_id, [])),
+                session=context.session or {},
             )
+        placeholders = observation.get("placeholders_resolved") or []
+        if placeholders:
+            # 任务书 2.1：每次替换都要留痕，便于追责（哪个值来自哪一步）。
+            await self.client.append_event(
+                task_id,
+                "compiled_args",
+                {
+                    "frame_id": frame.frame_id,
+                    "tool": chosen,
+                    "args": args,
+                    "sources": arg_sources,
+                    "missing_required": missing_args,
+                    "placeholders_resolved": placeholders[:50],
+                    "next_action": str(frame.next_action)[:400],
+                    "args_hint_keys": sorted((frame.args_hint or {}).keys()),
+                },
+            )
+        # 批 2：把这一步的 observation 记进"最近 20 步"，下一步的 {{stepN.x}} / {{last.x}} 用它。
+        if isinstance(observation, dict):
+            history = self._step_history.setdefault(task_id, [])
+            history.append(observation)
+            if len(history) > 20:
+                del history[:-20]
         # 1B：连续 3 次 invalid_args → 本任务内熔断（写 tool_disabled_for_task）
         await self._track_invalid_args(task_id, chosen, observation, runtime_context)
         # 2A/T1：前置条件后来满足了（新 channel / 新会话）→ 解禁相关工具，写 circuit_rearm

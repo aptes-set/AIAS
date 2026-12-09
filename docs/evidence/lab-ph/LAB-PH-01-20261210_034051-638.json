@@ -1,0 +1,10 @@
+{
+  "case": "LAB-PH-01",
+  "ok": true,
+  "expect": "flag_obtained",
+  "got": "step2=200,step3=200,flag=FLAG{placeholder_chain_0k}",
+  "extra": {
+    "next_after_step1": "/step2",
+    "next_after_step2": "/step3"
+  }
+}

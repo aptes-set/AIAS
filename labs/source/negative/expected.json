@@ -1,0 +1,6 @@
+{
+  "project": "negative",
+  "language": "mixed",
+  "note": "negative control: parameterized SQL, whitelisted include, escaped shell arg, no merge of user input - the engine must report zero hits here",
+  "expected": []
+}

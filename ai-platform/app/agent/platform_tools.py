@@ -310,6 +310,16 @@ async def container_image_scan(args: dict, user_id: int = 0, task_id: str = "") 
         "count": count,
         "by_severity": result.get("by_severity") or {},
     }
+    # N-20：把漏洞库自检结论贴到结果上（缺失 → degraded + 提示；过期 → db_age_days + warning）。
+    # 不改既有 ok/degraded 语义，只补元数据；元数据出错也不能把真结果变成异常。
+    try:
+        from app.runtime.trivy_db import decorate
+
+        out = decorate({**out, "target_type": body["target_type"]},
+                       target_type=body["target_type"])
+        degraded = bool(out.get("degraded", degraded))
+    except Exception as exc:  # noqa: BLE001
+        out["db_meta_warning"] = f"{type(exc).__name__}: {exc}"
     if degraded:
         out["error"] = "tool_degraded"
     return out

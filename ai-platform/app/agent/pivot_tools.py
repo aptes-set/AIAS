@@ -69,12 +69,31 @@ TOOL_PIVOT_EXEC = {
             "type": "object",
             "properties": {
                 "channel_id": {"type": "string", "description": "Channel id from pivot_open"},
-                "method": {"type": "string", "enum": ["GET", "HEAD"],
-                           "description": "HTTP method supported by the entry (default GET)"},
+                "method": {"type": "string",
+                           "enum": ["GET", "HEAD", "POST", "PUT", "PATCH"],
+                           "description": ("HTTP method supported by the entry (default GET); "
+                                           "destructive verbs stay refused")},
                 "path": {"type": "string",
                          "description": "Path appended to the channel target, e.g. /internal/flag"},
                 "url": {"type": "string",
                         "description": "Absolute inner URL (overrides path); must stay in scope"},
+                "body": {"type": "string", "description": "Raw request body (mode=http)"},
+                "json_body": {"type": "object", "description": "JSON body (mode=http)"},
+                "form": {"type": "object", "description": "Form body (mode=http)"},
+                "content_type": {"type": "string",
+                                 "description": "Explicit Content-Type for raw bodies"},
+                "mode": {"type": "string", "enum": ["http", "proto"],
+                         "description": "http (default) or a single-shot protocol request"},
+                "proto": {"type": "string", "enum": ["gopher", "redis", "mysql"],
+                          "description": "Protocol for mode=proto (no persistent tunnel)"},
+                "proto_target": {"type": "string", "description": "host:port for mode=proto"},
+                "payload": {"type": "string", "description": "gopher raw payload bytes"},
+                "commands": {"type": "array",
+                             "description": "redis RESP commands, e.g. [[\"SET\",\"k\",\"v\"]]"},
+                "db_user": {"type": "string", "description": "mysql user for mode=proto"},
+                "db_passwd": {"type": "string", "description": "mysql password for mode=proto"},
+                "db_path": {"type": "string",
+                            "description": "local file to read through mysql LOAD_FILE"},
             },
             "required": ["channel_id"],
         },
@@ -141,7 +160,10 @@ async def _pivot_open(args: dict, user_id: int = 0, task_id: str = "") -> dict:
 async def _pivot_exec(args: dict, user_id: int = 0, task_id: str = "") -> dict:
     tid = _task_id_of(args, task_id)
     channel_id = str(args.get("channel_id") or args.get("channelId") or "").strip()
-    if not channel_id:
+    mode = str(args.get("mode") or "http").strip().lower() or "http"
+    # A single-shot protocol request targets host:port directly; it does not go
+    # through an HTTP pivot channel, so it must not require a channel_id.
+    if mode != "proto" and not channel_id:
         return {"ok": False, "error": "channel_id_required",
                 "reason": "pivot_exec needs a channel_id from pivot_open"}
     try:
@@ -152,6 +174,18 @@ async def _pivot_exec(args: dict, user_id: int = 0, task_id: str = "") -> dict:
             path=str(args.get("path") or ""),
             url=str(args.get("url") or ""),
             user_id=user_id,
+            mode=mode,
+            proto=str(args.get("proto") or ""),
+            proto_target=str(args.get("proto_target") or ""),
+            payload=args.get("payload"),
+            commands=args.get("commands"),
+            db_user=str(args.get("db_user") or ""),
+            db_passwd=str(args.get("db_passwd") or ""),
+            db_path=str(args.get("db_path") or ""),
+            body=args.get("body"),
+            json_body=args.get("json_body"),
+            form=args.get("form"),
+            content_type=str(args.get("content_type") or ""),
         )
     except Exception as exc:  # noqa: BLE001
         logger.exception("pivot_exec failed")

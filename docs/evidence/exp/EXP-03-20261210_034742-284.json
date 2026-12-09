@@ -1,0 +1,12 @@
+{
+  "case": "EXP-03",
+  "ok": true,
+  "expect": "10 步同 path：每步有界且第 2 步起有具体未探测端点的停滞提示",
+  "got": "hints=9,max_chars=552,violations=0",
+  "extra": {
+    "violations": [],
+    "hint_first": "连续 2 步都在 /api/users/{id}/orders：当前假设停滞，考虑换面（同域未探测路径 / 换个参数或方法 / 换身份）；未探测候选：/api/me、/login、/static/app.js、/api/orders/{id}、/api/admin/users",
+    "hint_last": "连续 10 步都在 /api/users/{id}/orders：当前假设停滞，考虑换面（同域未探测路径 / 换个参数或方法 / 换身份）；未探测候选：/api/me、/login、/static/app.js、/api/orders/{id}、/api/admin/users",
+    "stagnation_state_hint": "连续 10 步没有新证据：换假设（换一个攻击面/维度）、换机制（同类工具换判定方式）、换工具族（例如 http → browser / execute_code / oob），不要重复上一步动作；任务不终止，继续推进。 未探测候选（尚未打过，任选其一继续验证同一假设）：/api/me、/login、/static/app.js、/api/orders/{id}、/api/admin/users；不要重复当前 path。"
+  }
+}

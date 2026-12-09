@@ -1,0 +1,23 @@
+{
+  "case": "BYOK-03",
+  "tag": "PASS",
+  "ok": true,
+  "expect": "配 key 后 worker 真跑，任务里出现 http_exchange",
+  "got": "ticks=1,state=running,http_exchange=1423",
+  "degraded": "",
+  "extra": {
+    "task_id": "aceda8a5-286b-4027-809a-d93de89eeb08",
+    "event_types": [
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "hypotheses_seeded",
+      "observation",
+      "attempt",
+      "state_changed"
+    ]
+  }
+}

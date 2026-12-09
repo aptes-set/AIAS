@@ -1,0 +1,76 @@
+{
+  "case": "TREE-01",
+  "ok": false,
+  "expect": "判定生成的边 ≥1 条且带 evidence_ids；context 可见；refuted 变 dead",
+  "got": "edges=0,confirmed=0,dead=0,context_edges=0,verdicts={'idor': 'confirmed', 'bfla': 'confirmed', 'safe': 'refuted'}",
+  "extra": {
+    "steps": [
+      {
+        "step": 1,
+        "what": "GET /health",
+        "status": 200
+      },
+      {
+        "step": 2,
+        "what": "POST /login alice",
+        "cookies": [
+          "sid"
+        ]
+      },
+      {
+        "step": 3,
+        "what": "POST /login bob",
+        "cookies": [
+          "sid"
+        ]
+      },
+      {
+        "step": 4,
+        "what": "GET /api/me (alice)",
+        "status": 200,
+        "body": "{\"user\":\"alice\",\"email\":\"alice@example.com\",\"role\":\"user\",\"orders\":[\"A-1001\",\"A-1002\"]}"
+      },
+      {
+        "step": 5,
+        "what": "GET /api/users/bob/orders (alice)",
+        "status": 200,
+        "body": "{\"user\":\"bob\",\"email\":\"bob@example.com\",\"owner\":\"bob\",\"orders\":[\"B-2001\",\"B-2002\"]}"
+      },
+      {
+        "step": 6,
+        "what": "GET /api/users/alice/orders (bob)",
+        "status": 200,
+        "body": "{\"user\":\"alice\",\"email\":\"alice@example.com\",\"owner\":\"alice\",\"orders\":[\"A-1001\",\"A-1002\"]}"
+      },
+      {
+        "step": 7,
+        "what": "compare(alice,bob) on /api/users/bob/orders",
+        "verdict": "confirmed",
+        "reason": "both_directions_confirmed"
+      },
+      {
+        "step": 8,
+        "what": "GET /api/admin/users (alice)",
+        "status": 200
+      },
+      {
+        "step": 9,
+        "what": "compare(alice,bob) on /api/admin/users",
+        "verdict": "confirmed",
+        "reason": "both_directions_confirmed"
+      },
+      {
+        "step": 10,
+        "what": "compare(alice,bob) on safe /api/users/bob/orders",
+        "verdict": "refuted",
+        "reason": "both_directions_refuted"
+      }
+    ],
+    "edges": [],
+    "context_tree_edges": [],
+    "target_model": {
+      "endpoints": [],
+      "actors": []
+    }
+  }
+}

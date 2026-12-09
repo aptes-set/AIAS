@@ -1,0 +1,13 @@
+{
+  "case": "ROE-03",
+  "ok": false,
+  "expect": "范围外/过期的 replay 都 409 且事件 layer=poe_replay",
+  "got": "out_of_scope_http=200,expired_http=200,layer=[],expired_code=[]",
+  "extra": {
+    "create_status": 200,
+    "scope_code": "200",
+    "exp_code": "200",
+    "out_of_scope_event": [],
+    "expired_event": []
+  }
+}

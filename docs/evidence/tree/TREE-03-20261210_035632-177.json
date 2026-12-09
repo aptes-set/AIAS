@@ -1,0 +1,10 @@
+{
+  "case": "TREE-03",
+  "ok": false,
+  "expect": "safe 靶场判 refuted 且落 pivot 边（带证据与原因）",
+  "got": "verdict=refuted,pivot_edges=0,safe_edge=no",
+  "extra": {
+    "reason": "",
+    "evidence_ids": []
+  }
+}

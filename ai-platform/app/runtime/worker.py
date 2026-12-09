@@ -89,6 +89,35 @@ def paused() -> bool:
         return False
 
 
+def _is_llm_auth_error(exc: BaseException) -> bool:
+    """Is this exception an LLM credential problem (not a transient failure)?
+
+    Why it matters: the tick's `except` used to log and retry forever, so a wrong
+    key left the task in ``running`` while every step failed (BYOK-04). Only
+    authentication/authorisation signals count as credential problems — network
+    errors, 5xx and timeouts must keep retrying.
+    """
+    import httpx
+
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = getattr(exc.response, "status_code", 0)
+        if status in (401, 403):
+            return True
+    name = type(exc).__name__.lower()
+    if any(token in name for token in ("autherror", "authentication", "unauthorized",
+                                       "permissiondenied", "invalidapikey")):
+        return True
+    text = str(exc).lower()
+    markers = (
+        "invalid api key", "incorrect api key", "invalid_api_key", "api key not valid",
+        "api key is invalid", "invalid key", "authentication fails",
+        "unauthorized", "authentication failed", "authenticationerror",
+        "error code: 401", "error code: 403",
+        "401 client error", "403 client error", "permission denied for model",
+    )
+    return any(marker in text for marker in markers)
+
+
 class RuntimeWorker:
     def __init__(self, runtime: ReasoningRuntime | None = None, client: TaskRuntimeClient | None = None,
                  interval: float | None = None, max_steps: int | None = None,
@@ -479,6 +508,42 @@ class RuntimeWorker:
         self.steps.pop(task_id, None)
         logger.info("runtime paused task=%s reason=llm_credentials_missing", task_id)
 
+    async def _handoff_invalid_credentials(self, task_id: str, exc: BaseException) -> None:
+        """LLM 鉴权失败（401/403/无效 key）→ waiting_user + 事件，不 finalize、不空转。
+
+        与"从未配置 key"区分：事件 reason=llm_credentials_invalid，前端文案要提示
+        "Key 无效/无权限，请重新填写"，而不是"还没配置"。
+        """
+        payload = {
+            "reason": "llm_credentials_invalid",
+            "configured": True,
+            "error": f"{type(exc).__name__}: {exc}"[:300],
+            "action": "open_ai_settings",
+            "hint": "AI Key 无效或无权限：去「设置 → AI 配置」重新填写后恢复任务",
+            "retry": False,
+        }
+        task_id = str(task_id)
+        if task_id in self.credentials_pending:
+            return
+        try:
+            await self.client.append_event(task_id, "llm_credentials_invalid", payload)
+        except Exception as append_exc:  # noqa: BLE001
+            logger.warning("runtime append llm_credentials_invalid %s failed: %s",
+                           task_id, append_exc)
+        try:
+            await self.client.transition(
+                task_id, "waiting_user", actor="runtime",
+                reason="llm_credentials_invalid: AI Key 无效或无权限，等待用户重新填写",
+                metadata=payload,
+            )
+        except Exception as transition_exc:  # noqa: BLE001
+            logger.warning("runtime pause for invalid credentials %s failed: %s",
+                           task_id, transition_exc)
+        self.credentials_pending.add(task_id)
+        await self._release(task_id)
+        self.steps.pop(task_id, None)
+        logger.info("runtime paused task=%s reason=llm_credentials_invalid", task_id)
+
     # ---------------------------------------------------------------- 主循环
 
     async def tick(self) -> None:
@@ -558,6 +623,12 @@ class RuntimeWorker:
                 self.steps[task_id] = int(state["steps"])
             except Exception as exc:
                 logger.warning("runtime step %s failed: %s", task_id, exc)
+                # N-18 / BYOK-04：LLM 鉴权失败（错 key / 无权限）不能原地空转。
+                # 之前这里只记日志，任务停在 running 且还在产出 evidence —— 用户看到"在跑"，
+                # 其实每一步都用错 key。现在转 waiting_user + 事件，让用户去改 key；
+                # 其余异常（网络抖动、后端 5xx）保持原行为（下个 tick 重试）。
+                if _is_llm_auth_error(exc):
+                    await self._handoff_invalid_credentials(task_id, exc)
             finally:
                 self.active.discard(task_id)
 

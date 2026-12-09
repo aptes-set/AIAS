@@ -1,0 +1,9 @@
+{
+  "case": "PH-03",
+  "ok": false,
+  "expect": "error=placeholder_cycle（不抛递归栈）",
+  "got": "ok=False,error=placeholder_undefined",
+  "extra": {
+    "summary": "{{last.body.x}} 没有上一步可引用（history 为空）"
+  }
+}

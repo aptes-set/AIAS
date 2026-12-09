@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "updated": "2026-12-10",
+  "note": "内置 MCP server 清单（N-21）。全部默认 enabled=false：仓库带清单不等于开能力，必须显式 `python -m app.mcp.enable <name>` 启用（写用户级 state，不动本文件）。command 是各家的规范实现；env.AIAS_MCP_SERVER 是身份标签，运行时据此判定只读/授权，别删。",
+  "transport": "stdio",
+  "servers": [
+    {
+      "name": "filesystem",
+      "title": "Filesystem（只读浏览）",
+      "description": "官方 @modelcontextprotocol/server-filesystem，限定在给定目录内。只读工具集：读文件/列目录/搜文件名。写类工具（write_file/edit_file/create_directory/move_file）不在 allow 里，等有 engagement 才放。",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/work"],
+      "enabled": false,
+      "read_only": true,
+      "target": "/work",
+      "allow": [
+        "read_file",
+        "read_multiple_files",
+        "list_directory",
+        "directory_tree",
+        "search_files",
+        "get_file_info",
+        "list_allowed_directories",
+        "write_file",
+        "edit_file",
+        "create_directory",
+        "move_file"
+      ],
+      "read_only_tools": [
+        "read_file",
+        "read_multiple_files",
+        "list_directory",
+        "directory_tree",
+        "search_files",
+        "get_file_info",
+        "list_allowed_directories"
+      ],
+      "deny": [],
+      "env": {"AIAS_MCP_SERVER": "filesystem"},
+      "timeout": 20
+    },
+    {
+      "name": "git",
+      "title": "Git（只读历史）",
+      "description": "官方 mcp-server-git（uvx 分发），只放 git_log/git_status/git_diff/git_show/git_branch 这类只读工具；commit/add/reset/checkout 需要 engagement。",
+      "command": ["uvx", "mcp-server-git", "--repository", "/work/repo"],
+      "enabled": false,
+      "read_only": true,
+      "target": "/work/repo",
+      "allow": ["git_log", "git_status", "git_diff", "git_show", "git_branch",
+                "git_show_commit", "git_add", "git_commit", "git_reset", "git_create_branch"],
+      "read_only_tools": ["git_log", "git_status", "git_diff", "git_show", "git_branch", "git_show_commit"],
+      "deny": [],
+      "env": {"AIAS_MCP_SERVER": "git"},
+      "timeout": 20
+    },
+    {
+      "name": "postgres",
+      "title": "Postgres（SQL 查询，读+写）",
+      "description": "官方 @modelcontextprotocol/server-postgres。query 工具能跑任意 SQL（含写），所以整个 server 不是只读的：没有 engagement 不许连，超 scope 一律拒。",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-postgres", "postgresql://readonly@db:5432/app"],
+      "enabled": false,
+      "read_only": false,
+      "target": "db:5432",
+      "allow": ["query"],
+      "read_only_tools": [],
+      "deny": [],
+      "env": {"AIAS_MCP_SERVER": "postgres"},
+      "timeout": 20
+    }
+  ]
+}

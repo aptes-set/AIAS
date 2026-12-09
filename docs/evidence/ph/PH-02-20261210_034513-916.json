@@ -1,0 +1,10 @@
+{
+  "case": "PH-02",
+  "ok": false,
+  "expect": "error=placeholder_undefined 且 available 非空",
+  "got": "ok=False,error=placeholder_undefined,available=0",
+  "extra": {
+    "available_head": [],
+    "summary": "{{step3.token}} 未定义：当前只有 0 步历史（step3 不存在）"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "case": "AUTHZ-02",
+  "ok": true,
+  "expect": "confirmed+bidirectional+field_evidence",
+  "got": "confirmed",
+  "generated_at": "2026-12-10T03:40:41+0800",
+  "extra": {
+    "b_markers": [
+      "bob@example.com"
+    ],
+    "bidirectional": "confirmed/confirmed",
+    "len_delta": 0
+  }
+}

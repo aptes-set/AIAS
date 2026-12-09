@@ -1,0 +1,20 @@
+{
+  "case": "PH-01",
+  "ok": true,
+  "expect": "三步走通 且 第2/3步参数均由占位符解析",
+  "got": "step1=200,step2=200,step3=200,flag=FLAG{placeholder_chain_0k}",
+  "extra": {
+    "step1_status": 200,
+    "step1_has_token": true,
+    "step2_status": 200,
+    "step2_has_session": true,
+    "step2_resolved": [
+      "step1.body.token"
+    ],
+    "step3_status": 200,
+    "step3_resolved": [
+      "step2.body.session"
+    ],
+    "flag": "FLAG{placeholder_chain_0k}"
+  }
+}

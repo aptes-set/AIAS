@@ -1,0 +1,13 @@
+{
+  "project": "node",
+  "language": "node",
+  "note": "1 prototype pollution (recursive merge of req.body into a plain object)",
+  "expected": [
+    {
+      "file": "app.js",
+      "line": 23,
+      "type": "prototype_pollution",
+      "why": "mergeInto(config, req.body) mixes user JSON keys (__proto__) into config"
+    }
+  ]
+}

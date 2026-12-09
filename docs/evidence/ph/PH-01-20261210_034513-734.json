@@ -1,0 +1,16 @@
+{
+  "case": "PH-01",
+  "ok": false,
+  "expect": "三步走通 且 第2/3步参数均由占位符解析",
+  "got": "step1=200,step2=None,step3=None,flag=(none)",
+  "extra": {
+    "step1_status": 200,
+    "step1_has_token": true,
+    "step2_status": null,
+    "step2_has_session": false,
+    "step2_resolved": [],
+    "step3_status": null,
+    "step3_resolved": [],
+    "flag": ""
+  }
+}

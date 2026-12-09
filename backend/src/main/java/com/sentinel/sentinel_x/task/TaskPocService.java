@@ -20,6 +20,7 @@ import com.sentinel.sentinel_x.mapper.TaskFindingRecordMapper;
 import com.sentinel.sentinel_x.mapper.TaskPocRecordMapper;
 import com.sentinel.sentinel_x.mapper.TaskRecordMapper;
 import com.sentinel.sentinel_x.mapper.TaskScopeRecordMapper;
+import com.sentinel.sentinel_x.service.EngagementGate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -49,7 +50,14 @@ import java.util.UUID;
  *   <li>replay 的目标 host 必须在 {@code task_scope} 允许列表内，越界 409 {@code SCOPE_DENIED}，
  *       不允许“先发出去再说”。</li>
  * </ol>
- */
+ *
+ * <p>ROE-01/ROE-02（N-29，2026-12-10）：{@code task_scope} 只回答“这个 host 在不在
+ * 任务白名单里”，它回答不了“谁授权、授权到什么时候”。PoC replay 是**真发请求**
+ * 的执行点，必须在发送前再过一次 {@link EngagementGate}：交战 active + 落在
+ * [window_start, window_end] + 目标在 targets(in_scope) 里，任一不满足 → 409
+ * {@code ROE_DENIED}，并且落一条 {@code roe_denied} 事件（{@code layer=poe_replay}）。
+ * 顺序刻意放在 scope 之后：白名单外的主机仍然按 {@code SCOPE_DENIED} 报，
+ * 历史契约不变；只有“白名单内但没有授权”才落到这一层。</p>*/
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -62,6 +70,9 @@ public class TaskPocService {
     private static final List<String> CONFIDENCE = List.of("low", "medium", "high");
     private static final int BODY_PREVIEW_CHARS = 2000;
     private static final int MAX_REQUEST_BYTES = 512 * 1024;
+    /** ROE 拒绝的审计层标：PoC 回放这条路径（与 pivot 的层标区分开）。 */
+    public static final String ROE_LAYER = "poe_replay";
+    public static final String ROE_DENIED = "ROE_DENIED";
 
     private final TaskRecordMapper taskMapper;
     private final TaskScopeRecordMapper scopeMapper;
@@ -71,6 +82,8 @@ public class TaskPocService {
     private final TaskFindingRecordMapper findingMapper;
     private final TaskEvidenceRecordMapper evidenceMapper;
     private final TaskEventAppender eventAppender;
+    /** ROE 执行点判定（P13 EngagementGate）：active + window + targets，判一次不复制口径。 */
+    private final EngagementGate engagementGate;
 
     // ------------------------------------------------------------------ claims
 
@@ -283,6 +296,8 @@ public class TaskPocService {
         PocRequest request = parseRequest(poc.getRequestRaw());
         URI uri = request.uri();
         assertScopeAllows(taskId, uri);
+        // ROE：真发请求之前再过授权闸门（active + window + targets-in-scope）。
+        assertRoeAllows(taskId, uri);
 
         long startedAt = System.currentTimeMillis();
         try {
@@ -355,6 +370,50 @@ public class TaskPocService {
     }
 
     // ------------------------------------------------------------------ scope guard
+
+    /**
+     * ROE 闸门（ROE-01/ROE-02）：replay 是真发请求的执行点，必须同时满足
+     * 交战 active + 当前时间在窗口内 + 目标在 targets(in_scope) 内。
+     *
+     * <p>不满足 → 409 {@code ROE_DENIED}，并落 {@code roe_denied} 事件
+     * （{@code layer=poe_replay}，含 {@code code}/{@code reason}，可追责到具体原因）。
+     * 判定复用 {@link EngagementGate#checkTarget}：口径只有一处，pivot 与 replay
+     * 不会漂移。没有交战同样拒绝——「没授权」不等于「默认放行」。</p>
+     */
+    public void assertRoeAllows(String taskId, URI uri) {
+        String host = uri == null || uri.getHost() == null ? "" : uri.getHost();
+        Map<String, Object> roe = engagementGate.checkTarget(taskId, host);
+        if (Boolean.TRUE.equals(roe.get("active"))) {
+            return;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : roe.entrySet()) {
+            // EngagementGate 的窗口字段是 LocalDateTime；ObjectMapper 没装
+            // JavaTimeModule，直接塞进去会让 TaskEventAppender 静默写 "{}"
+            // （审计看起来"有事件"，实际啥也没记）。
+            Object value = entry.getValue();
+            payload.put(entry.getKey(),
+                    value instanceof java.time.temporal.Temporal ? String.valueOf(value) : value);
+        }
+        payload.put("layer", ROE_LAYER);
+        payload.put("task_id", taskId);
+        payload.put("host", host);
+        payload.put("action", "poc_replay");
+        try {
+            eventAppender.append(taskId, "roe_denied", payload);
+        } catch (RuntimeException exc) {
+            // 审计写失败不能把拒绝变成放行；记日志后继续拒绝。
+            log.warn("写 roe_denied 事件失败 taskId={} host={}: {}", taskId, host, exc.toString());
+        }
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("task_id", taskId);
+        details.put("host", host);
+        details.put("layer", ROE_LAYER);
+        details.put("roe_code", roe.get("code"));
+        details.put("reason", roe.get("reason"));
+        throw new ContractException(409, ROE_DENIED,
+                "PoC replay 被 ROE 拒绝：" + roe.get("reason"), details);
+    }
 
     /** 目标 host 必须在 task_scope 允许列表内，否则 409 SCOPE_DENIED（fail-closed）。 */
     public void assertScopeAllows(String taskId, URI uri) {

@@ -10,6 +10,11 @@
 2. 事件：到达阈值时给出一次 `stagnation` 事件 payload
    `{"consecutive_steps": N, "hint": "..."}`。
 3. 提示：把「换假设 / 换机制 / 换工具族」注入下一步 Reasoner 上下文。
+   EXP-03（2026-12-10 探索偏置）：光说"换面"没用——模型不知道换到哪去，于是在
+   原地重试同一条 path。所以提示升级为**给出具体的未探测端点列表**：
+   ``hint_text(steps, unexplored=["/admin/users", "/api/orders/{id}"])``。
+   端点由 ``projection.coverage``（已探测/未探测）算出；本模块只把它拼进提示词，
+   **不产出路由策略、不挑工具、不判生死**——"换哪条"由模型决定。
 
 什么是「新证据」：本步工具**自己**报出来的 evidence id（`observation.evidence_ids`
 在运行时补写 `tool_result` 之前的值）。运行时为记账新造的 `tool_result` 行不算新证据——
@@ -30,6 +35,12 @@ HINT = (
     "连续 {steps} 步没有新证据：换假设（换一个攻击面/维度）、换机制（同类工具换判定方式）、"
     "换工具族（例如 http → browser / execute_code / oob），不要重复上一步动作；任务不终止，继续推进。"
 )
+# EXP-03：把"换面"落到具体端点，否则模型只能原地重试同一条 path。
+HINT_ENDPOINTS = (
+    "未探测候选（尚未打过，任选其一继续验证同一假设）：{endpoints}；"
+    "不要重复当前 path。"
+)
+ENDPOINT_LIMIT = 6
 
 
 def stagnation_limit() -> int:
@@ -42,8 +53,13 @@ def stagnation_limit() -> int:
     return max(1, value)
 
 
-def hint_text(steps: int) -> str:
-    return HINT.format(steps=max(1, int(steps or 0)))
+def hint_text(steps: int, unexplored: Iterable[Any] | None = None) -> str:
+    """停滞提示；给了 ``unexplored`` 就附上具体未探测端点（EXP-03）。"""
+    base = HINT.format(steps=max(1, int(steps or 0)))
+    endpoints = _dedupe(unexplored or [])[:ENDPOINT_LIMIT]
+    if not endpoints:
+        return base
+    return base + " " + HINT_ENDPOINTS.format(endpoints="、".join(endpoints))
 
 
 def empty_state() -> dict[str, Any]:
@@ -52,6 +68,7 @@ def empty_state() -> dict[str, Any]:
         "seen_evidence_ids": [],
         "triggers": 0,
         "hint": "",
+        "unexplored": [],
     }
 
 
@@ -78,16 +95,28 @@ def load_state(context: dict[str, Any] | None) -> dict[str, Any]:
         "seen_evidence_ids": seen[-SEEN_EVIDENCE_LIMIT:],
         "triggers": max(0, triggers),
         "hint": str(raw.get("hint") or ""),
+        # EXP-03：未探测端点跟着计数一起落库，重启后提示依然具体。
+        "unexplored": _dedupe(raw.get("unexplored") or [])[:ENDPOINT_LIMIT],
     }
 
 
-def hint_active(state: dict[str, Any] | None, limit: int | None = None) -> str:
-    """达到阈值后「每一步」都注入提示，直到拿到新证据。"""
+def hint_active(
+    state: dict[str, Any] | None,
+    limit: int | None = None,
+    unexplored: Iterable[Any] | None = None,
+) -> str:
+    """达到阈值后「每一步」都注入提示，直到拿到新证据。
+
+    ``unexplored`` 不传时用状态里记住的那份（由上一次 ``observe`` 写入）。
+    """
     state = state or empty_state()
     limit = limit or stagnation_limit()
     consecutive = int(state.get("consecutive_steps") or 0)
     if consecutive >= limit:
-        return hint_text(consecutive)
+        endpoints = list(unexplored) if unexplored is not None else list(
+            state.get("unexplored") or []
+        )
+        return hint_text(consecutive, endpoints)
     return ""
 
 
@@ -105,17 +134,23 @@ def observe(
     evidence_ids: Iterable[Any] | None,
     *,
     limit: int | None = None,
+    unexplored: Iterable[Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """推进一次计数，返回 (新状态, 事件 payload 或 None)。
 
     - 本步出现了**没见过的** evidence id → 计数归零（恢复有新证据）。
     - 否则计数 +1；当计数正好是阈值整数倍时给出一次事件（N=3 时第 3 步恰好 1 条）。
+    - ``unexplored``：本步算出的未探测端点，写进事件与状态（提示要具体）。
     """
     limit = max(1, int(limit or stagnation_limit()))
     current = state or empty_state()
     seen = _dedupe(current.get("seen_evidence_ids") or [])
     produced = _dedupe(evidence_ids or [])
     fresh = [item for item in produced if item not in seen]
+    endpoints = _dedupe(unexplored) if unexplored is not None else _dedupe(
+        current.get("unexplored") or []
+    )
+    endpoints = endpoints[:ENDPOINT_LIMIT]
 
     if fresh:
         consecutive = 0
@@ -126,14 +161,18 @@ def observe(
     event: dict[str, Any] | None = None
     if not fresh and consecutive >= limit and consecutive % limit == 0:
         triggers += 1
-        event = {"consecutive_steps": consecutive, "hint": hint_text(consecutive)}
+        event = {"consecutive_steps": consecutive,
+                 "hint": hint_text(consecutive, endpoints)}
+        if endpoints:
+            event["unexplored"] = endpoints
 
     merged_seen = (seen + fresh)[-SEEN_EVIDENCE_LIMIT:]
     new_state = {
         "consecutive_steps": consecutive,
         "seen_evidence_ids": merged_seen,
         "triggers": triggers,
-        "hint": hint_text(consecutive) if consecutive >= limit else "",
+        "hint": hint_text(consecutive, endpoints) if consecutive >= limit else "",
+        "unexplored": endpoints,
     }
     return new_state, event
 

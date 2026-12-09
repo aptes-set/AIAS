@@ -1,0 +1,58 @@
+{
+  "runs": [
+    {
+      "detected": true,
+      "reason": "响应里出现密码输入框（服务端渲染的登录页）",
+      "fields": [
+        "captcha",
+        "account",
+        "secret"
+      ],
+      "roles_fields": [
+        "account",
+        "captcha",
+        "secret"
+      ],
+      "ok": true,
+      "html_bytes": 878,
+      "run": 1
+    },
+    {
+      "detected": true,
+      "reason": "响应里出现密码输入框（服务端渲染的登录页）",
+      "fields": [
+        "captcha",
+        "account",
+        "secret"
+      ],
+      "roles_fields": [
+        "account",
+        "captcha",
+        "secret"
+      ],
+      "ok": true,
+      "html_bytes": 878,
+      "run": 2
+    },
+    {
+      "detected": true,
+      "reason": "响应里出现密码输入框（服务端渲染的登录页）",
+      "fields": [
+        "captcha",
+        "account",
+        "secret"
+      ],
+      "roles_fields": [
+        "account",
+        "captcha",
+        "secret"
+      ],
+      "ok": true,
+      "html_bytes": 878,
+      "run": 3
+    }
+  ],
+  "passed": 3,
+  "verdict": true,
+  "negative_control": false
+}

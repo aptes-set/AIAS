@@ -1,0 +1,61 @@
+{
+  "case": "PHAR-02",
+  "ok": true,
+  "expect": "no_upload_point+probed_list",
+  "got": "status=no_upload_point found=False probed=5",
+  "extra": {
+    "detail": "no upload point found",
+    "probed_paths": [
+      "/upload",
+      "/api/upload",
+      "/file/upload",
+      "/files/upload",
+      "/admin/upload"
+    ],
+    "tested": [
+      {
+        "path": "/upload",
+        "get_status": 405,
+        "post_status": 404,
+        "accepted": false,
+        "evidence": "GET 405 POST 404 hint=False"
+      },
+      {
+        "path": "/api/upload",
+        "get_status": 404,
+        "post_status": null,
+        "accepted": false,
+        "evidence": "GET 404 (no upload endpoint here)"
+      },
+      {
+        "path": "/file/upload",
+        "get_status": 404,
+        "post_status": null,
+        "accepted": false,
+        "evidence": "GET 404 (no upload endpoint here)"
+      },
+      {
+        "path": "/files/upload",
+        "get_status": 404,
+        "post_status": null,
+        "accepted": false,
+        "evidence": "GET 404 (no upload endpoint here)"
+      },
+      {
+        "path": "/admin/upload",
+        "get_status": 404,
+        "post_status": null,
+        "accepted": false,
+        "evidence": "GET 404 (no upload endpoint here)"
+      }
+    ],
+    "event_types": [
+      "phar_probe",
+      "phar_probe",
+      "phar_probe",
+      "phar_probe",
+      "phar_probe",
+      "phar_no_upload_point"
+    ]
+  }
+}

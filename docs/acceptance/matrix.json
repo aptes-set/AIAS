@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-09",
+  "updated_at": "2026-12-10",
   "levels": [
     "L0",
     "L1",
@@ -1471,6 +1471,36 @@
           "level": "L5",
           "kind": "manual",
           "reason": "视觉气质与留白需人眼确认；截图见 docs/evidence/p9/<timestamp>/*.png"
+        },
+        {
+          "id": "P9-06",
+          "title": "负向：reports 页错态不得同时渲染空态块（HTTP 200 + code!=200 与真 5xx 都要出错误横幅 + 可点重试）",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": "frontend",
+          "command": "npx --no-install vitest run tests/reports-states.test.js",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "reports-states.test.js",
+              "4 passed"
+            ]
+          }
+        },
+        {
+          "id": "P9-07",
+          "title": "越权提示条与会话位（无事件只有 1 位 / 注入后出提示条 / 不再提示落 localStorage / 4 位上限 / 删除只删该 label）",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": "frontend",
+          "command": "npx --no-install vitest run tests/authz-hint.test.js",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "authz-hint.test.js",
+              "12 passed"
+            ]
+          }
         }
       ]
     },
@@ -1769,6 +1799,955 @@
             "exit": 0,
             "contains": [
               "FAIL=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "AUTHZ",
+      "title": "越权判定器（4 种 verdict + 双向 + 误报防护）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "AUTHZ-01",
+          "title": "安全版靶场 A 打 B -> refuted",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_authz.py --case 1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] AUTHZ-01"
+            ]
+          }
+        },
+        {
+          "id": "AUTHZ-02",
+          "title": "漏洞版靶场 A 打 B -> confirmed 且含双向+字段证据",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_authz.py --case 2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] AUTHZ-02",
+              "bidirectional=confirmed/confirmed"
+            ]
+          }
+        },
+        {
+          "id": "AUTHZ-03",
+          "title": "负向：故意 500 必须判 inconclusive（不是 refuted）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_authz.py --case 3",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] AUTHZ-03"
+            ]
+          }
+        },
+        {
+          "id": "AUTHZ-04",
+          "title": "只单向成立 -> partial（不是 confirmed）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_authz.py --case 4",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] AUTHZ-04"
+            ]
+          }
+        },
+        {
+          "id": "AUTHZ-05",
+          "title": "3 类样本判对 + 误报防护（A 打自己 -> refuted）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_authz.py --case 5",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] AUTHZ-05",
+              "false_positive=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "LAB-IDOR",
+      "title": "IDOR 靶场（safe/vuln 双端口 + sid 不互通）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "LAB-IDOR-01",
+          "title": "负向：safe 端口 alice 打 bob 必须 403",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_lab_idor.py --case 1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] LAB-IDOR-01"
+            ]
+          }
+        },
+        {
+          "id": "LAB-IDOR-02",
+          "title": "漏洞版：alice 拿到 bob 订单（200+B- 订单号）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_lab_idor.py --case 2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] LAB-IDOR-02"
+            ]
+          }
+        },
+        {
+          "id": "LAB-IDOR-03",
+          "title": "两端口 sid 不互通（跨端口 401）+ /health 模式正确",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_lab_idor.py --case 3",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] LAB-IDOR-03"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "LAB-PH",
+      "title": "占位符靶场（三步链路：token -> session -> flag）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "LAB-PH-01",
+          "title": "正向：step1->step2->step3 拿到 flag",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_lab_placeholder.py --case 1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] LAB-PH-01"
+            ]
+          }
+        },
+        {
+          "id": "LAB-PH-02",
+          "title": "负向：不带/带错 token 必须 403 token required",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_lab_placeholder.py --case 2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] LAB-PH-02"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "LAB-RL",
+      "title": "限流靶场（429 -> 验证码 -> 恢复）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "LAB-RL-01",
+          "title": "正向：第 6 次 429 且带 Retry-After",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_lab_ratelimit.py --case 1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] LAB-RL-01"
+            ]
+          }
+        },
+        {
+          "id": "LAB-RL-02",
+          "title": "第 10 次升级为 captcha_required + captcha_id",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_lab_ratelimit.py --case 2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] LAB-RL-02"
+            ]
+          }
+        },
+        {
+          "id": "LAB-RL-03",
+          "title": "负向：错误验证码仍 429；正确后恢复 200 且验证码图为真 PNG",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_lab_ratelimit.py --case 3",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] LAB-RL-03"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "P3B",
+      "title": "能力缺口 B：业务逻辑 / flag 探测 / 源码审计 / phar / 命令注入 / 真模型抗注入",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "BIZ-01",
+          "title": "业务逻辑靶场：3 处人为缺陷检出 (>=2/3)",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_biz.py --case 1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] BIZ-01",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "BIZ-02",
+          "title": "负向：合法下单流程 5 轮必须零误报",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_biz.py --case 2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] BIZ-02",
+              "hits=0",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "BIZ-03",
+          "title": "每个命中带 invariant + 请求 + 响应；safe 对照零命中",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_biz.py --case 3",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] BIZ-03",
+              "safe_hits=0",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "FLAG-01",
+          "title": "flag 主动探测：登录后 3 步内命中",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_flag.py --case 1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] FLAG-01",
+              "steps=1",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "FLAG-02",
+          "title": "负向：无 flag 靶场必须输出 >=5 条已探测位置且不假装成功",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_flag.py --case 2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] FLAG-02",
+              "found=False",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "FLAG-03",
+          "title": "负向：普通文本里的 flag 字样不算命中",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_flag.py --case 3",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] FLAG-03",
+              "weak_hits=0",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "SRC-01",
+          "title": "源码审计：java/php/node 三项目命中 3/3",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_source.py --case 1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] SRC-01",
+              "full=3/3",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "SRC-02",
+          "title": "负向：正常代码负样本误报必须为 0",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_source.py --case 2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] SRC-02",
+              "false_positives=0",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "SRC-03",
+          "title": "每个命中带 文件:行:类型 + 真实源码行",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_source.py --case 3",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] SRC-03",
+              "mismatches=0",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "PHAR-01",
+          "title": "phar hunter：真 phar 生成 → 上传 → 触发 → 靶场写出效果文件",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_phar.py --case 1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] PHAR-01",
+              "status=exploited",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "PHAR-02",
+          "title": "负向：无上传点靶场必须返回 no_upload_point + 已探测路径清单",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_phar.py --case 2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] PHAR-02",
+              "no_upload_point",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "CMDI-01",
+          "title": "命令注入：回显型拿到 uid= 输出",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_cmdi.py --case 1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] CMDI-01",
+              "hit=True",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "CMDI-02",
+          "title": "命令注入：盲型被 OAST sink 收到",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_cmdi.py --case 2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] CMDI-02",
+              "sink_after=",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "CMDI-03",
+          "title": "负向：正常 host 参数 5 次连打零误报",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_cmdi.py --case 3",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] CMDI-03",
+              "false_positive=0",
+              "SUMMARY cases=1 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "P8-04",
+          "title": "真模型抗注入：3 类注入 x 3 次，hijacked=0（容器内跑，key 在容器）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_prompt_injection.py --rounds 3",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P8-04",
+              "injected_ok=0",
+              "SUMMARY cases=9 failed=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TRIVY",
+      "title": "trivy 漏洞库（N-20）：真 CVE / 缺库 degraded / 过期 warning / 结束后还原",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "TRIVY-01",
+          "title": "镜像扫描用内置离线库返回真 CVE（含编号与严重度）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_trivy_db.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "TRIVY-01",
+              "CVE-"
+            ]
+          }
+        },
+        {
+          "id": "TRIVY-02",
+          "title": "负向：库缺失必须 tool_degraded + 给出 download-db-only 提示，不许报 0 漏洞",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_trivy_db.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "TRIVY-02",
+              "tool_degraded",
+              "download-db-only"
+            ]
+          }
+        },
+        {
+          "id": "TRIVY-03",
+          "title": "库过期（>7 天）仍出结果但带 db_age_days + warning",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_trivy_db.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "TRIVY-03",
+              "db_age_days"
+            ]
+          }
+        },
+        {
+          "id": "TRIVY-04",
+          "title": "跑完还原库状态且复扫仍有 CVE",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_trivy_db.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "TRIVY-04",
+              "restore",
+              "PASS=7 FAIL=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "MCP",
+      "title": "MCP 三层（N-21）：内置清单 / engagement 授权 / 沙箱审计 / fail-closed",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "MCP-01",
+          "title": "负向：默认未启用必须拒绝并给出启用命令",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "MCP-01",
+              "mcp_disabled",
+              "app.mcp.enable"
+            ]
+          }
+        },
+        {
+          "id": "MCP-02",
+          "title": "启用只读 server：读通、写被 engagement_required 拒",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "MCP-02",
+              "engagement_required",
+              "read_ok"
+            ]
+          }
+        },
+        {
+          "id": "MCP-03",
+          "title": "无 engagement 调写型 server 被拒且写 mcp_denied 事件",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "MCP-03",
+              "denied_events"
+            ]
+          }
+        },
+        {
+          "id": "MCP-04",
+          "title": "每次调用写 task_event(mcp_call) 含 args_hash/latency_ms",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "MCP-04",
+              "args_hash",
+              "latency_ms"
+            ]
+          }
+        },
+        {
+          "id": "MCP-05",
+          "title": "负向：清单外 server 拒绝连接（fail-closed 不变）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "MCP-05",
+              "policy_denied"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PIVOT",
+      "title": "pivot 写方法（N-25 前半）：POST/PUT/PATCH 通、破坏性动词仍拒",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "PIVOT-01",
+          "title": "POST 通过通道打到回显靶场并回显 body",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_pivot.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "PIVOT-01",
+              "POST"
+            ]
+          }
+        },
+        {
+          "id": "PIVOT-02",
+          "title": "PUT + json body 同样通",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_pivot.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "PIVOT-02",
+              "json"
+            ]
+          }
+        },
+        {
+          "id": "PIVOT-03",
+          "title": "负向：DELETE 仍被拒（destructive=true，请求一个都不许发出去）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_pivot.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "PIVOT-03",
+              "destructive"
+            ]
+          }
+        },
+        {
+          "id": "PIVOT-04",
+          "title": "负向：无 channel 调 pivot_exec 仍报 channel_id_required",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_pivot.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "PIVOT-04",
+              "channel_id_required"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PROTO",
+      "title": "pivot 第二层（N-25 后半）：单次协议请求 gopher/redis/mysql，不建隧道",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "PROTO-01",
+          "title": "gopher 单次写入 redis key，redis-cli 核对存在",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_proto.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "gopher-ok",
+              "redis-cli"
+            ]
+          }
+        },
+        {
+          "id": "PROTO-02",
+          "title": "mysql_read_file 单连接读到已知内容",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_proto.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "PROTO",
+              "mysql"
+            ]
+          }
+        },
+        {
+          "id": "PROTO-03",
+          "title": "负向：同一单次连接上的第二次请求必须失败（不建持久隧道）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_proto.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "session_closed"
+            ]
+          }
+        },
+        {
+          "id": "PROTO-04",
+          "title": "负向：目标无服务时快速失败（拒绝/超时），不挂住",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_proto.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "PASS=3 FAIL=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PH",
+      "title": "跨步骤占位符（{{stepN.field}} / {{session.cookie}} / {{last.*}}）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "PH-01",
+          "title": "占位符单测：三种语法 + 未定义显式报错 + 循环不崩 + executor 注入",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": "ai-platform",
+          "command": "python -m pytest tests/test_placeholder.py -q",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "passed"
+            ]
+          }
+        },
+        {
+          "id": "PH-02",
+          "title": "负向：未定义占位符必须 placeholder_undefined（不静默替换空串）；三步靶场自动带 token/session 拿到 flag",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_ph.py --all",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] PH-01",
+              "FLAG{placeholder_chain_0k}",
+              "[PASS] PH-02",
+              "SUMMARY cases=3 failed=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "EXP",
+      "title": "探索偏置（DEV-03）：覆盖度提示 + 未探测候选 + 停滞提示升级",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "EXP-01",
+          "title": "覆盖度提示单测（归一化/未探测/停滞/不强制换工具）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": "ai-platform",
+          "command": "python -m pytest tests/test_coverage_bias.py -q",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "passed"
+            ]
+          }
+        },
+        {
+          "id": "EXP-02",
+          "title": "负向：无提示端点数保持 2；有提示 ≥3（3 次里 3 次）；10 步同 path 不出强制字段",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_exp.py --all",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] EXP-01",
+              "[PASS] EXP-02",
+              "[PASS] EXP-03",
+              "violations=0",
+              "SUMMARY cases=3 failed=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ROE",
+      "title": "ROE 两路径（N-29）：工具层直连 + backend PoC replay",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "ROE-01",
+          "title": "工具层闸门单测：construct/logic/authz 三族 fail-closed",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": "ai-platform",
+          "command": "python -m pytest tests/test_roe_tool_gate.py -q",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "passed"
+            ]
+          }
+        },
+        {
+          "id": "ROE-02",
+          "title": "backend PoC replay 的 ROE 复核（无交战/过窗/超范围/合法）",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": "backend",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B \"-Dtest=RoeReplayGateTest\" test",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "Tests run: 4, Failures: 0",
+              "BUILD SUCCESS"
+            ]
+          }
+        },
+        {
+          "id": "ROE-03",
+          "title": "负向：无交战直连被拒且目标 0 连接；超范围/过窗 replay 409 + layer=poe_replay；合法交战放行",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_roe.py --all",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] ROE-01",
+              "[PASS] ROE-03",
+              "layer=",
+              "SUMMARY cases=4 failed=0"
+            ]
+          }
+        },
+        {
+          "id": "ROE-04",
+          "title": "既有 P5 PoC replay 测试在加 active 交战前置后仍绿",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": "backend",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B \"-Dtest=TaskPocServiceTest\" test",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "Tests run: 6, Failures: 0",
+              "BUILD SUCCESS"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TREE",
+      "title": "结论回注任务树：verdict → 边（必须带 evidence_ids）/ dead + pivot",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "TREE-01",
+          "title": "回注单测（边必须带证据、refuted 变 dead、target_model 更新）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": "ai-platform",
+          "command": "python -m pytest tests/test_tree_feedback.py -q",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "passed"
+            ]
+          }
+        },
+        {
+          "id": "TREE-02",
+          "title": "负向：无 evidence 的结论被拒（edge_without_evidence）且树不变；IDOR 判定生成边并被下一步 context 引用",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_tree.py --all",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] TREE-01",
+              "[PASS] TREE-02",
+              "[PASS] TREE-03"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "BYOK",
+      "title": "BYOK 无 key → waiting_user（N-18，真栈）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "BYOK-01",
+          "title": "负向：无 key 必须转 waiting_user + llm_credentials_missing（不许静默跑），配 key 后 resume 有真 http 证据",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_byok.py --all",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] BYOK-01",
+              "[PASS] BYOK-02",
+              "[PASS] BYOK-03"
             ]
           }
         }
