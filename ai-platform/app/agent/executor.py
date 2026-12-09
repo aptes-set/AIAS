@@ -1292,14 +1292,34 @@ async def _dispatch_protocol_probe(args, user_id, task_id):
 # =====================================================
 
 async def _dispatch_js_extract_apis(args):
-    from app.services.js_extractor import analyze as js_analyze
+    """deprecated alias（1B / NEW-07）：转发到 js_api_extract(mode=apis)。
+
+    保留这个入口只为兼容旧的 planner/prompt 与历史剧本；新代码请直接用
+    js_api_extract(url|js_text, mode=urls|apis|both)。
+    """
+    from app.agent.authz_tools import js_api_extract
     js_text = args.get("js_text") or ""
     if len(js_text) < 20:
-        return {"error": "js_text 为空或过短（<20 字符）", "insufficient_data": "empty_js"}
-    raw = js_analyze(js_text, args.get("source") or "")
-    if raw.get("api_count", 0) == 0:
+        return {"error": "invalid_args",
+                "hint": '必填 js_text（≥20 字符）；示例 {"js_text": "(function(){fetch(\'/api/v1/orders/1\')})()"}',
+                "insufficient_data": "empty_js"}
+    raw = await js_api_extract({"js_text": js_text, "mode": "apis"})
+    if not raw.get("ok"):
+        return raw
+    # 旧契约要 apis[]/entities[]，这里把新实现的 endpoints 映射回去，行为不变
+    raw["apis"] = [{"path": path} for path in raw.get("endpoints") or []]
+    raw["deprecated"] = "js_extract_apis"
+    raw["use_instead"] = "js_api_extract"
+    entities = raw.get("entities") or []
+    if not entities:
+        from app.services.js_extractor import analyze as js_analyze
+
+        entities = (js_analyze(js_text, args.get("source") or "") or {}).get("entities") or []
+    raw["entities"] = entities
+    raw.setdefault("api_count", len(raw["apis"]))
+    if raw["api_count"] == 0:
         return {"error": "未从 JS 提取到 API 路径", "insufficient_data": "no_api_found",
-                "js_length": len(js_text)}
+                "js_length": len(js_text), "deprecated": "js_extract_apis"}
     return _attach_hypothesis(
         raw, prefix="jsapi",
         tool_hint=["infer_state_machine", "http_request", "mutate_compare"],
@@ -1514,7 +1534,7 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
              description="协议探测（RDP/SMB/WinRM/MSSQL 等）"),
     ToolSpec("js_extract_apis", _dispatch_js_extract_apis,
              primitives=("can_control_input",), domains=("web",),
-             description="从 JS 提取 API 端点"),
+             description="DEPRECATED, use js_api_extract. 从 JS 提取 API 端点（转发实现）"),
     ToolSpec("infer_state_machine", _dispatch_infer_state_machine,
              domains=("business",), description="推断业务状态机"),
     ToolSpec("forge_tool", _dispatch_forge_tool,

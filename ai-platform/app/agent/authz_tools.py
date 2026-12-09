@@ -1076,8 +1076,19 @@ def extract_js_artifacts(content: str) -> dict:
 
 
 async def js_api_extract(args: dict, user_id: int = 0, task_id: str = "") -> dict:
-    content = args.get("content")
+    """唯一的 JS 抽取实现（1B / NEW-07 合并）。
+
+    入参：url | js_text（兼容旧名 content）；mode = urls | apis | both（默认 both）。
+    出参统一带 urls / endpoints / params / secrets / hidden_paths，按 mode 裁剪载荷。
+    js_extract_apis 已降级为别名，内部转发到这里（见该 handler）。
+    """
+    content = args.get("js_text")
+    if not (isinstance(content, str) and content.strip()):
+        content = args.get("content")
     url = str(args.get("url") or "").strip()
+    mode = str(args.get("mode") or "both").strip().lower()
+    if mode not in ("urls", "apis", "both"):
+        mode = "both"
     source = ""
     truncated = False
     status = 0
@@ -1098,8 +1109,11 @@ async def js_api_extract(args: dict, user_id: int = 0, task_id: str = "") -> dic
         text = resp.content[:MAX_JS_BYTES].decode("utf-8", errors="replace")
         source = "url"
     else:
-        return {"ok": False, "error": "url or content required",
-                "reason": "既没有 url 也没有 content：需要目标 JS 地址或 JS 正文"}
+        # 正常路径由 schema.anyOf 拦住（见 js_api_extract 的 schema）；这里是直调兜底。
+        return {"ok": False, "error": "invalid_args",
+                "hint": '必填 url 或 js_text 之一；示例 {"url": "http://TARGET/app.js"} 或 '
+                        '{"js_text": "(function(){fetch(\'/api/v1/orders/1\')})()"}',
+                "reason": "既没有 url 也没有 js_text：需要目标 JS 地址或 JS 正文"}
 
     artifacts = extract_js_artifacts(text)
     if not text.strip():
@@ -1125,13 +1139,15 @@ async def js_api_extract(args: dict, user_id: int = 0, task_id: str = "") -> dic
         reasons.append(f"正文超过 {MAX_JS_BYTES} 字节已截断，长尾端点可能漏")
     if not artifacts["endpoints"]:
         reasons.append("未命中 /api 类字面量：可能是打包混淆/动态拼接，需换 sourcemap 或爬 XHR")
-    return {
+    payload = {
         "ok": True,
+        "mode": mode,
         "source": source,
         "status": status,
         "truncated": truncated,
         "bytes": artifacts["bytes"],
         "endpoints": artifacts["endpoints"],
+        "urls": _js_absolute_urls(text),
         "params": artifacts["params"],
         "secrets": artifacts["secrets"],
         "hidden_paths": artifacts["hidden_paths"],
@@ -1139,6 +1155,26 @@ async def js_api_extract(args: dict, user_id: int = 0, task_id: str = "") -> dic
             "medium" if artifacts["hidden_paths"] else "low"),
         "reason": "；".join(reasons),
     }
+    if mode == "urls":
+        payload["endpoints"] = []
+        payload["params"] = []
+    elif mode == "apis":
+        payload["urls"] = []
+    return payload
+
+
+def _js_absolute_urls(text: str, limit: int = 200) -> list[str]:
+    """mode=urls 用：抽 JS 里的绝对地址（http/https），去重保序。"""
+    out: list[str] = []
+    for match in STRING_RE.finditer(text or ""):
+        literal = match.group(1).strip()
+        if not (literal.startswith("http://") or literal.startswith("https://")):
+            continue
+        if literal not in out:
+            out.append(literal)
+        if len(out) >= limit:
+            break
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1202,14 +1238,22 @@ AUTHZ_TOOL_SCHEMAS = [
     {"type": "function", "function": {
         "name": "js_api_extract",
         "description": (
-            "Extract API endpoints, parameter names, hardcoded secret candidates "
+            "Extract URLs, API endpoints, parameter names, hardcoded secret candidates "
             "(AKIA/ghp_/sk-/AIza/JWT) and hidden paths (admin/internal/debug) from JS, "
-            "either fetched from a URL (20s timeout, 500KB cap) or passed as content."
+            "either fetched from a URL (20s timeout, 500KB cap) or passed as js_text. "
+            "At least one of url/js_text is required. mode=urls returns absolute URLs only, "
+            "mode=apis returns endpoints/params only, mode=both (default) returns everything. "
+            "This is the single implementation; js_extract_apis is a deprecated alias."
         ),
         "parameters": {"type": "object", "properties": {
             "url": {"type": "string", "description": "JS URL to fetch"},
-            "content": {"type": "string", "description": "Raw JS text (takes precedence)"},
-        }, "required": []}}},
+            "js_text": {"type": "string", "description": "Raw JS text (takes precedence over url)"},
+            "content": {"type": "string", "description": "Legacy alias of js_text"},
+            "mode": {"type": "string", "enum": ["urls", "apis", "both"],
+                     "description": "What to return (default both)"},
+        },
+            "required": [],
+            "anyOf": [{"required": ["url"]}, {"required": ["js_text"]}, {"required": ["content"]}]}}},
 ]
 
 AUTHZ_HANDLERS = {

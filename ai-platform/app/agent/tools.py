@@ -619,7 +619,7 @@ TOOL_JS_EXTRACT_APIS = {
     "type": "function",
     "function": {
         "name": "js_extract_apis",
-        "description": "Extract API endpoints and business entities (order/user/payment/product/cart/coupon/inventory/balance/address/invoice/admin) from JavaScript source. Returns apis[] and entities[]. Use after fetch_js_content to map hidden endpoints and business objects.",
+        "description": "DEPRECATED, use js_api_extract (js_api_extract(js_text, mode=apis) has the same behaviour and also supports url/mode). Extract API endpoints and business entities (order/user/payment/product/cart/coupon/inventory/balance/address/invoice/admin) from JavaScript source. Returns apis[] and entities[].",
         "parameters": {
             "type": "object",
             "properties": {
