@@ -115,6 +115,25 @@ N-29  【2026-12-09 复审 C6】ROE 闸门覆盖两条路径：任务创建（en
       **尚未覆盖**：backend 侧 PoC replay 的 ROE 复核（仍只查 task scope）、
       工具层直连（construct/logic/authz 等工具不做 ROE 判定，只受 egress/scope 约束）。
       无 engagement 的任务 = public 任务：可以存在、可以只读公共知识，但**不允许发起动作**。
+
+N-30  【2026-12-10 已收窄】本地读路径白名单（`app/agent/path_roots.py`）原来**整目录放行**
+      `/etc`、`/root`、`/home`，实测 `file_type()` 在 root 身份下能打开 `/etc/shadow`、
+      `/etc/sudoers`、`/etc/ssl/private/*`、`/root/.ssh/id_rsa`、`/home/*/.bashrc`。
+      现在改为逐路径：放行 `/app/data`、`/app/data/ctf_attachments`、`/app/artifacts`、
+      `/tmp`、`/var/tmp` + 宿主 tempdir；逐文件放行 `/etc/passwd`、`/etc/hosts`、
+      `/etc/os-release`、`/etc/group`；其余（/etc 其他、/root、/home、/app/app、/proc）一律拒绝。
+      `Path.home()` 不再是根。改前/改后实测见 `docs/REPORT-2026-12-10-PATH-ROOTS.md`。
+      受影响族：binary / privacy / ad_endpoint（读本地文件）；
+      LFI/traversal 走网络、sandbox/execute_code 走 workspace+egress，均不受影响。
+      边界：`/etc/crontab`、`/etc/systemd/**` 等"非凭据但可能有信息"的路径仍被拒；
+      需要时按同一机制逐文件加白（不要退回整目录）。
+
+N-31  【2026-12-10 登记】`G-04` 的稳定性依赖"本地测试服务器不起抖动"：
+      `tests/test_authz_tools.py::test_graphql_non_json_endpoint_is_explained` 在全量跑时
+      偶发 `ReadError`（连接重置）。当前处置：**只对传输层抖动重试一次**，且重试必须留痕
+      （`warnings.warn("[g04-retry] …")` + `docs/evidence/acceptance/g04-retries.jsonl`
+      + G-04 detail 里的 `g04_retries_total=N`）；断言原样保留。
+      根治（`local_server()` 启动后先做 ready 探测）留待后续批次。
 ```
 
 ## 4. 已知风险与缓解
