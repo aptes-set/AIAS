@@ -1,0 +1,56 @@
+{
+  "stage": "SCAN-RESTORE",
+  "only": "S3-01",
+  "generated_at": "2026-12-09T07:16:34.037680+00:00",
+  "results": [
+    {
+      "item": "S1-01",
+      "check": "创建扫描任务（http_header）",
+      "ok": true,
+      "detail": 47
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描完成（FINISHED）",
+      "ok": true,
+      "detail": "FINISHED"
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描详情含结果（findings/headers）",
+      "ok": true,
+      "detail": {
+        "chars": 2945,
+        "head": "{\"target\":\"http://lab-l1:18100\",\"findings\":[{\"header\":\"Content-Security-Policy\",\"status\":\"missing\",\"value\":null,\"descrip"
+      }
+    },
+    {
+      "item": "S3-01",
+      "check": "生成扫描报告",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "18"
+      }
+    },
+    {
+      "item": "S3-01",
+      "check": "报告正文非空",
+      "ok": true,
+      "detail": {
+        "chars": 1734
+      }
+    },
+    {
+      "item": "S3-01",
+      "check": "PDF 导出（%PDF）",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bytes": 2030
+      }
+    }
+  ],
+  "pass": 6,
+  "fail": 0
+}

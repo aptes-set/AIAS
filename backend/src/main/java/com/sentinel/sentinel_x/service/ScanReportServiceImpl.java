@@ -9,12 +9,14 @@ import com.sentinel.sentinel_x.common.BusinessException;
 import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.dto.ScanReportDTO;
 import com.sentinel.sentinel_x.dto.ScanReportQueryDTO;
-import com.sentinel.sentinel_x.entity.Finding;
 import com.sentinel.sentinel_x.entity.ScanReport;
 import com.sentinel.sentinel_x.entity.ScanTask;
-import com.sentinel.sentinel_x.mapper.FindingMapper;
+import com.sentinel.sentinel_x.entity.VulnEvidence;
+import com.sentinel.sentinel_x.entity.Vulnerability;
 import com.sentinel.sentinel_x.mapper.ScanReportMapper;
 import com.sentinel.sentinel_x.mapper.ScanTaskMapper;
+import com.sentinel.sentinel_x.mapper.VulnEvidenceMapper;
+import com.sentinel.sentinel_x.mapper.VulnerabilityMapper;
 import com.sentinel.sentinel_x.service.ScanReportService;
 import com.sentinel.sentinel_x.utils.HtmlPdfConverter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -58,7 +61,10 @@ public class ScanReportServiceImpl implements ScanReportService {
     private final ScanTaskMapper scanTaskMapper;
     private final ObjectMapper objectMapper;
     private final ReportTemplateService reportTemplateService;
-    private final FindingMapper findingMapper;
+    /** D0：报告正文/统计一律读 vulnerability（旧 finding 链路已删除，见契约 §1/§2） */
+    private final VulnerabilityMapper vulnerabilityMapper;
+    /** 仅用于"证据引用"段补充 vuln_evidence 明细；缺失时静默降级 */
+    private final VulnEvidenceMapper vulnEvidenceMapper;
     private final ThreadPoolTaskExecutor reportExecutor = createReportExecutor();
 
     private static ThreadPoolTaskExecutor createReportExecutor() {
@@ -73,12 +79,14 @@ public class ScanReportServiceImpl implements ScanReportService {
 
     public ScanReportServiceImpl(ScanReportMapper scanReportMapper, ScanTaskMapper scanTaskMapper,
                                  ObjectMapper objectMapper, ReportTemplateService reportTemplateService,
-                                 FindingMapper findingMapper) {
+                                 VulnerabilityMapper vulnerabilityMapper,
+                                 VulnEvidenceMapper vulnEvidenceMapper) {
         this.scanReportMapper = scanReportMapper;
         this.scanTaskMapper = scanTaskMapper;
         this.objectMapper = objectMapper;
         this.reportTemplateService = reportTemplateService;
-        this.findingMapper = findingMapper;
+        this.vulnerabilityMapper = vulnerabilityMapper;
+        this.vulnEvidenceMapper = vulnEvidenceMapper;
     }
 
     @Override
@@ -125,13 +133,13 @@ public class ScanReportServiceImpl implements ScanReportService {
             return existing.getId();
         }
 
-        // 3. 获取结果 JSON；AI 渗透任务可能只有 Finding 没有 result_json，
-        //    此时仍允许出报告（只渲染 Finding 章节），避免“有发现却导不出报告”。
+        // 3. 获取结果 JSON；AI 渗透任务可能只有漏洞记录没有 result_json，
+        //    此时仍允许出报告（只渲染"漏洞"章节），避免“有漏洞却导不出报告”。
         String resultJson = task.getResultJson();
         if (resultJson == null || resultJson.isBlank()) {
-            Long findingCount = findingMapper.selectCount(new QueryWrapper<Finding>()
+            Long vulnCount = vulnerabilityMapper.selectCount(new QueryWrapper<Vulnerability>()
                     .eq("task_id", taskId).eq("user_id", userId));
-            if (findingCount == null || findingCount == 0) {
+            if (vulnCount == null || vulnCount == 0) {
                 throw new BusinessException(ErrorCode.PARAM_ERROR, "任务无结果，无法生成报告");
             }
             resultJson = null;
@@ -243,7 +251,7 @@ public class ScanReportServiceImpl implements ScanReportService {
 
         try {
             if (resultJson == null || resultJson.isBlank()) {
-                sb.append("<p class='info'>该任务为 Agent 渗透任务，无原始扫描结果 JSON，以下为发现汇总。</p>");
+                sb.append("<p class='info'>该任务为 Agent 渗透任务，无原始扫描结果 JSON，以下为漏洞汇总。</p>");
                 throw new IllegalStateException("__SKIP_RESULT__");
             }
             JsonNode root = objectMapper.readTree(resultJson);
@@ -306,7 +314,7 @@ public class ScanReportServiceImpl implements ScanReportService {
                 sb.append("<p style='color:red;'>报告解析失败: ").append(esc(e.getMessage())).append("</p>");
             }
         }
-        appendFindingSections(sb, task);
+        appendVulnSections(sb, task);
         appendAutoplanStats(sb, task);
         sb.append("<p class='report-footer'>Sentinel-X 安全运营平台 自动生成</p>");
         sb.append("</body></html>");
@@ -374,45 +382,134 @@ public class ScanReportServiceImpl implements ScanReportService {
     }
 
 
-    // ==================== CP-9.4：攻击链 / 修复建议 / 证据引用 ====================
+    // ==================== CP-9.4：漏洞 / 攻击链 / 修复建议 / 证据引用 ====================
 
-    private void appendFindingSections(StringBuilder sb, ScanTask task) {
-        try {
-            List<Finding> findings = findingMapper.selectList(new QueryWrapper<Finding>()
-                    .eq("task_id", task.getId())
-                    .eq("user_id", task.getUserId())
-                    .orderByDesc("confidence")
-                    .last("LIMIT 50"));
-            if (findings == null || findings.isEmpty()) {
-                return;
-            }
-            appendAttackChains(sb, findings);
-            appendRemediations(sb, findings);
-            appendEvidenceRefs(sb, findings);
-        } catch (Exception e) {
-            sb.append("<p class='info'>Finding 关联章节跳过：").append(esc(e.getMessage())).append("</p>");
+    /** 等级分组的固定展示顺序（中英文等级值都归一到这四组） */
+    private static final String[] LEVEL_ORDER = {"高危", "中危", "低危", "信息/其他"};
+
+    /** 漏洞等级归一化：兼容 high/medium/low、critical/info 与中文等级 */
+    private static String levelGroup(String level) {
+        if (level == null || level.isBlank()) {
+            return "信息/其他";
         }
+        String lower = level.toLowerCase();
+        if (lower.contains("critical") || lower.contains("high")
+                || level.contains("严重") || level.contains("高危") || level.contains("高")) {
+            return "高危";
+        }
+        if (lower.contains("medium") || level.contains("中")) {
+            return "中危";
+        }
+        if (lower.contains("low") || level.contains("低")) {
+            return "低危";
+        }
+        return "信息/其他";
     }
 
-    private void appendAttackChains(StringBuilder sb, List<Finding> findings) {
+    /** 长文本保护：报告里放全量证据会把 PDF 撑到几百页，统一截断 */
+    private static String truncate(String s, int max) {
+        if (s == null) {
+            return "";
+        }
+        String text = s.trim();
+        return text.length() <= max ? text : text.substring(0, max) + "...";
+    }
+
+    /**
+     * D0：报告"漏洞"段的唯一数据源是 vulnerability（旧 finding 链路已删除）。
+     * 结构保持 CP-9.4 的四段：漏洞总览 / 攻击链 / 修复建议 / 证据引用。
+     */
+    private void appendVulnSections(StringBuilder sb, ScanTask task) {
+        List<Vulnerability> vulns;
+        try {
+            vulns = vulnerabilityMapper.selectList(new QueryWrapper<Vulnerability>()
+                    .eq("task_id", task.getId())
+                    .eq("user_id", task.getUserId())
+                    .orderByDesc("create_time")
+                    .last("LIMIT 50"));
+        } catch (Exception e) {
+            sb.append("<p class='info'>漏洞章节跳过：").append(esc(e.getMessage())).append("</p>");
+            return;
+        }
+        if (vulns == null || vulns.isEmpty()) {
+            return;
+        }
+        appendVulnOverview(sb, vulns);
+        appendAttackChains(sb, vulns);
+        appendRemediations(sb, vulns);
+        appendEvidenceRefs(sb, vulns);
+    }
+
+    /** 按等级分组的漏洞表：漏洞名称 / 状态 / 描述 / 证据 / 修复建议 */
+    private void appendVulnOverview(StringBuilder sb, List<Vulnerability> vulns) {
+        Map<String, List<Vulnerability>> grouped = new LinkedHashMap<>();
+        for (String group : LEVEL_ORDER) {
+            grouped.put(group, new ArrayList<>());
+        }
+        for (Vulnerability v : vulns) {
+            grouped.computeIfAbsent(levelGroup(v.getLevel()), k -> new ArrayList<>()).add(v);
+        }
+        sb.append("<div class='section'><h3>漏洞</h3>");
+        sb.append("<p class='info'><strong>漏洞总数:</strong> ").append(vulns.size()).append(" 条</p>");
+        for (Map.Entry<String, List<Vulnerability>> entry : grouped.entrySet()) {
+            List<Vulnerability> items = entry.getValue();
+            if (items == null || items.isEmpty()) {
+                continue;
+            }
+            sb.append("<h4>").append(esc(entry.getKey())).append("（").append(items.size()).append("）</h4>");
+            sb.append("<table><thead><tr><th>#</th><th>漏洞名称</th><th>状态</th>")
+                    .append("<th>描述</th><th>证据</th><th>修复建议</th></tr></thead><tbody>");
+            int idx = 1;
+            for (Vulnerability v : items) {
+                sb.append("<tr><td>").append(idx++).append("</td>")
+                        .append("<td>").append(esc(v.getVulnName())).append("</td>")
+                        .append("<td>").append(esc(v.getStatus())).append("</td>")
+                        .append("<td>").append(esc(truncate(v.getDescription(), 400))).append("</td>")
+                        .append("<td>").append(esc(truncate(v.getEvidence(), 300))).append("</td>")
+                        .append("<td>").append(esc(truncate(v.getFixSuggestion(), 400))).append("</td></tr>");
+            }
+            sb.append("</tbody></table>");
+        }
+        sb.append("</div>");
+    }
+
+    private void appendAttackChains(StringBuilder sb, List<Vulnerability> vulns) {
         sb.append("<div class='section'><h3>攻击链</h3>");
         int idx = 1;
         boolean any = false;
-        for (Finding f : findings) {
-            Object chain = f.getAttackChain();
+        for (Vulnerability v : vulns) {
+            Object chain = extractChain(v.getEvidence());
             if (chain == null) {
                 continue;
             }
             any = true;
-            sb.append("<h4>").append(idx++).append(". ").append(esc(f.getTitle())).append("</h4>");
-            sb.append("<p class='info'><span class='tag'>").append(esc(f.getSeverity()))
-                    .append("</span> <span class='tag'>").append(esc(f.getVulnType())).append("</span></p>");
+            sb.append("<h4>").append(idx++).append(". ").append(esc(v.getVulnName())).append("</h4>");
+            sb.append("<p class='info'><span class='tag'>").append(esc(v.getLevel())).append("</span></p>");
             renderChain(sb, chain);
         }
         if (!any) {
             sb.append("<p class='info'>暂无攻击链数据</p>");
         }
         sb.append("</div>");
+    }
+
+    /** 漏洞证据里若带 attack_chain/attackChain/chain 结构化字段则渲染成链 */
+    private Object extractChain(String evidenceJson) {
+        if (evidenceJson == null || evidenceJson.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(evidenceJson);
+            for (String key : new String[]{"attack_chain", "attackChain", "chain"}) {
+                JsonNode node = root.path(key);
+                if (!node.isMissingNode() && !node.isNull() && !node.isEmpty()) {
+                    return objectMapper.convertValue(node, Object.class);
+                }
+            }
+        } catch (Exception ignored) {
+            // 证据不是合法 JSON 时跳过攻击链渲染，不影响其他章节
+        }
+        return null;
     }
 
     @SuppressWarnings("unchecked")
@@ -444,14 +541,15 @@ public class ScanReportServiceImpl implements ScanReportService {
         }
     }
 
-    private void appendRemediations(StringBuilder sb, List<Finding> findings) {
+    private void appendRemediations(StringBuilder sb, List<Vulnerability> vulns) {
         Map<String, String> seen = new LinkedHashMap<>();
-        for (Finding f : findings) {
-            String fix = f.getFixSuggestion();
+        for (Vulnerability v : vulns) {
+            String fix = v.getFixSuggestion();
             if (fix == null || fix.isBlank()) {
                 continue;
             }
-            String key = (f.getVulnType() == null ? "" : f.getVulnType()) + "|" + (f.getTitle() == null ? "" : f.getTitle());
+            String key = (v.getLevel() == null ? "" : v.getLevel())
+                    + "|" + (v.getVulnName() == null ? "" : v.getVulnName());
             seen.putIfAbsent(key, fix);
         }
         sb.append("<div class='section'><h3>修复建议</h3>");
@@ -469,39 +567,60 @@ public class ScanReportServiceImpl implements ScanReportService {
         sb.append("</div>");
     }
 
-    private void appendEvidenceRefs(StringBuilder sb, List<Finding> findings) {
-        List<Finding> withEvidence = new ArrayList<>();
-        for (Finding f : findings) {
-            if (f.getEvidenceIds() != null || (f.getPocCurl() != null && !f.getPocCurl().isBlank())) {
-                withEvidence.add(f);
+    /** 证据引用：漏洞自带的 evidence 文本 + vuln_evidence 明细表（有则合并展示） */
+    private void appendEvidenceRefs(StringBuilder sb, List<Vulnerability> vulns) {
+        List<Long> ids = new ArrayList<>();
+        for (Vulnerability v : vulns) {
+            if (v.getId() != null) {
+                ids.add(v.getId());
             }
         }
-        if (withEvidence.isEmpty()) {
-            return;
-        }
-        sb.append("<div class='section'><h3>证据引用</h3>");
-        for (Finding f : withEvidence) {
-            sb.append("<h4>").append(esc(f.getTitle())).append("</h4>");
-            if (f.getLocationUrl() != null) {
-                sb.append("<p class='info'><strong>位置：</strong>")
-                        .append(esc(f.getLocationMethod())).append(" ").append(esc(f.getLocationUrl()));
-                if (f.getLocationParam() != null) {
-                    sb.append("（参数：").append(esc(f.getLocationParam())).append("）");
+        Map<Long, List<VulnEvidence>> evidenceByVuln = new HashMap<>();
+        if (!ids.isEmpty()) {
+            try {
+                List<VulnEvidence> rows = vulnEvidenceMapper.selectList(new QueryWrapper<VulnEvidence>()
+                        .in("vuln_id", ids)
+                        .orderByAsc("id")
+                        .last("LIMIT 200"));
+                if (rows != null) {
+                    for (VulnEvidence ev : rows) {
+                        evidenceByVuln.computeIfAbsent(ev.getVulnId(), k -> new ArrayList<>()).add(ev);
+                    }
                 }
-                sb.append("</p>");
-            }
-            if (f.getEvidenceIds() != null) {
-                String ev = String.valueOf(f.getEvidenceIds());
-                if (ev.length() > 800) ev = ev.substring(0, 800) + "...";
-                sb.append("<p class='info'><strong>证据 ID：</strong>").append(esc(ev)).append("</p>");
-            }
-            if (f.getPocCurl() != null && !f.getPocCurl().isBlank()) {
-                String poc = f.getPocCurl();
-                if (poc.length() > 600) poc = poc.substring(0, 600) + "...";
-                sb.append("<pre>").append(esc(poc)).append("</pre>");
+            } catch (Exception ignored) {
+                // 证据表异常时降级为只用 vulnerability.evidence，不影响报告主内容
             }
         }
-        sb.append("</div>");
+
+        boolean any = false;
+        for (Vulnerability v : vulns) {
+            List<VulnEvidence> rows = evidenceByVuln.get(v.getId());
+            boolean hasInline = v.getEvidence() != null && !v.getEvidence().isBlank();
+            if (!hasInline && (rows == null || rows.isEmpty())) {
+                continue;
+            }
+            if (!any) {
+                sb.append("<div class='section'><h3>证据引用</h3>");
+                any = true;
+            }
+            sb.append("<h4>").append(esc(v.getVulnName())).append("</h4>");
+            if (v.getDescription() != null && !v.getDescription().isBlank()) {
+                sb.append("<p class='info'><strong>位置：</strong>")
+                        .append(esc(truncate(v.getDescription(), 200))).append("</p>");
+            }
+            if (hasInline) {
+                sb.append("<pre>").append(esc(truncate(v.getEvidence(), 800))).append("</pre>");
+            }
+            if (rows != null) {
+                for (VulnEvidence ev : rows) {
+                    sb.append("<p class='info'><strong>证据 ").append(esc(ev.getEvidenceType()))
+                            .append("：</strong>").append(esc(truncate(ev.getContent(), 300))).append("</p>");
+                }
+            }
+        }
+        if (any) {
+            sb.append("</div>");
+        }
     }
 
     private void appendPortScanResult(StringBuilder sb, JsonNode root) {

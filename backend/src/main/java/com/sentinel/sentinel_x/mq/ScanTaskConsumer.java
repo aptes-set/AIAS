@@ -12,12 +12,14 @@ import com.sentinel.sentinel_x.service.AssetService;
 import com.sentinel.sentinel_x.service.CrawlResultImportService;
 import com.sentinel.sentinel_x.service.ScanReportService;
 import com.sentinel.sentinel_x.service.ScanTaskService;
+import com.sentinel.sentinel_x.service.ScanVulnImportService;
 import com.sentinel.sentinel_x.service.VulnerabilityService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 
@@ -34,29 +36,33 @@ public class ScanTaskConsumer {
     /** 爬虫扫描类型 */
     private static final String CRAWL_TYPE = "web_crawler";
 
-    /** 结果会产出漏洞记录的扫描类型 */
-    private static final java.util.Set<String> VULN_SCAN_TYPES =
-            java.util.Set.of(
-                    "sql_injection",
-                    "xss",
-                    "unauthorized_access",
-                    "command_execution",
-                    "file_inclusion",
-                    "path_traversal",
-                    "ssrf",
-                    "info_leak",
-                    "weak_password",
-                    "authorized_pentest"
-            );
+    /**
+     * 结果会产出漏洞记录的扫描类型（10 类，原规则不变）。
+     * 常量本体放在 {@link ScanVulnImportService}，与 S2 一键入库共用一份定义。
+     */
+    private static final java.util.Set<String> VULN_SCAN_TYPES = ScanVulnImportService.VULN_SCAN_TYPES;
 
     private final ScanTaskService scanTaskService;
     private final ObjectMapper objectMapper;
     private final ScanTaskMapper scanTaskMapper;
     private final ScanReportService scanReportService;
     private final VulnerabilityService vulnerabilityService;
+    private final ScanVulnImportService scanVulnImportService;
     private final AssetService assetService;
     private final CrawlResultImportService crawlResultImportService;
     private final RabbitTemplate rabbitTemplate;
+
+    /**
+     * S1 信息类结果是否在任务 FINISHED 时自动入库。
+     *
+     * <p>默认 <b>false</b>：契约 §5 的一键入库验收是「对已完成的 http_header 任务调用 →
+     * imported &gt; 0；再调一次 → imported=0」，而 §7 的 ScanDetailView 也明确带「一键入库」
+     * 按钮。若 FINISHED 时已经自动入库，用户第一次点按钮只会得到 imported=0，按钮永远没反馈。
+     * 因此自动入库做成显式开关（env {@code INFO_SCAN_AUTO_IMPORT=true}），
+     * 默认走 S2 手动入库；S1 的判定规则本身在 {@link ScanVulnImportService}，两条路径共用。</p>
+     */
+    @Value("${aias.scan.info-auto-import:false}")
+    private boolean infoAutoImport;
 
     // 报告生成线程池
     private final ThreadPoolTaskExecutor reportExecutor = createReportExecutor();
@@ -223,6 +229,15 @@ public class ScanTaskConsumer {
                     if (imported > 0) log.info("任务 {} 检出漏洞，已自动入库 {} 条", taskId, imported);
                 } else if ("auto_scan_asset".equals(task.getScanType())) {
                     importVulnsFromAutoScan(taskId, task.getUserId(), resultJson);
+                } else if (ScanVulnImportService.INFO_SCAN_TYPES.contains(task.getScanType())) {
+                    // S1：信息类扫描（http_header / sensitive_file / cookie_audit / config_check …）
+                    // 自动入库默认关闭，见 infoAutoImport 的注释；手动入口是 S2 一键入库接口。
+                    if (infoAutoImport) {
+                        importInfoScanFindings(task, resultJson);
+                    } else {
+                        log.info("任务 {}（{}）为信息类结果，等待一键入库（POST /api/vulns/import-from-scan/{}）",
+                                taskId, task.getScanType(), taskId);
+                    }
                 }
             } catch (Exception e) {
                 log.error("漏洞自动入库失败, taskId={}", taskId, e);
@@ -278,6 +293,27 @@ public class ScanTaskConsumer {
             }
         } catch (Exception e) {
             log.error("解析一键扫描资产漏洞结果失败", e);
+        }
+    }
+
+    /**
+     * S1：信息类扫描结果的放宽入库（契约 §4）。
+     *
+     * <p>判定规则集中在 {@link ScanVulnImportService}：http_header 的 missing 头 → low、
+     * sensitive_file 的 found_files → medium、cookie_audit / config_check 的 issue → low；
+     * 漏洞类类型不经过这里（保持 {@code importFromScanResult} 的 confidence 语义）。</p>
+     *
+     * <p>异常只记日志不抛出：信息类入库失败不能把 FINISHED 状态和报告一起拖掉。</p>
+     */
+    private void importInfoScanFindings(ScanTask task, String resultJson) {
+        try {
+            ScanVulnImportService.ImportStat stat = scanVulnImportService.importFromResult(task, resultJson);
+            if (stat.imported() > 0 || stat.skipped() > 0) {
+                log.info("任务 {}（{}）信息类结果入库: imported={}, skipped={}",
+                        task.getId(), task.getScanType(), stat.imported(), stat.skipped());
+            }
+        } catch (Exception e) {
+            log.error("信息类结果入库失败, taskId={}, type={}", task.getId(), task.getScanType(), e);
         }
     }
 

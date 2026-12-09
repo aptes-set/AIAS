@@ -9,6 +9,14 @@
 - 计数落 backend task_context（GET/PUT /api/internal/v1/tasks/{id}/context），重启可续
 - 只有预算耗尽、用户停止、或 LLM 明确 ready_to_report 才 finalize，且 reason 写明是哪一类
 - 每 tick 仍只走 1 步（避免阻塞），但不再因为“步数=6”终止任务
+
+S5（BYOK）：
+- 每步先取 `GET .../tasks/{id}/ai-config`；configured=True 时把这套凭据放进
+  `providers.context`（只包住这一次 step，结束即复位 use(None)），provider 层就会用用户的 key；
+- configured=False 时走 env（原行为）；env 也没有 key → 任务转 `waiting_user` +
+  事件 `llm_credentials_missing`（不 finalize、不重试），让用户去「设置 → AI 配置」填 Key；
+- `RUNTIME_PAUSE_FILE`（默认 /tmp/runtime.pause）存在时 tick 直接返回，供真栈验收时
+  让容器内 worker 让位给手工驱动。
 """
 from __future__ import annotations
 
@@ -18,6 +26,8 @@ import os
 import socket
 import time
 
+from app.providers.context import UserCredentials, use as use_user_creds
+
 from .client import TaskRuntimeClient
 from .reasoner import Reasoner
 from .service import ReasoningRuntime
@@ -25,6 +35,9 @@ from .service import ReasoningRuntime
 logger = logging.getLogger(__name__)
 
 LEASE_PREFIX = "runtime:lease:"
+
+# 验收开关：文件存在 → tick 什么都不做（容器内 worker 让位）
+DEFAULT_PAUSE_FILE = "/tmp/runtime.pause"
 
 # 预算默认值：宁可多花 token，也不偷工减料（用户明确要求）
 DEFAULT_MAX_STEPS = 400
@@ -41,6 +54,22 @@ def enabled() -> bool:
     """
     raw = os.getenv("RUNTIME_WORKER_ENABLED", "0").strip().lower()
     return raw not in ("0", "", "false", "off", "no")
+
+
+def pause_file() -> str:
+    """验收用暂停文件路径（RUNTIME_PAUSE_FILE 可覆盖，默认 /tmp/runtime.pause）。"""
+    return (os.getenv("RUNTIME_PAUSE_FILE", DEFAULT_PAUSE_FILE) or "").strip()
+
+
+def paused() -> bool:
+    """文件存在即暂停。路径为空视为不暂停（显式关掉这个开关）。"""
+    path = pause_file()
+    if not path:
+        return False
+    try:
+        return os.path.exists(path)
+    except OSError:  # 路径异常不阻塞推理
+        return False
 
 
 class RuntimeWorker:
@@ -70,6 +99,10 @@ class RuntimeWorker:
         self.lease_seconds = int(os.getenv("RUNTIME_WORKER_LEASE_SECONDS", "30"))
         # Injected (tests use an in-memory fake); None means "resolve on demand".
         self.redis = redis
+        # 暂停日志只打一次，避免 2s 一行的刷屏
+        self._pause_logged = False
+        # 已经因为缺 key 转过 waiting_user 的任务（后端 transition 抖动时防重复事件）
+        self.credentials_pending: set[str] = set()
 
     def lease_key(self, task_id: str) -> str:
         return f"{LEASE_PREFIX}{task_id}"
@@ -252,9 +285,110 @@ class RuntimeWorker:
         self.steps.pop(task_id, None)
         return True
 
+    # ---------------------------------------------------------------- S5 BYOK
+
+    async def _get_ai_config(self, task_id: str) -> dict:
+        """取任务的用户 AI 配置；客户端没实现/接口异常都按“未配置”处理。"""
+        getter = getattr(self.client, "get_task_ai_config", None)
+        if getter is None:
+            return {"configured": False}
+        try:
+            data = await getter(task_id)
+        except Exception as exc:  # noqa: BLE001 兜底：任何异常都不能让 tick 崩
+            logger.warning("runtime ai-config %s failed: %s", task_id, exc)
+            return {"configured": False}
+        return data if isinstance(data, dict) else {"configured": False}
+
+    @staticmethod
+    def _user_credentials(ai_config: dict | None) -> UserCredentials | None:
+        """configured=True 且真有 key 才构造 UserCredentials，否则 None（= 走 env）。"""
+        cfg = ai_config or {}
+        if not cfg.get("configured"):
+            return None
+        api_key = str(cfg.get("api_key") or "").strip()
+        if not api_key:
+            return None
+        return UserCredentials(
+            provider=str(cfg.get("provider") or "").strip() or None,
+            api_key=api_key,
+            base_url=str(cfg.get("base_url") or "").strip() or None,
+            model=str(cfg.get("model") or "").strip() or None,
+        )
+
+    def _llm(self):
+        """runtime → reasoner → LLMClient；测试桩可能没有这条链。"""
+        runtime = getattr(self, "runtime", None)
+        reasoner = getattr(runtime, "reasoner", None)
+        llm = getattr(reasoner, "llm", None)
+        if llm is None:
+            llm = getattr(runtime, "llm", None)
+        return llm
+
+    def _env_credentials_available(self) -> bool:
+        """env 里到底有没有可用的 LLM key（不猜：问 LLMClient 自己的解析器）。
+
+        `_resolve_credentials()` 无 contextvar 时就是 env 解析口径：
+        DEEPSEEK_API_KEY 合法 → 用 deepseek；否则看 self.api_key。
+        解析器缺失（测试桩）或说不清时按“有”处理 —— 宁可让 step 自己报错，
+        也不要在无法证明缺 key 的时候误把任务挂起。
+        """
+        llm = self._llm()
+        if llm is None:
+            return True
+        resolver = getattr(llm, "_resolve_credentials", None)
+        if callable(resolver):
+            try:
+                resolved = resolver()
+                return bool(resolved and str(resolved[0] or "").strip())
+            except Exception:  # noqa: BLE001 解析失败 = 没凭据
+                pass
+        api_key = str(getattr(llm, "api_key", "") or "").strip()
+        if api_key:
+            return True
+        return bool((os.getenv("DEEPSEEK_API_KEY") or "").strip())
+
+    async def _handoff_missing_credentials(self, task_id: str, ai_config: dict | None = None) -> None:
+        """无 BYOK 且 env 无 key：转 waiting_user + 事件，不 finalize、不重试。"""
+        cfg = ai_config or {}
+        payload = {
+            "reason": "llm_credentials_missing",
+            "configured": False,
+            "provider": str(cfg.get("provider") or ""),
+            "model": str(cfg.get("model") or ""),
+            "action": "open_ai_settings",
+            "hint": "去「设置 → AI 配置」填写你的 API Key（BYOK，费用由你自行承担）",
+            "retry": False,
+        }
+        task_id = str(task_id)
+        if task_id in self.credentials_pending:
+            return
+        try:
+            await self.client.append_event(task_id, "llm_credentials_missing", payload)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime append llm_credentials_missing %s failed: %s", task_id, exc)
+        try:
+            await self.client.transition(
+                task_id, "waiting_user", actor="runtime",
+                reason="llm_credentials_missing: 未配置 AI Key，等待用户在「设置→AI 配置」填写",
+                metadata=payload,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime pause for missing credentials %s failed: %s", task_id, exc)
+        self.credentials_pending.add(task_id)
+        await self._release(task_id)
+        self.steps.pop(task_id, None)
+        logger.info("runtime paused task=%s reason=llm_credentials_missing", task_id)
+
     # ---------------------------------------------------------------- 主循环
 
     async def tick(self) -> None:
+        if paused():
+            if not self._pause_logged:
+                logger.info("runtime worker paused: %s exists (tick returns immediately)", pause_file())
+                self._pause_logged = True
+            return
+        self._pause_logged = False
+
         tasks = []
         for state in ("planning", "running"):
             try:
@@ -271,6 +405,14 @@ class RuntimeWorker:
             if not await self._claim(task_id):
                 continue
 
+            # S5：先决定这个任务用谁的凭据（BYOK 优先，env 兜底）。
+            # 两者都没有就没必要往下走 —— 直接交还用户，不白烧一步、不 finalize。
+            ai_config = await self._get_ai_config(task_id)
+            user_creds = self._user_credentials(ai_config)
+            if user_creds is None and not self._env_credentials_available():
+                await self._handoff_missing_credentials(task_id, ai_config)
+                continue
+
             state = await self._load_state(task_id)
             limits = self.budgets(state.get("context") if isinstance(state.get("context"), dict) else None)
             over = self._budget_exhausted(state, limits)
@@ -281,15 +423,18 @@ class RuntimeWorker:
 
             self.active.add(task_id)
             try:
-                result = await self.runtime.step(
-                    task_id,
-                    budget={**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
-                            **{f"max_{k}": v for k, v in self.budgets().items()}},
-                    user_intent=os.getenv(
-                        "RUNTIME_USER_INTENT",
-                        "按树前沿验证；优先产出可复现证据；未完成目标不要停",
-                    ),
-                )
+                # 只包住这一次 step：退出 with 就等价于 use(None)，不会漏给下一个任务。
+                # user_creds=None → get_current() 为 None → provider 层走 env（原行为）。
+                with use_user_creds(user_creds):
+                    result = await self.runtime.step(
+                        task_id,
+                        budget={**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
+                                **{f"max_{k}": v for k, v in self.budgets().items()}},
+                        user_intent=os.getenv(
+                            "RUNTIME_USER_INTENT",
+                            "按树前沿验证；优先产出可复现证据；未完成目标不要停",
+                        ),
+                    )
                 state["steps"] = int(state["steps"]) + 1
                 await self._apply_step_result(task_id, state, result)
                 # P4.5：先刷新 service 在这次 step 里写过的 context，再保存计数，

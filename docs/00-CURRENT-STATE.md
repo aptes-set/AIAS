@@ -6,6 +6,21 @@
 - 依据：当前代码、测试结果、部署编排、`docs/audit/` 审计证据
 - 本文替代 README、开发总结、CP 报告、旧升级文档中的“完成度/测试数/路线图”表述
 
+> **2026-12-09 下午 RESTORE（扫描/漏洞/报告 + 监控日志 + AI BYOK）**：
+> - `acceptance.ps1 -Stage RESTORE` **15/15 PASS**（含 S1-02/S5-03 两条负向），`-Stage GLOBAL` **8/8 PASS**。
+> - 旧 finding 链路已删（`FindingController`/`InternalFindingController`/`FindingService`/`FindingMapper`/`Finding` + 3 个 DTO），
+>   V28 把表改名为 `legacy_finding_20261209`（47 行留档）；`ScanReportServiceImpl` 改读 `vulnerability`，报告"发现"段 → "漏洞"段。
+> - 扫描主链恢复：18 类扫描类型 UI（新建/列表/详情含爬虫 tab）、信息类结果入库（http_header→low、sensitive_file→medium）、
+>   `POST /api/vulns/import-from-scan/{id}`（幂等：imported=14 → 0）；扫描报告生成/下载/**PDF**（19,233 bytes，`%PDF`）全通。
+> - 运维页恢复：`/api/monitor/{overview,engines,queue}`（引擎心跳在线）+ `/api/admin/logs`（154 条，详情可取）。
+> - AI 打通：`GET /api/internal/v1/tasks/{id}/ai-config`（BYOK 解密）→ runtime `providers.context` 注入；
+>   worker 真跑 1 步、**tokens_spent=1272**（此前恒为 0，已补 P4.5 欠账）；无 key → `waiting_user` + `llm_credentials_missing`。
+> - 引擎沙箱修复：`can't start new thread` 根因是 worker `RLIMIT_AS=512MB` + 线程虚拟开销（按需加载插件 + 1MB 栈 + `MALLOC_ARENA_MAX=2` + 显式线程池），
+>   重建镜像后 alive_detect/sensitive_file 均不回退；engine 全量 **298 passed**。
+> - 运行口径变更：`RUNTIME_WORKER_ENABLED` 默认 **1**（真实消费任务），验收期用 `/tmp/runtime.pause` 暂停；`.env` 与 compose 已同步。
+> - 更正夜间结论：当时"无 LLM key"是误判（只查了 `OPENAI_API_KEY`）；实际 `DEEPSEEK_API_KEY` 一直存在且可用。
+> - 当前基线：后端 **270** tests、AI **1687 passed / 27 known-red / 36 skipped**、Engine **298**、Frontend **53** tests + build、空 volume **16/16**。
+
 > 2026-12-09 更新：P1 级缺陷（除旧控制面相关）已全部修复，见
 > [archive/2026-12/P1-FIX-REPORT-2026-12-09.md](archive/2026-12/P1-FIX-REPORT-2026-12-09.md)（历史证据）。Backend **243** tests、
 > AI **1554 passed / 27 failed（旧路由）**、Engine **293**、Frontend 31、真实栈 E2E **54/54**、

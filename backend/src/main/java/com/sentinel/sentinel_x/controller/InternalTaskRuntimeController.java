@@ -6,8 +6,13 @@ import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.dto.TaskEventPage;
 import com.sentinel.sentinel_x.dto.TaskEventView;
 import com.sentinel.sentinel_x.dto.TaskView;
+import com.sentinel.sentinel_x.entity.TaskRecord;
+import com.sentinel.sentinel_x.entity.UserAiConfig;
+import com.sentinel.sentinel_x.mapper.TaskRecordMapper;
+import com.sentinel.sentinel_x.service.UserAiConfigService;
 import com.sentinel.sentinel_x.task.TaskRuntimeService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
@@ -17,6 +22,7 @@ import java.util.Map;
  * Internal task runtime API for the AI ExecutionRuntime.
  * Protected by InternalTokenFilter (default-deny under /api/internal/**).
  */
+@Slf4j
 @RestController
 @RequestMapping("/api/internal/v1/tasks")
 @RequiredArgsConstructor
@@ -24,6 +30,8 @@ public class InternalTaskRuntimeController {
 
     private final TaskRuntimeService taskRuntimeService;
     private final com.sentinel.sentinel_x.task.TaskContextService taskContextService;
+    private final TaskRecordMapper taskRecordMapper;
+    private final UserAiConfigService userAiConfigService;
 
     @GetMapping
     public Result<java.util.List<TaskView>> list(@RequestParam(required = false) String state,
@@ -45,6 +53,38 @@ public class InternalTaskRuntimeController {
     @GetMapping("/{taskId}/report")
     public Result<com.sentinel.sentinel_x.dto.TaskReportView> report(@PathVariable String taskId) {
         return Result.success(taskRuntimeService.reportExternal(taskId));
+    }
+
+    /**
+     * S5 BYOK（契约 §6）：给 AI runtime 取任务所属用户的默认 AI 配置（api_key 已解密）。
+     *
+     * <p>返回 {@code {configured: true, provider, base_url, model, api_key}}；
+     * 用户没有可用配置时返回 {@code {configured: false}}（不抛错，worker 会走 env 兜底）。</p>
+     *
+     * <p>日志只记 provider / model / userId，绝不打印 api_key。</p>
+     */
+    @GetMapping("/{taskId}/ai-config")
+    public Result<Map<String, Object>> aiConfig(@PathVariable String taskId) {
+        TaskRecord task = taskRecordMapper.selectById(taskId);
+        if (task == null) {
+            throw new BusinessException(ErrorCode.TASK_NOT_FOUND, "任务不存在: " + taskId);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        UserAiConfig cfg = userAiConfigService.getDefaultForCall(task.getUserId());
+        String apiKey = cfg == null ? null : cfg.getApiKeyEnc();
+        if (apiKey == null || apiKey.isBlank()) {
+            out.put("configured", false);
+            log.info("ai-config task={} user={} configured=false", taskId, task.getUserId());
+            return Result.success(out);
+        }
+        out.put("configured", true);
+        out.put("provider", cfg.getProvider());
+        out.put("base_url", cfg.getBaseUrl());
+        out.put("model", cfg.getModel());
+        out.put("api_key", apiKey);
+        log.info("ai-config task={} user={} provider={} model={}",
+                taskId, task.getUserId(), cfg.getProvider(), cfg.getModel());
+        return Result.success(out);
     }
 
     /**

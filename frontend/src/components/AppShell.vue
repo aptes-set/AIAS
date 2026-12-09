@@ -19,6 +19,32 @@
           <el-icon><component :is="item.icon" /></el-icon>
           <span>{{ item.label }}</span>
         </router-link>
+
+        <span class="app-nav__label">扫描</span>
+        <router-link
+          v-for="item in scanNav"
+          :key="item.path"
+          :to="item.path"
+          class="app-nav__item"
+          :class="{ 'is-active': isActive(item.path) }"
+        >
+          <el-icon><component :is="item.icon" /></el-icon>
+          <span>{{ item.label }}</span>
+        </router-link>
+
+        <template v-if="systemNav.length">
+          <span class="app-nav__label">系统</span>
+          <router-link
+            v-for="item in systemNav"
+            :key="item.path"
+            :to="item.path"
+            class="app-nav__item"
+            :class="{ 'is-active': isActive(item.path) }"
+          >
+            <el-icon><component :is="item.icon" /></el-icon>
+            <span>{{ item.label }}</span>
+          </router-link>
+        </template>
       </nav>
 
       <div class="app-sidebar__foot">
@@ -94,20 +120,25 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  Aim,
   ArrowDown,
   Box,
+  Cpu,
   Document,
+  Flag,
   Grid,
   Key,
   List,
   MagicStick,
+  Monitor,
   Moon,
   Search,
   Setting,
   Sunny,
+  Tickets,
   Warning
 } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
@@ -127,6 +158,25 @@ const nav = [
   { path: '/reports', label: '报告', icon: Document }
 ]
 
+/** 扫描分组：引擎扫描任务与漏洞台账。 */
+const scanNav = [
+  { path: '/scans', label: '扫描任务', icon: Aim },
+  { path: '/vulns', label: '漏洞', icon: Flag }
+]
+
+/** 系统分组：按权限显示。日志需要 log:list，运行状态与后端 @RequirePermission 对齐。 */
+const systemNav = computed(() => {
+  const items = []
+  if (userStore.hasPermission('system:user:manage')) {
+    items.push({ path: '/monitor', label: '运行状态', icon: Monitor })
+  }
+  if (userStore.hasPermission('log:list')) {
+    items.push({ path: '/admin/logs', label: '操作日志', icon: Tickets })
+  }
+  items.push({ path: '/settings/ai', label: 'AI 设置', icon: Cpu })
+  return items
+})
+
 const paletteOpen = ref(false)
 const paletteQuery = ref('')
 const paletteInput = ref(null)
@@ -134,6 +184,8 @@ const theme = ref(getPreferredTheme())
 
 const allDestinations = computed(() => [
   ...nav,
+  ...scanNav,
+  ...systemNav.value,
   { path: '/settings', label: '设置', icon: Setting }
 ])
 
@@ -182,11 +234,33 @@ function onUserCommand(command) {
     router.push('/welcome')
   }
 }
+
+onMounted(() => {
+  // 首次进入时权限可能来自缓存，刷新一次让「系统」分组按真实权限显示
+  userStore.refreshPermissionsIfNeeded().catch(() => {})
+})
 </script>
 
 <style scoped>
 .command-palette :deep(.el-dialog__header) {
   margin-right: 0;
+}
+/* 分组变多后侧栏允许纵向滚动，不挤压底部设置入口 */
+.app-nav {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+@media (max-width: 900px) {
+  /* 移动端底部导航横向滚动，保留图标+文字的现有形态 */
+  .app-nav {
+    overflow-x: auto;
+    overflow-y: hidden;
+    justify-content: flex-start;
+  }
+  .app-nav__item {
+    flex: 0 0 auto;
+    min-width: 58px;
+  }
 }
 .palette-list {
   display: flex;

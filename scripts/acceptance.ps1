@@ -77,6 +77,9 @@ foreach ($stageObj in $stagesToRun) {
     $stageName = $stageObj.name
     if (-not $Quiet) { Write-Host ("`n===== {0}: {1}（最低 {2}）=====" -f $stageName, $stageObj.title, $stageObj.min_level) -ForegroundColor Cyan }
 
+    # 验收期暂停容器内 runtime worker，避免它与验收脚本抢同一任务（S5-02 会自己解除暂停再恢复）
+    & docker exec aias-ai sh -c "touch /tmp/runtime.pause" 2>$null | Out-Null
+
     foreach ($item in $stageObj.items) {
         $status = "PASS"; $detail = ""; $output = ""; $exit = 0
         switch ($item.kind) {
@@ -144,6 +147,9 @@ if ([string]::IsNullOrEmpty($jsonText)) {
 
 $s = $payload.summary
 Write-Host "`n结果: PASS=$($s.pass) FAIL=$($s.fail) TODO=$($s.todo) PENDING-HUMAN=$($s.manual) -> $outPath"
+
+# 恢复运行态：验收结束后解除 worker 暂停（产品默认 RUNTIME_WORKER_ENABLED=1 要真消费任务）
+& docker exec aias-ai sh -c "rm -f /tmp/runtime.pause" 2>$null | Out-Null
 
 $fail = $s.fail -gt 0
 $todoBlocked = ($s.todo -gt 0) -and (-not $AllowTodo)

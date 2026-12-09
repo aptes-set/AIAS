@@ -1,0 +1,34 @@
+{
+  "stage": "P5",
+  "only": "P5-05",
+  "generated_at": "2026-12-09T07:17:53.572764+00:00",
+  "base": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "item": "P5-05",
+      "check": "confirmed 无 PoC 被拒绝（409 POC_REQUIRED）",
+      "ok": true,
+      "detail": {
+        "status": 409,
+        "code": "POC_REQUIRED"
+      }
+    },
+    {
+      "item": "P5-05",
+      "check": "verified PoC 创建成功",
+      "ok": true,
+      "detail": "67b00469-c46b-427e-91a0-d47eb16e630c"
+    },
+    {
+      "item": "P5-05",
+      "check": "带 verified PoC 的 confirmed finding 放行",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{'code': 200, 'data': {'id': '0f9a0a25-2990-4039-878c-c60016515e5b', 'task_id': '546b1b6f-b54c-4021-8480-0d9e3703f4cd', 'hypothesis_id': None, 'title': 'confirm"
+      }
+    }
+  ],
+  "pass": 3,
+  "fail": 0
+}

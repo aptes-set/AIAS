@@ -47,6 +47,36 @@ class PluginManager:
 
         logger.info(f"共加载 {len(self._plugins)} 个插件")
 
+    def load_plugin(self, name: str) -> Optional[BasePlugin]:
+        """按需加载单个插件（沙箱子进程专用）。
+
+        沙箱 worker 只需要目标插件，但 load_plugins() 会把 plugins 目录下全部模块
+        import 进来：24 个插件全量导入约占 149MB 虚拟地址空间，在 512MB
+        RLIMIT_AS 下大幅压缩了线程栈可用余量（见 core/plugin_worker.py 说明）。
+        这里按 `<plugin_name>_plugin` 约定只导入目标模块；约定未命中时回退全量
+        扫描，保证任何命名方式都能加载到插件。
+
+        :param name: 插件名称（plugin_name）
+        :return: 插件实例；不存在时返回 None
+        """
+        self._plugins.clear()
+        self._plugins_by_type.clear()
+
+        module_name = f"{name}_plugin"
+        try:
+            module = importlib.import_module(f"{self.plugin_package}.{module_name}")
+        except Exception as e:  # noqa: BLE001 命名不匹配/模块缺失都走全量回退
+            logger.warning(f"按需加载插件模块 {module_name} 失败({e})，回退全量加载")
+            self.load_plugins()
+            return self._plugins.get(name)
+
+        for _, obj in inspect.getmembers(module, inspect.isclass):
+            if obj is BasePlugin:
+                continue
+            if issubclass(obj, BasePlugin):
+                self._register_plugin(obj)
+        return self._plugins.get(name)
+
     def _register_plugin(self, plugin_class: Type[BasePlugin]) -> None:
         """实例化插件并注册"""
         try:

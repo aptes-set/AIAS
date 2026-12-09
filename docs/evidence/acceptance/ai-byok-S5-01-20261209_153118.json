@@ -1,0 +1,21 @@
+{
+  "stage": "S5",
+  "only": "S5-01",
+  "generated_at": "2026-12-09T07:31:18.162749+00:00",
+  "results": [
+    {
+      "item": "S5-01",
+      "check": "创建验收任务",
+      "ok": true,
+      "detail": "31520f4b-83ec-4a6e-a16a-65f2315ceda4"
+    },
+    {
+      "item": "S5-01 内部 ai-config 端点返回结构",
+      "check": true,
+      "ok": true,
+      "detail": null
+    }
+  ],
+  "pass": 2,
+  "fail": 0
+}

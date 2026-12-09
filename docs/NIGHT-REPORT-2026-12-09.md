@@ -118,6 +118,7 @@ E-5 多租户/计费：仍只在数据模型留 tenant_id 可空字段
 3. **PDF 渲染在 AI（WeasyPrint）而不是 backend**：AI 镜像已带 `fonts-noto-cjk` + pango；backend 只做鉴权/归属/透传，并**也装 CJK 字体兜底**。这样避免两套渲染/模板实现漂移。PDF 失败一律 503，不返回空文件。
 4. **`RUNTIME_WORKER_ENABLED=0`（.env）**：夜间验收要确定性（自己的 driver 进程驱动 worker），避免容器内 worker 与验收进程抢同一任务。`enabled()` 语义与"真栈能启动 worker"已用单测 + 手动验证证明；上线按业务需要置 1。
 5. **P5-10 的模型层是 fixture**：夜间无 LLM key，用 deterministic reasoner 驱动**真实** Router/Executor/持久化/记账。证据文件里写明了这一口径，不当"真模型端到端"宣称（见 `00-LIMITS` N-16）。
+   > **更正（2026-12-09 下午）**：当时"夜间无 LLM key"是误判——只查了 `OPENAI_API_KEY`（空），而 `DEEPSEEK_API_KEY` 一直在且可用。用 fixture 是**为了验收确定性主动选择**，不是环境缺 key。下午已用真模型跑通 1 步（`tokens_spent=1272`），并补上 P4.5 漏掉的 token 记账（此前恒为 0）。
 6. **POST /report 返回 snake_case，GET /report 返回 camelCase**：POST 是新端点（按契约字段），GET 沿用 P2 的 `TaskReportView`。验收脚本两者都兼容；不改老契约。
 7. **工具总数断言 97 → `>= 97`**：契约是"每个注册工具都有可校验 schema"，不是那个数字；P6 +2、P12-A +5、P5 +2 之后总数 **106**。
 8. **`/oob` 免内部 token**：OOB 回调必须由目标侧直接可达，鉴权靠 URL 里的不可猜 token + TTL；入口只记录、不返回任何数据。

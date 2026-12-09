@@ -1,14 +1,26 @@
 """HTTP client for backend TaskRuntime (system of record)."""
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
 import httpx
 
+logger = logging.getLogger(__name__)
+
 
 class RuntimeClientError(RuntimeError):
     pass
+
+
+def _empty_ai_config() -> dict[str, Any]:
+    """契约里的“未配置”形态：只要 configured=False，worker 就按 env 兜底/转 waiting_user。"""
+    return {"configured": False}
+
+
+def _text(value: Any) -> str:
+    return str(value or "").strip()
 
 
 class TaskRuntimeClient:
@@ -39,6 +51,44 @@ class TaskRuntimeClient:
 
     async def get_task(self, task_id: str) -> dict[str, Any]:
         return await self._request("GET", f"/{task_id}")
+
+    async def get_task_ai_config(self, task_id: str) -> dict[str, Any]:
+        """S5 BYOK：取任务所属用户的 AI 配置（后端解密后的 key）。
+
+        契约（docs/contracts/v8/SCAN-AI-RESTORE-CONTRACT.md §6）：
+        `GET /api/internal/v1/tasks/{taskId}/ai-config`
+        → `{configured: true, provider, base_url, model, api_key}` 或 `{configured: false}`
+
+        worker 的 tick 每步都会调它，所以这里**永不抛**：404（后端还没上线这个端点）、
+        500、超时、契约不符、body 不是 dict —— 一律降级成 `{configured: False}`，
+        让 worker 走 env 兜底或转 waiting_user，而不是把整轮 tick 打断。
+        """
+        try:
+            data = await self._request("GET", f"/{task_id}/ai-config")
+        except Exception as exc:  # noqa: BLE001 端点缺失/后端抖动都不能影响推理循环
+            logger.info("runtime ai-config %s unavailable: %s", task_id, exc)
+            return _empty_ai_config()
+        if not isinstance(data, dict):
+            logger.info("runtime ai-config %s malformed: %r", task_id, type(data).__name__)
+            return _empty_ai_config()
+
+        api_key = _text(data.get("api_key"))
+        configured = bool(data.get("configured")) and bool(api_key)
+        if not configured:
+            # 保留 provider/model 便于事件 payload 提示用户去哪查（不含 key）
+            out = _empty_ai_config()
+            if _text(data.get("provider")):
+                out["provider"] = _text(data.get("provider"))
+            if _text(data.get("model")):
+                out["model"] = _text(data.get("model"))
+            return out
+        return {
+            "configured": True,
+            "provider": _text(data.get("provider")),
+            "base_url": _text(data.get("base_url")),
+            "model": _text(data.get("model")),
+            "api_key": api_key,
+        }
 
     async def list_tasks(self, state: str = "planning", limit: int = 50) -> list[dict[str, Any]]:
         data = await self._request("GET", "", params={"state": state, "limit": limit})

@@ -174,10 +174,17 @@ async def test_p5_ctf_real_platform_lab():
 
 @pytest.mark.asyncio
 async def test_p5_api_real_lab_if_lab_running():
+    import os
+
     import httpx
 
+    # 2026-12-09：该 bench 依赖旧靶场 sx-lab-web（本栈已换 labs/L1 + lab-l1），
+    # 且 Docker DNS 偶发 "Temporary failure in name resolution" 会让"可达性守卫"假通过、
+    # 随后 5 个用例全 ConnectError 而误报红。改为显式 opt-in，默认 skip，不污染 G-04。
+    if os.getenv("P5_REAL_LAB", "") != "1":
+        pytest.skip("P5 real-lab bench is opt-in: set P5_REAL_LAB=1 (needs sx-lab-web)")
     try:
-        async with httpx.AsyncClient(timeout=2) as c:
+        async with httpx.AsyncClient(timeout=2, trust_env=False) as c:
             await c.get("http://sx-lab-web:8080/healthz")
     except Exception:
         pytest.skip("sx-lab-web not reachable")

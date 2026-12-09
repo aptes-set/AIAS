@@ -1,0 +1,193 @@
+{
+    "stage":  "RESTORE",
+    "generated_at":  "2026-12-09T15:15:23.0412615+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "DEL-01",
+                        "title":  "旧 /api/finding 路由下线（404）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_scan_restore.py --only DEL-01",
+                        "output_tail":  "[PASS] DEL-01 �� /api/finding ·�������ߣ�404�� -\u003e {\u0027status\u0027: 404, \u0027code\u0027: \u002740400\u0027}\r\n[cleanup] scan=0 vuln=0 report=0 ʣ�� task=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\scan-restore-DEL-01-20261209_151457.json\r\nsummary: PASS=1 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "DEL-02",
+                        "title":  "扫描报告改读 vulnerability（报告含入库漏洞名）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_scan_restore.py --only DEL-02",
+                        "output_tail":  "[PASS] S1-01 ����ɨ������http_header�� -\u003e 32\r\n[PASS] S1-01 ɨ����ɣ�FINISHED�� -\u003e FINISHED\r\n[PASS] S1-01 ɨ�����麬�����findings/headers�� -\u003e {\u0027chars\u0027: 2945, \u0027head\u0027: \u0027{\"target\":\"http://lab-l1:18100\",\"findings\":[{\"header\":\"Content-Security-Policy\",\"status\":\"missing\",\"value\":null,\"descrip\u0027}\r\n[PASS] S3-01 ����ɨ�豨�� -\u003e {\u0027status\u0027: 200, \u0027id\u0027: \u002714\u0027}\r\n[PASS] S3-01 �������ķǿ� -\u003e {\u0027chars\u0027: 1734}\r\n[FAIL] DEL-02 ������������©�����������©������ -\u003e {\u0027head\u0027: \"\u003c!DOCTYPE html\u003e\u003chtml\u003e\u003chead\u003e\u003cmeta charset=\u0027UTF-8\u0027\u003e\u003ctitle\u003eɨ�豨��\u003c/title\u003e\u003cstyle\u003e@page{size:A4;margin:1.8cm;}body{font-family:\u0027Microsoft YaHei\u0027,\u0027SimSun\u0027,sans-serif;co\"}\r\n[PASS] S3-01 PDF ������%PDF�� -\u003e {\u0027status\u0027: 200, \u0027bytes\u0027: 2030}\r\n[cleanup] scan=1 vuln=0 report=1 ʣ�� task=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\scan-restore-DEL-02-20261209_151500.json\r\nsummary: PASS=6 FAIL=1\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "DEL-03",
+                        "title":  "旧表改名 + 源码无引用 + 占位表为空",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_legacy_finding.ps1",
+                        "output_tail":  "powershell.exe : At D:\\projects\\AIAS\\scripts\\e2e\\check_legacy_finding.ps1:9 char:93\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:39 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (At D:\\projects\\...g.ps1:9 char:93:String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n+ ...  /api/finding 寮曠敤: $($grep.Count) 澶? } else { Write-Output \"[PASS] DE ...\r\n+                                                                  ~\r\nArray index expression is missing or not valid.\r\nAt D:\\projects\\AIAS\\scripts\\e2e\\check_legacy_finding.ps1:9 char:93\r\n+ ... /finding 寮曠敤: $($grep.Count) 澶? } else { Write-Output \"[PASS] DEL-03  ...\r\n+                                                             ~~~~~\r\nUnexpected token \u0027PASS]\u0027 in expression or statement.\r\nAt D:\\projects\\AIAS\\scripts\\e2e\\check_legacy_finding.ps1:12 char:40\r\n+ if (($tables | Out-String).Trim() -eq \"legacy_finding_20261209\") {\r\n+                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\nUnexpected token \u0027legacy_finding_20261209\") {\r\n    Write-Output \"[PASS]\u0027 in expression or statement.\r\nAt D:\\projects\\AIAS\\scripts\\e2e\\check_legacy_finding.ps1:20 char:16\r\n+ if ($rows -eq \"0\") {\r\n+                ~~~~~\r\nUnexpected token \u00270\") {\r\n    Write-Output \"[PASS]\u0027 in expression or statement.\r\n    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException\r\n    + FullyQualifiedErrorId : MissingArrayIndexExpression\r\n \r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S0-01",
+                        "title":  "扫描真在沙箱执行（无回退进程内）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_engine_sandbox.ps1",
+                        "output_tail":  "powershell.exe : At D:\\projects\\AIAS\\scripts\\e2e\\check_engine_sandbox.ps1:23 char:16\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:39 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (At D:\\projects\\....ps1:23 char:16:String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n+ Write-Output \"[PASS] S0-01 杩?5 鍒嗛挓鎵弿鏃犲洖閫€锛堟矙绠辫矾寰勭敓鏁堬級\"\r\n+                ~\r\nArray index expression is missing or not valid.\r\nAt D:\\projects\\AIAS\\scripts\\e2e\\check_engine_sandbox.ps1:32 char:30\r\n+ Write-Output \"summary: FAIL=0\"\r\n+                              ~\r\nThe string is missing the terminator: \".\r\nAt D:\\projects\\AIAS\\scripts\\e2e\\check_engine_sandbox.ps1:19 char:22\r\n+ if ($fallback -gt 0) {\r\n+                      ~\r\nMissing closing \u0027}\u0027 in statement block or type definition.\r\n    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException\r\n    + FullyQualifiedErrorId : MissingArrayIndexExpression\r\n \r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S1-01",
+                        "title":  "建扫描 → FINISHED → 详情有结构化结果",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_scan_restore.py --only S1-01",
+                        "output_tail":  "[PASS] S1-01 ����ɨ������http_header�� -\u003e 33\r\n[PASS] S1-01 ɨ����ɣ�FINISHED�� -\u003e FINISHED\r\n[PASS] S1-01 ɨ�����麬�����findings/headers�� -\u003e {\u0027chars\u0027: 2945, \u0027head\u0027: \u0027{\"target\":\"http://lab-l1:18100\",\"findings\":[{\"header\":\"Content-Security-Policy\",\"status\":\"missing\",\"value\":null,\"descrip\u0027}\r\n[cleanup] scan=1 vuln=0 report=0 ʣ�� task=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\scan-restore-S1-01-20261209_151504.json\r\nsummary: PASS=3 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S1-02",
+                        "title":  "负向对照：信息类扫描结果入库且定级 low（http_header）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_scan_restore.py --only S1-02",
+                        "output_tail":  "powershell.exe : usage: verify_scan_restore.py [-h]\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:39 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (usage: verify_scan_restore.py [-h]:String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n                              [--only {all,DEL-01,DEL-02,S1-01,S2-01,S2-02,S3-01}]\r\n                              [--keep]\r\nverify_scan_restore.py: error: argument --only: invalid choice: \u0027S1-02\u0027 (choose from \u0027all\u0027, \u0027DEL-01\u0027, \u0027DEL-02\u0027, \u0027S1-01\u0027\r\n, \u0027S2-01\u0027, \u0027S2-02\u0027, \u0027S3-01\u0027)\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S2-01",
+                        "title":  "漏洞 CRUD + 状态流转 + 列表",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_scan_restore.py --only S2-01",
+                        "output_tail":  "[PASS] S2-01 ©���½� -\u003e {\u0027status\u0027: 200, \u0027id\u0027: \u0027138\u0027}\r\n[PASS] S2-01 ©��״̬��ת -\u003e 200\r\n[PASS] S2-01 ©���б�ɲ� -\u003e {\u0027total\u0027: \u00271\u0027}\r\n[cleanup] scan=0 vuln=1 report=0 ʣ�� task=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\scan-restore-S2-01-20261209_151505.json\r\nsummary: PASS=3 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S2-02",
+                        "title":  "一键入库 imported\u003e0，重复调用幂等（imported=0）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_scan_restore.py --only S2-02",
+                        "output_tail":  "[PASS] S1-01 ����ɨ������http_header�� -\u003e 34\r\n[PASS] S1-01 ɨ����ɣ�FINISHED�� -\u003e FINISHED\r\n[PASS] S1-01 ɨ�����麬�����findings/headers�� -\u003e {\u0027chars\u0027: 2945, \u0027head\u0027: \u0027{\"target\":\"http://lab-l1:18100\",\"findings\":[{\"header\":\"Content-Security-Policy\",\"status\":\"missing\",\"value\":null,\"descrip\u0027}\r\n[PASS] S2-02 һ����� imported\u003e0 -\u003e {\u0027status\u0027: 200, \u0027resp\u0027: {\u0027imported\u0027: 14, \u0027skipped\u0027: 0, \u0027taskId\u0027: \u002734\u0027}}\r\n[PASS] S2-02 �ظ�����ݵȣ�imported=0�� -\u003e {\u0027imported\u0027: 0, \u0027skipped\u0027: 14, \u0027taskId\u0027: \u002734\u0027}\r\n[PASS] S1-02 ��Ϣ��ɨ������⣨http_header �� low�� -\u003e {\u0027count\u0027: 14, \u0027levels\u0027: [\u0027low\u0027], \u0027sample\u0027: [\u0027ȱ�ٰ�ȫ��Ӧͷ: Content-Security-Policy\u0027, \u0027ȱ�ٰ�ȫ��Ӧͷ: X-Content-Type-Options\u0027, \u0027ȱ�ٰ�ȫ��Ӧͷ: X-Frame-Options\u0027]}\r\n[cleanup] scan=1 vuln=0 report=0 ʣ�� task=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\scan-restore-S2-02-20261209_151508.json\r\nsummary: PASS=6 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S3-01",
+                        "title":  "扫描报告生成/内容/PDF",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_scan_restore.py --only S3-01",
+                        "output_tail":  "[PASS] S1-01 ����ɨ������http_header�� -\u003e 35\r\n[PASS] S1-01 ɨ����ɣ�FINISHED�� -\u003e FINISHED\r\n[PASS] S1-01 ɨ�����麬�����findings/headers�� -\u003e {\u0027chars\u0027: 2945, \u0027head\u0027: \u0027{\"target\":\"http://lab-l1:18100\",\"findings\":[{\"header\":\"Content-Security-Policy\",\"status\":\"missing\",\"value\":null,\"descrip\u0027}\r\n[PASS] S3-01 ����ɨ�豨�� -\u003e {\u0027status\u0027: 200, \u0027id\u0027: \u002715\u0027}\r\n[PASS] S3-01 �������ķǿ� -\u003e {\u0027chars\u0027: 1734}\r\n[PASS] S3-01 PDF ������%PDF�� -\u003e {\u0027status\u0027: 200, \u0027bytes\u0027: 2030}\r\n[cleanup] scan=1 vuln=0 report=1 ʣ�� task=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\scan-restore-S3-01-20261209_151511.json\r\nsummary: PASS=6 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S4-01",
+                        "title":  "运行状态：引擎心跳 + 队列 + 概览",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_ops_pages.py",
+                        "output_tail":  "[PASS] S4-01 ������������ -\u003e {\u0027count\u0027: 1, \u0027first\u0027: \u0027131fd487-79b\u0027}\r\n[PASS] S4-01 ��ظ��������� -\u003e [\u0027engine\u0027, \u0027jvm\u0027, \u0027queue\u0027, \u0027redis\u0027]\r\n[PASS] S4-01 �������ݿɶ� -\u003e {\u0027available\u0027: True, \u0027queues\u0027: [{\u0027name\u0027: \u0027scan_task_queue\u0027, \u0027messages\u0027: \u00270\u0027, \u0027consumers\u0027: \u00271\u0027, \u0027ok\u0027: True}, {\u0027name\u0027: \u0027sca\r\n[PASS] S4-02 ������־�ɲ飨��ҳ�� -\u003e {\u0027total\u0027: \u0027181\u0027, \u0027n\u0027: 5}\r\n[PASS] S4-02 ��־�����ȡ -\u003e 206\r\n[PASS] S4-03 �Ǳ���ͳ�ƿ��� -\u003e [\u0027assetCount\u0027, \u0027taskCount\u0027, \u0027todayNewVulnCount\u0027, \u0027vulnCount\u0027]\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\ops-pages-20261209_151512.json\r\nsummary: PASS=6 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S4-02",
+                        "title":  "操作日志分页 + 详情",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_ops_pages.py",
+                        "output_tail":  "[PASS] S4-01 ������������ -\u003e {\u0027count\u0027: 1, \u0027first\u0027: \u0027131fd487-79b\u0027}\r\n[PASS] S4-01 ��ظ��������� -\u003e [\u0027engine\u0027, \u0027jvm\u0027, \u0027queue\u0027, \u0027redis\u0027]\r\n[PASS] S4-01 �������ݿɶ� -\u003e {\u0027available\u0027: True, \u0027queues\u0027: [{\u0027name\u0027: \u0027scan_task_queue\u0027, \u0027messages\u0027: \u00270\u0027, \u0027consumers\u0027: \u00271\u0027, \u0027ok\u0027: True}, {\u0027name\u0027: \u0027sca\r\n[PASS] S4-02 ������־�ɲ飨��ҳ�� -\u003e {\u0027total\u0027: \u0027182\u0027, \u0027n\u0027: 5}\r\n[PASS] S4-02 ��־�����ȡ -\u003e 207\r\n[PASS] S4-03 �Ǳ���ͳ�ƿ��� -\u003e [\u0027assetCount\u0027, \u0027taskCount\u0027, \u0027todayNewVulnCount\u0027, \u0027vulnCount\u0027]\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\ops-pages-20261209_151512.json\r\nsummary: PASS=6 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S5-01",
+                        "title":  "内部 ai-config 端点（BYOK 解密与结构）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_ai_byok.py --only S5-01",
+                        "output_tail":  "[PASS] S5-01 ������������ -\u003e e240e43f-24a2-43fa-bf39-5054c4c182dc\r\n[PASS] S5-01 �ڲ� ai-config �˵㷵�ؽṹ True\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\ai-byok-S5-01-20261209_151514.json\r\nsummary: PASS=2 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S5-02",
+                        "title":  "worker 自动消费任务并真调模型（tokens_spent\u003e0）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_ai_byok.py --only S5-02",
+                        "output_tail":  "[PASS] S5-02 ��������worker δ��ͣ�� -\u003e dc4c70c5-60a5-44f0-9d00-8c0a43449a1c\r\n[PASS] S5-02 worker ����������һ����steps\u003e=1�� -\u003e {\u0027steps\u0027: 1}\r\n[PASS] S5-02 �ߵ�����ģ�ͣ�tokens_spent\u003e0�� -\u003e {\u0027tokens\u0027: 1260}\r\n[PASS] S5-02 �¼����о���֡��decision_frame�� -\u003e [\u0027attempt\u0027, \u0027decision_frame\u0027, \u0027evidence\u0027, \u0027hypotheses_seeded\u0027, \u0027observation\u0027, \u0027state_changed\u0027, \u0027target_model\u0027, \u0027tool_call\u0027, \u0027tool_route\u0027]\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\ai-byok-S5-02-20261209_151521.json\r\nsummary: PASS=4 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "S5-03",
+                        "title":  "负向：无 BYOK 且无 env key → waiting_user（单测）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_runtime_ai_byok.py -k missing_credentials -q",
+                        "output_tail":  ".                                                                        [100%]\r\n1 passed, 7 deselected in 0.33s\r\n"
+                    },
+                    {
+                        "stage":  "RESTORE",
+                        "id":  "TOKEN-01",
+                        "title":  "LLM usage 记入 task_context.tokens_spent（回归）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_runtime_token_usage.py -q",
+                        "output_tail":  ".                                                                        [100%]\r\n1 passed in 0.33s\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  11,
+                    "fail":  4,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

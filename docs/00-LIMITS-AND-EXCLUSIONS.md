@@ -45,8 +45,16 @@ N-14 P5  PDF 渲染依赖 AI 服务在线（WeasyPrint 在 AI 镜像内）：AI 
      不在 backend 本地做第二套渲染（避免两套字体/模板实现漂移）
 N-15 P6  OOB DNS 监听在容器内 5353（非 root 绑不了 53）；生产需要前置 DNAT 53→5353 或
      把 `<token>.oob.<domain>` 解析到该端口，本夜只验证了 `dig @host -p 5353` 与 HTTP 回连
-N-16 夜跑环境无 LLM key：运行时用 deterministic reasoner fixture 驱动真组件
-     （真 router/executor/持久化/记账），**不是真模型推理的端到端证据**；报告里已按此口径标注
+N-16 【已更正 2026-12-09】夜跑的"无 LLM key"结论是误判：当时只查了 `OPENAI_API_KEY`（空），
+     实际 `DEEPSEEK_API_KEY` 一直在且可用（真调用返回"可用"）。夜跑用 deterministic reasoner
+     fixture 是**为了验收确定性而主动选择**，不是环境缺 key。下午已用真模型跑通 1 步（1272 tokens）。
+N-17 P5 real-lab bench（`tests/test_bench_p6.py::test_p5_api_real_lab_if_lab_running`）依赖旧靶场
+     `sx-lab-web`（现栈已换 `labs/L1` + `lab-l1`），且 Docker DNS 偶发失败会让可达性守卫假通过。
+     已改为 opt-in：默认 skip，需 `P5_REAL_LAB=1` 且旧靶场在线才跑（不计入 G-04 红）
+N-18 BYOK "无 key → waiting_user" 只有单测证据（L1，`tests/test_runtime_ai_byok.py -k missing_credentials`）；
+     真栈因 env 有 key 无法自然触发（要验证需临时清 env 后手工 tick），已在 matrix 标 L1
+N-19 引擎沙箱修复通过"镜像重建 + 容器重启"落地；运行态由 `docker compose build engine` 保证可复现
+     （修复前是无沙箱回退的进程内执行，扫描仍能出结果，所以没有"红"，属隐性缺陷）
 ```
 
 ## 4. 已知风险与缓解

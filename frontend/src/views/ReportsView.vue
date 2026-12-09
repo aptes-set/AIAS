@@ -4,10 +4,11 @@
       <div class="page-head__main">
         <p class="page-kicker">工作区</p>
         <h1 class="page-title">报告</h1>
-        <p class="page-sub">任务生成的报告，按时间倒序排列。</p>
+        <p class="page-sub">扫描任务的报告，按时间倒序排列。可以预览、下载 HTML 或导出 PDF。</p>
       </div>
       <div class="page-head__actions">
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+        <el-button type="primary" :icon="DocumentAdd" data-test="open-generate" @click="openGenerate">生成报告</el-button>
       </div>
     </header>
 
@@ -23,19 +24,21 @@
           @clear="search"
         />
         <el-button @click="search">搜索</el-button>
+        <span v-if="defaultTemplate" class="toolbar__hint">默认模板：{{ defaultTemplate.templateName }}</span>
         <span class="toolbar__count">{{ total }} 份报告</span>
       </div>
 
-      <div v-if="error" class="inline-error">{{ error }}</div>
+      <div v-if="error" class="inline-error" data-test="report-error">{{ error }}</div>
       <div v-if="loading" class="skeleton-list">
         <div v-for="i in 5" :key="i" class="skeleton-row"></div>
       </div>
-      <div v-else-if="!rows.length" class="empty-state">
+      <div v-else-if="!rows.length" class="empty-state" data-test="report-empty">
         <span class="empty-state__icon"><el-icon><Document /></el-icon></span>
         <p class="empty-state__title">还没有报告</p>
-        <p class="empty-state__text">任务完成或停止后，报告会出现在这里。</p>
+        <p class="empty-state__text">选一个已完成的扫描任务生成报告，或等任务自动生成。</p>
         <div class="empty-state__actions">
-          <el-button @click="$router.push('/tasks')">查看任务</el-button>
+          <el-button type="primary" @click="openGenerate">生成报告</el-button>
+          <el-button @click="$router.push('/scans')">查看扫描任务</el-button>
         </div>
       </div>
       <el-table v-else :data="rows" style="width: 100%" row-key="id" @row-click="openReport">
@@ -47,6 +50,13 @@
         </el-table-column>
         <el-table-column prop="createTime" label="生成时间" width="160">
           <template #default="{ row }">{{ formatTime(row.createTime || row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="220">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="openReport(row)">预览</el-button>
+            <el-button link @click.stop="downloadReport(row)">下载</el-button>
+            <el-button link @click.stop="exportPdf(row)">PDF</el-button>
+          </template>
         </el-table-column>
         <el-table-column label="" width="48">
           <template #default><el-icon class="muted"><ArrowRight /></el-icon></template>
@@ -60,7 +70,11 @@
     <el-drawer v-model="drawerOpen" title="报告" size="720px">
       <div class="report-head">
         <h2 class="report-title">{{ reportTitle }}</h2>
-        <el-button size="small" :icon="Printer" @click="printReport">打印</el-button>
+        <div class="row">
+          <el-button size="small" :icon="Printer" @click="printReport">打印</el-button>
+          <el-button size="small" :icon="Download" @click="downloadCurrent">下载</el-button>
+          <el-button size="small" :icon="Printer" @click="exportCurrentPdf">导出 PDF</el-button>
+        </div>
       </div>
       <iframe
         v-if="reportHtml"
@@ -73,14 +87,48 @@
         <p class="empty-state__text">报告内容为空</p>
       </div>
     </el-drawer>
+
+    <el-dialog v-model="generateOpen" title="生成报告" width="560px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="扫描任务">
+          <el-select
+            v-model="selectedTaskId"
+            filterable
+            placeholder="选择已完成的扫描任务"
+            style="width: 100%"
+            :loading="tasksLoading"
+            data-test="generate-task"
+          >
+            <el-option
+              v-for="task in scanTasks"
+              :key="task.id"
+              :label="`#${task.id} · ${task.taskName || task.target || '未命名任务'}（${task.status}）`"
+              :value="task.id"
+            />
+          </el-select>
+          <div class="field-help">报告正文由后端按任务结果渲染；任务不存在结果时内容为空。</div>
+        </el-form-item>
+        <el-form-item label="报告模板">
+          <el-select v-model="selectedTemplateId" clearable placeholder="使用当前默认模板" style="width: 100%">
+            <el-option v-for="tpl in templates" :key="tpl.id" :label="tpl.templateName" :value="tpl.id" />
+          </el-select>
+          <div class="field-help">选择其它模板会先把它设为默认模板，再生成报告。</div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="generateOpen = false">取消</el-button>
+        <el-button type="primary" :loading="generating" data-test="generate-submit" @click="generate">生成</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
 <script setup>
 import { onMounted, ref } from 'vue'
-import { ArrowRight, Document, Printer, Refresh, Search } from '@element-plus/icons-vue'
+import { ArrowRight, Document, DocumentAdd, Download, Printer, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
+import { listScanTasks } from '@/api/scan'
 import { formatTime } from '@/utils/taskState'
 
 const rows = ref([])
@@ -93,6 +141,16 @@ const error = ref('')
 const drawerOpen = ref(false)
 const reportHtml = ref('')
 const reportTitle = ref('')
+const currentReport = ref(null)
+
+const generateOpen = ref(false)
+const generating = ref(false)
+const tasksLoading = ref(false)
+const scanTasks = ref([])
+const templates = ref([])
+const selectedTaskId = ref(null)
+const selectedTemplateId = ref(null)
+const defaultTemplate = ref(null)
 
 async function load() {
   loading.value = true
@@ -116,8 +174,67 @@ function search() {
   load()
 }
 
+async function loadTemplates() {
+  try {
+    const res = await request.get('/report-templates', { silent: true })
+    templates.value = Array.isArray(res?.data) ? res.data : []
+    defaultTemplate.value = templates.value.find((item) => item.isDefault === 1) || null
+  } catch {
+    templates.value = []
+    defaultTemplate.value = null
+  }
+}
+
+async function openGenerate() {
+  generateOpen.value = true
+  selectedTemplateId.value = defaultTemplate.value?.id ?? null
+  if (!templates.value.length) loadTemplates()
+  tasksLoading.value = true
+  try {
+    const res = await listScanTasks({ pageNum: 1, pageSize: 50 }, { silent: true })
+    scanTasks.value = res?.data?.records || []
+    selectedTaskId.value = scanTasks.value[0]?.id ?? null
+  } catch {
+    scanTasks.value = []
+  } finally {
+    tasksLoading.value = false
+  }
+}
+
+async function generate() {
+  if (!selectedTaskId.value) {
+    ElMessage.warning('请选择扫描任务')
+    return
+  }
+  generating.value = true
+  try {
+    if (selectedTemplateId.value && selectedTemplateId.value !== defaultTemplate.value?.id) {
+      try {
+        await request.put(`/report-templates/${selectedTemplateId.value}/default`)
+        await loadTemplates()
+      } catch {
+        ElMessage.warning('模板切换失败，按当前默认模板生成')
+      }
+    }
+    const res = await request.post(`/reports/generate/${selectedTaskId.value}`)
+    const reportId = res?.data
+    generateOpen.value = false
+    ElMessage.success('报告已生成')
+    await load()
+    if (reportId) {
+      const created = rows.value.find((item) => String(item.id) === String(reportId))
+      await openReport(created || { id: reportId, reportName: '报告' })
+    }
+  } catch (e) {
+    ElMessage.error(e?.message || '报告生成失败')
+  } finally {
+    generating.value = false
+  }
+}
+
 async function openReport(row) {
-  reportTitle.value = row.reportName || row.title || '报告'
+  currentReport.value = row || null
+  reportTitle.value = row?.reportName || row?.title || '报告'
   reportHtml.value = ''
   drawerOpen.value = true
   try {
@@ -128,16 +245,55 @@ async function openReport(row) {
   }
 }
 
+async function saveBlob(path, filename) {
+  const res = await request.get(path, { responseType: 'blob', silent: true, timeout: 60000 })
+  const blob = res instanceof Blob ? res : new Blob([res])
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function downloadReport(row) {
+  try {
+    await saveBlob(`/reports/${row.id}/download`, `report_${row.id}.html`)
+  } catch (e) {
+    ElMessage.error(e?.message || '下载失败')
+  }
+}
+
+async function exportPdf(row) {
+  try {
+    await saveBlob(`/reports/${row.id}/pdf`, `report_${row.id}.pdf`)
+  } catch (e) {
+    ElMessage.error(e?.message || 'PDF 导出失败')
+  }
+}
+
+function downloadCurrent() {
+  if (currentReport.value?.id) downloadReport(currentReport.value)
+}
+
+function exportCurrentPdf() {
+  if (currentReport.value?.id) exportPdf(currentReport.value)
+}
+
 function printReport() {
   const frame = document.querySelector('.report-frame')
   frame?.contentWindow?.print?.()
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  await loadTemplates()
+})
 </script>
 
 <style scoped>
 .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.toolbar__hint { color: var(--text-3); font-size: 12px; }
 .toolbar__count { margin-left: auto; color: var(--text-3); font-size: 12px; }
 .cell-main { color: var(--text); font-size: 13px; font-weight: 550; }
 .cell-sub { margin-top: 2px; color: var(--text-3); font-size: 11px; }
@@ -149,5 +305,6 @@ onMounted(load)
 .report-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
 .report-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.03em; }
 .report-frame { width: 100%; height: calc(100vh - 180px); border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.field-help { margin-top: 5px; color: var(--text-3); font-size: 11.5px; }
 :deep(.el-table__row) { cursor: pointer; }
 </style>

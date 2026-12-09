@@ -41,6 +41,9 @@ class Scheduler:
             default_timeout=float(getattr(config, 'sandbox_plugin_timeout', 600)),
             memory_limit_mb=int(getattr(config, 'sandbox_memory_limit_mb', 512)),
             cpu_seconds=int(getattr(config, 'sandbox_cpu_seconds', 900)),
+            thread_stack_kb=int(getattr(config, 'sandbox_thread_stack_kb', 1024)),
+            executor_workers=int(getattr(config, 'sandbox_executor_workers', 8)),
+            malloc_arena_max=int(getattr(config, 'sandbox_malloc_arena_max', 2)),
         )
 
     async def handle_message(self, message: Dict[str, Any]):

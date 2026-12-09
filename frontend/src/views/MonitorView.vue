@@ -1,0 +1,326 @@
+<template>
+  <section>
+    <header class="page-head">
+      <div class="page-head__main">
+        <p class="page-kicker">系统</p>
+        <h1 class="page-title">运行状态</h1>
+        <p class="page-sub">扫描引擎心跳、队列深度和最近失败。每 10 秒自动刷新，页面不可见时暂停。</p>
+      </div>
+      <div class="page-head__actions">
+        <span class="refresh-note">上次刷新 {{ lastLoadedLabel }}</span>
+        <el-button :icon="Refresh" :loading="loading" @click="load()">刷新</el-button>
+      </div>
+    </header>
+
+    <div class="stat-grid">
+      <article class="surface surface-pad stat">
+        <p class="stat__label">在线引擎</p>
+        <p class="stat__value">{{ summary.onlineCount ?? 0 }}</p>
+        <p class="stat__sub">活跃任务 {{ summary.activeTasks ?? 0 }} / 容量 {{ summary.totalCapacity ?? 0 }}</p>
+      </article>
+      <article class="surface surface-pad stat">
+        <p class="stat__label">平均 CPU</p>
+        <p class="stat__value">{{ percent(summary.avgCpuPercent) }}</p>
+        <el-progress :percentage="bar(summary.avgCpuPercent)" :stroke-width="5" :show-text="false" />
+      </article>
+      <article class="surface surface-pad stat">
+        <p class="stat__label">平均内存</p>
+        <p class="stat__value">{{ percent(summary.avgMemoryPercent) }}</p>
+        <el-progress :percentage="bar(summary.avgMemoryPercent)" :stroke-width="5" :show-text="false" />
+      </article>
+      <article class="surface surface-pad stat">
+        <p class="stat__label">任务队列</p>
+        <p class="stat__value">{{ numberOr(queueDepth.taskQueueDepth) }}</p>
+        <p class="stat__sub">结果队列 {{ numberOr(queueDepth.resultQueueDepth) }} · 死信 {{ numberOr(queueDepth.deadLetterQueueDepth) }}</p>
+      </article>
+    </div>
+
+    <div v-if="error" class="inline-error" data-test="monitor-error">
+      <span>{{ error }}</span>
+      <el-button link type="primary" @click="load()">重试</el-button>
+    </div>
+
+    <section class="surface surface-pad">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">引擎</h2>
+          <p class="section-sub">心跳在 30 秒内视为在线；离线引擎不在此列出。</p>
+        </div>
+      </div>
+
+      <div v-if="loading && !engines.length" class="skeleton-list">
+        <div v-for="i in 3" :key="i" class="skeleton-row"></div>
+      </div>
+      <div v-else-if="!engines.length" class="empty-state" data-test="engine-empty">
+        <span class="empty-state__icon"><el-icon><Cpu /></el-icon></span>
+        <p class="empty-state__title">当前没有在线引擎</p>
+        <p class="empty-state__text">启动扫描引擎后，心跳会写入 Redis 并出现在这里。</p>
+      </div>
+      <div v-else class="engine-grid">
+        <article v-for="engine in engines" :key="engine.engineId" class="engine-card" data-test="engine-card">
+          <div class="engine-card__head">
+            <span class="engine-card__id mono">{{ shortId(engine.engineId) }}</span>
+            <span class="status status--done"><i class="status__dot"></i>在线</span>
+          </div>
+          <dl class="fact-list">
+            <div><dt>CPU</dt><dd>{{ percent(engine.cpuPercent) }}</dd></div>
+            <div><dt>内存</dt><dd>{{ percent(engine.memoryPercent) }}</dd></div>
+            <div><dt>活跃任务</dt><dd>{{ engine.activeTasks ?? 0 }} / {{ engine.maxWorkers ?? 0 }}</dd></div>
+            <div><dt>心跳</dt><dd>{{ heartbeatLabel(engine.timestamp) }}</dd></div>
+          </dl>
+        </article>
+      </div>
+    </section>
+
+    <section class="surface surface-pad">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">队列深度</h2>
+          <p class="section-sub">RabbitMQ 不可用时显示为「未知」，不报错。</p>
+        </div>
+      </div>
+
+      <div class="status-chips">
+        <span v-for="(value, key) in taskStats" :key="key" class="chip">
+          {{ statusLabel(key) }}<b>{{ numberOr(value) }}</b>
+        </span>
+      </div>
+
+      <el-table :data="queues" style="width: 100%" row-key="name">
+        <el-table-column prop="name" label="队列" min-width="220">
+          <template #default="{ row }"><span class="mono">{{ row.name }}</span></template>
+        </el-table-column>
+        <el-table-column prop="messages" label="消息数" width="120">
+          <template #default="{ row }">{{ numberOr(row.messages) }}</template>
+        </el-table-column>
+        <el-table-column prop="consumers" label="消费者" width="120">
+          <template #default="{ row }">{{ numberOr(row.consumers) }}</template>
+        </el-table-column>
+        <el-table-column prop="ok" label="状态" width="120">
+          <template #default="{ row }">
+            <span class="status" :class="row.ok ? 'status--done' : 'status--failed'">
+              <i class="status__dot"></i>{{ row.ok ? '可用' : '未知' }}
+            </span>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <div class="empty-state">
+            <p class="empty-state__text">没有队列数据</p>
+          </div>
+        </template>
+      </el-table>
+    </section>
+
+    <section class="surface surface-pad">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">最近失败</h2>
+          <p class="section-sub">最近 5 条失败的扫描任务，点击可查看详情。</p>
+        </div>
+      </div>
+
+      <div v-if="!recentFailed.length" class="empty-state" data-test="failed-empty">
+        <span class="empty-state__icon"><el-icon><CircleCheck /></el-icon></span>
+        <p class="empty-state__title">没有失败任务</p>
+        <p class="empty-state__text">最近没有扫描任务进入 FAILED 状态。</p>
+      </div>
+      <el-table v-else :data="recentFailed" style="width: 100%" row-key="id" @row-click="openTask">
+        <el-table-column prop="taskName" label="任务" min-width="220">
+          <template #default="{ row }">
+            <div class="cell-main">{{ row.taskName || '未命名任务' }}</div>
+            <div class="cell-sub">{{ row.target || '—' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="updateTime" label="时间" width="160">
+          <template #default="{ row }">{{ formatTime(row.updateTime) }}</template>
+        </el-table-column>
+        <el-table-column label="" width="48">
+          <template #default><el-icon class="muted"><ArrowRight /></el-icon></template>
+        </el-table-column>
+      </el-table>
+    </section>
+  </section>
+</template>
+
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ArrowRight, CircleCheck, Cpu, Refresh } from '@element-plus/icons-vue'
+import { getMonitorEngines, getMonitorOverview, getMonitorQueue } from '@/api/monitor'
+import { formatTime, relativeTime } from '@/utils/taskState'
+
+const POLL_MS = 10000
+
+const router = useRouter()
+const overview = ref(null)
+const engines = ref([])
+const queue = ref(null)
+const loading = ref(false)
+const error = ref('')
+const updatedAt = ref(0)
+
+let timer = null
+
+const summary = computed(() => overview.value?.engine || {})
+const queueDepth = computed(() => overview.value?.queue || {})
+const queues = computed(() => (Array.isArray(queue.value?.queues) ? queue.value.queues : []))
+const taskStats = computed(() => queue.value?.taskStats || {})
+const recentFailed = computed(() => (Array.isArray(queue.value?.recentFailed) ? queue.value.recentFailed : []))
+const lastLoadedLabel = computed(() => (updatedAt.value ? formatTime(updatedAt.value) : '—'))
+
+function numberOr(value) {
+  return value === null || value === undefined ? '未知' : value
+}
+
+function percent(value) {
+  const n = Number(value)
+  return Number.isFinite(n) ? `${Math.round(n)}%` : '—'
+}
+
+function bar(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return 0
+  return Math.max(0, Math.min(100, Math.round(n)))
+}
+
+function shortId(id) {
+  if (!id) return '—'
+  return String(id).slice(0, 8)
+}
+
+function heartbeatLabel(timestamp) {
+  const seconds = Number(timestamp)
+  if (!seconds) return '—'
+  const iso = seconds * 1000
+  return `${formatTime(iso)} · ${relativeTime(iso)}`
+}
+
+function statusLabel(status) {
+  return { PENDING: '等待', RUNNING: '运行', SUCCESS: '完成', FAILED: '失败', STOPPED: '停止' }[status] || status
+}
+
+async function load(silent = false) {
+  if (!silent) loading.value = true
+  error.value = ''
+  try {
+    const [ov, en, q] = await Promise.all([getMonitorOverview(), getMonitorEngines(), getMonitorQueue()])
+    overview.value = ov?.data || null
+    engines.value = Array.isArray(en?.data) ? en.data : []
+    queue.value = q?.data || null
+    updatedAt.value = Date.now()
+  } catch (e) {
+    error.value = e?.message || '运行状态加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+function startPolling() {
+  stopPolling()
+  timer = setInterval(() => {
+    // 页面不可见时暂停轮询，避免后台标签页持续打后端
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    load(true)
+  }, POLL_MS)
+}
+
+function stopPolling() {
+  if (timer) clearInterval(timer)
+  timer = null
+}
+
+function onVisibilityChange() {
+  if (typeof document === 'undefined') return
+  if (document.visibilityState === 'visible') load(true)
+}
+
+function openTask(row) {
+  if (row?.id) router.push(`/scans/${row.id}`)
+}
+
+onMounted(async () => {
+  await load()
+  startPolling()
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
+
+onBeforeUnmount(() => {
+  stopPolling()
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+})
+</script>
+
+<style scoped>
+.refresh-note { color: var(--text-3); font-size: 12px; }
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.stat { display: flex; flex-direction: column; gap: 6px; }
+.stat__label { margin: 0; color: var(--text-3); font-size: 12px; }
+.stat__value { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.035em; }
+.stat__sub { margin: 0; color: var(--text-2); font-size: 12px; }
+.engine-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.engine-card {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.engine-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.engine-card__id { color: var(--text); font-size: 12px; }
+.fact-list { display: flex; flex-direction: column; gap: 7px; margin: 0; }
+.fact-list > div { display: flex; justify-content: space-between; gap: 12px; }
+.fact-list dt { color: var(--text-3); font-size: 12px; }
+.fact-list dd { margin: 0; color: var(--text); font-size: 12px; }
+.status-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.chip b { color: var(--text); font-weight: 600; }
+.cell-main { color: var(--text); font-size: 13px; font-weight: 550; }
+.cell-sub { margin-top: 2px; color: var(--text-3); font-size: 11px; }
+.pager { display: flex; justify-content: flex-end; margin-top: 14px; }
+.inline-error {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(215, 0, 21, 0.18);
+  border-radius: 8px;
+  background: rgba(215, 0, 21, 0.05);
+  color: var(--red);
+  font-size: 12.5px;
+}
+.skeleton-list { display: flex; flex-direction: column; gap: 10px; }
+.skeleton-row { height: 52px; border-radius: 8px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.55; } }
+:deep(.el-table__row) { cursor: pointer; }
+@media (max-width: 1100px) {
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .engine-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .stat-grid, .engine-grid { grid-template-columns: 1fr; }
+}
+</style>

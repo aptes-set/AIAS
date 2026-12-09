@@ -715,6 +715,9 @@ class ReasoningRuntime:
             "filtered_reasons": list(outcome.filtered_reasons),
             "tool": chosen,
             "fingerprint": fingerprint,
+            # P4.5 欠账补齐：把本次 decide 的 LLM 用量交给 worker 记进 task_context.tokens_spent，
+            # 否则 token 预算永远是 0，continuous 模式下任务不会因额度耗尽而停。
+            "usage": dict(getattr(self.reasoner, "last_usage", {}) or {}),
             "attempt": attempt.model_dump(mode="json"),
             "observation": observation,
             "tree": tree,

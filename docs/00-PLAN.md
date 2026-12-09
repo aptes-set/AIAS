@@ -67,10 +67,11 @@ R5 不做“阉割版”：P7（内网）、P8（RAG）、P12（检测深度）�
 | **P6 OOB** | ✅ **完成（2026-12-09 夜跑）** | `acceptance.ps1 -Stage P6` **4/4 PASS**：Redis token/callback + DNS 5353 + 盲 SSRF 回连 → task_evidence（L4） |
 | P7 认证/内网/pivot/资产图 | ⬜ 未开始（AUTH 部分已完成） | — |
 | P8 RAG/经验库可信 | ⬜ 未开始 | — |
-| P9 前端收口 | ⬜ 未开始（大部分页面已在） | — |
-| P10 清债与品牌 | ⬜ 未开始 | — |
+| P9 前端收口 | 🟡 **扫描/漏洞/报告/监控/AI 设置六页已补（2026-12-09 下午）**；视觉走查与旧文案清理未做 | `acceptance.ps1 -Stage RESTORE` 中 S4-01/S4-02 页面接口 + 前端 53 tests/build |
+| P10 清债与品牌 | ⬜ 未开始（旧 finding 链路已在 2026-12-09 下午提前清掉） | — |
 | P11 全量验收 | ⬜ 未开始 | — |
 | P12 检测深度（A 感知 / B 构造 / C 验证 / D 机制库） | 🟡 **A 完成（2026-12-09 夜跑）**；B/C/D 未开始 | `acceptance.ps1 -Stage P12A` **5/5 PASS**：graphql_schema_dump / jwt_inspect / jwt_forge / oauth_flow_map / js_api_extract + L1 变体靶场首杀 4/4 |
+| **RESTORE 扫描/漏洞/报告 + 监控日志 + AI BYOK（2026-12-09 下午）** | ✅ **完成** | `acceptance.ps1 -Stage RESTORE` **15/15 PASS**（3 条负向）：旧 finding 链路删除 + V28 改名 + 报告改读 vulnerability；扫描 UI 主链（建/列/详情/爬虫 tab）+ 信息类入库 + 一键入库幂等；报告生成/PDF；引擎心跳/队列/操作日志；BYOK 内部端点 + worker 真调模型（tokens 记账 1272）+ pause 开关 |
 | P13 治理/合规/实战准备 | ⬜ 未开始 | — |
 
 P4.5 明细：

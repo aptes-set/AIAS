@@ -25,8 +25,15 @@ const routes = [
       { path: 'tasks/:taskId', component: () => import('@/views/TaskDetailView.vue'), meta: { requiresAuth: true, title: '任务详情' } },
       { path: 'assets', component: () => import('@/views/AssetsView.vue'), meta: { requiresAuth: true, title: '资产' } },
       { path: 'findings', component: () => import('@/views/FindingsView.vue'), meta: { requiresAuth: true, title: '发现' } },
+      { path: 'scans', component: () => import('@/views/ScanTasksView.vue'), meta: { requiresAuth: true, title: '扫描任务' } },
+      { path: 'scans/new', component: () => import('@/views/ScanNewView.vue'), meta: { requiresAuth: true, title: '新建扫描' } },
+      { path: 'scans/:id', component: () => import('@/views/ScanDetailView.vue'), meta: { requiresAuth: true, title: '扫描详情' } },
+      { path: 'vulns', component: () => import('@/views/VulnsView.vue'), meta: { requiresAuth: true, title: '漏洞' } },
       { path: 'reports', component: () => import('@/views/ReportsView.vue'), meta: { requiresAuth: true, title: '报告' } },
+      { path: 'monitor', component: () => import('@/views/MonitorView.vue'), meta: { requiresAuth: true, permission: 'system:user:manage', title: '运行状态' } },
+      { path: 'admin/logs', component: () => import('@/views/LogsView.vue'), meta: { requiresAuth: true, permission: 'log:list', title: '操作日志' } },
       { path: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { requiresAuth: true, title: '设置' } },
+      { path: 'settings/ai', component: () => import('@/views/AiSettingsView.vue'), meta: { requiresAuth: true, title: 'AI 设置' } },
       { path: 'settings/account', component: () => import('@/views/AccountView.vue'), meta: { requiresAuth: true, title: '账户' } },
       { path: 'settings/access', component: () => import('@/views/AccessView.vue'), meta: { requiresAuth: true, permission: 'user:list', title: '访问管理' } }
     ]
@@ -38,11 +45,10 @@ const routes = [
   { path: '/research', redirect: '/findings' },
   { path: '/user-center', redirect: '/settings/account' },
   { path: '/report-templates', redirect: '/reports' },
-  { path: '/monitor', redirect: '/settings' },
   { path: '/queue', redirect: '/settings' },
   { path: '/strategy', redirect: '/settings' },
   { path: '/session-manager', redirect: '/settings' },
-  { path: '/ai-settings', redirect: '/settings' },
+  { path: '/ai-settings', redirect: '/settings/ai' },
   { path: '/admin/:pathMatch(.*)*', redirect: '/settings' },
 
   { path: '/:pathMatch(.*)*', component: () => import('@/views/NotFound.vue'), meta: { title: '页面不存在' } }

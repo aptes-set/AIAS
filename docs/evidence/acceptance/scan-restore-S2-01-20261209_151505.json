@@ -1,0 +1,32 @@
+{
+  "stage": "SCAN-RESTORE",
+  "only": "S2-01",
+  "generated_at": "2026-12-09T07:15:05.390892+00:00",
+  "results": [
+    {
+      "item": "S2-01",
+      "check": "漏洞新建",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "138"
+      }
+    },
+    {
+      "item": "S2-01",
+      "check": "漏洞状态流转",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "item": "S2-01",
+      "check": "漏洞列表可查",
+      "ok": true,
+      "detail": {
+        "total": "1"
+      }
+    }
+  ],
+  "pass": 3,
+  "fail": 0
+}

@@ -114,6 +114,14 @@ crawler:
   # 授权内网靶场才设为 true；云元数据地址无论如何都拒绝
   allow-internal: ${CRAWLER_ALLOW_INTERNAL:false}
 
+scan:
+  # v8 修复（契约 §4/§5）：信息类扫描结果（http_header / sensitive_file /
+  # cookie_audit / config_check）默认不在 FINISHED 时自动入库，
+  # 而是由前端「一键入库」按钮调用 POST /api/vulns/import-from-scan/{scanTaskId}，
+  # 这样用户第一次点按钮能看到 imported>0 的真实反馈。
+  # 置 true 则任务完成时按同一套 S1 规则自动入库（ScanTaskConsumer.importInfoScanFindings）。
+  info-auto-import: ${INFO_SCAN_AUTO_IMPORT:false}
+
 logging:
   charset:
     console: UTF-8

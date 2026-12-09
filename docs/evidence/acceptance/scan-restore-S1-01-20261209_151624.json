@@ -1,0 +1,30 @@
+{
+  "stage": "SCAN-RESTORE",
+  "only": "S1-01",
+  "generated_at": "2026-12-09T07:16:24.188246+00:00",
+  "results": [
+    {
+      "item": "S1-01",
+      "check": "创建扫描任务（http_header）",
+      "ok": true,
+      "detail": 44
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描完成（FINISHED）",
+      "ok": true,
+      "detail": "FINISHED"
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描详情含结果（findings/headers）",
+      "ok": true,
+      "detail": {
+        "chars": 2945,
+        "head": "{\"target\":\"http://lab-l1:18100\",\"findings\":[{\"header\":\"Content-Security-Policy\",\"status\":\"missing\",\"value\":null,\"descrip"
+      }
+    }
+  ],
+  "pass": 3,
+  "fail": 0
+}

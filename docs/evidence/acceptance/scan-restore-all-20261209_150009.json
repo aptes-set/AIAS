@@ -1,0 +1,119 @@
+{
+  "stage": "SCAN-RESTORE",
+  "only": "all",
+  "generated_at": "2026-12-09T07:00:09.560788+00:00",
+  "results": [
+    {
+      "item": "DEL-01",
+      "check": "旧 /api/finding 路由已下线（404）",
+      "ok": true,
+      "detail": {
+        "status": 404,
+        "code": "40400"
+      }
+    },
+    {
+      "item": "S1-01",
+      "check": "创建扫描任务（http_header）",
+      "ok": true,
+      "detail": 30
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描完成（FINISHED）",
+      "ok": true,
+      "detail": "FINISHED"
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描详情含结果（findings/headers）",
+      "ok": true,
+      "detail": {
+        "chars": 2945,
+        "head": "{\"target\":\"http://lab-l1:18100\",\"findings\":[{\"header\":\"Content-Security-Policy\",\"status\":\"missing\",\"value\":null,\"descrip"
+      }
+    },
+    {
+      "item": "S2-01",
+      "check": "漏洞新建",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "108"
+      }
+    },
+    {
+      "item": "S2-01",
+      "check": "漏洞状态流转",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "item": "S2-01",
+      "check": "漏洞列表可查",
+      "ok": true,
+      "detail": {
+        "total": "1"
+      }
+    },
+    {
+      "item": "S2-02",
+      "check": "一键入库 imported>0",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "resp": {
+          "imported": 14,
+          "skipped": 0,
+          "taskId": "30"
+        }
+      }
+    },
+    {
+      "item": "S2-02",
+      "check": "重复入库幂等（imported=0）",
+      "ok": true,
+      "detail": {
+        "imported": 0,
+        "skipped": 14,
+        "taskId": "30"
+      }
+    },
+    {
+      "item": "S3-01",
+      "check": "生成扫描报告",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "12"
+      }
+    },
+    {
+      "item": "S3-01",
+      "check": "报告正文非空",
+      "ok": true,
+      "detail": {
+        "chars": 24176
+      }
+    },
+    {
+      "item": "DEL-02",
+      "check": "报告正文来自漏洞表（含入库的漏洞名）",
+      "ok": true,
+      "detail": {
+        "head": "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>扫描报告</title><style>@page{size:A4;margin:1.8cm;}body{font-family:'Microsoft YaHei','SimSun',sans-serif;co"
+      }
+    },
+    {
+      "item": "S3-01",
+      "check": "PDF 导出（%PDF）",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bytes": 19233
+      }
+    }
+  ],
+  "pass": 13,
+  "fail": 0
+}

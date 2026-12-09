@@ -44,11 +44,19 @@ class PluginSandbox:
         default_timeout: float = 600.0,
         memory_limit_mb: int = 512,
         cpu_seconds: int = 900,
+        thread_stack_kb: int = 1024,
+        executor_workers: int = 8,
+        malloc_arena_max: int = 2,
     ):
         self.plugin_package = plugin_package
         self.default_timeout = default_timeout
         self.memory_limit_mb = memory_limit_mb
         self.cpu_seconds = cpu_seconds
+        # 线程预算：RLIMIT_AS 按虚拟地址空间计费，线程栈 + glibc arena 都算在内，
+        # 不收敛会导致子进程内 "can't start new thread"（详见 plugin_worker.py）
+        self.thread_stack_kb = thread_stack_kb
+        self.executor_workers = executor_workers
+        self.malloc_arena_max = malloc_arena_max
         # 插件名 -> {"fail_count": int, "tripped_at": float|None}
         self._breaker: Dict[str, Dict[str, Any]] = {}
 
@@ -108,7 +116,17 @@ class PluginSandbox:
             "--plugin-package", self.plugin_package,
             "--memory-limit-mb", str(self.memory_limit_mb),
             "--cpu-seconds", str(self.cpu_seconds),
+            "--thread-stack-kb", str(self.thread_stack_kb),
+            "--executor-workers", str(self.executor_workers),
         ]
+
+        # glibc 默认按 8*CPU 预留 malloc arena（每个 64MB 虚拟地址），在 worker 的
+        # 512MB RLIMIT_AS 下会挤占线程栈余额；环境变量必须在 exec 前注入。
+        # 非 glibc 平台会忽略该变量。
+        child_env = os.environ.copy()
+        if self.malloc_arena_max and self.malloc_arena_max > 0:
+            child_env["MALLOC_ARENA_MAX"] = str(self.malloc_arena_max)
+        child_env.setdefault("PYTHONUNBUFFERED", "1")
 
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -117,6 +135,7 @@ class PluginSandbox:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=self._engine_root(),
+                env=child_env,
             )
         except Exception as e:
             self._record_failure(plugin_name)

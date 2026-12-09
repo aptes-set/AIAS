@@ -44,6 +44,23 @@ class Config:
         )
         self.sandbox_cpu_seconds = int(os.getenv("SANDBOX_CPU_SECONDS", "900"))
 
+        # ------------------------------------------------------------------
+        # 沙箱子进程线程预算（S0：can't start new thread 修复）
+        # ------------------------------------------------------------------
+        # RLIMIT_AS 限制的是虚拟地址空间，不是 RSS：线程栈（默认 8MB/线程）和
+        # glibc malloc arena（默认每线程最多预留 64MB）都会计入，导致 512MB 上限
+        # 下第 6 个线程即抛 RuntimeError: can't start new thread。
+        # 因此 worker 显式收窄线程栈，父进程注入 MALLOC_ARENA_MAX，worker 内
+        # 默认线程池（aiohttp DNS 解析 / asyncio 子进程回收共用）显式限流。
+        # 环境变量可覆盖；设为 0 表示禁用对应收敛项。
+        self.sandbox_thread_stack_kb = int(os.getenv("SANDBOX_THREAD_STACK_KB", "1024"))
+        self.sandbox_executor_workers = int(os.getenv("SANDBOX_EXECUTOR_WORKERS", "8"))
+        self.sandbox_malloc_arena_max = int(os.getenv("SANDBOX_MALLOC_ARENA_MAX", "2"))
+
+        # 引擎主进程默认线程池上限：asyncio.to_thread / run_in_executor 全引擎共享，
+        # 容器内 os.cpu_count()=32 会让默认 ThreadPoolExecutor 扩容到 32 线程并常驻。
+        self.engine_executor_workers = int(os.getenv("ENGINE_EXECUTOR_WORKERS", "16"))
+
         # AI 中台辅助研判（授权渗透 AI 增强）：AI 服务地址。
         # 为空字符串时 AI 辅助研判关闭（core/ai_assist.py 全部 fail-open，不影响扫描主流程）。
         # compose 部署注入 http://ai-platform:8100；宿主机直跑默认 http://127.0.0.1:8100。

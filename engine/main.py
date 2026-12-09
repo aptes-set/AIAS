@@ -1,5 +1,6 @@
 import asyncio
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 from config import Config
 from core.db_manager import DBManager
@@ -33,6 +34,19 @@ async def main() -> None:
     logger.info("启动 Sentinel-X Python 扫描引擎")
 
     config = load_config()
+
+    # 显式限定默认线程池：asyncio.to_thread / loop.run_in_executor 全引擎共享该池。
+    # 容器内 os.cpu_count()=32 会让默认 ThreadPoolExecutor 懒扩容到 32 线程（每线程
+    # 8MB 栈 + glibc arena 常驻），既浪费资源也让线程预算不可控；这里按
+    # ENGINE_EXECUTOR_WORKERS 固定上限。
+    loop = asyncio.get_running_loop()
+    loop.set_default_executor(
+        ThreadPoolExecutor(
+            max_workers=max(4, int(getattr(config, 'engine_executor_workers', 16))),
+            thread_name_prefix="engine-exec",
+        )
+    )
+
     db_manager = DBManager(config)
     plugin_manager = load_plugin_manager(config)
 
@@ -57,7 +71,6 @@ async def main() -> None:
 
     # 退出信号 -> asyncio.Event；清理逻辑只执行一次，统一在 finally 中 await
     stop_event = asyncio.Event()
-    loop = asyncio.get_running_loop()
 
     def _on_signal(sig_name: str):
         logger.info(f"收到退出信号 {sig_name}，准备关闭")

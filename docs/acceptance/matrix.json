@@ -474,6 +474,236 @@
       ]
     },
     {
+      "name": "RESTORE",
+      "title": "扫描/漏洞/报告恢复 + 监控日志 + AI BYOK（2026-12-09 下午）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "DEL-01",
+          "title": "旧 /api/finding 路由下线（404）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_scan_restore.py --only DEL-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] DEL-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "DEL-02",
+          "title": "扫描报告改读 vulnerability（报告含入库漏洞名）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_scan_restore.py --only DEL-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] DEL-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "DEL-03",
+          "title": "旧表改名 + 源码无引用 + 占位表为空",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_legacy_finding.ps1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] DEL-03",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S0-01",
+          "title": "扫描真在沙箱执行（无回退进程内）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/check_engine_sandbox.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S0-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S1-01",
+          "title": "建扫描 → FINISHED → 详情有结构化结果",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_scan_restore.py --only S1-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S1-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S1-02",
+          "title": "负向对照：信息类扫描结果入库且定级 low（http_header）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_scan_restore.py --only S1-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S1-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S2-01",
+          "title": "漏洞 CRUD + 状态流转 + 列表",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_scan_restore.py --only S2-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S2-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S2-02",
+          "title": "一键入库 imported>0，重复调用幂等（imported=0）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_scan_restore.py --only S2-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S2-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S3-01",
+          "title": "扫描报告生成/内容/PDF",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_scan_restore.py --only S3-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S3-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S4-01",
+          "title": "运行状态：引擎心跳 + 队列 + 概览",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_ops_pages.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S4-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S4-02",
+          "title": "操作日志分页 + 详情",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_ops_pages.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S4-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S5-01",
+          "title": "内部 ai-config 端点（BYOK 解密与结构）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_ai_byok.py --only S5-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S5-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S5-02",
+          "title": "worker 自动消费任务并真调模型（tokens_spent>0）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_ai_byok.py --only S5-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] S5-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "S5-03",
+          "title": "负向：无 BYOK 且无 env key → waiting_user（单测）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": "ai-platform",
+          "command": "python -m pytest tests/test_runtime_ai_byok.py -k missing_credentials -q",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "1 passed"
+            ]
+          }
+        },
+        {
+          "id": "TOKEN-01",
+          "title": "LLM usage 记入 task_context.tokens_spent（回归）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": "ai-platform",
+          "command": "python -m pytest tests/test_runtime_token_usage.py -q",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "1 passed"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "GLOBAL",
       "title": "全局门禁（每阶段收口必跑）",
       "min_level": "L3",

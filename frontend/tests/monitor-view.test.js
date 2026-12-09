@@ -1,0 +1,109 @@
+import { mount, flushPromises } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import ElementPlus from 'element-plus'
+import MonitorView from '@/views/MonitorView.vue'
+
+const { api, pushMock } = vi.hoisted(() => ({
+  api: { overview: vi.fn(), engines: vi.fn(), queue: vi.fn() },
+  pushMock: vi.fn()
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: pushMock })
+}))
+
+vi.mock('@/api/monitor', () => ({
+  getMonitorOverview: (...args) => api.overview(...args),
+  getMonitorEngines: (...args) => api.engines(...args),
+  getMonitorQueue: (...args) => api.queue(...args)
+}))
+
+function mountMonitor() {
+  return mount(MonitorView, { global: { plugins: [ElementPlus] } })
+}
+
+beforeEach(() => {
+  api.overview.mockReset()
+  api.engines.mockReset()
+  api.queue.mockReset()
+  pushMock.mockReset()
+})
+
+describe('MonitorView 运行状态', () => {
+  it('renders engine cards with cpu, memory, active tasks and heartbeat', async () => {
+    api.overview.mockResolvedValue({
+      code: 200,
+      data: {
+        engine: { onlineCount: 1, avgCpuPercent: 12.5, avgMemoryPercent: 30, activeTasks: 2, totalCapacity: 5 },
+        queue: { taskQueueDepth: 3, resultQueueDepth: 1, deadLetterQueueDepth: 0 }
+      }
+    })
+    api.engines.mockResolvedValue({
+      code: 200,
+      data: [
+        {
+          engineId: 'abcdef1234567890',
+          cpuPercent: 12.5,
+          memoryPercent: 30,
+          activeTasks: 2,
+          maxWorkers: 5,
+          timestamp: 1765000000
+        }
+      ]
+    })
+    api.queue.mockResolvedValue({
+      code: 200,
+      data: {
+        queues: [{ name: 'scan_task_queue', messages: 3, consumers: 1, ok: true }],
+        taskStats: { RUNNING: 1 },
+        recentFailed: []
+      }
+    })
+
+    const wrapper = mountMonitor()
+    await flushPromises()
+
+    const card = wrapper.find('[data-test="engine-card"]')
+    expect(card.exists()).toBe(true)
+    const text = card.text()
+    expect(text).toContain('abcdef12')
+    expect(text).toContain('13%')
+    expect(text).toContain('2 / 5')
+    expect(wrapper.text()).toContain('scan_task_queue')
+    expect(wrapper.find('[data-test="failed-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="monitor-error"]').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('shows empty states when no engine and no failed task', async () => {
+    api.overview.mockResolvedValue({ code: 200, data: {} })
+    api.engines.mockResolvedValue({ code: 200, data: [] })
+    api.queue.mockResolvedValue({ code: 200, data: { queues: [], taskStats: {}, recentFailed: [] } })
+
+    const wrapper = mountMonitor()
+    await flushPromises()
+
+    const empty = wrapper.find('[data-test="engine-empty"]')
+    expect(empty.exists()).toBe(true)
+    expect(empty.text()).toContain('当前没有在线引擎')
+    expect(wrapper.find('[data-test="failed-empty"]').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('shows an inline error when the monitor endpoints fail', async () => {
+    api.overview.mockRejectedValue(new Error('监控不可用'))
+    api.engines.mockRejectedValue(new Error('监控不可用'))
+    api.queue.mockRejectedValue(new Error('监控不可用'))
+
+    const wrapper = mountMonitor()
+    await flushPromises()
+
+    const error = wrapper.find('[data-test="monitor-error"]')
+    expect(error.exists()).toBe(true)
+    expect(error.text()).toContain('监控不可用')
+
+    wrapper.unmount()
+  })
+})

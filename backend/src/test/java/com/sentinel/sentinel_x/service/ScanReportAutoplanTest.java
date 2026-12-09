@@ -13,8 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ScanReportAutoplanTest {
 
     private String render(String resultJson) throws Exception {
+        // D0：report 的漏洞数据源改为 vulnerability，构造函数新增 vulnerability/evidence 两个 mapper
+        // （本用例只测 autoplan 渲染，不触库，传 null 即可）
         ScanReportServiceImpl service = new ScanReportServiceImpl(
-                null, null, new ObjectMapper(), null, null);
+                null, null, new ObjectMapper(), null, null, null);
         ScanTask task = new ScanTask();
         task.setResultJson(resultJson);
         Method method = ScanReportServiceImpl.class.getDeclaredMethod(
