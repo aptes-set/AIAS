@@ -112,6 +112,14 @@ export function openTaskBrowser(taskId, url) {
 
 /* ---------------- 旧 local-login 交接（保留兼容） ---------------- */
 
+export function startLoginHandoff(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/login-handoff`, payload)
+}
+
+export function answerLoginHandoff(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/login-handoff/answer`, payload)
+}
+
 export function fetchLocalLoginCaptcha(taskId) {
   return request.post(`${BASE}/${taskId}/local-login/captcha`)
 }

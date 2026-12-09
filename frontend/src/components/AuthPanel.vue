@@ -1,12 +1,18 @@
 <template>
-  <section class="auth-panel surface" :class="{ 'is-blocked': showBlocked }">
+  <section class="auth-panel surface" :class="{ 'is-blocked': showBlocked }"
+           :data-handoff="handoff && handoff.session_id ? 'on' : 'off'"
+           :data-session-fields="fields.length">
     <header class="auth-panel__head">
       <div class="auth-panel__title">
         <p class="page-kicker">人工登录</p>
-        <h2 class="section-title">{{ session?.label || '按站点 Adapter 登录' }}</h2>
-        <p class="section-sub">字段由 Adapter 声明，不固定用户名密码。凭据只留在当前页面内存里。</p>
+        <h2 class="section-title">{{ session?.label || (handoff ? '按 URL 发现的人工登录' : '按站点 Adapter 登录') }}</h2>
+        <p class="section-sub">
+          {{ handoff
+            ? '字段来自真实页面渲染（shadow DOM 也能取到），密码由站点自己的 JS 加密；凭据只留在当前页面内存里。'
+            : '字段由 Adapter 声明，不固定用户名密码。凭据只留在当前页面内存里。' }}
+        </p>
       </div>
-      <div class="auth-panel__actions">
+      <div v-if="!handoff" class="auth-panel__actions">
         <el-select
           v-model="adapterId"
           :disabled="loading || submitting"
@@ -71,7 +77,7 @@
 
     <div v-else-if="!session" class="empty-state" data-test="auth-empty">
       <span class="empty-state__icon"><el-icon><Warning /></el-icon></span>
-      <p class="empty-state__title">{{ adapters.length ? '请选择 Adapter' : '这个任务没有可用的登录 Adapter' }}</p>
+      <p class="empty-state__title">{{ handoff ? '正在探测登录页…' : (adapters.length ? '请选择 Adapter' : '这个任务没有可用的登录 Adapter') }}</p>
       <p class="empty-state__text">没有字段声明时不会硬猜登录表单，可以直接改用浏览器接管。</p>
       <div class="empty-state__actions">
         <el-button :loading="browserLoading" @click="openBrowser">打开浏览器接管</el-button>
@@ -218,8 +224,7 @@ import {
   openTaskBrowser,
   refreshTaskAuthCaptcha,
   sendTaskAuthCode,
-  submitTaskAuth
-} from '@/api/tasks'
+  submitTaskAuth, answerLoginHandoff } from '@/api/tasks'
 
 const props = defineProps({
   taskId: { type: String, required: true },
@@ -227,7 +232,10 @@ const props = defineProps({
   mode: { type: String, default: '' },
   target: { type: String, default: '' },
   // 任务当前正在用的 Adapter（来自 waiting_login/auth_step 事件），优先于列表第一个
-  preferredAdapter: { type: String, default: '' }
+  preferredAdapter: { type: String, default: '' },
+  // 自由 URL 模式：来自 auth_step 事件（payload.source = 'url_probe'）
+  // 结构见 app/routers/runtime.py 的 login-handoff 返回
+  handoff: { type: Object, default: null }
 })
 const emit = defineEmits(['refresh'])
 
@@ -247,6 +255,13 @@ const blockedBiometric = ref(false)
 const needsBrowser = ref(false)
 const cooldown = ref(0)
 let cooldownTimer = null
+
+watch(() => props.handoff, (info) => {
+  if (!info || !info.session_id) return
+  // 自由 URL 优先于 adapter：清掉 adapter 选择，避免两套数据混在一起
+  adapterId.value = ''
+  applyHandoff(info)
+}, { immediate: true })
 
 const showBlocked = computed(() => blockedBiometric.value || props.state === 'blocked_biometric')
 const fields = computed(() => (Array.isArray(session.value?.fields) ? session.value.fields : []))
@@ -281,6 +296,37 @@ function seedValues(list, reset = false) {
   }
 }
 
+/**
+ * 自由 URL 模式：把 /probe 的结果映射成面板认识的 session 形状。
+ * 复用同一个渲染器，避免再造一套表单。
+ */
+async function applyHandoff(info) {
+  if (!info || !info.session_id) return
+  const roles = info.roles || {}
+  const list = []
+  if (roles.username) list.push({ key: 'username', label: '账号（学工号/邮箱/手机）', label_orig: 'Username', type: 'text', required: true })
+  if (roles.password) list.push({ key: 'password', label: '密码', label_orig: 'Password', type: 'password', required: true })
+  const cap = info.captcha || {}
+  if (cap.kind && cap.kind !== 'none') {
+    list.push({ key: 'captchaCode', label: '验证码', label_orig: 'Captcha', type: 'captcha', required: true })
+  }
+  seedValues(list, true)
+  adapterId.value = ''
+  session.value = {
+    login_url: info.final_url || info.url || '',
+    fields: list,
+    steps: [{ id: 'login', title: info.title || '登录' }],
+    step: { id: 'login', title: info.title || '登录' },
+    captcha: cap.kind && cap.kind !== 'none'
+      ? { id: info.session_id, image: cap.image || '', refreshable: true }
+      : null,
+    __handoff: info
+  }
+  if (cap.kind && cap.kind !== 'none' && !cap.image) {
+    await refreshCaptcha()
+  }
+}
+
 function clearPasswordValues() {
   for (const field of fields.value) {
     if (field.type === 'password') values[field.key] = ''
@@ -305,6 +351,12 @@ function startCooldown(seconds) {
 }
 
 async function loadAdapters() {
+  // 自由 URL 模式（login-handoff）：不加载 adapter，也不走 challenge，
+  // 否则 onMounted 的 loadAdapters 会在 applyHandoff 之后覆盖 session。
+  if (props.handoff && props.handoff.session_id) {
+    await applyHandoff(props.handoff)
+    return
+  }
   loading.value = true
   errorMessage.value = ''
   try {
@@ -340,6 +392,12 @@ async function loadChallenge() {
   cooldown.value = 0
   try {
     const res = await createTaskAuthChallenge(props.taskId, adapterId.value)
+    // 自由 URL 模式优先：loadAdapters 的异步 challenge 可能在 applyHandoff 之后返回，
+    // 若此处照常赋值会把探测出来的表单覆盖成 adapter 的表单（实测踩到）。
+    if (props.handoff && props.handoff.session_id) {
+      loading.value = false
+      return
+    }
     session.value = res?.data || null
     seedValues(fields.value, true)
     if (!session.value) errorMessage.value = 'Adapter 没有返回登录步骤'
@@ -395,6 +453,32 @@ async function sendCode() {
 }
 
 async function submit() {
+  // 自由 URL 模式：交给 login-handoff/answer（账号+验证码+提交一次完成）
+  const handoff = session.value?.__handoff
+  if (handoff && handoff.session_id) {
+    submitting.value = true
+    errorMessage.value = ''
+    try {
+      const res = await answerLoginHandoff(props.taskId, {
+        session_id: handoff.session_id,
+        value: values.captchaCode || '',
+        fields: { username: values.username || '', password: values.password || '' },
+        submit: true
+      })
+      const data = res?.data || res || {}
+      if (data.ok === false) {
+        errorMessage.value = data.error || '提交失败'
+      } else {
+        statusMessage.value = data.submitted ? '已提交，正在等待页面响应…' : '已填好，等待提交'
+        clearPasswordValues()
+      }
+    } catch (e) {
+      errorMessage.value = e?.message || '提交失败'
+    } finally {
+      submitting.value = false
+    }
+    return
+  }
   if (!session.value || submitting.value) return
   submitting.value = true
   errorMessage.value = ''
@@ -478,6 +562,7 @@ onBeforeUnmount(stopCooldown)
 
 // 事件是异步加载的：面板先挂载、随后才知道任务实际在用的 Adapter。
 watch(() => props.preferredAdapter, (next) => {
+  if (props.handoff && props.handoff.session_id) return
   if (!next || next === adapterId.value) return
   if (!adapters.value.some((item) => item.id === next)) return
   adapterId.value = next

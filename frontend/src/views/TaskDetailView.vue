@@ -43,6 +43,7 @@
       :mode="task.mode"
       :target="task.target"
       :preferred-adapter="authAdapterId"
+      :handoff="handoffInfo"
       data-test="auth-panel"
       @refresh="loadAll"
     />
@@ -433,6 +434,19 @@ const authAdapterId = computed(() => {
     if (payload?.adapter_id) return String(payload.adapter_id)
   }
   return ''
+})
+/**
+ * 自由 URL 模式：从最近的 auth_step 事件里取 payload.source = 'url_probe' 的探测结果。
+ * adapter 模式的事件没有这个 source，不会互相干扰。
+ */
+const handoffInfo = computed(() => {
+  for (let index = events.value.length - 1; index >= 0; index -= 1) {
+    const event = events.value[index]
+    if (event?.type !== 'auth_step') continue
+    const payload = parsePayload(event.payload)
+    if (payload && payload.source === 'url_probe' && payload.session_id) return payload
+  }
+  return null
 })
 const treeVersion = computed(() => task.value?.treeVersion ?? task.value?.tree_version ?? '—')
 const reportKind = computed(() => task.value?.reportKind ?? task.value?.report_kind ?? '—')

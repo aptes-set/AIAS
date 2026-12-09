@@ -1,0 +1,113 @@
+package com.sentinel.sentinel_x.controller;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sentinel.sentinel_x.common.Result;
+import com.sentinel.sentinel_x.service.AiServiceClient;
+import com.sentinel.sentinel_x.service.UserAccountService;
+import com.sentinel.sentinel_x.task.TaskRuntimeService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 验证码/登录人工接管的公开入口（自由 URL 模式）。
+ *
+ * <p>与 {@link AuthLoginController}（adapter 模式）并列，不复用它的路：
+ * adapter 模式要求预先声明字段；这里只需要一个 URL，由 AI 侧用浏览器渲染后
+ * 返回登录面清单（角色/提交按钮/CSRF/验证码状态）。</p>
+ *
+ * <p>前端不直连 AI（AI 只认内部 token），所以这一层只做两件事：
+ * 归属校验 + 转发；状态与事件由 AI 侧写（复用既有的 waiting_captcha /
+ * waiting_login + auth_step 事件，不新增状态机状态）。</p>
+ *
+ * <p>敏感信息：账号密码只随请求转发，不写事件、不写日志、不在响应里回显。</p>
+ */
+@Slf4j
+@RestController
+@RequestMapping("/api/v1/tasks/{taskId}/login-handoff")
+@RequiredArgsConstructor
+public class LoginHandoffController {
+
+    private final TaskRuntimeService taskRuntimeService;
+    private final UserAccountService userAccountService;
+    private final AiServiceClient aiServiceClient;
+    private final ObjectMapper objectMapper;
+
+    /** 给一个 URL：渲染并列出登录面，任务进入"等人"。 */
+    @PostMapping
+    public Result<Map<String, Object>> handoff(@PathVariable String taskId,
+                                               @RequestBody(required = false) Map<String, Object> body) {
+        taskRuntimeService.get(uid(), taskId);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        String url = text(safe.get("url"));
+        if (url == null || url.isBlank()) {
+            throw new com.sentinel.sentinel_x.common.BusinessException(
+                    com.sentinel.sentinel_x.common.ErrorCode.PARAM_ERROR, "url 必填");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("url", url);
+        Object settle = safe.get("settle_ms");
+        payload.put("settle_ms", settle instanceof Number n ? n.intValue() : 2500);
+        payload.put("label", text(safe.get("label")) == null ? "" : text(safe.get("label")));
+        JsonNode node = aiServiceClient.postForJson(
+                "/api/v1/runtime/tasks/" + taskId + "/login-handoff", payload);
+        Map<String, Object> data = dataMap(node);
+        // 不把 session_id 之外的探测细节原样回显给浏览器是无意义的（前端要用它渲染表单），
+        // 但账号密码永远不会出现在这里（探测阶段还没有任何凭据）。
+        return Result.success(data);
+    }
+
+    /** 人填完后回填：验证码值 + 账号密码等角色字段，可选提交。 */
+    @PostMapping("/answer")
+    public Result<Map<String, Object>> answer(@PathVariable String taskId,
+                                              @RequestBody(required = false) Map<String, Object> body) {
+        taskRuntimeService.get(uid(), taskId);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        String sessionId = text(safe.get("session_id"));
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new com.sentinel.sentinel_x.common.BusinessException(
+                    com.sentinel.sentinel_x.common.ErrorCode.PARAM_ERROR, "session_id 必填");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("session_id", sessionId);
+        payload.put("value", text(safe.get("value")) == null ? "" : text(safe.get("value")));
+        payload.put("selector", text(safe.get("selector")) == null ? "" : text(safe.get("selector")));
+        payload.put("submit", Boolean.TRUE.equals(safe.get("submit")));
+        String submitSelector = text(safe.get("submit_selector"));
+        payload.put("submit_selector", submitSelector == null ? "" : submitSelector);
+        Object fields = safe.get("fields");
+        if (fields instanceof Map<?, ?> map && !map.isEmpty()) {
+            payload.put("fields", objectMapper.convertValue(map, Map.class));
+        }
+        JsonNode node = aiServiceClient.postForJson(
+                "/api/v1/runtime/tasks/" + taskId + "/login-handoff/answer", payload);
+        Map<String, Object> data = dataMap(node);
+        // 回填响应里可能带 body_text_head（页面文案），但不含输入值本身；仍做一次兜底裁剪
+        data.remove("value");
+        return Result.success(data);
+    }
+
+    private Map<String, Object> dataMap(JsonNode node) {
+        JsonNode data = node == null ? null : node.get("data");
+        if (data == null || data.isNull()) {
+            return new LinkedHashMap<>();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        objectMapper.convertValue(data, Map.class).forEach((k, v) -> out.put(String.valueOf(k), v));
+        return out;
+    }
+
+    private String text(Object value) {
+        return value == null ? null : String.valueOf(value).trim();
+    }
+
+    private Long uid() {
+        String username = SecurityContextHolder.getContext().getAuthentication().getName();
+        return userAccountService.getUserIdByUsername(username);
+    }
+}

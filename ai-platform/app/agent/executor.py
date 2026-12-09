@@ -38,6 +38,7 @@ from app.agent.logic_tools import LOGIC_HANDLERS, LOGIC_TOOL_SCHEMAS
 from app.agent.mechanism_tools import MECHANISM_HANDLERS, MECHANISM_TOOL_SCHEMAS
 from app.agent.platform_tools import PLATFORM_HANDLERS, PLATFORM_TOOL_SCHEMAS
 from app.agent.pivot_tools import PIVOT_HANDLERS, PIVOT_TOOL_SCHEMAS
+from app.agent.login_handoff_tool import LOGIN_HANDOFF_HANDLERS, LOGIN_HANDOFF_TOOL_SCHEMAS
 from app.agent.report_tools import REPORT_HANDLERS, REPORT_TOOL_SCHEMAS
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
@@ -1694,6 +1695,16 @@ _PIVOT_TOOL_SPECS = tuple(
     for name, handler in PIVOT_HANDLERS.items()
 )
 
+_LOGIN_HANDOFF_DESCRIPTIONS = {
+    "login_handoff": "遇到登录墙时交给人工：渲染真实登录页、列出字段并暂停任务等人填写",
+}
+_LOGIN_HANDOFF_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, extra=("user_id", "task_id"), side_effects="write",
+             risk="low", domains=("auth",),
+             description=_LOGIN_HANDOFF_DESCRIPTIONS.get(name, ""))
+    for name, handler in LOGIN_HANDOFF_HANDLERS.items()
+)
+
 _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + (_TREE_UPDATE_SPEC,) + _CTF_TOOL_SPECS
                + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS
                + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS + _NETWORK_TOOL_SPECS
@@ -1701,7 +1712,7 @@ _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + (_TREE_UPDATE_SPEC,) + _CTF_T
                + _ENDPOINT_TOOL_SPECS + _PRIVACY_TOOL_SPECS + _OOB_TOOL_SPECS
                + _AUTHZ_TOOL_SPECS + _REPORT_TOOL_SPECS + _CONSTRUCT_TOOL_SPECS
                + _LOGIC_TOOL_SPECS + _MECHANISM_TOOL_SPECS + _PLATFORM_TOOL_SPECS
-               + _PIVOT_TOOL_SPECS)
+               + _PIVOT_TOOL_SPECS + _LOGIN_HANDOFF_TOOL_SPECS)
 
 
 def _register_tools() -> None:

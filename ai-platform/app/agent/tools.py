@@ -881,7 +881,9 @@ ALL_TOOLS.extend(PLATFORM_TOOL_SCHEMAS)
 
 # P7：内网 pivot 通道 + 资产图（依赖 auth_session，越界硬拒）
 from app.agent.pivot_tools import PIVOT_TOOL_SCHEMAS
+from app.agent.login_handoff_tool import LOGIN_HANDOFF_TOOL_SCHEMAS
 
 ALL_TOOLS.extend(PIVOT_TOOL_SCHEMAS)
+ALL_TOOLS.extend(LOGIN_HANDOFF_TOOL_SCHEMAS)
 
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}
