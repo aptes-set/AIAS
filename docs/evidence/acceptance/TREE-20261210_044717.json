@@ -1,0 +1,37 @@
+{
+    "stage":  "TREE",
+    "generated_at":  "2026-12-10T04:47:20.5447646+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "TREE",
+                        "id":  "TREE-01",
+                        "title":  "回注单测（边必须带证据、refuted 变 dead、target_model 更新）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_tree_feedback.py -q",
+                        "output_tail":  "...........                                                              [100%]\r\n11 passed in 0.30s\r\n"
+                    },
+                    {
+                        "stage":  "TREE",
+                        "id":  "TREE-02",
+                        "title":  "负向：无 evidence 的结论被拒（edge_without_evidence）且树不变；IDOR 判定生成边并被下一步 context 引用",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_tree.py --all",
+                        "output_tail":  "[PASS] TREE-01 expect=判定生成的边 ≥1 条且带 evidence_ids；context 可见；refuted 变 dead got=edges=3,confirmed=2,dead=1,context_edges=3,verdicts={\u0027idor\u0027: \u0027confirmed\u0027, \u0027bfla\u0027: \u0027confirmed\u0027, \u0027safe\u0027: \u0027refuted\u0027}\r\n      steps=[{\u0027step\u0027: 1, \u0027what\u0027: \u0027GET /health\u0027, \u0027status\u0027: 200}, {\u0027step\u0027: 2, \u0027what\u0027: \u0027POST /login alice\u0027, \u0027cookies\u0027: [\u0027sid\u0027]}, {\u0027step\u0027: 3, \u0027what\u0027: \u0027POST /login bob\u0027, \u0027cookies\u0027: [\u0027sid\u0027]}, {\u0027step\u0027: 4, \u0027what\u0027: \u0027GET /api/me (alice)\u0027, \u0027status\u0027: 200, \u0027body\u0027: \u0027{\"user\":\"alice\",\"email\":\"alice@example.com\",\"role\":\"user\",\"orders\":[\"A-1001\",\"A-1002\"]}\u0027}, {\u0027step\u0027: 5, \u0027what\u0027: \u0027GET /api/users/bob/orders (alice)\u0027, \u0027status\u0027: 200, \u0027body\u0027: \u0027{\"user\":\"bob\",\"email\":\"bob@example.com\",\"owner\":\"bob\",\"orders\":[\"B-2001\",\"B-2002\"]}\u0027}, {\u0027step\u0027: 6, \u0027what\u0027: \u0027GET /api/users/alice/orders (bob)\u0027, \u0027status\u0027: 200, \u0027body\u0027: \u0027{\"user\":\"alice\",\"email\":\"alice@example.com\",\"owner\":\"alice\",\"orders\":[\"A-1001\",\"A-1002\"]}\u0027}, {\u0027step\u0027: 7, \u0027what\u0027: \u0027compare(alice,bob) on /api/users/bob/orders\u0027, \u0027verdict\u0027: \u0027confirmed\u0027, \u0027reason\u0027: \u0027both_directions_confirmed\u0027}, {\u0027step\u0027: 8, \u0027what\u0027: \u0027GET /api/admin/users (alice)\u0027, \u0027status\u0027: 200}, {\u0027step\u0027: 9, \u0027what\u0027: \u0027compare(alice,bob) on /api/admin/users\u0027, \u0027verdict\u0027: \u0027confirmed\u0027, \u0027reason\u0027: \u0027both_directions_confirmed\u0027}, {\u0027step\u0027: 10, \u0027what\u0027: \u0027compare(alice,bob) on safe /api/users/bob/orders\u0027, \u0027verdict\u0027: \u0027refuted\u0027, \u0027reason\u0027: \u0027both_directions_refuted\u0027}]\r\n      edges=[{\u0027id\u0027: \u0027e:0ac02b5bdf\u0027, \u0027from\u0027: \u0027h-idor\u0027, \u0027to\u0027: \u0027target:e39acc299d\u0027, \u0027relation\u0027: \u0027confirms\u0027, \u0027status\u0027: \u0027confirmed\u0027, \u0027evidence_ids\u0027: [\u0027http:4f71bfda19ee7fac\u0027, \u0027http:782eeaa7f1915f67\u0027], \u0027reason\u0027: \u0027\u0027, \u0027step\u0027: 7, \u0027claim\u0027: \u0027alice 能读 bob 的订单（对象级越权）\u0027, \u0027target\u0027: \u0027/api/users/bob/orders\u0027}, {\u0027id\u0027: \u0027e:5b1923d27e\u0027, \u0027from\u0027: \u0027h-bfla\u0027, \u0027to\u0027: \u0027target:021dd3bcd7\u0027, \u0027relation\u0027: \u0027confirms\u0027, \u0027status\u0027: \u0027confirmed\u0027, \u0027evidence_ids\u0027: [\u0027http:212efe080c3565eb\u0027, \u0027http:782eeaa7f1915f67\u0027], \u0027reason\u0027: \u0027both_directions_confirmed\u0027, \u0027step\u0027: 9, \u0027claim\u0027: \u0027普通用户能读 /api/admin/users（功能级越权）\u0027, \u0027target\u0027: \u0027/api/admin/users\u0027}, {\u0027id\u0027: \u0027e:66c6b146c5\u0027, \u0027from\u0027: \u0027h-safe\u0027, \u0027to\u0027: \u0027target:f8d2e14c14\u0027, \u0027relation\u0027: \u0027pivot\u0027, \u0027status\u0027: \u0027dead\u0027, \u0027evidence_ids\u0027: [\u0027http:139ba52c5ee411c4\u0027, \u0027http:4f71bfda19ee7fac\u0027, \u0027http:782eeaa7f1915f67\u0027], \u0027reason\u0027: \u0027both_directions_refuted\u0027, \u0027step\u0027: 10, \u0027claim\u0027: \u0027safe 模式应当挡住跨用户读取\u0027, \u0027target\u0027: \u0027http://127.0.0.1:18181/api/users/bob/orders\u0027}]\r\n      context_tree_edges=[{\u0027id\u0027: \u0027e:0ac02b5bdf\u0027, \u0027status\u0027: \u0027confirmed\u0027, \u0027evidence\u0027: 2}, {\u0027id\u0027: \u0027e:5b1923d27e\u0027, \u0027status\u0027: \u0027confirmed\u0027, \u0027evidence\u0027: 2}, {\u0027id\u0027: \u0027e:66c6b146c5\u0027, \u0027status\u0027: \u0027dead\u0027, \u0027evidence\u0027: 3}]\r\n      target_model={\u0027endpoints\u0027: [\u0027/api/users/bob/orders\u0027, \u0027/api/admin/users\u0027], \u0027actors\u0027: [\u0027bob\u0027, \u0027admin\u0027]}\r\n      evidence=docs/evidence/tree/TREE-01-20261210_044719-888.json\r\n[PASS] TREE-02 expect=无 evidence 的结论被拒（edge_without_evidence）且树不变 got=rejected=True,reason=edge_without_evidence,edge=None\r\n      tree_unchanged=True\r\n      evidence=docs/evidence/tree/TREE-02-20261210_044719-889.json\r\n[PASS] TREE-03 expect=safe 靶场判 refuted 且落 pivot 边（带证据与原因） got=verdict=refuted,pivot_edges=1,safe_edge=yes\r\n      reason=both_directions_refuted\r\n      evidence_ids=[\u0027http:139ba52c5ee411c4\u0027, \u0027http:4f71bfda19ee7fac\u0027, \u0027http:782eeaa7f1915f67\u0027]\r\n      evidence=docs/evidence/tree/TREE-03-20261210_044720-448.json\r\nSUMMARY cases=3 failed=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  2,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

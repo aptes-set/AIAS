@@ -1,0 +1,12 @@
+{
+  "case": "BYOK-02",
+  "tag": "FAIL",
+  "ok": false,
+  "expect": "事件 payload 带 action=open_ai_settings + 中文提示（前端据此弹「配置 AI Key」）",
+  "got": "action=None,hint=None",
+  "degraded": "",
+  "extra": {
+    "payload": {},
+    "task_id": null
+  }
+}

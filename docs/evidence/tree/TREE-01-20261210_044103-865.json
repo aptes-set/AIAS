@@ -1,0 +1,145 @@
+{
+  "case": "TREE-01",
+  "ok": true,
+  "expect": "判定生成的边 ≥1 条且带 evidence_ids；context 可见；refuted 变 dead",
+  "got": "edges=3,confirmed=2,dead=1,context_edges=3,verdicts={'idor': 'confirmed', 'bfla': 'confirmed', 'safe': 'refuted'}",
+  "extra": {
+    "steps": [
+      {
+        "step": 1,
+        "what": "GET /health",
+        "status": 200
+      },
+      {
+        "step": 2,
+        "what": "POST /login alice",
+        "cookies": [
+          "sid"
+        ]
+      },
+      {
+        "step": 3,
+        "what": "POST /login bob",
+        "cookies": [
+          "sid"
+        ]
+      },
+      {
+        "step": 4,
+        "what": "GET /api/me (alice)",
+        "status": 200,
+        "body": "{\"user\":\"alice\",\"email\":\"alice@example.com\",\"role\":\"user\",\"orders\":[\"A-1001\",\"A-1002\"]}"
+      },
+      {
+        "step": 5,
+        "what": "GET /api/users/bob/orders (alice)",
+        "status": 200,
+        "body": "{\"user\":\"bob\",\"email\":\"bob@example.com\",\"owner\":\"bob\",\"orders\":[\"B-2001\",\"B-2002\"]}"
+      },
+      {
+        "step": 6,
+        "what": "GET /api/users/alice/orders (bob)",
+        "status": 200,
+        "body": "{\"user\":\"alice\",\"email\":\"alice@example.com\",\"owner\":\"alice\",\"orders\":[\"A-1001\",\"A-1002\"]}"
+      },
+      {
+        "step": 7,
+        "what": "compare(alice,bob) on /api/users/bob/orders",
+        "verdict": "confirmed",
+        "reason": "both_directions_confirmed"
+      },
+      {
+        "step": 8,
+        "what": "GET /api/admin/users (alice)",
+        "status": 200
+      },
+      {
+        "step": 9,
+        "what": "compare(alice,bob) on /api/admin/users",
+        "verdict": "confirmed",
+        "reason": "both_directions_confirmed"
+      },
+      {
+        "step": 10,
+        "what": "compare(alice,bob) on safe /api/users/bob/orders",
+        "verdict": "refuted",
+        "reason": "both_directions_refuted"
+      }
+    ],
+    "edges": [
+      {
+        "id": "e:0ac02b5bdf",
+        "from": "h-idor",
+        "to": "target:e39acc299d",
+        "relation": "confirms",
+        "status": "confirmed",
+        "evidence_ids": [
+          "http:4f71bfda19ee7fac",
+          "http:782eeaa7f1915f67"
+        ],
+        "reason": "",
+        "step": 7,
+        "claim": "alice 能读 bob 的订单（对象级越权）",
+        "target": "/api/users/bob/orders"
+      },
+      {
+        "id": "e:5b1923d27e",
+        "from": "h-bfla",
+        "to": "target:021dd3bcd7",
+        "relation": "confirms",
+        "status": "confirmed",
+        "evidence_ids": [
+          "http:212efe080c3565eb",
+          "http:782eeaa7f1915f67"
+        ],
+        "reason": "both_directions_confirmed",
+        "step": 9,
+        "claim": "普通用户能读 /api/admin/users（功能级越权）",
+        "target": "/api/admin/users"
+      },
+      {
+        "id": "e:66c6b146c5",
+        "from": "h-safe",
+        "to": "target:f8d2e14c14",
+        "relation": "pivot",
+        "status": "dead",
+        "evidence_ids": [
+          "http:139ba52c5ee411c4",
+          "http:4f71bfda19ee7fac",
+          "http:782eeaa7f1915f67"
+        ],
+        "reason": "both_directions_refuted",
+        "step": 10,
+        "claim": "safe 模式应当挡住跨用户读取",
+        "target": "http://127.0.0.1:18181/api/users/bob/orders"
+      }
+    ],
+    "context_tree_edges": [
+      {
+        "id": "e:0ac02b5bdf",
+        "status": "confirmed",
+        "evidence": 2
+      },
+      {
+        "id": "e:5b1923d27e",
+        "status": "confirmed",
+        "evidence": 2
+      },
+      {
+        "id": "e:66c6b146c5",
+        "status": "dead",
+        "evidence": 3
+      }
+    ],
+    "target_model": {
+      "endpoints": [
+        "/api/users/bob/orders",
+        "/api/admin/users"
+      ],
+      "actors": [
+        "bob",
+        "admin"
+      ]
+    }
+  }
+}

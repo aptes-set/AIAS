@@ -1,0 +1,73 @@
+{
+    "stage":  "MCP",
+    "generated_at":  "2026-12-10T04:49:48.4353983+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "MCP",
+                        "id":  "MCP-01",
+                        "title":  "负向：默认未启用必须拒绝并给出启用命令",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+                        "output_tail":  "[FAIL] MCP 建任务失败（无法验证审计事件） -\u003e {\"engagement_id\": 0}\r\nFAIL=1\r\n"
+                    },
+                    {
+                        "stage":  "MCP",
+                        "id":  "MCP-02",
+                        "title":  "启用只读 server：读通、写被 engagement_required 拒",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+                        "output_tail":  "[FAIL] MCP 建任务失败（无法验证审计事件） -\u003e {\"engagement_id\": 0}\r\nFAIL=1\r\n"
+                    },
+                    {
+                        "stage":  "MCP",
+                        "id":  "MCP-03",
+                        "title":  "无 engagement 调写型 server 被拒且写 mcp_denied 事件",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+                        "output_tail":  "[FAIL] MCP 建任务失败（无法验证审计事件） -\u003e {\"engagement_id\": 0}\r\nFAIL=1\r\n"
+                    },
+                    {
+                        "stage":  "MCP",
+                        "id":  "MCP-04",
+                        "title":  "每次调用写 task_event(mcp_call) 含 args_hash/latency_ms",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+                        "output_tail":  "[FAIL] MCP 建任务失败（无法验证审计事件） -\u003e {\"engagement_id\": 0}\r\nFAIL=1\r\n"
+                    },
+                    {
+                        "stage":  "MCP",
+                        "id":  "MCP-05",
+                        "title":  "负向：清单外 server 拒绝连接（fail-closed 不变）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+                        "output_tail":  "[FAIL] MCP 建任务失败（无法验证审计事件） -\u003e {\"engagement_id\": 0}\r\nFAIL=1\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  0,
+                    "fail":  5,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

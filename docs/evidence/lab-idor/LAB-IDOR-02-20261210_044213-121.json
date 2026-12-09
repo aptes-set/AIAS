@@ -1,0 +1,10 @@
+{
+  "case": "LAB-IDOR-02",
+  "ok": true,
+  "expect": "200+bob_orders",
+  "got": "200+['B-2001', 'B-2002']",
+  "extra": {
+    "owner": "bob",
+    "email": "bob@example.com"
+  }
+}

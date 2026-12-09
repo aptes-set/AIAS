@@ -1,0 +1,77 @@
+{
+  "stage": "TREE",
+  "level": "BELOW-L5",
+  "timestamp": "2026-12-10T04:41:04+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": false,
+      "detail": "browser up failed: no service selected"
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "TREE-01",
+        "TREE-02"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "unmapped",
+      "ok": false,
+      "detail": "no negative probe registered for this stage"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\TREE-20261210_044057.json",
+        "docs\\evidence\\acceptance\\TREE-20261210_044101.json"
+      ],
+      "failed": 0,
+      "passed": 2,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 2,
+    "passed": 2
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 3.9,
+      "evidence": "docs\\evidence\\acceptance\\TREE-20261210_044057.json",
+      "passed": [
+        "TREE-01",
+        "TREE-02"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 3.8,
+      "evidence": "docs\\evidence\\acceptance\\TREE-20261210_044101.json",
+      "passed": [
+        "TREE-01",
+        "TREE-02"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

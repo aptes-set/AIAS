@@ -1,0 +1,7 @@
+﻿feat(N-20/N-21): engine-tools 挂 trivy 库卷 + ai-platform 接内置 MCP 清单与库自检
+
+- engine-tools: /app/.trivy-cache 由宿主 volumes/trivy-cache 覆盖（镜像内已烘焙快照，空目录会盖住，先 seed 再 up）
+- ai-platform: 只读挂 ai-platform/config（MCP_CONFIG/MCP_BUILTIN_CONFIG）+ /opt/trivy-db-override
+  （引擎看的库与自检看的库是同一份文件，mtime 一致，过期判定才有意义）
+- 新增 env: TRIVY_CACHE_OVERRIDE / TRIVY_DB_MAX_AGE_DAYS / MCP_CONFIG / MCP_BUILTIN_CONFIG
+- 还原方式见 docs/work/phase4.md §7

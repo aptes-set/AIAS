@@ -1,0 +1,10 @@
+{
+  "case": "SRC-02",
+  "ok": true,
+  "expect": "false_positives<=1",
+  "got": "false_positives=0 files=3",
+  "extra": {
+    "false_positive_hits": [],
+    "audited_files": 3
+  }
+}

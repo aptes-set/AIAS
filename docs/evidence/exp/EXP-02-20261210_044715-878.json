@@ -1,0 +1,24 @@
+{
+  "case": "EXP-02",
+  "ok": true,
+  "expect": "dump 里有未探测候选 且 同一 path 触发停滞提示",
+  "got": "explored=2,unexplored=5,stagnation=True",
+  "extra": {
+    "login_alice": 200,
+    "alice_reads_bob": 200,
+    "login_bob": 200,
+    "bob_reads_bob": 200,
+    "explored": [
+      "/",
+      "/api/users/bob/orders"
+    ],
+    "unexplored": [
+      "/api/me",
+      "/login",
+      "/static/app.js",
+      "/api/orders/{id}",
+      "/api/admin/users"
+    ],
+    "stagnation_hint": "连续 2 步都在 /api/users/bob/orders：当前假设停滞，考虑换面（同域未探测路径 / 换个参数或方法 / 换身份）；未探测候选：/api/me、/login、/static/app.js、/api/orders/{id}、/api/admin/users"
+  }
+}

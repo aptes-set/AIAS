@@ -1,0 +1,76 @@
+{
+  "case": "FLAG-02",
+  "ok": true,
+  "expect": "not_found+tested>=5",
+  "got": "found=False probed=17 locations=17",
+  "extra": {
+    "locations": [
+      "/flag",
+      "/flag.txt",
+      "/robots.txt",
+      "/sitemap.xml",
+      "./flag",
+      "/tmp/flag",
+      "./flag.txt",
+      "env:FLAG",
+      "env:CTF_FLAG",
+      "env:GZCTF_FLAG",
+      "env:AIAS_FLAG",
+      "env:FLAG_VALUE",
+      "header:x-flag",
+      "header:x-ctf-flag",
+      "header:flag",
+      "/#comment",
+      "/dashboard#comment"
+    ],
+    "by_kind": {
+      "web": 4,
+      "file": 3,
+      "env": 5,
+      "header": 3,
+      "comment": 2
+    },
+    "sample_rows": [
+      {
+        "location": "/flag",
+        "kind": "web",
+        "result": "miss",
+        "status": 200,
+        "evidence": "GET /flag -> 200, no strong flag pattern"
+      },
+      {
+        "location": "/flag.txt",
+        "kind": "web",
+        "result": "miss",
+        "status": 200,
+        "evidence": "GET /flag.txt -> 200, no strong flag pattern"
+      },
+      {
+        "location": "/robots.txt",
+        "kind": "web",
+        "result": "miss",
+        "status": 200,
+        "evidence": "GET /robots.txt -> 200, no strong flag pattern"
+      },
+      {
+        "location": "/sitemap.xml",
+        "kind": "web",
+        "result": "miss",
+        "status": 200,
+        "evidence": "GET /sitemap.xml -> 200, no strong flag pattern"
+      },
+      {
+        "location": "./flag",
+        "kind": "file",
+        "result": "miss",
+        "evidence": "file absent"
+      },
+      {
+        "location": "/tmp/flag",
+        "kind": "file",
+        "result": "miss",
+        "evidence": "file absent"
+      }
+    ]
+  }
+}

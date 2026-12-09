@@ -1,0 +1,96 @@
+{
+  "stage": "LAB-PH",
+  "level": "L5",
+  "timestamp": "2026-12-10T04:46:02+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "db_before": {
+        "task": 0,
+        "scan_task": 0
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 0
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "LAB-PH-01",
+        "LAB-PH-02"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "placeholder chain must reject a missing token",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/e2e/verify_lab_placeholder.py --case 2",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "[PASS] LAB-PH-02 expect=403+token_required got=missing=403,wrong=403\n      missing_body={\"error\":\"token required\",\"detail\":\"pass ?token=<from /step1>\"}\n      wrong_body={\"error\":\"token required\",\"detail\":\"pass ?token=<from /step1>\"}\n      evidence=docs/evidence/lab-ph/LAB-PH-02-20261210_044602-690.json\nSUMMARY cases=1 failed=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\LAB_PH-20261210_044556.json",
+        "docs\\evidence\\acceptance\\LAB_PH-20261210_044559.json"
+      ],
+      "failed": 0,
+      "passed": 2,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 2,
+    "passed": 2
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 2.9,
+      "evidence": "docs\\evidence\\acceptance\\LAB_PH-20261210_044556.json",
+      "passed": [
+        "LAB-PH-01",
+        "LAB-PH-02"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 2.8,
+      "evidence": "docs\\evidence\\acceptance\\LAB_PH-20261210_044559.json",
+      "passed": [
+        "LAB-PH-01",
+        "LAB-PH-02"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+    "stage":  "BYOK",
+    "generated_at":  "2026-12-10T04:50:37.2582132+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "BYOK",
+                        "id":  "BYOK-01",
+                        "title":  "负向：无 key 必须转 waiting_user + llm_credentials_missing（不许静默跑），配 key 后 resume 有真 http 证据",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_byok.py --all",
+                        "output_tail":  "[setup] backend=http://127.0.0.1:18082 container_worker_paused=True\r\n[FAIL] BYOK-01 expect=waiting_user + llm_credentials_missing got=error=任务创建失败\r\n      evidence=docs/evidence/byok/BYOK-01-20261210_045036-332.json\r\n[FAIL] BYOK-02 expect=事件 payload 带 action=open_ai_settings + 中文提示（前端据此弹「配置 AI Key」） got=action=None,hint=None\r\n      payload={}\r\n      task_id=None\r\n      evidence=docs/evidence/byok/BYOK-02-20261210_045036-342.json\r\n[FAIL] BYOK-03 expect=resume 后有真实 http_exchange got=任务创建失败\r\n      evidence=docs/evidence/byok/BYOK-03-20261210_045036-791.json\r\n[FAIL] BYOK-04 expect=错 key 也要离开 running got=任务创建失败\r\n      evidence=docs/evidence/byok/BYOK-04-20261210_045036-978.json\r\nSUMMARY cases=4 failed=4\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  0,
+                    "fail":  1,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

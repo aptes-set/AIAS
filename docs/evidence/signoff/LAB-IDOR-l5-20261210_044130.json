@@ -1,0 +1,83 @@
+{
+  "stage": "LAB-IDOR",
+  "level": "BELOW-L5",
+  "timestamp": "2026-12-10T04:42:20+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": false,
+      "detail": "browser up failed: no service selected"
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "LAB-IDOR-01",
+        "LAB-IDOR-02",
+        "LAB-IDOR-03"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "safe lab must deny alice->bob with 403",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/e2e/verify_lab_idor.py --case 1",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "[PASS] LAB-IDOR-01 expect=403 got=403\n      body={\"error\":\"forbidden\",\"reason\":\"object_owner_check\"}\n      evidence=docs/evidence/lab-idor/LAB-IDOR-01-20261210_044220-355.json\nSUMMARY cases=1 failed=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\LAB_IDOR-20261210_044210.json",
+        "docs\\evidence\\acceptance\\LAB_IDOR-20261210_044215.json"
+      ],
+      "failed": 0,
+      "passed": 3,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 3,
+    "passed": 3
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 4.4,
+      "evidence": "docs\\evidence\\acceptance\\LAB_IDOR-20261210_044210.json",
+      "passed": [
+        "LAB-IDOR-01",
+        "LAB-IDOR-02",
+        "LAB-IDOR-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 4.6,
+      "evidence": "docs\\evidence\\acceptance\\LAB_IDOR-20261210_044215.json",
+      "passed": [
+        "LAB-IDOR-01",
+        "LAB-IDOR-02",
+        "LAB-IDOR-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

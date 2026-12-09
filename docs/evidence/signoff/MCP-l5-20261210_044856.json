@@ -1,0 +1,96 @@
+{
+  "stage": "MCP",
+  "level": "BELOW-L5",
+  "timestamp": "2026-12-10T04:50:00+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "db_before": {
+        "task": 0,
+        "scan_task": 0
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 0
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [],
+      "differences": []
+    },
+    "negative": {
+      "case": "unmapped",
+      "ok": false,
+      "detail": "no negative probe registered for this stage"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\MCP-20261210_044937.json",
+        "docs\\evidence\\acceptance\\MCP-20261210_044948.json"
+      ],
+      "failed": 10,
+      "passed": 0,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 5,
+    "passed": 0
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 1,
+      "elapsed_s": 11.9,
+      "evidence": "docs\\evidence\\acceptance\\MCP-20261210_044937.json",
+      "passed": [],
+      "failed": [
+        "MCP-01",
+        "MCP-02",
+        "MCP-03",
+        "MCP-04",
+        "MCP-05"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 0,
+        "fail": 5,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 1,
+      "elapsed_s": 11.6,
+      "evidence": "docs\\evidence\\acceptance\\MCP-20261210_044948.json",
+      "passed": [],
+      "failed": [
+        "MCP-01",
+        "MCP-02",
+        "MCP-03",
+        "MCP-04",
+        "MCP-05"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 0,
+        "fail": 5,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

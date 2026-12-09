@@ -1,0 +1,10 @@
+{
+  "case": "ROE-04",
+  "ok": false,
+  "expect": "active+窗口内+范围内 → replay 真发且 200",
+  "got": "http=0,upstream=None,matched=None,elapsed=None",
+  "extra": {
+    "url": null,
+    "events": 0
+  }
+}

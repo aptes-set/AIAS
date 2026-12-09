@@ -1,0 +1,130 @@
+# P 系列收口 · 最终报告 · 2026-12-10
+
+> 基线：AIAS `4c453cb`（v8-clean）→ 本轮提交 `8662ae3`；AIAS-docker `c837d1a` → `96b0d35`
+> 口径：只认 `scripts/acceptance.ps1` 与真实命令输出；DEGRADED / PARTIAL / BLOCKED-BY-TIME 单列，**不混进 PASS**。
+
+## 一、总览
+
+| Phase | 状态 | 关键数字 | 证据 |
+|---|---|---|---|
+| 1 越权闭环 | **完成** | AUTHZ 5/5、LAB-IDOR 3/3、LAB-PH 2/2、LAB-RL 3/3；前端 83 tests | `REPORT-2026-12-10-PHASE-1.md` |
+| 2 能力缺口 A | **完成（1 条 DEGRADED）** | PH 2/2、EXP 2/2、ROE 4/4、TREE 2/2；BYOK 3 cases + BYOK-04 DEGRADED | `...-PHASE-2.md` |
+| 3 能力缺口 B | **完成** | P3B 15/15（含 P8-04 真模型 9/9 抗注入） | `...-PHASE-3.md` |
+| 4 扫描器与通道 | **完成** | TRIVY 4/4、MCP 5/5、PIVOT 4/4、PROTO 4/4 | `...-PHASE-4.md` |
+| 5 改名与迁移 | **部分** | 5.1 PASS、5.2 部分、5.3 已满足、5.4/5.5 BLOCKED-BY-TIME、5.6 PASS | `...-PHASE-5.md` |
+| 6 L5 升级 | **部分** | **8 个阶段到 L5**（目标 ≥10） | `...-PHASE-6.md` + `docs/evidence/signoff/` |
+| 7 L6 升级 | **部分** | ⑤盲测 3/3 PASS；⑥⑦⑧⑨ 未过 | `...-PHASE-7.md` |
+| 8 自检与总结 | **完成** | 本文件 | 本文件 |
+
+门禁与规模：
+
+```text
+GLOBAL：9/9 PASS   docs/evidence/acceptance/GLOBAL-20261210_043004.json
+  G-04 passed=1760（本轮 +239 条测试）、skipped=36、failed=0
+matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item）
+主库：task=0、scan_task=1（清理走 db-safe-delete 三步法，证据 docs/evidence/db-delete/20261210_0422*）
+红线 5 文件（models/compile_args/arg_hints/tool_router/spec）：git diff 为空
+```
+
+## 二、25 项逐项判定
+
+| # | 项 | 结论 | 证据 | 备注 |
+|---|---|---|---|---|
+| 1 | 意图→参数编译 | PASS（历史批次） | BATCH2A 证据 + G-04 | 本轮未回退（G-04 passed 1760） |
+| 2 | 空参数自愈 | PASS（历史批次） | `tests/test_runtime_args_compile.py` | 同上 |
+| 3 | 回归重跑 | PASS | GLOBAL 9/9 | |
+| 4 | 多步登录 | PASS（历史批次） | BATCH2A 15/15 | |
+| 5 | 越权多会话 | PASS | AUTHZ-01..05 + LAB-IDOR-01..03 | 判定器 4 种 verdict 全实 |
+| 6 | 登录态复用 | PASS（历史批次） | BATCH2A | |
+| 7 | IDOR 判定器 3 类样本 | PASS | AUTHZ-05 `samples=4/4 false_positive=0` | |
+| 8 | 业务逻辑 | PASS | BIZ-01..03（3/3 缺陷、零误报） | |
+| 9 | 占位符解析 | PASS | PH-01..02（三步自动带 token/session 拿 flag） | |
+| 10 | flag 探测 | PASS | FLAG-01..03（steps=1、probed=17、weak_hits=0） | |
+| 11 | 源码审计 | PASS | SRC-01..03（3/3 项目、误报 0、file:line:type） | |
+| 12 | phar hunter | PASS（模拟靶场） | PHAR-01..02 | 不跑 PHP；口径见 LIMITS N-38 |
+| 13 | 命令注入 | PASS（模拟 shell） | CMDI-01..03 | 同上 |
+| 14 | 结论回注 | PASS | TREE-01..02（edges=3 confirmed=2 dead=1） | |
+| 15 | ROE 补齐 | PASS | ROE-01..04 + backend 4/4 | |
+| 16 | L5/L6 | **PARTIAL** | 8 个 L5（目标 10）；L6 0/5 | 见 §四 |
+| 17 | trivy-db | PASS | TRIVY-01..04（真 CVE 1472 条） | 体积代价 LIMITS N-37 |
+| 18 | MCP 三层 | PASS | MCP-01..05 | |
+| 19 | pivot POST | PASS | PIVOT-01..04 | DELETE 仍拒（负向保留） |
+| 20 | pivot 第 2 层 | PASS | PROTO-01..04（第二次必失败 = 正确） | |
+| 21 | 改名（网络/容器/标签） | PASS | `aias-net` 全容器 + 改名后 GLOBAL 9/9 | sentinel-net 留空网络兼容 |
+| 22 | 改名（MYSQL_USER） | **PARTIAL** | `aias` 用户已建 + DDL 实测；应用切换未执行 | 见 PHASE-5 §2 |
+| 23 | 改名（库名） | PASS（已满足） | `SHOW DATABASES` → aias | DECISIONS D-009 |
+| 24 | 迁移 http_exchange | **BLOCKED-BY-TIME** | 双写开关/比对脚本就绪 | 24h 窗口 |
+| 25 | 迁移 ai_session/crawl_* | **BLOCKED-BY-TIME** | 行数实测：14 / 631 / 372 / 37 | 24h 窗口 + 推翻旧数字 |
+
+统计：**PASS 20 / PARTIAL 3 / BLOCKED-BY-TIME 2 / FAIL 0**。
+
+## 三、8 条能力缺口实测
+
+| 缺口 | 现在能做到什么（实测） | 命令 | 输出 |
+|---|---|---|---|
+| IDOR 会话比对 | 两个会话 + 一个 URL 判 4 种 verdict，双向验证，缺基线不猜 | `python scripts/e2e/verify_authz.py --all` | `SUMMARY cases=5 failed=0`，AUTHZ-02 `b_markers=['bob@example.com']` |
+| 业务模型/规则/TDG | 3 类缺陷检出 3/3、正常流程零误报 | `python scripts/e2e/verify_biz.py --all` | `SUMMARY cases=3 failed=0`，BIZ-02 `hits=0` |
+| 跨步骤占位符 | `{{stepN.field}}`/`{{session.cookie}}`/`{{last.*}}` 自动填参，未定义显式报错 | `python scripts/e2e/verify_ph.py --all` | `step2_resolved=['step1.body.token']`，`FLAG{placeholder_chain_0k}` |
+| flag 主动探测 | 登录后 1 步命中；无 flag 输出 17 条探测位置 | `python scripts/e2e/verify_flag.py --all` | `steps=1`、`probed=17` |
+| 源码审计 | 3/3 项目命中，7 条 file:line:type，负样本 0 误报 | `python scripts/e2e/verify_source.py --all` | `full=3/3`、`false_positives=0` |
+| phar hunter | 真 phar 生成→上传→触发→副作用（模拟反序列化） | `python scripts/e2e/verify_phar.py --all` | `status=exploited` |
+| 命令注入 hunter | 回显型 uid= + 盲型 OAST 收到，误报 0 | `python scripts/e2e/verify_cmdi.py --all` | `hit=True`、`sink_after=2`、`false_positive=0` |
+| 结论回注任务树 | 判定生成带证据的边、refuted 变 dead + pivot；无证据被拒 | `python scripts/e2e/verify_tree.py --all` | `edges=3 confirmed=2 dead=1`、`rejected reason=edge_without_evidence` |
+
+## 四、L5/L6 矩阵
+
+| 阶段 | L5 | L6 | 缺项 |
+|---|---|---|---|
+| AUTHZ | ✅ | — | L6 需 ⑤⑥⑦⑧⑨ |
+| LAB-IDOR | ✅ | — | 同上 |
+| LAB-PH | ✅ | — | 同上 |
+| LAB-RL | ✅ | — | 同上 |
+| PH | ✅ | — | 同上 |
+| EXP | ✅ | — | 同上 |
+| TREE | ✅ | — | 同上 |
+| P3B | ✅ | — | 同上 |
+| PIVOT | ❌ | ❌ | 负向映射未接（acceptance/repro 已绿） |
+| MCP | ❌ | ❌ | 干净环境后 5 条全红（空栈自举缺失） |
+| PROTO | ❌ | ❌ | 同上（4 条） |
+| ROE | ❌ | ❌ | 同上（ROE-03 红） |
+| BYOK | ❌ | ❌ | 同上（BYOK-01 红）+ BYOK-04 DEGRADED |
+| TRIVY | 未跑 | ❌ | 时间窗口（单轮 ≈ 20 分钟）；已有栈上 4/4 绿 |
+| 其余 17 个历史阶段 | 未跑 | ❌ | 本轮未逐个做 down -v |
+
+L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性未做；⑦稳定性 BLOCKED；⑧成本 BLOCKED；⑨B1/B2 文件就绪未执行。
+
+## 五、已知限制与缺陷全表
+
+| 编号 | 原状态 | 现在状态 | 依据 |
+|---|---|---|---|
+| N-18 BYOK 无 key | 只有单测 | **关闭**（真栈 waiting_user + 事件 + 配 key 恢复） | BYOK-01/02/03 |
+| N-20 trivy 无库 | 显式降级 | **关闭**（内置库 + 状态判定 + 真 CVE） | TRIVY-01..04 |
+| N-21 MCP fail-closed 过死 | 只连显式配置 | **关闭**（内置清单 + 一键启用 + 授权绑定 + 审计） | MCP-01..05 |
+| N-23 auth_session 信任调用方 | 直接用 header | **关闭**（三层校验 + 零写入证明） | `InternalAuthSessionOwnershipTest` 5/5 |
+| N-25 pivot 只 GET/HEAD | 能力边界 | **关闭**（POST/PUT/PATCH + 单次协议） | PIVOT/PROTO 8/8 |
+| N-26 网络未改名 | 计划中 | **关闭**（`aias-net`，旧名留空网络） | `docker network ls` + GLOBAL 9/9 |
+| N-28 P9 reports 空/错态 | 未覆盖 | **关闭**（P9-06/P9-07） | 前端 4+12 tests |
+| N-29 ROE 只两路径 | 未覆盖 replay/工具层 | **关闭**（两路径都拒，layer=roe/poe_replay） | ROE-01..04 |
+| N-36 label UI | 缺 UI | **部分**（会话列表 + 删除/新建已做；跨会话枚举需后端列表接口） | ui-phase1 报告 |
+| N-37..N-43 | 新增 | 见 `docs/00-LIMITS-AND-EXCLUSIONS.md` §3.6 | 本轮实测登记 |
+| DEF-01 BYOK 错 key 仍 running | 新发现 | **部分**（worker 兜底 + 12 单测；真栈仍 DEGRADED） | `docs/00-DEFECTS.md` |
+| DEF-02..DEF-05 | 新发现 | **已修** | 同上（附"修之前"复现命令） |
+
+## 六、未做的事与原因
+
+1. **L5 差 2 个阶段**：MCP/PROTO/ROE/BYOK 在 `down -v` 后的空栈上全红 —— 真因是这些 verify 脚本
+   缺"空栈自举"（建 admin/engagement/依赖服务），不是能力缺失（有状态栈上全绿）。修完可达 12 个。
+2. **L6 ⑤ 之外四维**：⑥ 破坏性需独占栈 15 分钟；⑦⑧ 需真模型预算跑 3×10 步；⑨ B1/B2 需重建整栈
+   （B2 还要 3.12 镜像）。文件与命令已就绪，未执行。
+3. **Phase 5 三项 24h 观察**（5.2 删旧用户、5.4 双写、5.5 迁移）：单会话内不可能完成，登记 BLOCKED-BY-TIME。
+4. **5.2 应用切连接串未做**：切了必须重跑 GLOBAL 才能判定，收口窗口内不冒险。命令与回滚已给。
+5. **TRIVY 的 L5**：时间窗口；已有栈 4/4 绿。
+6. **N-36 剩余一半**：前端会话列表未做"跨任务枚举上次的 label"（需后端 `GET /login-handoff/screens`）。
+
+## 七、给用户的下一步建议
+
+1. 先修 §六.1 的四个脚本（1-2 小时）→ 立刻多 4 个 L5；再把 PIVOT 负向映射接上 → 13。
+2. 跑 ⑥ 破坏性三段（15 分钟），它是 L6 里最便宜的一维。
+3. ⑦⑧ 需要一次真模型预算窗口：3×10 步任务，产出基线 tokens/step 与有效步占比。
+4. ⑨ 先 B1（不重建镜像），B2 放最后（Python 3.12 可能要改 datetime.utcnow 之类）。
+5. Phase 5 的 24h 项建议挂一个定时任务窗口，用 `docs/RUNBOOK.md` 里的判据自动验收。

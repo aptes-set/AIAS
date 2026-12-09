@@ -147,6 +147,36 @@ NEGATIVES: dict[str, dict] = {
         "cwd": ".",
         "command": [sys.executable, "scripts/e2e/verify_lab_ratelimit.py", "--case", "3"],
     },
+    "PH": {
+        "desc": "undefined placeholder must be an explicit error (never silently empty)",
+        "cwd": "ai-platform",
+        "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
+                    "tests/test_placeholder.py", "-k", "undefined or cycle"],
+    },
+    "EXP": {
+        "desc": "coverage hint must not force a tool switch (no dead loop)",
+        "cwd": "ai-platform",
+        "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
+                    "tests/test_coverage_bias.py", "-k", "stagnation or force or bounded"],
+    },
+    "TREE": {
+        "desc": "a conclusion without evidence must not create a tree edge",
+        "cwd": "ai-platform",
+        "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
+                    "tests/test_tree_feedback.py", "-k", "evidence or refuted"],
+    },
+    "BYOK": {
+        "desc": "no key must pause for the user instead of running silently",
+        "cwd": "ai-platform",
+        "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
+                    "tests/test_byok_invalid_key.py", "-k", "not credential"],
+    },
+    "P3B": {
+        "desc": "business rules must stay silent on the legal flow",
+        "cwd": "ai-platform",
+        "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
+                    "tests/test_business_rules.py", "-k", "no_finding or clean or normal"],
+    },
 }
 
 # Stages whose matrix carries a declared PENDING-HUMAN item (human visual /
@@ -192,15 +222,21 @@ def db_counts() -> dict:
 
 def dump_scan_task(path: pathlib.Path) -> bool:
     path.parent.mkdir(parents=True, exist_ok=True)
-    code, out = run(
-        DUMP + ["--no-create-info", "--complete-insert", "--skip-add-locks", "aias", "scan_task"],
-        timeout=300,
-    )
-    if code != 0:
-        print(f"      [warn] scan_task dump failed: {tail(out, 3)}")
+    # stderr must NOT be merged into the dump: mysqldump prints its password
+    # warning on stderr, and mixing it in makes the file a syntax error
+    # (`ERROR 1064 ... near 'mysqldump: [Warning] ...'` — really happened).
+    with path.open("wb") as handle:
+        proc = subprocess.run(
+            DUMP + ["--no-create-info", "--complete-insert", "--skip-add-locks", "aias", "scan_task"],
+            stdout=handle,
+            stderr=subprocess.PIPE,
+            timeout=300,
+        )
+    if proc.returncode != 0:
+        print(f"      [warn] scan_task dump failed: "
+              f"{tail(proc.stderr.decode('utf-8', 'replace'), 3)}")
         return False
-    path.write_text(out, encoding="utf-8")
-    return True
+    return path.stat().st_size > 0
 
 
 def restore_scan_task(path: pathlib.Path) -> bool:
@@ -257,9 +293,13 @@ def gate_clean_env(stage: str, rebuild: bool, dump_path: pathlib.Path) -> dict:
     if code != 0:
         return {"method": "down_-v", "ok": False, "detail": tail(out, 6)}
     if stage not in NO_BROWSER:
-        code, out = compose("-f", "docker-compose.browser.yml", "up", "-d")
+        # the browser sidecar lives behind `profiles: ["browser"]`, so a plain
+        # `up -d` on that file selects no service ("no service selected");
+        # name the service explicitly instead of relying on a profile.
+        code, out = compose("-f", "docker-compose.browser.yml", "up", "-d", "browser-handoff")
         if code != 0:
-            return {"method": "down_-v", "ok": False, "detail": "browser up failed: " + tail(out, 4)}
+            return {"method": "down_-v", "ok": False,
+                    "detail": "browser up failed: " + tail(out, 4)}
     ok, status = wait_healthy(HEALTHY_CONTAINERS)
     restored = restore_scan_task(dump_path) if dumped else False
     after = db_counts()
@@ -312,24 +352,49 @@ def run_stage_once(stage: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stage", required=True)
+    parser.add_argument("--stage", default=None, help="one stage (kept for compatibility)")
+    parser.add_argument("--stages", default=None,
+                        help="comma separated stages: one clean env, then every stage gets "
+                             "its own 2 runs + negative case (no state carried over)")
     parser.add_argument("--runs", type=int, default=2)
     parser.add_argument("--no-rebuild", action="store_true", help="skip down -v (fast re-check)")
     args = parser.parse_args()
-    stage = args.stage
+    stages = [s.strip() for s in (args.stages or args.stage or "").split(",") if s.strip()]
+    if not stages:
+        parser.error("pass --stage X or --stages A,B,C")
     SIGNOFF.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     dump_path = SIGNOFF / f"scan_task-{stamp}.sql"
 
+    if len(stages) > 1:
+        clean = gate_clean_env(stages[0], not args.no_rebuild, dump_path)
+        print(f"[{'PASS' if clean['ok'] else 'FAIL'}] clean_env(multi) method={clean['method']} "
+              f"containers={clean.get('containers')}")
+        results = {}
+        for stage in stages:
+            results[stage] = run_one_stage(stage, args.runs, clean, args.no_rebuild,
+                                          dump_path, multi=True, stamp=stamp)
+        achieved = [s for s, level in results.items() if level == "L5"]
+        print(f"multi summary: L5={len(achieved)}/{len(stages)} -> {achieved}")
+        return 0 if len(achieved) == len(stages) else 1
+    return run_one_stage(stages[0], args.runs, None, args.no_rebuild, dump_path,
+                         multi=False, stamp=stamp)
+
+
+def run_one_stage(stage: str, runs_count: int, clean: dict | None, no_rebuild: bool,
+                  dump_path: pathlib.Path, *, multi: bool, stamp: str) -> str:
     print(f"=== L5 gate: {stage} ===")
-    clean = gate_clean_env(stage, not args.no_rebuild, dump_path)
-    print(f"[{'PASS' if clean['ok'] else 'FAIL'}] clean_env method={clean['method']} "
-          f"containers={clean.get('containers')}")
-    if not clean["ok"]:
-        print(f"      detail={clean.get('detail')}")
+    if clean is None:
+        clean = gate_clean_env(stage, not no_rebuild, dump_path)
+        print(f"[{'PASS' if clean['ok'] else 'FAIL'}] clean_env method={clean['method']} "
+              f"containers={clean.get('containers')}")
+        if not clean["ok"]:
+            print(f"      detail={clean.get('detail')}")
+    elif not clean["ok"]:
+        print(f"[FAIL] clean_env(multi) detail={clean.get('detail')}")
 
     runs = []
-    for index in range(1, args.runs + 1):
+    for index in range(1, runs_count + 1):
         result = run_stage_once(stage)
         runs.append(result)
         print(f"[run {index}] exit={result['exit']} passed={len(result['passed'])} "
@@ -400,7 +465,7 @@ def main() -> int:
     out_path = SIGNOFF / f"{stage}-l5-{stamp}.json"
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"level={level} signoff={out_path.relative_to(ROOT).as_posix()}")
-    return 0 if level == "L5" else 1
+    return level
 
 
 if __name__ == "__main__":

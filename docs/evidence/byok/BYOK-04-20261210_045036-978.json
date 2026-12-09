@@ -1,0 +1,9 @@
+{
+  "case": "BYOK-04",
+  "tag": "FAIL",
+  "ok": false,
+  "expect": "错 key 也要离开 running",
+  "got": "任务创建失败",
+  "degraded": "",
+  "extra": {}
+}

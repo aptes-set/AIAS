@@ -1,0 +1,8 @@
+﻿docs+fix(P系列): Phase 5/6/7/8 报告与 L5 闸门修复
+
+- Phase 5 报告：5.1 网络改名 PASS（aias-net）、5.3 库名已满足、5.4/5.5 BLOCKED-BY-TIME（24h）、5.6 N-23 PASS
+- Phase 6 报告：8 个阶段 L5（signoff JSON 四关布尔）、MCP/PROTO/ROE/BYOK 判 BELOW-L5（缺空栈自举）
+- Phase 7 报告：盲测 3/3 PASS；破坏性/稳定性/成本未过；B1/B2 文件就绪
+- 最终报告：25 项 PASS20/PARTIAL3/BLOCKED2/FAIL0 + 8 条能力缺口实测 + L5/L6 矩阵 + 限制全表
+- l5_gate.py：scan_task dump 分开 stderr（mysqldump 密码警告曾把 SQL 写坏）、browser-handoff 显式点名（profiles 导致 no service selected）、--stages 多阶段一次干净环境
+- STATE-MASTER 更新到收口快照

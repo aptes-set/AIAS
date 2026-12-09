@@ -1,0 +1,119 @@
+{
+  "stage": "P3B",
+  "level": "BELOW-L5",
+  "timestamp": "2026-12-10T04:44:55+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": false,
+      "detail": "browser up failed: no service selected"
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "BIZ-01",
+        "BIZ-02",
+        "BIZ-03",
+        "CMDI-01",
+        "CMDI-02",
+        "CMDI-03",
+        "FLAG-01",
+        "FLAG-02",
+        "FLAG-03",
+        "P8-04",
+        "PHAR-01",
+        "PHAR-02",
+        "SRC-01",
+        "SRC-02",
+        "SRC-03"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "business rules must stay silent on the legal flow",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_business_rules.py -k no_finding or clean or normal",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": ".                                                                        [100%]\n1 passed, 14 deselected in 0.82s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P3B-20261210_044407.json",
+        "docs\\evidence\\acceptance\\P3B-20261210_044430.json"
+      ],
+      "failed": 0,
+      "passed": 15,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 15,
+    "passed": 15
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 23.5,
+      "evidence": "docs\\evidence\\acceptance\\P3B-20261210_044407.json",
+      "passed": [
+        "BIZ-01",
+        "BIZ-02",
+        "BIZ-03",
+        "CMDI-01",
+        "CMDI-02",
+        "CMDI-03",
+        "FLAG-01",
+        "FLAG-02",
+        "FLAG-03",
+        "P8-04",
+        "PHAR-01",
+        "PHAR-02",
+        "SRC-01",
+        "SRC-02",
+        "SRC-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 15,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 23.6,
+      "evidence": "docs\\evidence\\acceptance\\P3B-20261210_044430.json",
+      "passed": [
+        "BIZ-01",
+        "BIZ-02",
+        "BIZ-03",
+        "CMDI-01",
+        "CMDI-02",
+        "CMDI-03",
+        "FLAG-01",
+        "FLAG-02",
+        "FLAG-03",
+        "P8-04",
+        "PHAR-01",
+        "PHAR-02",
+        "SRC-01",
+        "SRC-02",
+        "SRC-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 15,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

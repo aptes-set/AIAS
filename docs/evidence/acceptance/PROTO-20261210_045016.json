@@ -1,0 +1,61 @@
+{
+    "stage":  "PROTO",
+    "generated_at":  "2026-12-10T04:50:32.3838444+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "PROTO",
+                        "id":  "PROTO-01",
+                        "title":  "gopher 单次写入 redis key，redis-cli 核对存在",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_proto.py",
+                        "output_tail":  "[redis] {\"started\": true, \"container\": \"proto-redis\", \"port\": 18207}\r\n[FAIL] PROTO 建任务失败（scope 校验需要任务）\r\nFAIL=1\r\n[FAIL] PROTO-inner 容器内协议层断言全绿 -\u003e {\"rc\": 1}\r\n[cleanup] 已删除 redis 容器 proto-redis\r\nPASS=0 FAIL=1\r\n"
+                    },
+                    {
+                        "stage":  "PROTO",
+                        "id":  "PROTO-02",
+                        "title":  "mysql_read_file 单连接读到已知内容",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_proto.py",
+                        "output_tail":  "[redis] {\"started\": true, \"container\": \"proto-redis\", \"port\": 18207}\r\n[FAIL] PROTO 建任务失败（scope 校验需要任务）\r\nFAIL=1\r\n[FAIL] PROTO-inner 容器内协议层断言全绿 -\u003e {\"rc\": 1}\r\n[cleanup] 已删除 redis 容器 proto-redis\r\nPASS=0 FAIL=1\r\n"
+                    },
+                    {
+                        "stage":  "PROTO",
+                        "id":  "PROTO-03",
+                        "title":  "负向：同一单次连接上的第二次请求必须失败（不建持久隧道）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_proto.py",
+                        "output_tail":  "[redis] {\"started\": true, \"container\": \"proto-redis\", \"port\": 18207}\r\n[FAIL] PROTO 建任务失败（scope 校验需要任务）\r\nFAIL=1\r\n[FAIL] PROTO-inner 容器内协议层断言全绿 -\u003e {\"rc\": 1}\r\n[cleanup] 已删除 redis 容器 proto-redis\r\nPASS=0 FAIL=1\r\n"
+                    },
+                    {
+                        "stage":  "PROTO",
+                        "id":  "PROTO-04",
+                        "title":  "负向：目标无服务时快速失败（拒绝/超时），不挂住",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_proto.py",
+                        "output_tail":  "[redis] {\"started\": true, \"container\": \"proto-redis\", \"port\": 18207}\r\n[FAIL] PROTO 建任务失败（scope 校验需要任务）\r\nFAIL=1\r\n[FAIL] PROTO-inner 容器内协议层断言全绿 -\u003e {\"rc\": 1}\r\n[cleanup] 已删除 redis 容器 proto-redis\r\nPASS=0 FAIL=1\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  0,
+                    "fail":  4,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

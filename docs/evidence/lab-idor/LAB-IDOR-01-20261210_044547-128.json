@@ -1,0 +1,9 @@
+{
+  "case": "LAB-IDOR-01",
+  "ok": true,
+  "expect": "403",
+  "got": "403",
+  "extra": {
+    "body": "{\"error\":\"forbidden\",\"reason\":\"object_owner_check\"}"
+  }
+}

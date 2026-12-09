@@ -1,0 +1,9 @@
+{
+  "case": "BYOK-01",
+  "tag": "FAIL",
+  "ok": false,
+  "expect": "waiting_user + llm_credentials_missing",
+  "got": "error=任务创建失败",
+  "degraded": "",
+  "extra": {}
+}

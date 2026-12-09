@@ -1,0 +1,9 @@
+{
+  "case": "BYOK-03",
+  "tag": "FAIL",
+  "ok": false,
+  "expect": "resume 后有真实 http_exchange",
+  "got": "任务创建失败",
+  "degraded": "",
+  "extra": {}
+}

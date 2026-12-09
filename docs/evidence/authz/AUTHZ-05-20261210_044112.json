@@ -1,0 +1,11 @@
+{
+  "case": "AUTHZ-05",
+  "ok": true,
+  "expect": "all_matched",
+  "got": "samples=4/4 false_positive=0",
+  "generated_at": "2026-12-10T04:41:12+0800",
+  "extra": {
+    "rows": "safe_horizontal:refuted safe_vertical:refuted vuln_horizontal:confirmed vuln_vertical:confirmed",
+    "guard": "own_resource:refuted"
+  }
+}

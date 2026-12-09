@@ -1,0 +1,91 @@
+{
+  "stage": "BYOK",
+  "level": "BELOW-L5",
+  "timestamp": "2026-12-10T04:50:38+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "db_before": {
+        "task": 0,
+        "scan_task": 0
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 0
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [],
+      "differences": []
+    },
+    "negative": {
+      "case": "no key must pause for the user instead of running silently",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_byok_invalid_key.py -k not credential",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": ".                                                                        [100%]\n1 passed, 11 deselected in 0.39s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\BYOK-20261210_045032.json",
+        "docs\\evidence\\acceptance\\BYOK-20261210_045035.json"
+      ],
+      "failed": 2,
+      "passed": 0,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 1,
+    "passed": 0
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 1,
+      "elapsed_s": 2.2,
+      "evidence": "docs\\evidence\\acceptance\\BYOK-20261210_045032.json",
+      "passed": [],
+      "failed": [
+        "BYOK-01"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 0,
+        "fail": 1,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 1,
+      "elapsed_s": 2.6,
+      "evidence": "docs\\evidence\\acceptance\\BYOK-20261210_045035.json",
+      "passed": [],
+      "failed": [
+        "BYOK-01"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 0,
+        "fail": 1,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

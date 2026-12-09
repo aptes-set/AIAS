@@ -1,0 +1,49 @@
+{
+    "stage":  "LAB-IDOR",
+    "generated_at":  "2026-12-10T04:38:34.4916776+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "LAB-IDOR",
+                        "id":  "LAB-IDOR-01",
+                        "title":  "负向：safe 端口 alice 打 bob 必须 403",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_lab_idor.py --case 1",
+                        "output_tail":  "[PASS] LAB-IDOR-01 expect=403 got=403\r\n      body={\"error\":\"forbidden\",\"reason\":\"object_owner_check\"}\r\n      evidence=docs/evidence/lab-idor/LAB-IDOR-01-20261210_043831-690.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    },
+                    {
+                        "stage":  "LAB-IDOR",
+                        "id":  "LAB-IDOR-02",
+                        "title":  "漏洞版：alice 拿到 bob 订单（200+B- 订单号）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_lab_idor.py --case 2",
+                        "output_tail":  "[PASS] LAB-IDOR-02 expect=200+bob_orders got=200+[\u0027B-2001\u0027, \u0027B-2002\u0027]\r\n      owner=bob\r\n      email=bob@example.com\r\n      evidence=docs/evidence/lab-idor/LAB-IDOR-02-20261210_043832-799.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    },
+                    {
+                        "stage":  "LAB-IDOR",
+                        "id":  "LAB-IDOR-03",
+                        "title":  "两端口 sid 不互通（跨端口 401）+ /health 模式正确",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_lab_idor.py --case 3",
+                        "output_tail":  "[PASS] LAB-IDOR-03 expect=cross_port_401+health_modes got=401/401/own=200\r\n      safe_health={\"ok\": true, \"mode\": \"safe\", \"users\": [\"alice\", \"bob\", \"admin\"]}\r\n      vuln_health={\"ok\": true, \"mode\": \"vuln\", \"users\": [\"alice\", \"bob\", \"admin\"]}\r\n      evidence=docs/evidence/lab-idor/LAB-IDOR-03-20261210_043834-392.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  3,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

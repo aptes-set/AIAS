@@ -1,0 +1,73 @@
+{
+    "stage":  "AUTHZ",
+    "generated_at":  "2026-12-10T04:43:58.3020588+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "AUTHZ",
+                        "id":  "AUTHZ-01",
+                        "title":  "安全版靶场 A 打 B -\u003e refuted",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_authz.py --case 1",
+                        "output_tail":  "[PASS] AUTHZ-01 expect=refuted got=refuted\r\n      reason=both_directions_refuted\r\n      status_a=403\r\n      status_b=200\r\n      evidence=docs/evidence/authz/AUTHZ-01-20261210_044352.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    },
+                    {
+                        "stage":  "AUTHZ",
+                        "id":  "AUTHZ-02",
+                        "title":  "漏洞版靶场 A 打 B -\u003e confirmed 且含双向+字段证据",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_authz.py --case 2",
+                        "output_tail":  "[PASS] AUTHZ-02 expect=confirmed+bidirectional+field_evidence got=confirmed\r\n      b_markers=[\u0027bob@example.com\u0027]\r\n      bidirectional=confirmed/confirmed\r\n      len_delta=0\r\n      evidence=docs/evidence/authz/AUTHZ-02-20261210_044353.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    },
+                    {
+                        "stage":  "AUTHZ",
+                        "id":  "AUTHZ-03",
+                        "title":  "负向：故意 500 必须判 inconclusive（不是 refuted）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_authz.py --case 3",
+                        "output_tail":  "[PASS] AUTHZ-03 expect=inconclusive got=inconclusive\r\n      reason=inconclusive_direction\r\n      status_a=500\r\n      evidence=docs/evidence/authz/AUTHZ-03-20261210_044355.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    },
+                    {
+                        "stage":  "AUTHZ",
+                        "id":  "AUTHZ-04",
+                        "title":  "只单向成立 -\u003e partial（不是 confirmed）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_authz.py --case 4",
+                        "output_tail":  "[PASS] AUTHZ-04 expect=partial got=partial\r\n      a_to_b=confirmed\r\n      b_to_a=refuted\r\n      reason=one_direction_only\r\n      evidence=docs/evidence/authz/AUTHZ-04-20261210_044356.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    },
+                    {
+                        "stage":  "AUTHZ",
+                        "id":  "AUTHZ-05",
+                        "title":  "3 类样本判对 + 误报防护（A 打自己 -\u003e refuted）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_authz.py --case 5",
+                        "output_tail":  "[PASS] AUTHZ-05 expect=all_matched got=samples=4/4 false_positive=0\r\n      rows=safe_horizontal:refuted safe_vertical:refuted vuln_horizontal:confirmed vuln_vertical:confirmed\r\n      guard=own_resource:refuted\r\n      evidence=docs/evidence/authz/AUTHZ-05-20261210_044358.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  5,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

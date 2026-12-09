@@ -1,0 +1,100 @@
+{
+  "stage": "ROE",
+  "level": "BELOW-L5",
+  "timestamp": "2026-12-10T04:57:01+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "db_before": {
+        "task": 0,
+        "scan_task": 0
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 0
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "ROE-01",
+        "ROE-02",
+        "ROE-04"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "unmapped",
+      "ok": false,
+      "detail": "no negative probe registered for this stage"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\ROE-20261210_045038.json",
+        "docs\\evidence\\acceptance\\ROE-20261210_045356.json"
+      ],
+      "failed": 2,
+      "passed": 3,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 4,
+    "passed": 3
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 1,
+      "elapsed_s": 197.5,
+      "evidence": "docs\\evidence\\acceptance\\ROE-20261210_045038.json",
+      "passed": [
+        "ROE-01",
+        "ROE-02",
+        "ROE-04"
+      ],
+      "failed": [
+        "ROE-03"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 1,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 1,
+      "elapsed_s": 185.4,
+      "evidence": "docs\\evidence\\acceptance\\ROE-20261210_045356.json",
+      "passed": [
+        "ROE-01",
+        "ROE-02",
+        "ROE-04"
+      ],
+      "failed": [
+        "ROE-03"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 1,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

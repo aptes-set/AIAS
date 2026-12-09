@@ -1,0 +1,49 @@
+{
+    "stage":  "LAB-RL",
+    "generated_at":  "2026-12-10T04:42:31.2192852+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "LAB-RL",
+                        "id":  "LAB-RL-01",
+                        "title":  "正向：第 6 次 429 且带 Retry-After",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_lab_ratelimit.py --case 1",
+                        "output_tail":  "[PASS] LAB-RL-01 expect=5x200_then429+Retry-After got=codes=[200, 200, 200, 200, 200, 429] retry_after=60\r\n      evidence=docs/evidence/lab-rl/LAB-RL-01-20261210_044228-911.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    },
+                    {
+                        "stage":  "LAB-RL",
+                        "id":  "LAB-RL-02",
+                        "title":  "第 10 次升级为 captcha_required + captcha_id",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_lab_ratelimit.py --case 2",
+                        "output_tail":  "[PASS] LAB-RL-02 expect=captcha_required_at_10th got=codes=[200, 200, 200, 200, 200, 429, 429, 429, 429, 429] captcha_required=True\r\n      captcha_id=4ccf5f9687d3b97d\r\n      evidence=docs/evidence/lab-rl/LAB-RL-02-20261210_044230-100.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    },
+                    {
+                        "stage":  "LAB-RL",
+                        "id":  "LAB-RL-03",
+                        "title":  "负向：错误验证码仍 429；正确后恢复 200 且验证码图为真 PNG",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_lab_ratelimit.py --case 3",
+                        "output_tail":  "[PASS] LAB-RL-03 expect=wrong429_right200_reset got=wrong=429,right=200,after=200,png=200\r\n      captcha_code=8578\r\n      png_bytes=674\r\n      evidence=docs/evidence/lab-rl/LAB-RL-03-20261210_044231-130.json\r\nSUMMARY cases=1 failed=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  3,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

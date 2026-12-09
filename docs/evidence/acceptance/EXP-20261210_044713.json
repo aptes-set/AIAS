@@ -1,0 +1,37 @@
+{
+    "stage":  "EXP",
+    "generated_at":  "2026-12-10T04:47:15.9686906+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "EXP",
+                        "id":  "EXP-01",
+                        "title":  "覆盖度提示单测（归一化/未探测/停滞/不强制换工具）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_coverage_bias.py -q",
+                        "output_tail":  "...........                                                              [100%]\r\n11 passed in 0.34s\r\n"
+                    },
+                    {
+                        "stage":  "EXP",
+                        "id":  "EXP-02",
+                        "title":  "负向：无提示端点数保持 2；有提示 ≥3（3 次里 3 次）；10 步同 path 不出强制字段",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_exp.py --all",
+                        "output_tail":  "[PASS] EXP-01 expect=无提示 ≤2 个端点；有提示 3 次里 ≥2 次 ≥3 个端点 got=with_hint=[5, 5, 5],without=[2, 2, 2]\r\n      with_hint=[5, 5, 5]\r\n      without_hint=[2, 2, 2]\r\n      evidence=docs/evidence/exp/EXP-01-20261210_044715-313.json\r\n[PASS] EXP-02 expect=dump 里有未探测候选 且 同一 path 触发停滞提示 got=explored=2,unexplored=5,stagnation=True\r\n      login_alice=200\r\n      alice_reads_bob=200\r\n      login_bob=200\r\n      bob_reads_bob=200\r\n      explored=[\u0027/\u0027, \u0027/api/users/bob/orders\u0027]\r\n      unexplored=[\u0027/api/me\u0027, \u0027/login\u0027, \u0027/static/app.js\u0027, \u0027/api/orders/{id}\u0027, \u0027/api/admin/users\u0027]\r\n      stagnation_hint=连续 2 步都在 /api/users/bob/orders：当前假设停滞，考虑换面（同域未探测路径 / 换个参数或方法 / 换身份）；未探测候选：/api/me、/login、/static/app.js、/api/orders/{id}、/api/admin/users\r\n      evidence=docs/evidence/exp/EXP-02-20261210_044715-878.json\r\n[PASS] EXP-03 expect=10 步同 path：每步有界且第 2 步起有具体未探测端点的停滞提示 got=hints=9,max_chars=552,violations=0\r\n      violations=[]\r\n      hint_first=连续 2 步都在 /api/users/{id}/orders：当前假设停滞，考虑换面（同域未探测路径 / 换个参数或方法 / 换身份）；未探测候选：/api/me、/login、/static/app.js、/api/orders/{id}、/api/admin/users\r\n      hint_last=连续 10 步都在 /api/users/{id}/orders：当前假设停滞，考虑换面（同域未探测路径 / 换个参数或方法 / 换身份）；未探测候选：/api/me、/login、/static/app.js、/api/orders/{id}、/api/admin/users\r\n      stagnation_state_hint=连续 10 步没有新证据：换假设（换一个攻击面/维度）、换机制（同类工具换判定方式）、换工具族（例如 http → browser / execute_code / oob），不要重复上一步动作；任务不终止，继续推进。 未探测候选（尚未打过，任选其一继续验证同一假设）：/api/me、/login、/static/app.js、/api/orders/{id}、/api/admin/users；不要重复当前 path。\r\n      evidence=docs/evidence/exp/EXP-03-20261210_044715-882.json\r\nSUMMARY cases=3 failed=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  2,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

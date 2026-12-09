@@ -1,0 +1,9 @@
+{
+  "case": "LAB-RL-02",
+  "ok": true,
+  "expect": "captcha_required_at_10th",
+  "got": "codes=[200, 200, 200, 200, 200, 429, 429, 429, 429, 429] captcha_required=True",
+  "extra": {
+    "captcha_id": "a3b3c67c7c88fd6e"
+  }
+}
