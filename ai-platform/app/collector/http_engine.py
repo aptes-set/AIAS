@@ -182,6 +182,9 @@ class HttpEngine:
 
         started = time.time()
         resp_spec = ResponseSpec()
+        # NEW-02：请求地址在 check_url 之后就已确定，先记下来 ——
+        # 即使后面超时/连不上，证据里也知道"打了谁"。
+        resp_spec.url = spec.url
 
         http_version = spec.http_version or "1.1"
         if http_version == "2" and not _H2_AVAILABLE:
@@ -225,6 +228,7 @@ class HttpEngine:
                 stored_body = stored_body.encode("utf-8", errors="replace")[:max_bytes].decode("utf-8", errors="replace")
 
             resp_spec.status = raw_resp.status_code
+            resp_spec.final_url = str(raw_resp.url)
             resp_spec.headers = dict(raw_resp.headers)
             resp_spec.body = stored_body
             resp_spec.body_preview = (body_text[:2000] if body_text else "")

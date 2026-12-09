@@ -34,6 +34,11 @@ class RequestSpec:
 @dataclass
 class ResponseSpec:
     exchange_id: Optional[str] = None
+    # 2026-12-10 审计 NEW-02：之前没有 url，导致 normalize() 里的 doc.get("url")
+    # 永远取不到值 → 每条 http 证据都不知道自己打了哪个地址（75/75 条 data.url=null）。
+    # url = 实际请求地址（含 resolve_target_url 改写），final_url = 跟随重定向后落地地址。
+    url: Optional[str] = None
+    final_url: Optional[str] = None
     status: Optional[int] = None
     headers: dict = field(default_factory=dict)
     body: Optional[str] = None
