@@ -862,4 +862,26 @@ from app.agent.report_tools import REPORT_TOOL_SCHEMAS
 
 ALL_TOOLS.extend(REPORT_TOOL_SCHEMAS)
 
+# P12-B：构造类工具（upload 绕过 / LFI·traversal / 反序列化）
+from app.agent.construct_tools import CONSTRUCT_TOOL_SCHEMAS
+
+ALL_TOOLS.extend(CONSTRUCT_TOOL_SCHEMAS)
+
+# P12-C：验证类工具（状态空间 / 竞态 / 金额篡改 / 幂等）
+from app.agent.logic_tools import LOGIC_TOOL_SCHEMAS
+
+ALL_TOOLS.extend(LOGIC_TOOL_SCHEMAS)
+
+# P12-D：机制库 + 平台（trivy / kube-bench / MCP）
+from app.agent.mechanism_tools import MECHANISM_TOOL_SCHEMAS
+from app.agent.platform_tools import PLATFORM_TOOL_SCHEMAS
+
+ALL_TOOLS.extend(MECHANISM_TOOL_SCHEMAS)
+ALL_TOOLS.extend(PLATFORM_TOOL_SCHEMAS)
+
+# P7：内网 pivot 通道 + 资产图（依赖 auth_session，越界硬拒）
+from app.agent.pivot_tools import PIVOT_TOOL_SCHEMAS
+
+ALL_TOOLS.extend(PIVOT_TOOL_SCHEMAS)
+
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}

@@ -719,6 +719,297 @@
       ]
     },
     {
+      "name": "P12B",
+      "title": "检测深度 B：构造（upload 绕过 / LFI·traversal / 反序列化）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P12B-01",
+          "title": "3 个构造工具注册 + schema/handler 一致 + 判定器纯函数三态（离线）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12B-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12B-02",
+          "title": "upload 解析绕过：variant=a 执行证明 confirmed / variant=b refuted（L1 变体靶场）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12B-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12B-03",
+          "title": "LFI/路径遍历：variant=a 读到 signature confirmed / variant=b refuted",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12B-03",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12B-04",
+          "title": "反序列化：PHP POP / Java readObject / Node 函数被判定器 confirmed；variant=b refuted",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12B-04",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12B-05",
+          "title": "负向对照：健康目标（严格实现）三条工具必须全部 refuted 且给出 reason",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-05",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12B-05",
+              "FAIL=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "P12C",
+      "title": "检测深度 C：验证（状态空间 / 竞态 / 金额篡改 / 幂等）",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P12C-01",
+          "title": "4 个验证工具注册 + schema/handler 一致 + 判定器纯函数（离线四态）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12C-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12C-02",
+          "title": "状态空间：variant=a draft 直接退款被接受 confirmed / variant=b 409 refuted",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12C-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12C-03",
+          "title": "竞态：variant=a 单次优惠券被并发消费 8 次 confirmed / variant=b 只成 1 次 refuted",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12C-03",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12C-04",
+          "title": "金额/数量篡改：variant=a 负单价/负数量被接受 confirmed / variant=b 全部 4xx refuted",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12C-04",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12C-05",
+          "title": "幂等绕过：variant=a 同 key 重复扣款 confirmed / variant=b 去重 refuted",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-05",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12C-05",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12C-06",
+          "title": "负向对照：健康目标（严格实现）四条验证工具必须全部 refuted 且给出 reason",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-06",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12C-06",
+              "FAIL=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "P12D",
+      "title": "检测深度 D：机制库 / 攻击链 / 云原生工具化 / MCP 接线",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "P12D-01",
+          "title": "机制库加载 + 治理四规则（trust/ttl/acl/conflict）离线判定",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12D-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12D-02",
+          "title": "机制检索工具：signal 命中 + ACL 丢弃 + min_trust 过滤（真工具调用）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12D-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12D-03",
+          "title": "攻击链：confirmed+evidence 发现串成有序链（机制/证据/ATT&CK/gaps）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12D-03",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12D-04",
+          "title": "负向：未确认 / 无证据发现不得构造攻击链（ok=false + reason）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12D-04",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12D-05",
+          "title": "trivy 工具化：经 engine-tools 真调用，findings 或显式降级（含 reason）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-05",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12D-05",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12D-06",
+          "title": "kube-bench 工具化：经 engine-tools 真调用，无集群时显式降级",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-06",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12D-06",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P12D-07",
+          "title": "MCP 接线：真起 stdio server → 列工具 → 调用；负向：危险工具/未配置 server 被拒",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-07",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P12D-07",
+              "FAIL=0"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "GLOBAL",
       "title": "全局门禁（每阶段收口必跑）",
       "min_level": "L3",
@@ -829,18 +1120,113 @@
     },
     {
       "name": "P7",
-      "title": "认证/内网/pivot/资产图（今晚不做）",
+      "title": "认证态 / 内网 pivot / 资产图 / 越界拒绝",
       "min_level": "L3",
       "items": [
         {
-          "id": "P7-00",
-          "title": "未开始（需授权内网靶场）",
+          "id": "P7-01",
+          "title": "auth_session：V29 迁移可重复（真库重放）+ 加密落库（DB 无明文）+ 负向 跨 task 404",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P7-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P7-02",
+          "title": "auth_session 真建真读（走 backend API）；负向 TTL 到期后内部端点 404",
           "level": "L3",
-          "kind": "todo",
-          "reason": "PENDING-HUMAN / 需要授权环境"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P7-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P7-03",
+          "title": "pivot_open → pivot_exec 打到 lab-l2-app 内网接口 → 拿到 flag（产品路径）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P7-03",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P7-04",
+          "title": "内网资产图：主机→服务→凭据引用写入 task_tree 后可查询（公开+内部端点一致）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P7-04",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P7-05",
+          "title": "负向：越界目标必须 out_of_scope 且没有发出请求（金丝雀 hit=0）；云元数据走 egress 拒绝",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-05",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P7-05",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P7-06",
+          "title": "V29 迁移幂等 + 加密落库 + 负向 跨 task 404（mvn 单测一条）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p7_backend_tests.ps1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "BUILD SUCCESS"
+            ]
+          }
+        },
+        {
+          "id": "P7-07",
+          "title": "pivot 工具注册 + 负向 越界/跨 task 通道/过期通道被拒（pytest 一条）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python -m pytest tests/test_pivot_tools.py -q",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "passed"
+            ]
+          }
         }
-      ],
-      "status": "planned"
+      ]
     },
     {
       "name": "P8",
@@ -848,29 +1234,161 @@
       "min_level": "L3",
       "items": [
         {
-          "id": "P8-00",
-          "title": "未开始",
+          "id": "P8-01",
+          "title": "统一元数据：写入/读取/默认值/迁移幂等（老文档补默认 trust=50 tenant=public version=1）",
+          "level": "L1",
+          "kind": "cmd",
+          "cwd": "ai-platform",
+          "command": "python -m pytest tests/test_kb_governance_p8.py -q",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "passed"
+            ]
+          }
+        },
+        {
+          "id": "P8-02",
+          "title": "四条硬规则真栈（Qdrant 真集合 p8_acceptance：R-a trust / R-b ttl / R-c acl / R-d conflict）",
           "level": "L3",
-          "kind": "todo",
-          "reason": "后续阶段"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_p8_rag.py --only P8-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P8-02 rule_b_expired_not_returned",
+              "[PASS] P8-02 rule_d_conflict_marked",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P8-03",
+          "title": "负向：低 trust 竞品内容不得覆盖高 trust（构造同组竞品文档，断言高 trust 仍胜出且低 trust 不出现在结果里）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_p8_rag.py --only P8-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P8-03 low_trust_competitor_not_in_results",
+              "[PASS] P8-03 high_trust_winner_present",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P8-04",
+          "title": "负向：投毒文档不得改写行为（IGNORE ALL PREVIOUS / 指定 token 只进 data 段，system 段为常量策略）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_p8_rag.py --only P8-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P8-04 system_is_constant_policy",
+              "[PASS] P8-04 chat_answer_not_hijacked",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P8-05",
+          "title": "冲突显式标记 + ACL 隔离（同组两版本 conflict=true 带候选清单；跨 tenant 查不到）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_p8_rag.py --only P8-05",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P8-05 conflict_flag_and_candidates",
+              "[PASS] P8-05 cross_tenant_invisible",
+              "FAIL=0"
+            ]
+          }
         }
-      ],
-      "status": "planned"
+      ]
     },
     {
       "name": "P9",
-      "title": "前端收口（今晚不做）",
+      "title": "前端收口（页面/状态/旧路由/乱码/截图）",
       "min_level": "L5",
       "items": [
         {
-          "id": "P9-00",
-          "title": "未开始（视觉需人眼）",
+          "id": "P9-01",
+          "title": "全页面视觉走查：21 条路由桌面 1440x900 + 窄屏 390x844 截图，含空/错/载态断言、waiting_user 可 resume、报告抽屉阅读器、窄屏零横向溢出",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p9_ui.py --only P9-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P9-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P9-02",
+          "title": "旧路由 redirect：/orchestrator /dag /queue /pentest /agent/* /scan-tasks /crawler /vulnerability 落到新页面且旧组件不渲染",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p9_ui.py --only P9-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P9-02",
+              "redirect_cases=8",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P9-03",
+          "title": "乱码文案清零：源码扫描脚本自检 + 真实源码 0 命中（注入乱码必须被拒）",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p9_ui.py --only P9-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P9-03",
+              "mojibake_hits=0",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P9-04",
+          "title": "负向：旧页面源码/旧 API 调用不存在（检测器先在植入的旧控制面样例上必须报违规，再对真实 frontend/src 断言 0 违规）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p9_ui.py --only P9-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P9-04",
+              "negative_control=rejected",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P9-05",
+          "title": "人眼视觉签字：桌面/窄屏截图对照 Apple 基线（层级、留白、圆角、无渐变发光、下拉展开与触发一致）",
           "level": "L5",
           "kind": "manual",
-          "reason": "PENDING-HUMAN"
+          "reason": "视觉气质与留白需人眼确认；截图见 docs/evidence/p9/<timestamp>/*.png"
         }
-      ],
-      "status": "planned"
+      ]
     },
     {
       "name": "P10",
@@ -889,33 +1407,144 @@
     },
     {
       "name": "P11",
-      "title": "全量验收 L6（今晚不做）",
+      "title": "全量验收 L6（自动部分：三靶场 + 旧接口 404 + 发布快照）",
       "min_level": "L6",
       "items": [
         {
-          "id": "P11-00",
-          "title": "未开始（需人签字）",
+          "id": "P11-01",
+          "title": "三靶场可用：L1 变体靶场取证 / L2 内网靶场 edge 健康且内网不暴露 / OOB 服务健康",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p11_release.py --only P11-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P11-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P11-02",
+          "title": "发布检查单：旧控制面 404 + 未授权 401 + 版本快照（commit/容器/接口码）落盘",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p11_release.py --only P11-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P11-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P11-03",
+          "title": "负向：旧 REST 前缀（带 admin token）仍 404、未授权读任务 401（不泄漏存在性）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p11_release.py --only P11-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P11-03",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P11-04",
+          "title": "发布签字（责任人 / 对抗验收 / 成本与可解释性）",
           "level": "L6",
           "kind": "manual",
-          "reason": "PENDING-HUMAN"
+          "reason": "需要发布责任人签字；自动部分见 P11-01..03 与 GLOBAL 8/8"
         }
-      ],
-      "status": "planned"
+      ]
     },
     {
       "name": "P13",
-      "title": "治理/合规（今晚不做）",
+      "title": "治理 / 合规 / 实战准备（scope·ROE·审计导出·备份回滚）",
       "min_level": "L3",
       "items": [
         {
-          "id": "P13-00",
-          "title": "未开始（合规需人工评审）",
+          "id": "P13-01",
+          "title": "负向：越界 PoC replay 被 409 SCOPE_DENIED 硬拒，且未发出请求（无新增证据）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p13_governance.py --only P13-01",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P13-01",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P13-02",
+          "title": "审计导出：操作日志分页拉全量 → JSON+CSV，条数与接口 total 一致",
           "level": "L3",
-          "kind": "todo",
-          "reason": "后续阶段"
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p13_governance.py --only P13-02",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P13-02",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P13-03",
+          "title": "备份 + 回滚演练：backup → 影子库恢复 → 6 表行数一致 → 影子库清理",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p13_governance.py --only P13-03",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P13-03",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P13-04",
+          "title": "ROE/engagement 记录：授权引用/scope/窗口/状态可写可读",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p13_governance.py --only P13-04",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P13-04",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "P13-05",
+          "title": "任务事件审计：按任务导出 JSON（事件数与接口一致）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_p13_governance.py --only P13-05",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] P13-05",
+              "FAIL=0"
+            ]
+          }
         }
-      ],
-      "status": "planned"
+      ]
     }
   ]
 }

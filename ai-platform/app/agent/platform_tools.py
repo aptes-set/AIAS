@@ -1,0 +1,399 @@
+"""P12-D 平台类工具：机制库检索 / 容器与集群扫描 / MCP 外部工具接线。
+
+设计约定：
+
+* 判定与归一化是纯函数（``normalize_trivy`` / ``normalize_kube_bench`` /
+  ``select_mcp_call``），可离线单测；
+* 网络只在 handler 里：engine-tools 走 ``X-Internal-Token``，MCP 走 stdio JSON-RPC；
+* **降级必须显式**：trivy / kube-bench 二进制缺失或没有集群时返回 ``degraded=true`` +
+  ``reason``，不允许静默成功（“工具在不在”不等于“扫到了”）；MCP 默认 fail-closed
+  （配置文件里没有的 server 一律拒绝，危险工具名再拦一层）。
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+from typing import Any
+
+import httpx
+
+from app.mcp.client import McpError, StdioMcpClient
+from app.mcp.policy import ToolPolicy
+
+ENGINE_TOOLS_URL = os.getenv("ENGINE_TOOLS_URL", "http://engine-tools:8081").rstrip("/")
+INTERNAL_TOKEN = os.getenv("INTERNAL_API_TOKEN", "")
+MCP_CONFIG = os.getenv("MCP_CONFIG", "config/mcp-servers.json")
+TIMEOUT = 20.0
+SCAN_TIMEOUT = 180.0
+MAX_FINDINGS = 40
+
+
+def _auth_headers() -> dict[str, str]:
+    return {"X-Internal-Token": INTERNAL_TOKEN} if INTERNAL_TOKEN else {}
+
+
+def _snippet(value: Any, limit: int = 200) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+# ---------------------------------------------------------------------------
+# 归一化（纯函数）
+# ---------------------------------------------------------------------------
+
+
+def normalize_trivy(payload: dict[str, Any]) -> dict[str, Any]:
+    """把 trivy JSON 压成统一 findings；缺二进制/无 DB 时显式降级。"""
+    if not isinstance(payload, dict):
+        return {"degraded": True, "reason": "empty trivy response", "findings": []}
+    error = str(payload.get("error") or "")
+    if error and "not installed" in error.lower():
+        return {
+            "degraded": True,
+            "reason": f"trivy 二进制不可用（{error}）：工具链就绪，扫描能力取决于镜像是否安装 trivy",
+            "findings": [],
+            "tool": "trivy",
+        }
+    if error:
+        return {"degraded": True, "reason": f"trivy 执行失败: {error}", "findings": []}
+
+    findings: list[dict[str, Any]] = []
+    for result in payload.get("Results") or []:
+        if not isinstance(result, dict):
+            continue
+        target = str(result.get("Target") or "")
+        for item in result.get("Vulnerabilities") or []:
+            findings.append({
+                "id": str(item.get("VulnerabilityID") or ""),
+                "title": str(item.get("Title") or item.get("VulnerabilityID") or ""),
+                "severity": str(item.get("Severity") or "unknown").lower(),
+                "target": target,
+                "package": str(item.get("PkgName") or ""),
+                "fixed": str(item.get("FixedVersion") or ""),
+                "source": "trivy",
+            })
+        for item in result.get("Misconfigurations") or []:
+            findings.append({
+                "id": str(item.get("ID") or ""),
+                "title": str(item.get("Title") or item.get("ID") or ""),
+                "severity": str(item.get("Severity") or "unknown").lower(),
+                "target": f"{target}:{item.get('CauseMetadata', {}).get('StartLine', '')}",
+                "source": "trivy",
+                "resolution": str(item.get("Resolution") or "")[:200],
+            })
+    return {
+        "degraded": False,
+        "findings": findings[:MAX_FINDINGS],
+        "count": len(findings),
+        "by_severity": _count_by_severity(findings),
+        "tool": "trivy",
+    }
+
+
+def normalize_kube_bench(payload: dict[str, Any]) -> dict[str, Any]:
+    """把 kube-bench JSON 压成 checks；没有集群/节点时显式降级。"""
+    if not isinstance(payload, dict):
+        return {"degraded": True, "reason": "empty kube-bench response", "checks": []}
+    error = str(payload.get("error") or "")
+    if error and "not installed" in error.lower():
+        return {
+            "degraded": True,
+            "reason": f"kube-bench 二进制不可用（{error}）：接线就绪，需要镜像内安装 kube-bench",
+            "checks": [],
+            "tool": "kube-bench",
+        }
+    if error:
+        return {
+            "degraded": True,
+            "reason": (
+                f"kube-bench 无法完成检查（{error}）：kube-bench 需要在 Kubernetes 节点/集群内运行，"
+                "当前环境没有可检查的节点"
+            ),
+            "checks": [],
+            "tool": "kube-bench",
+        }
+
+    checks: list[dict[str, Any]] = []
+    for control in payload.get("Controls") or []:
+        if not isinstance(control, dict):
+            continue
+        for test in control.get("tests") or []:
+            for result in (test or {}).get("results") or []:
+                if not isinstance(result, dict):
+                    continue
+                status = str(result.get("status") or "").upper()
+                checks.append({
+                    "id": str(result.get("test_number") or ""),
+                    "title": str(result.get("test_desc") or ""),
+                    "status": status,
+                    "severity": "high" if status == "FAIL" else "low",
+                    "remediation": str(result.get("remediation") or "")[:200],
+                    "source": "kube-bench",
+                })
+    fails = [c for c in checks if c["status"] == "FAIL"]
+    return {
+        "degraded": False,
+        "checks": checks[:MAX_FINDINGS],
+        "count": len(checks),
+        "fail_count": len(fails),
+        "tool": "kube-bench",
+    }
+
+
+def _count_by_severity(findings: list[dict[str, Any]]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for item in findings:
+        key = item.get("severity") or "unknown"
+        out[key] = out.get(key, 0) + 1
+    return out
+
+
+# ---------------------------------------------------------------------------
+# MCP 配置与策略
+# ---------------------------------------------------------------------------
+
+
+def load_mcp_servers(config_path: str | pathlib.Path | None = None) -> dict[str, dict[str, Any]]:
+    """读 MCP 配置；文件不存在/格式错一律返回空表（fail-closed）。"""
+    file = pathlib.Path(config_path or MCP_CONFIG)
+    if not file.is_file():
+        return {}
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return {}
+    rows = data.get("servers") if isinstance(data, dict) else data
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        command = row.get("command")
+        if not name or not isinstance(command, list) or not command:
+            continue
+        out[name] = {
+            "name": name,
+            "command": [str(c) for c in command],
+            "allow": [str(a) for a in (row.get("allow") or [])],
+            "timeout": float(row.get("timeout") or 10.0),
+            "env": row.get("env") if isinstance(row.get("env"), dict) else None,
+        }
+    return out
+
+
+def select_mcp_call(servers: dict[str, dict[str, Any]], server: str, tool: str,
+                    allow_dangerous: bool = False) -> tuple[dict[str, Any] | None, str]:
+    """返回 (server_conf, reason)；拒绝时 server_conf=None（fail-closed）。"""
+    if not servers:
+        return None, "没有配置任何 MCP server（fail-closed）：需要 MCP_CONFIG 里的 servers 列表"
+    conf = servers.get(server)
+    if conf is None:
+        return None, f"MCP server 不在白名单: {server}（已配置: {sorted(servers)}）"
+    policy = ToolPolicy(allow=set(conf.get("allow") or []), allow_dangerous=allow_dangerous)
+    ok, reason = policy.check(tool, {})
+    if not ok:
+        return None, reason
+    return conf, "ok"
+
+
+# ---------------------------------------------------------------------------
+# handlers
+# ---------------------------------------------------------------------------
+
+
+async def container_image_scan(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    target = str(args.get("target") or "").strip()
+    if not target:
+        return {"ok": False, "error": "target required",
+                "reason": "需要镜像名（nginx:1.25）或允许目录内的路径"}
+    body = {
+        "target_type": str(args.get("target_type") or "config").lower(),
+        "target": target,
+        "timeout": min(int(args.get("timeout") or SCAN_TIMEOUT), 600),
+    }
+    if body["target_type"] == "image":
+        body["insecure"] = bool(args.get("insecure"))
+    try:
+        async with httpx.AsyncClient(timeout=SCAN_TIMEOUT, trust_env=False) as client:
+            resp = await client.post(f"{ENGINE_TOOLS_URL}/internal/tool/trivy",
+                                     json=body, headers=_auth_headers())
+        payload = resp.json() if resp.content else {}
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}",
+                "reason": "engine-tools 不可达：容器扫描依赖 engine-tools 的 /internal/tool/trivy"}
+    result = normalize_trivy(payload)
+    return {
+        "ok": True,
+        "tool": "container_image_scan",
+        "target": target,
+        "target_type": body["target_type"],
+        "status": resp.status_code,
+        "degraded": result["degraded"],
+        "reason": result.get("reason") or (
+            f"trivy 扫描完成：{result.get('count', 0)} 条发现"
+            f"（{result.get('by_severity') or {}}）"
+        ),
+        "findings": result.get("findings") or [],
+        "count": result.get("count", 0),
+        "by_severity": result.get("by_severity") or {},
+    }
+
+
+async def k8s_benchmark(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    body = {"timeout": min(int(args.get("timeout") or SCAN_TIMEOUT), 600)}
+    extra = args.get("args")
+    if isinstance(extra, list) and extra:
+        body["args"] = [str(a) for a in extra][:8]
+    try:
+        async with httpx.AsyncClient(timeout=SCAN_TIMEOUT, trust_env=False) as client:
+            resp = await client.post(f"{ENGINE_TOOLS_URL}/internal/tool/kube-bench",
+                                     json=body, headers=_auth_headers())
+        payload = resp.json() if resp.content else {}
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}",
+                "reason": "engine-tools 不可达：kube-bench 依赖 /internal/tool/kube-bench"}
+    result = normalize_kube_bench(payload)
+    return {
+        "ok": True,
+        "tool": "k8s_benchmark",
+        "status": resp.status_code,
+        "degraded": result["degraded"],
+        "reason": result.get("reason") or (
+            f"kube-bench 完成：{result.get('count', 0)} 项检查，FAIL={result.get('fail_count', 0)}"
+        ),
+        "checks": result.get("checks") or [],
+        "count": result.get("count", 0),
+        "fail_count": result.get("fail_count", 0),
+    }
+
+
+def _open_mcp(conf: dict[str, Any]) -> StdioMcpClient:
+    return StdioMcpClient(conf["command"], env=conf.get("env"),
+                          timeout=float(conf.get("timeout") or 10.0))
+
+
+async def mcp_list_tools(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    servers = load_mcp_servers(args.get("config_path"))
+    conf, reason = select_mcp_call(servers, str(args.get("server") or ""), "__list__")
+    if conf is None:
+        # 列工具不受 allowlist 限制，但仍要求 server 在白名单里
+        conf = servers.get(str(args.get("server") or ""))
+        if conf is None:
+            return {"ok": False, "error": "server_not_allowed", "reason": reason,
+                    "servers": sorted(servers)}
+    client = _open_mcp(conf)
+    try:
+        client.start()
+        init = client.initialize()
+        tools = client.list_tools()
+    except McpError as exc:
+        return {"ok": False, "error": "mcp_error", "reason": str(exc)}
+    finally:
+        client.close()
+    return {
+        "ok": True,
+        "tool": "mcp_list_tools",
+        "server": conf["name"],
+        "server_info": init.get("serverInfo") or {},
+        "protocol": init.get("protocolVersion"),
+        "tools": [{"name": t.get("name"), "description": (t.get("description") or "")[:160]}
+                  for t in tools][:50],
+        "count": len(tools),
+        "allow": conf.get("allow") or [],
+    }
+
+
+async def mcp_call(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    servers = load_mcp_servers(args.get("config_path"))
+    server = str(args.get("server") or "")
+    tool = str(args.get("tool") or "")
+    if not tool:
+        return {"ok": False, "error": "tool required", "reason": "需要 MCP 工具名"}
+    conf, reason = select_mcp_call(servers, server, tool,
+                                   allow_dangerous=bool(args.get("allow_dangerous")))
+    if conf is None:
+        return {"ok": False, "error": "policy_denied", "reason": reason,
+                "servers": sorted(servers)}
+    arguments = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
+    client = _open_mcp(conf)
+    try:
+        client.start()
+        client.initialize()
+        result = client.request("tools/call", {"name": tool, "arguments": arguments})
+    except McpError as exc:
+        return {"ok": False, "error": "mcp_error", "reason": str(exc), "tool": tool}
+    finally:
+        client.close()
+    return {
+        "ok": True,
+        "tool": "mcp_call",
+        "server": server,
+        "mcp_tool": tool,
+        "reason": f"通过 MCP server {server} 调用 {tool} 成功（策略已放行）",
+        "result": result if isinstance(result, dict) else {"raw": _snippet(result, 800)},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 导出
+# ---------------------------------------------------------------------------
+
+PLATFORM_TOOL_SCHEMAS = [
+    {"type": "function", "function": {
+        "name": "container_image_scan",
+        "description": (
+            "Scan a container image / filesystem / IaC path with trivy through engine-tools. "
+            "Returns normalized findings by severity; if trivy is missing it reports "
+            "degraded=true with an explicit reason instead of pretending to scan."
+        ),
+        "parameters": {"type": "object", "properties": {
+            "target": {"type": "string", "description": "image ref or allowed path"},
+            "target_type": {"type": "string", "enum": ["config", "fs", "image"]},
+            "insecure": {"type": "boolean", "description": "Skip registry TLS verify"},
+            "timeout": {"type": "number"},
+        }, "required": ["target"]}}},
+    {"type": "function", "function": {
+        "name": "k8s_benchmark",
+        "description": (
+            "Run the CIS Kubernetes benchmark via kube-bench through engine-tools and "
+            "normalize FAIL checks. Without a cluster/node it returns degraded=true with "
+            "the reason (kube-bench must run inside a node)."
+        ),
+        "parameters": {"type": "object", "properties": {
+            "args": {"type": "array", "items": {"type": "string"},
+                     "description": "Extra kube-bench args, e.g. [--targets, master]"},
+            "timeout": {"type": "number"},
+        }, "required": []}}},
+    {"type": "function", "function": {
+        "name": "mcp_list_tools",
+        "description": (
+            "Start a configured MCP server over stdio, initialize the session and list its "
+            "tools. Servers must exist in MCP_CONFIG (fail-closed)."
+        ),
+        "parameters": {"type": "object", "properties": {
+            "server": {"type": "string"},
+            "config_path": {"type": "string", "description": "Override MCP config file"},
+        }, "required": ["server"]}}},
+    {"type": "function", "function": {
+        "name": "mcp_call",
+        "description": (
+            "Call a tool on a configured MCP server. The tool must be in that server's allow "
+            "list and must not look dangerous (shell/exec/eval/write/delete), unless "
+            "allow_dangerous is set explicitly. Fail-closed when not configured."
+        ),
+        "parameters": {"type": "object", "properties": {
+            "server": {"type": "string"},
+            "tool": {"type": "string"},
+            "arguments": {"type": "object"},
+            "allow_dangerous": {"type": "boolean"},
+            "config_path": {"type": "string"},
+        }, "required": ["server", "tool"]}}},
+]
+
+PLATFORM_HANDLERS = {
+    "container_image_scan": container_image_scan,
+    "k8s_benchmark": k8s_benchmark,
+    "mcp_list_tools": mcp_list_tools,
+    "mcp_call": mcp_call,
+}

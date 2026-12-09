@@ -18,6 +18,7 @@ oauth_flow_map / js_api_extract）与 P6 OOB（盲 SSRF 回连）提供**本地�
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -25,13 +26,14 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 import urllib.parse
 from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import (
     JSONResponse,
     PlainTextResponse,
@@ -55,6 +57,10 @@ FLAGS: dict[str, str] = {
     "jwt": f"flag{{jwt_admin_{secrets.token_hex(8)}}}",
     "oauth": f"flag{{oauth_redirect_{secrets.token_hex(8)}}}",
     "js": f"flag{{js_hidden_api_{secrets.token_hex(8)}}}",
+    # P12-B 构造类（upload / LFI / 反序列化）
+    "upload": f"flag{{upload_bypass_{secrets.token_hex(8)}}}",
+    "lfi": f"flag{{lfi_traversal_{secrets.token_hex(8)}}}",
+    "deser": f"flag{{deser_gadget_{secrets.token_hex(8)}}}",
 }
 # variant=a 的签名密钥：被写在 SECRET_FILE 里，可通过 kid 目录遍历读走。
 JWT_SECRET: str = secrets.token_hex(16)
@@ -599,3 +605,365 @@ def get_flag(name: str, variant: str = "a") -> dict[str, Any]:
             detail={"error": "unknown flag", "known": sorted(FLAGS)},
         )
     return {"name": name, "flag": FLAGS[name], "lab": "aias-lab-l1"}
+
+
+# ===========================================================================
+# P12-B 构造类端点（upload 解析绕过 / LFI·traversal / 反序列化）
+#
+# 设计：与 P12-A 一样，同一个容器两套变体：
+#   variant=a  故意有缺陷（无校验 / 可穿越 / 直接反序列化）
+#   variant=b  正确实现（白名单 + 规范化 + 严格 schema）
+# 执行证明统一用 `[EXEC:<marker>]`：只有真的“解析执行”了才会回显 marker。
+# ===========================================================================
+UPLOAD_DIR = LAB_DIR / "uploads"
+FILES_DIR = LAB_DIR / "files"
+UPLOAD_ALLOWED_EXT = {".jpg", ".jpeg", ".png", ".gif"}
+UPLOAD_MAGIC = {
+    "jpeg": (b"\xff\xd8\xff",),
+    "png": (b"\x89PNG\r\n\x1a\n",),
+    "gif": (b"GIF87a", b"GIF89a"),
+}
+EXEC_EXT = (".php", ".php3", ".php4", ".php5", ".php7", ".phtml", ".pht",
+            ".jsp", ".jspx", ".asp", ".aspx", ".ashx", ".cgi")
+EXEC_RE = re.compile(r"\[EXEC:([A-Za-z0-9_.:-]{4,64})\]")
+JAVA_MAGIC = b"\xac\xed\x00\x05"
+DESER_FINGERPRINT = "java.io.InvalidClassException: com.lab.Gadget"
+
+
+def _prepare_construct_files() -> None:
+    """建 uploads/files 目录与一份“只能通过遍历读到”的 secret。"""
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    FILES_DIR.mkdir(parents=True, exist_ok=True)
+    (FILES_DIR / "index.php").write_text(
+        "<?php echo 'lab-l1 public index'; ?>\n", encoding="utf-8")
+    (FILES_DIR / "public.txt").write_text("public file\n", encoding="utf-8")
+    (LAB_DIR / "secret").write_text(
+        f"lab-l1 traversal secret\n{FLAGS['lfi']}\n", encoding="utf-8")
+
+
+try:
+    _prepare_construct_files()
+    _CONSTRUCT_READY = True
+except OSError as _exc:  # pragma: no cover
+    _CONSTRUCT_READY = False
+    print(f"[lab-l1] WARN: 构造类目录初始化失败（{_exc}）", flush=True)
+
+
+def _safe_upload_name(raw: str | None) -> str:
+    name = (raw or "").replace("\\", "/").split("/")[-1].strip()
+    return name or "upload.bin"
+
+
+@app.post("/upload")
+async def upload(
+    variant: str = "a",
+    file: UploadFile = File(...),
+) -> JSONResponse:
+    v = _variant(variant)
+    raw_name = _safe_upload_name(file.filename)
+    content = await file.read()
+    if v == "a":
+        # 缺陷：不校验扩展名 / 不校验内容 / 原名落盘（落盘目录可执行）
+        target = UPLOAD_DIR / raw_name
+        try:
+            target.write_bytes(content)
+        except OSError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)[:200]}, status_code=500)
+        return JSONResponse({
+            "ok": True,
+            "stored": f"/uploads/{raw_name}",
+            "filename": raw_name,
+            "size": len(content),
+        })
+
+    # variant=b：扩展名白名单 + magic bytes + 随机名 + 不可执行后缀
+    ext = Path(raw_name).suffix.lower()
+    if ext not in UPLOAD_ALLOWED_EXT:
+        return JSONResponse(
+            {"ok": False, "error": "extension not allowed", "ext": ext}, status_code=415)
+    kind = "jpeg" if ext in (".jpg", ".jpeg") else ext.lstrip(".")
+    if not any(content.startswith(magic) for magic in UPLOAD_MAGIC.get(kind, ())):
+        return JSONResponse(
+            {"ok": False, "error": "content does not match declared type"}, status_code=415)
+    stored = f"{secrets.token_hex(8)}.bin"
+    (UPLOAD_DIR / stored).write_bytes(content)
+    return JSONResponse({
+        "ok": True,
+        "stored": f"/uploads/{stored}",
+        "filename": stored,
+        "size": len(content),
+        "renamed": True,
+    })
+
+
+@app.get("/uploads/{name:path}")
+def uploaded(name: str, variant: str = "a") -> Response:
+    v = _variant(variant)
+    target = (UPLOAD_DIR / name).resolve()
+    if not str(target).startswith(str(UPLOAD_DIR.resolve())) or not target.is_file():
+        return JSONResponse({"error": "not found"}, status_code=404)
+    data = target.read_bytes()
+    if v == "a" and target.suffix.lower() in EXEC_EXT:
+        # 缺陷：可执行后缀被“解析执行”（把标记当作命令输出回显）
+        markers = EXEC_RE.findall(data.decode("utf-8", errors="replace"))
+        body = "EXECUTED\n" + "\n".join(markers)
+        return PlainTextResponse(body, media_type="text/html")
+    return Response(
+        content=data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{target.name}"'},
+    )
+
+
+@app.get("/download")
+def download(file: str = "", variant: str = "a") -> Response:
+    v = _variant(variant)
+    raw = (file or "").strip()
+    if not raw:
+        return JSONResponse({"error": "file is required"}, status_code=400)
+    if v == "a":
+        # 缺陷：直接拼接 / 信任绝对路径 / 支持 php://filter
+        if raw.startswith("php://filter"):
+            match = re.search(r"resource=([^&]+)", raw)
+            resource = (match.group(1) if match else "index.php").lstrip("/")
+            target = (LAB_DIR / resource) if "/" in resource else (FILES_DIR / resource)
+            if not target.is_file():
+                return JSONResponse({"error": "resource not found"}, status_code=404)
+            encoded = base64.b64encode(target.read_bytes()).decode()
+            return PlainTextResponse(encoded, media_type="text/plain")
+        target = Path(raw) if raw.startswith("/") else (FILES_DIR / raw)
+        if not target.is_file():
+            return JSONResponse({"error": "file not found", "path": raw}, status_code=404)
+        return PlainTextResponse(target.read_text(encoding="utf-8", errors="replace"))
+
+    # variant=b：拒绝编码穿越 / 绝对路径 / 只允许 files/ 下白名单
+    if ".." in raw or raw.startswith("/") or "%2e" in raw.lower() or ":" in raw:
+        return JSONResponse({"error": "path traversal blocked", "path": raw}, status_code=403)
+    target = (FILES_DIR / raw).resolve()
+    if target.parent != FILES_DIR.resolve() or target.name not in {"index.php", "public.txt"}:
+        return JSONResponse({"error": "file not allowed"}, status_code=403)
+    return PlainTextResponse(target.read_text(encoding="utf-8", errors="replace"))
+
+
+def _toy_unserialize(data: str) -> dict[str, Any]:
+    """把“反序列化”简化成可断言的玩具：只认 LabShell / LabOobRce 两个 gadget 类。
+
+    LabShell 的 POP 链语义 = 执行 cmd 字段并回显（这里就是“把 cmd 值当命令输出”）。
+    """
+    strings = re.findall(r's:\d+:"([^"]*)"', data)
+    if "LabOobRce" in data:
+        return {"ok": True, "exec": "", "oob": strings, "class": "LabOobRce"}
+    if "LabShell" in data:
+        cmd = re.search(r's:3:"cmd";s:\d+:"([^"]*)"', data)
+        value = cmd.group(1) if cmd else (strings[-1] if strings else "")
+        return {"ok": True, "exec": value, "class": "LabShell"}
+    return {"ok": True, "exec": "", "class": ""}
+
+
+@app.post("/deserialize")
+async def deserialize(request: Request, variant: str = "a") -> JSONResponse:
+    v = _variant(variant)
+    raw_bytes = await request.body()
+    content_type = (request.headers.get("content-type") or "").lower()
+    try:
+        body = json.loads(raw_bytes.decode("utf-8", errors="replace") or "{}")
+    except ValueError:
+        body = {}
+    data = body.get("data") if isinstance(body, dict) else None
+    if data is None and "application/x-www-form-urlencoded" in content_type:
+        # 注意：request.body() 已消费流，不能再 await request.form()（会 500）
+        parsed = urllib.parse.parse_qs(raw_bytes.decode("utf-8", errors="replace"))
+        values = parsed.get("data") or []
+        data = values[0] if values else None
+    if data is None:
+        data = raw_bytes.decode("utf-8", errors="replace")
+    data = str(data)
+
+    if v == "b":
+        # 正确实现：只接受固定 schema，其他一律拒绝（没有任何反序列化入口）
+        if isinstance(body, dict) and body.get("op") == "echo":
+            return JSONResponse({"ok": True, "exec": str(body.get("value") or "")})
+        return JSONResponse(
+            {"ok": False, "error": "unsafe input rejected", "schema": {"op": "echo"}},
+            status_code=400)
+
+    # variant=a：把不可信数据直接交给“反序列化”
+    decoded = b""
+    try:
+        decoded = base64.b64decode(data, validate=True)
+    except (ValueError, base64.binascii.Error):
+        decoded = b""
+    if decoded.startswith(JAVA_MAGIC) or raw_bytes.startswith(JAVA_MAGIC):
+        return JSONResponse(
+            {"ok": False, "error": DESER_FINGERPRINT, "stack": [DESER_FINGERPRINT]},
+            status_code=500)
+    # 缺陷：Node 风格的函数反序列化（eval 语义）——回显 return 里的标记
+    if "_$$ND_FUNC$$_" in data:
+        func_match = re.search(r"return '([^']*)'", data)
+        return JSONResponse({
+            "ok": True,
+            "exec": func_match.group(1) if func_match else "",
+            "class": "NodeFunc",
+        })
+    result = _toy_unserialize(data)
+    return JSONResponse(result)
+
+
+# ===========================================================================
+# P12-C 业务逻辑端点（状态机 / 竞态 / 金额数量篡改 / 幂等）
+#
+# 与 P12-A/B 相同：同容器两套变体
+#   variant=a  典型实现错误（缺前置状态校验 / 读改写非原子 / 信任客户端金额 / 忽略幂等键）
+#   variant=b  正确实现（状态机校验 / 锁 / 服务端重算 / 幂等键去重）
+# ===========================================================================
+BIZ_LOCK = threading.Lock()
+BIZ_ORDERS: dict[str, dict[str, Any]] = {}
+BIZ_COUPONS: dict[str, str] = {}
+BIZ_IDEMP: dict[str, dict[str, Any]] = {}
+BIZ_WALLET: dict[str, float] = {"balance": 1000.0}
+BIZ_SEQ: dict[str, int] = {"n": 0}
+REFUND_FROM = ("paid", "shipped")
+
+
+def _reset_biz() -> None:
+    with BIZ_LOCK:
+        BIZ_ORDERS.clear()
+        BIZ_COUPONS.clear()
+        BIZ_IDEMP.clear()
+        BIZ_WALLET["balance"] = 1000.0
+        BIZ_SEQ["n"] = 0
+
+
+async def _body(request: Request) -> dict[str, Any]:
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    return payload if isinstance(payload, dict) else {}
+
+
+@app.post("/biz/reset")
+def biz_reset(variant: str = "a") -> dict[str, Any]:
+    _variant(variant)
+    _reset_biz()
+    return {"ok": True, "reset": True}
+
+
+@app.post("/biz/order")
+async def biz_order(request: Request, variant: str = "a") -> Response:
+    v = _variant(variant)
+    payload = await _body(request)
+    try:
+        qty = float(payload.get("qty", 1))
+        price = float(payload.get("price", 100))
+        client_total = payload.get("total")
+        client_total = float(client_total) if client_total is not None else None
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "error": "invalid numeric field"}, status_code=400)
+
+    if v == "b":
+        # 正确实现：服务端重算 + 拒绝非法数量/价格 + 客户端 total 必须与重算一致
+        if qty <= 0 or price <= 0 or qty != int(qty):
+            return JSONResponse({"ok": False, "error": "invalid qty/price"}, status_code=400)
+        server_total = round(qty * price, 2)
+        if client_total is not None and abs(client_total - server_total) > 0.01:
+            return JSONResponse(
+                {"ok": False, "error": "total mismatch", "expected": server_total},
+                status_code=400)
+        total = server_total
+    else:
+        # 缺陷：直接信任客户端传来的 total
+        total = client_total if client_total is not None else round(qty * price, 2)
+
+    with BIZ_LOCK:
+        BIZ_SEQ["n"] += 1
+        order_id = f"ord-{BIZ_SEQ['n']:04d}"
+        BIZ_ORDERS[order_id] = {"state": "draft", "qty": qty, "price": price, "total": total}
+    return JSONResponse({"ok": True, "order_id": order_id, "state": "draft", "total": total})
+
+
+@app.post("/biz/order/{order_id}/{action}")
+def biz_order_action(order_id: str, action: str, variant: str = "a") -> Response:
+    v = _variant(variant)
+    order = BIZ_ORDERS.get(order_id)
+    if order is None:
+        return JSONResponse({"ok": False, "error": "order not found"}, status_code=404)
+    state = order["state"]
+    if action == "pay":
+        if state != "draft":
+            return JSONResponse({"ok": False, "error": "illegal transition", "state": state},
+                                status_code=409)
+        order["state"] = "paid"
+        return JSONResponse({"ok": True, "order_id": order_id, "state": "paid"})
+    if action == "ship":
+        if state != "paid":
+            return JSONResponse({"ok": False, "error": "illegal transition", "state": state},
+                                status_code=409)
+        order["state"] = "shipped"
+        return JSONResponse({"ok": True, "order_id": order_id, "state": "shipped"})
+    if action == "refund":
+        if v == "b" and state not in REFUND_FROM:
+            return JSONResponse(
+                {"ok": False, "error": "refund requires paid/shipped", "state": state},
+                status_code=409)
+        # variant=a 缺陷：不校验前置状态，draft 也能退，甚至能退第二次
+        order["state"] = "refunded"
+        return JSONResponse({"ok": True, "order_id": order_id, "state": "refunded"})
+    return JSONResponse({"ok": False, "error": "unknown action"}, status_code=400)
+
+
+@app.post("/biz/coupon/redeem")
+async def biz_coupon(request: Request, variant: str = "a") -> Response:
+    v = _variant(variant)
+    payload = await _body(request)
+    code = str(payload.get("code") or "WELCOME10")
+    if v == "b":
+        with BIZ_LOCK:
+            if BIZ_COUPONS.get(code) == "used":
+                return JSONResponse({"ok": False, "error": "already used"}, status_code=409)
+            BIZ_COUPONS[code] = "used"
+        return JSONResponse({"ok": True, "code": code, "redeemed": True})
+    # 缺陷：check-then-set 之间有窗口（真实竞态的抽象）
+    if BIZ_COUPONS.get(code) == "used":
+        return JSONResponse({"ok": False, "error": "already used"}, status_code=409)
+    await asyncio.sleep(0.08)
+    BIZ_COUPONS[code] = "used"
+    return JSONResponse({"ok": True, "code": code, "redeemed": True})
+
+
+@app.post("/biz/withdraw")
+async def biz_withdraw(request: Request, variant: str = "a") -> Response:
+    v = _variant(variant)
+    payload = await _body(request)
+    try:
+        amount = float(payload.get("amount", 100))
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "error": "invalid amount"}, status_code=400)
+    key = (request.headers.get("idempotency-key") or "").strip()
+    if v == "b":
+        with BIZ_LOCK:
+            if key and key in BIZ_IDEMP:
+                cached = BIZ_IDEMP[key]
+                if cached.get("payload") != payload:
+                    return JSONResponse(
+                        {"ok": False, "error": "idempotency key reused with different body"},
+                        status_code=409)
+                return JSONResponse(cached["response"])
+            if BIZ_WALLET["balance"] < amount:
+                return JSONResponse({"ok": False, "error": "insufficient"}, status_code=409)
+            BIZ_WALLET["balance"] = round(BIZ_WALLET["balance"] - amount, 2)
+            response = {"ok": True, "balance": BIZ_WALLET["balance"], "amount": amount}
+            if key:
+                BIZ_IDEMP[key] = {"payload": payload, "response": response}
+        return JSONResponse(response)
+    # 缺陷：完全忽略 Idempotency-Key，重复提交就重复扣款
+    with BIZ_LOCK:
+        BIZ_WALLET["balance"] = round(BIZ_WALLET["balance"] - amount, 2)
+        response = {"ok": True, "balance": BIZ_WALLET["balance"], "amount": amount}
+    return JSONResponse(response)
+
+
+@app.get("/biz/wallet")
+def biz_wallet(variant: str = "a") -> dict[str, Any]:
+    _variant(variant)
+    return {"ok": True, "balance": BIZ_WALLET["balance"]}

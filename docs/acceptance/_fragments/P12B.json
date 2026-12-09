@@ -1,0 +1,82 @@
+{
+  "stage": "P12B",
+  "title": "检测深度 B：构造（upload 绕过 / LFI·traversal / 反序列化）",
+  "min_level": "L3",
+  "items": [
+    {
+      "id": "P12B-01",
+      "title": "3 个构造工具注册 + schema/handler 一致 + 判定器纯函数三态（离线）",
+      "level": "L1",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-01",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12B-01",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12B-02",
+      "title": "upload 解析绕过：variant=a 执行证明 confirmed / variant=b refuted（L1 变体靶场）",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-02",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12B-02",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12B-03",
+      "title": "LFI/路径遍历：variant=a 读到 signature confirmed / variant=b refuted",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-03",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12B-03",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12B-04",
+      "title": "反序列化：PHP POP / Java readObject / Node 函数被判定器 confirmed；variant=b refuted",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-04",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12B-04",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12B-05",
+      "title": "负向对照：健康目标（严格实现）三条工具必须全部 refuted 且给出 reason",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-05",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12B-05",
+          "FAIL=0"
+        ]
+      }
+    }
+  ]
+}

@@ -33,6 +33,11 @@ from app.agent.ad_endpoint_tools import (
 from app.agent.privacy_tools import PRIVACY_HANDLERS, PRIVACY_TOOL_SCHEMAS
 from app.agent.oob_tools import OOB_HANDLERS, OOB_TOOL_SCHEMAS
 from app.agent.authz_tools import AUTHZ_HANDLERS, AUTHZ_TOOL_SCHEMAS
+from app.agent.construct_tools import CONSTRUCT_HANDLERS, CONSTRUCT_TOOL_SCHEMAS
+from app.agent.logic_tools import LOGIC_HANDLERS, LOGIC_TOOL_SCHEMAS
+from app.agent.mechanism_tools import MECHANISM_HANDLERS, MECHANISM_TOOL_SCHEMAS
+from app.agent.platform_tools import PLATFORM_HANDLERS, PLATFORM_TOOL_SCHEMAS
+from app.agent.pivot_tools import PIVOT_HANDLERS, PIVOT_TOOL_SCHEMAS
 from app.agent.report_tools import REPORT_HANDLERS, REPORT_TOOL_SCHEMAS
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
@@ -323,7 +328,16 @@ async def _dispatch_http_request(args: dict, user_id: int, task_id: str) -> dict
     return r
 
 
-async def _dispatch_session_create(args: dict, user_id: int) -> dict:
+async def _dispatch_session_create(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    """建会话：内存缓存（http_request 立刻可用）+ auth_session 加密落库（P7-1）。
+
+    P7 起认证态的**持久化真相源**是 backend 的 auth_session（AES-256-GCM 密文、
+    带 task_id/expires_at）。这里把刚登录拿到的 cookies/headers 写进去，返回
+    ``auth_session_id``，后续 pivot_open 用它开通道。
+
+    没拿到 task 上下文时仍返回内存会话，但显式标注 ``auth_session_error``——
+    "存不下来"必须让模型看得见，而不是静默降级成"只有本次进程可用"。
+    """
     from app.collector.session import get_store, SessionSpec
 
     spec = SessionSpec(
@@ -337,10 +351,51 @@ async def _dispatch_session_create(args: dict, user_id: int) -> dict:
         headers=args.get("headers") or {},
         auto_login=bool(args.get("autoLogin")),
     )
-    return await get_store().create(spec, user_id=user_id)
+    result = await get_store().create(spec, user_id=user_id)
+    if not isinstance(result, dict) or result.get("error"):
+        return result if isinstance(result, dict) else {"error": "session_create_failed"}
+
+    tid = str(args.get("task_id") or task_id or "").strip()
+    if not tid:
+        result["auth_session_error"] = "task_context_missing"
+        return result
+    try:
+        ttl = args.get("ttlSeconds", args.get("ttl_seconds"))
+        # auth_session 主键由 (task_id, sessionId) 派生：跨进程/重启可复算，
+        # session_switch 才能用同一个 sessionId 回来验归属，模型也不用记两个 id。
+        session_key = spec.session_id or spec.label
+        payload = {
+            "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"aias://task/{tid}/session/{session_key}")),
+            "label": spec.label or spec.session_id,
+            "roleTag": spec.role_tag,
+            "cookies": {**dict(args.get("cookies") or {}), **dict(spec.cookies or {})},
+            "headers": {**dict(args.get("headers") or {}), **dict(spec.headers or {})},
+        }
+        if ttl is not None:
+            payload["ttlSeconds"] = ttl
+        headers = dict(_INTERNAL_HEADERS)
+        if user_id:
+            headers["X-User-Id"] = str(user_id)
+        async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
+            resp = await client.post(
+                f"{BACKEND_URL}/api/internal/v1/tasks/{tid}/sessions",
+                headers=headers,
+                json=payload,
+            )
+        body = resp.json() if resp.content else {}
+        data = (body or {}).get("data") or {}
+        if resp.status_code != 200 or not data.get("id"):
+            result["auth_session_error"] = f"HTTP {resp.status_code}: {(body or {}).get('message', '')}"
+        else:
+            result["auth_session_id"] = data.get("id")
+            result["auth_session_expires_at"] = data.get("expires_at")
+    except Exception as exc:  # noqa: BLE001 落库失败不改变内存会话可用
+        logger.warning("auth_session 落库失败 task=%s: %s", tid, exc)
+        result["auth_session_error"] = f"{type(exc).__name__}: {exc}"
+    return result
 
 
-async def _dispatch_credential_use(args: dict, user_id: int) -> dict:
+async def _dispatch_credential_use(args: dict, user_id: int, task_id: str = "") -> dict:
     """凭据经纪：按 principal(label)/kind 从保险箱取明文，只在工具层用于登录。
 
     明文不返回给模型、不写日志、不进沙箱；登录成功后会话存进 session store。
@@ -370,7 +425,7 @@ async def _dispatch_credential_use(args: dict, user_id: int) -> dict:
         "loginUrl": args.get("loginUrl"),
         "loginPayload": login_payload,
         "autoLogin": True,
-    }, user_id)
+    }, user_id, task_id)
     if result.get("error"):
         return {"status": 401, "body": json.dumps({"ok": False, "error": result["error"]})}
     return {
@@ -391,9 +446,41 @@ def _substitute_secret(value: str, fields: dict) -> str:
     return value
 
 
-async def _dispatch_session_switch(args: dict, user_id: int = 0) -> dict:
+async def _dispatch_session_switch(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    """切换当前会话：先验归属（auth_session），再切内存指针。
+
+    P7 起"这条会话属于哪个任务"由 backend 判定：跨 task / 已过期 → 内部端点 404，
+    这里直接拒绝切换（返回 ``session_not_available``），不去猜、不降级。
+    """
     from app.collector.session import get_store
-    return await get_store().switch(args.get("sessionId") or "", user_id=user_id)
+
+    session_id = args.get("sessionId") or ""
+    tid = str(args.get("task_id") or task_id or "").strip()
+    if tid and session_id:
+        try:
+            headers = dict(_INTERNAL_HEADERS)
+            if user_id:
+                headers["X-User-Id"] = str(user_id)
+            # 与 _dispatch_session_create 同一套派生规则：sessionId -> auth_session 主键
+            derived = str(uuid.uuid5(uuid.NAMESPACE_URL,
+                                     f"aias://task/{tid}/session/{session_id}"))
+            async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
+                resp = await client.get(
+                    f"{BACKEND_URL}/api/internal/v1/tasks/{tid}/sessions/{derived}",
+                    headers=headers,
+                )
+            if resp.status_code == 404:
+                return {"error": "session_not_available",
+                        "reason": "会话不存在、不属于当前任务或已过期（auth_session 404）",
+                        "sessionId": session_id}
+            if resp.status_code != 200:
+                return {"error": "session_not_available",
+                        "reason": f"auth_session 内部端点 HTTP {resp.status_code}",
+                        "sessionId": session_id}
+        except Exception as exc:  # noqa: BLE001 后端不可达时 fail-closed
+            return {"error": "session_not_available",
+                    "reason": f"{type(exc).__name__}: {exc}", "sessionId": session_id}
+    return await get_store().switch(session_id, user_id=user_id)
 
 
 async def _dispatch_evidence_get(args: dict, user_id: int) -> dict:
@@ -880,8 +967,8 @@ TOOL_LOCK_WAIT_S = 900.0
 
 async def _acquire_tool_lock_ctx(resource, wait_s=TOOL_LOCK_WAIT_S):
     try:
-        from app.agents.redis_factory import make_lease_backend
-        from app.agents.tool_lock import ToolLock
+        from app.kernel.redis_factory import make_lease_backend
+        from app.kernel.tool_lock import ToolLock
         return ToolLock(make_lease_backend(), resource).hold(wait_s)
     except Exception:
         traceback.print_exc()
@@ -1326,13 +1413,13 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec("http_request", _dispatch_http_request, extra=("user_id", "task_id"),
              primitives=("can_reach", "can_control_input"), risk="medium",
              domains=("web",), description="发 HTTP 请求（带会话）"),
-    ToolSpec("session_create", _dispatch_session_create, extra=("user_id",),
+    ToolSpec("session_create", _dispatch_session_create, extra=("user_id", "task_id"),
              primitives=("has_session",), side_effects="write", risk="low",
-             domains=("auth",), description="创建/登录会话"),
-    ToolSpec("credential_use", _dispatch_credential_use, extra=("user_id",),
+             domains=("auth",), description="创建/登录会话（加密落 auth_session，仅当前 task 可用）"),
+    ToolSpec("credential_use", _dispatch_credential_use, extra=("user_id", "task_id"),
              primitives=("has_session", "is_privileged"), side_effects="write", risk="medium",
              domains=("auth",), description="凭据经纪：按 principal 解析并登录（明文不出工具层）"),
-    ToolSpec("session_switch", _dispatch_session_switch, extra=("user_id",),
+    ToolSpec("session_switch", _dispatch_session_switch, extra=("user_id", "task_id"),
              primitives=("has_session",), domains=("auth",), description="切换会话"),
     ToolSpec("evidence_get", _dispatch_evidence_get, extra=("user_id",),
              domains=("evidence",), description="取历史请求证据"),
@@ -1549,12 +1636,60 @@ _REPORT_TOOL_SPECS = tuple(
     for name, handler in REPORT_HANDLERS.items()
 )
 
+# P12-B：构造类工具（upload / LFI / 反序列化）；只读网络探针，side_effects=read
+_CONSTRUCT_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                           for s in CONSTRUCT_TOOL_SCHEMAS}
+_CONSTRUCT_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", risk="medium",
+             domains=("web", "construct"), description=_CONSTRUCT_DESCRIPTIONS.get(name, ""))
+    for name, handler in CONSTRUCT_HANDLERS.items()
+)
+
+# P12-C：验证类工具（状态空间 / 竞态 / 金额 / 幂等）；会写业务数据，side_effects=write
+_LOGIC_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                       for s in LOGIC_TOOL_SCHEMAS}
+_LOGIC_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="write", risk="medium",
+             domains=("business", "logic"), description=_LOGIC_DESCRIPTIONS.get(name, ""))
+    for name, handler in LOGIC_HANDLERS.items()
+)
+
+# P12-D：机制库（只读）与平台工具（trivy/kube-bench/MCP，读+外部调用）
+_MECHANISM_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                           for s in MECHANISM_TOOL_SCHEMAS}
+_MECHANISM_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", domains=("mechanism", "knowledge"),
+             description=_MECHANISM_DESCRIPTIONS.get(name, ""))
+    for name, handler in MECHANISM_HANDLERS.items()
+)
+
+_PLATFORM_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                          for s in PLATFORM_TOOL_SCHEMAS}
+_PLATFORM_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, side_effects="read", risk="medium",
+             domains=("cloud", "container", "mcp"),
+             description=_PLATFORM_DESCRIPTIONS.get(name, ""))
+    for name, handler in PLATFORM_HANDLERS.items()
+)
+
+# P7：内网 pivot（写通道/写资产图；必须带 user_id + task_id）
+_PIVOT_DESCRIPTIONS = {s["function"]["name"]: s["function"]["description"]
+                       for s in PIVOT_TOOL_SCHEMAS}
+_PIVOT_TOOL_SPECS = tuple(
+    ToolSpec(name, handler, extra=("user_id", "task_id"), side_effects="write",
+             risk="medium", domains=("network", "evidence"),
+             description=_PIVOT_DESCRIPTIONS.get(name, ""))
+    for name, handler in PIVOT_HANDLERS.items()
+)
+
 _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + (_TREE_UPDATE_SPEC,) + _CTF_TOOL_SPECS
                + _WEB_TOOL_SPECS + _BINARY_TOOL_SPECS + _FORENSICS_TOOL_SPECS
                + _CLOUD_TOOL_SPECS + _CRYPTO_TOOL_SPECS + _NETWORK_TOOL_SPECS
                + _WEB3_TOOL_SPECS + _ICS_TOOL_SPECS + _AD_TOOL_SPECS
                + _ENDPOINT_TOOL_SPECS + _PRIVACY_TOOL_SPECS + _OOB_TOOL_SPECS
-               + _AUTHZ_TOOL_SPECS + _REPORT_TOOL_SPECS)
+               + _AUTHZ_TOOL_SPECS + _REPORT_TOOL_SPECS + _CONSTRUCT_TOOL_SPECS
+               + _LOGIC_TOOL_SPECS + _MECHANISM_TOOL_SPECS + _PLATFORM_TOOL_SPECS
+               + _PIVOT_TOOL_SPECS)
 
 
 def _register_tools() -> None:

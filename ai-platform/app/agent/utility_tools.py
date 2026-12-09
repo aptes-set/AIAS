@@ -553,15 +553,31 @@ async def tree_update(args: dict) -> dict:
 
 
 async def attack_chain_build(args: dict) -> dict:
+    """P12-D：用机制库把已确认的发现串成攻击链（不再 import 旧 app.agents 栈）。
+
+    硬门槛：finding 必须是 confirmed 且带 evidence_ids，否则拒绝构建——
+    报告里的攻击链不能建立在“疑似”上。
+    """
     try:
-        from app.agents.attack_chain import build_chain, next_targets
+        from app.mechanisms.catalog import load_catalog
+        from app.mechanisms.chain import build_chain
 
         findings = args.get("findings")
         if not isinstance(findings, list):
             return {"error": "findings must be a list"}
-        chain = build_chain(findings, target=str(args.get("target") or ""))
-        return {"ok": True, "chain": chain.to_dict(),
-                "next_targets": next_targets(chain, limit=5)}
+        mechanisms = load_catalog(args.get("catalog_path"))
+        result = build_chain(findings, mechanisms, target=str(args.get("target") or ""))
+        if not result.get("ok"):
+            return {
+                "ok": False,
+                "error": result.get("error"),
+                "reason": result.get("reason"),
+                "rejected": result.get("rejected") or [],
+                "chain": result.get("chain") or {},
+            }
+        return {"ok": True, "chain": result["chain"],
+                "rejected": result.get("rejected") or [],
+                "next_targets": result.get("next_targets") or []}
     except Exception as exc:  # noqa: BLE001
         return {"error": f"{type(exc).__name__}: {exc}"}
 

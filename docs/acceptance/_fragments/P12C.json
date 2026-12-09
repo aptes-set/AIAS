@@ -1,0 +1,97 @@
+{
+  "stage": "P12C",
+  "title": "检测深度 C：验证（状态空间 / 竞态 / 金额篡改 / 幂等）",
+  "min_level": "L3",
+  "items": [
+    {
+      "id": "P12C-01",
+      "title": "4 个验证工具注册 + schema/handler 一致 + 判定器纯函数（离线四态）",
+      "level": "L1",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-01",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12C-01",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12C-02",
+      "title": "状态空间：variant=a draft 直接退款被接受 confirmed / variant=b 409 refuted",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-02",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12C-02",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12C-03",
+      "title": "竞态：variant=a 单次优惠券被并发消费 8 次 confirmed / variant=b 只成 1 次 refuted",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-03",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12C-03",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12C-04",
+      "title": "金额/数量篡改：variant=a 负单价/负数量被接受 confirmed / variant=b 全部 4xx refuted",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-04",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12C-04",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12C-05",
+      "title": "幂等绕过：variant=a 同 key 重复扣款 confirmed / variant=b 去重 refuted",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-05",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12C-05",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12C-06",
+      "title": "负向对照：健康目标（严格实现）四条验证工具必须全部 refuted 且给出 reason",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-06",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12C-06",
+          "FAIL=0"
+        ]
+      }
+    }
+  ]
+}

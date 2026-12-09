@@ -1,0 +1,112 @@
+{
+  "stage": "P12D",
+  "title": "检测深度 D：机制库 / 攻击链 / 云原生工具化 / MCP 接线",
+  "min_level": "L3",
+  "items": [
+    {
+      "id": "P12D-01",
+      "title": "机制库加载 + 治理四规则（trust/ttl/acl/conflict）离线判定",
+      "level": "L1",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-01",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12D-01",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12D-02",
+      "title": "机制检索工具：signal 命中 + ACL 丢弃 + min_trust 过滤（真工具调用）",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-02",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12D-02",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12D-03",
+      "title": "攻击链：confirmed+evidence 发现串成有序链（机制/证据/ATT&CK/gaps）",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-03",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12D-03",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12D-04",
+      "title": "负向：未确认 / 无证据发现不得构造攻击链（ok=false + reason）",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-04",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12D-04",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12D-05",
+      "title": "trivy 工具化：经 engine-tools 真调用，findings 或显式降级（含 reason）",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-05",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12D-05",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12D-06",
+      "title": "kube-bench 工具化：经 engine-tools 真调用，无集群时显式降级",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-06",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12D-06",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P12D-07",
+      "title": "MCP 接线：真起 stdio server → 列工具 → 调用；负向：危险工具/未配置 server 被拒",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-07",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P12D-07",
+          "FAIL=0"
+        ]
+      }
+    }
+  ]
+}
