@@ -1,0 +1,114 @@
+{
+  "stage": "BATCH-2A",
+  "only": [
+    "T3"
+  ],
+  "results": [
+    {
+      "item": "T3",
+      "check": "① 探测第一步：拿到 session + email/password 字段",
+      "ok": true,
+      "detail": {
+        "session": "2a210d14400944759e113434d923bb55",
+        "keys": [
+          "password",
+          "username"
+        ],
+        "tier": "http_form"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "① 第 1 步提交后自动进入第 2 步（step_advanced 事件 + 新字段）",
+      "ok": false,
+      "detail": {
+        "step": null,
+        "new_fields": null,
+        "events": []
+      }
+    },
+    {
+      "item": "T3",
+      "check": "① 第 2 步字段自动出现（email_code / captchaCode / question）",
+      "ok": false,
+      "detail": {
+        "keys": [],
+        "site": null
+      }
+    },
+    {
+      "item": "T3",
+      "check": "② 第 2 步验证码图自动加载（api-json / img-fetch，真 PNG）",
+      "ok": true,
+      "detail": {
+        "source": "api-json",
+        "bytes": 2791,
+        "sha256": "259d8528bfde5426"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "③ 错码提交 → 站点原文回显，且任务仍在等人工（面板不卸载）",
+      "ok": false,
+      "detail": {
+        "outcome": null,
+        "site": "",
+        "state": "waiting_login"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "③ 站点原文非空（不是没通过但什么都没说）",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "item": "T3",
+      "check": "③ 错码后面板状态仍是 waiting_login/waiting_captcha",
+      "ok": true,
+      "detail": "waiting_login"
+    },
+    {
+      "item": "T3",
+      "check": "④ 取到邮箱码与图形码原文（靶场调试开关 + Redis）",
+      "ok": true,
+      "detail": {
+        "email_code": "828996",
+        "captcha_id": "965925f1",
+        "captcha_code": "90VI"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "④ 全部正确 → 站点确认登录成功",
+      "ok": false,
+      "detail": {
+        "outcome": null,
+        "site": null
+      }
+    },
+    {
+      "item": "T3",
+      "check": "④ login_finished 事件 resumed=true，任务回 running",
+      "ok": true,
+      "detail": {
+        "resumed": true,
+        "stored": true,
+        "cookie_count": 1,
+        "state": "running"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "⑤ 第二步不是人工刷新出来的：step_advanced.source=answer_submit",
+      "ok": false,
+      "detail": {
+        "auth_step_count": 1,
+        "advanced": []
+      }
+    }
+  ],
+  "pass": 5,
+  "fail": 6,
+  "generated_at": "2026-12-10T02:51:22.684660"
+}

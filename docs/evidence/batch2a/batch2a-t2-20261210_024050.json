@@ -1,0 +1,29 @@
+{
+  "stage": "BATCH-2A",
+  "only": [
+    "T2"
+  ],
+  "results": [
+    {
+      "item": "T2",
+      "check": "① prompt 里确实要求输出 args_hint（schema + 规则两处原文）",
+      "ok": true,
+      "detail": {
+        "schema_line": true,
+        "rule_line": true
+      }
+    },
+    {
+      "item": "T2",
+      "check": "② 真 LLM 跑通",
+      "ok": false,
+      "detail": {
+        "stdout": "",
+        "stderr": "record tree attempt failed: 假设不存在\nTraceback (most recent call last):\n  File \"/app/scripts/e2e/_batch2a_frames.py\", line 176, in <module>\n    sys.exit(asyncio.run(main()) or 0)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/runners.py\", line 190, in run\n    return runner.run(main)\n           ^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/runners.py\", line 118, in run\n    return self._loop.run_until_complete(task)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/base_events.py\", line 654, in run_until_complete\n    return future.result()\n           ^^^^^^^^^^^^^^^\n  File \"/app/scripts/e2e/_batch2a_frames.py\", line 132, in main\n    \"args\": compiled_payload.get(\"args\") or {},\n            ^^^^^^^^^^^^^^^^^^^^\nAttributeError: 'str' object has no attribute 'get'\n"
+      }
+    }
+  ],
+  "pass": 1,
+  "fail": 1,
+  "generated_at": "2026-12-10T02:40:50.715919"
+}

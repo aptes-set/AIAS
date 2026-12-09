@@ -1,0 +1,96 @@
+{
+  "summary": {
+    "task_id": "8db877ca-c61f-4dfb-833f-8efe2ec7baa2",
+    "target": "http://host.docker.internal:18082/auth-lab/login",
+    "steps_run": 8,
+    "steps_with_args_hint": 8,
+    "hint_rate": 1.0,
+    "hint_key_histogram": {
+      "2": 4,
+      "3": 2,
+      "4": 2
+    },
+    "source_counter": {
+      "from_hint": 14,
+      "from_target": 3
+    },
+    "steps_hint_only": 2,
+    "steps_hint_diff": 0,
+    "examples_hint_only": [
+      {
+        "step": 4,
+        "tool": "http_request",
+        "ok": true,
+        "error": "",
+        "capability": "auth.login",
+        "fallback": false,
+        "hint_len": 3,
+        "hint_keys": [
+          "body",
+          "method",
+          "url"
+        ],
+        "next_action": "POST http://host.docker.internal:18082/auth-lab/send-code with body {\"phone\":\"13800000000\"} and inspect response body/headers for code leakage or rate-limit behavior",
+        "args": {
+          "url": "http://host.docker.internal:18082/auth-lab/send-code",
+          "body": "{\"phone\":\"13800000000\"}",
+          "method": "POST",
+          "timeout": 10
+        },
+        "sources": {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        "hint_only_keys": [
+          "body"
+        ],
+        "hint_diff": []
+      },
+      {
+        "step": 6,
+        "tool": "http_request",
+        "ok": true,
+        "error": "",
+        "capability": "auth.login",
+        "fallback": false,
+        "hint_len": 4,
+        "hint_keys": [
+          "body",
+          "headers",
+          "method",
+          "url"
+        ],
+        "next_action": "POST http://host.docker.internal:18082/auth-lab/send-code with form-encoded body phone=13800000000 and inspect response for verification code leakage",
+        "args": {
+          "url": "http://host.docker.internal:18082/auth-lab/send-code",
+          "body": "phone=13800000000",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "timeout": 10
+        },
+        "sources": {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "headers": "from_hint",
+          "timeout": "from_target"
+        },
+        "hint_only_keys": [
+          "body",
+          "headers"
+        ],
+        "hint_diff": []
+      }
+    ],
+    "examples_hint_diff": [],
+    "fallback_steps": 0,
+    "llm_available": true,
+    "model": "deepseek-chat"
+  },
+  "stdout_tail": "\": \"auth.login\", \"fallback\": false, \"hint_len\": 3, \"hint_keys\": [\"body\", \"method\", \"url\"], \"next_action\": \"POST http://host.docker.internal:18082/auth-lab/send-code with JSON body {\\\"mobile\\\":\\\"13800000000\\\"} and inspect the response for a leaked verification code\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\"}, \"sources\": {\"url\": \"from_hint\"}, \"hint_only_keys\": [], \"hint_diff\": []}\n{\"step\": 6, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 4, \"hint_keys\": [\"body\", \"headers\", \"method\", \"url\"], \"next_action\": \"POST http://host.docker.internal:18082/auth-lab/send-code with form-encoded body phone=13800000000 and inspect response for verification code leakage\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\", \"body\": \"phone=13800000000\", \"method\": \"POST\", \"headers\": {\"Content-Type\": \"application/x-www-form-urlencoded\"}, \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"headers\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\", \"headers\"], \"hint_diff\": []}\n{\"step\": 7, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"recon.http\", \"fallback\": false, \"hint_len\": 2, \"hint_keys\": [\"method\", \"url\"], \"next_action\": \"GET http://host.docker.internal:18082/auth-lab/send-code and inspect status, Allow header and body to confirm supported methods and error schema\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\", \"method\": \"GET\", \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"method\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [], \"hint_diff\": []}\n{\"step\": 8, \"tool\": \"js_api_extract\", \"ok\": true, \"error\": \"\", \"capability\": \"recon.http\", \"fallback\": false, \"hint_len\": 4, \"hint_keys\": [\"body\", \"headers\", \"method\", \"url\"], \"next_action\": \"POST http://host.docker.internal:18082/auth-lab/send-code with empty JSON body {} to read the parameter-validation error and learn required field names\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\"}, \"sources\": {\"url\": \"from_hint\"}, \"hint_only_keys\": [], \"hint_diff\": []}\n{\"summary\": {\"task_id\": \"8db877ca-c61f-4dfb-833f-8efe2ec7baa2\", \"target\": \"http://host.docker.internal:18082/auth-lab/login\", \"steps_run\": 8, \"steps_with_args_hint\": 8, \"hint_rate\": 1.0, \"hint_key_histogram\": {\"2\": 4, \"3\": 2, \"4\": 2}, \"source_counter\": {\"from_hint\": 14, \"from_target\": 3}, \"steps_hint_only\": 2, \"steps_hint_diff\": 0, \"examples_hint_only\": [{\"step\": 4, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 3, \"hint_keys\": [\"body\", \"method\", \"url\"], \"next_action\": \"POST http://host.docker.internal:18082/auth-lab/send-code with body {\\\"phone\\\":\\\"13800000000\\\"} and inspect response body/headers for code leakage or rate-limit behavior\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\", \"body\": \"{\\\"phone\\\":\\\"13800000000\\\"}\", \"method\": \"POST\", \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\"], \"hint_diff\": []}, {\"step\": 6, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 4, \"hint_keys\": [\"body\", \"headers\", \"method\", \"url\"], \"next_action\": \"POST http://host.docker.internal:18082/auth-lab/send-code with form-encoded body phone=13800000000 and inspect response for verification code leakage\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\", \"body\": \"phone=13800000000\", \"method\": \"POST\", \"headers\": {\"Content-Type\": \"application/x-www-form-urlencoded\"}, \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"headers\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\", \"headers\"], \"hint_diff\": []}], \"examples_hint_diff\": [], \"fallback_steps\": 0, \"llm_available\": true, \"model\": \"deepseek-chat\"}}\n",
+  "stderr_tail": "record tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\n"
+}

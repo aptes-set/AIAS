@@ -1,0 +1,126 @@
+{
+  "stage": "BATCH-2A",
+  "only": [
+    "T3"
+  ],
+  "results": [
+    {
+      "item": "T3",
+      "check": "① 探测第一步：拿到 session + email/password 字段",
+      "ok": true,
+      "detail": {
+        "session": "4f617217ce0441ef84bbec497b42bffa",
+        "keys": [
+          "password",
+          "username"
+        ],
+        "tier": "http_form"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "② 第一步 answer 调用成功（HTTP 200，不是 422/503）",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"code\":200,\"data\":{\"ok\":true,\"session_id\":\"4f617217ce0441ef84bbec497b42bffa\",\"task_id\":\"4d84ea75-64d5-495d-b70c-f0caf4aa0ef0\",\"selector\":\"[data-aias-captcha-input=\\\"1\\\"]\",\"filled_len\":0,\"submitted\":true,\"captcha_kind\":\"none\",\"fill\":{\"filled\":{\"username\":{\"selector\":\"#email\",\"len\":14,\"mode\":\"type\",\""
+      }
+    },
+    {
+      "item": "T3",
+      "check": "① 第 1 步提交后自动进入第 2 步（step_advanced 事件 + 新字段）",
+      "ok": false,
+      "detail": {
+        "step": 1,
+        "new_fields": [],
+        "events": []
+      }
+    },
+    {
+      "item": "T3",
+      "check": "① 第 2 步字段自动出现（email_code / captchaCode / question）",
+      "ok": false,
+      "detail": {
+        "keys": [
+          "password",
+          "username"
+        ],
+        "site": "AIAS Auth Lab P2-07 两步骤登录靶场 · 真实校验，不写数据库 邮箱验证码 Email code 发送验证码 图形验证码 Image captcha 刷新 安全问题 Security question 母亲的名字 第一所学校 最喜欢的城市 邀请码 Invite 昵称（可选）Nickname 登录 第一"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "② 第 2 步验证码图自动加载（api-json / img-fetch，真 PNG）",
+      "ok": true,
+      "detail": {
+        "source": "api-json",
+        "bytes": 2434,
+        "sha256": "6999eb086a71d159"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "③ 错码提交 → 站点原文回显，且任务仍在等人工（面板不卸载）",
+      "ok": false,
+      "detail": {
+        "outcome": null,
+        "site": "",
+        "state": "waiting_login"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "③ 站点原文非空（不是没通过但什么都没说）",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "item": "T3",
+      "check": "③ 错码后面板状态仍是 waiting_login/waiting_captcha",
+      "ok": true,
+      "detail": "waiting_login"
+    },
+    {
+      "item": "T3",
+      "check": "④ 取到邮箱码与图形码原文（靶场调试开关 + Redis）",
+      "ok": true,
+      "detail": {
+        "email_code": "136942",
+        "captcha_id": "8b735ff9",
+        "captcha_code": "S3GG"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "④ 全部正确 → 站点确认登录成功",
+      "ok": false,
+      "detail": {
+        "outcome": null,
+        "site": null
+      }
+    },
+    {
+      "item": "T3",
+      "check": "④ login_finished 事件 resumed=true，任务回 running",
+      "ok": true,
+      "detail": {
+        "resumed": true,
+        "stored": false,
+        "cookie_count": 1,
+        "state": "running"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "⑤ 第二步不是人工刷新出来的：step_advanced.source=answer_submit",
+      "ok": false,
+      "detail": {
+        "auth_step_count": 1,
+        "advanced": []
+      }
+    }
+  ],
+  "pass": 6,
+  "fail": 6,
+  "generated_at": "2026-12-10T02:53:11.709042"
+}

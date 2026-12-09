@@ -1,0 +1,140 @@
+{
+  "stage": "BATCH-2A",
+  "only": [
+    "T2"
+  ],
+  "results": [
+    {
+      "item": "T2",
+      "check": "① prompt 里确实要求输出 args_hint（schema + 规则两处原文）",
+      "ok": true,
+      "detail": {
+        "schema_line": true,
+        "rule_line": true
+      }
+    },
+    {
+      "item": "T2",
+      "check": "② 真 LLM 的 frame 里 args_hint 出现率（库内 decision_frame 统计）",
+      "ok": true,
+      "detail": {
+        "frames": 8,
+        "with_args_hint": 8,
+        "rate": 1.0,
+        "compiled_args_events": 8,
+        "source_counter": {
+          "from_hint": 18,
+          "from_target": 5
+        }
+      }
+    },
+    {
+      "item": "T2",
+      "check": "③ hint 胜出场景统计（hint_only = next_action 抽不出来的键）",
+      "ok": true,
+      "detail": {
+        "steps_run": 8,
+        "steps_hint_only": 4,
+        "steps_hint_diff": 0,
+        "examples": [
+          {
+            "step": 5,
+            "tool": "http_request",
+            "ok": true,
+            "error": "",
+            "capability": "auth.login",
+            "fallback": false,
+            "hint_len": 3,
+            "hint_keys": [
+              "body",
+              "method",
+              "url"
+            ],
+            "next_action": "Send POST http://host.docker.internal:18082/auth-lab/login with JSON body {\"username\":\"admin\",\"password\":\"admin\"} (no captcha fields) and compare the error message to the previous captcha-failure resp",
+            "args": {
+              "url": "http://host.docker.internal:18082/auth-lab/login",
+              "body": "{\"username\":\"admin\",\"password\":\"admin\"}",
+              "method": "POST",
+              "timeout": 10
+            },
+            "sources": {
+              "url": "from_hint",
+              "body": "from_hint",
+              "method": "from_hint",
+              "timeout": "from_target"
+            },
+            "hint_only_keys": [
+              "body"
+            ],
+            "hint_diff": []
+          },
+          {
+            "step": 6,
+            "tool": "http_request",
+            "ok": true,
+            "error": "",
+            "capability": "auth.login",
+            "fallback": false,
+            "hint_len": 3,
+            "hint_keys": [
+              "body",
+              "method",
+              "url"
+            ],
+            "next_action": "Send POST http://host.docker.internal:18082/auth-lab/send-code with JSON body {\"phone\":\"13800000000\"} and inspect the response for code leakage or captcha enforcement",
+            "args": {
+              "url": "http://host.docker.internal:18082/auth-lab/send-code",
+              "body": "{\"phone\":\"13800000000\"}",
+              "method": "POST",
+              "timeout": 10
+            },
+            "sources": {
+              "url": "from_hint",
+              "body": "from_hint",
+              "method": "from_hint",
+              "timeout": "from_target"
+            },
+            "hint_only_keys": [
+              "body"
+            ],
+            "hint_diff": []
+          },
+          {
+            "step": 7,
+            "tool": "http_request",
+            "ok": true,
+            "error": "",
+            "capability": "auth.login",
+            "fallback": false,
+            "hint_len": 3,
+            "hint_keys": [
+              "body",
+              "method",
+              "url"
+            ],
+            "next_action": "Send POST http://host.docker.internal:18082/auth-lab/send-code with JSON body {\"phone\":\"13800000000\"} and inspect the response for a leaked verification code or field validation errors",
+            "args": {
+              "url": "http://host.docker.internal:18082/auth-lab/send-code",
+              "body": "{\"phone\":\"13800000000\"}",
+              "method": "POST",
+              "timeout": 10
+            },
+            "sources": {
+              "url": "from_hint",
+              "body": "from_hint",
+              "method": "from_hint",
+              "timeout": "from_target"
+            },
+            "hint_only_keys": [
+              "body"
+            ],
+            "hint_diff": []
+          }
+        ]
+      }
+    }
+  ],
+  "pass": 3,
+  "fail": 0,
+  "generated_at": "2026-12-10T03:13:46.156861"
+}

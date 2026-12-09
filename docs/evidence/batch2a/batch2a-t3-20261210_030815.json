@@ -1,0 +1,230 @@
+{
+  "stage": "BATCH-2A",
+  "only": [
+    "T3"
+  ],
+  "results": [
+    {
+      "item": "T3",
+      "check": "① 探测第一步：拿到 session + email/password 字段",
+      "ok": true,
+      "detail": {
+        "session": "cb565ecf5cf9410099bdced03f3f615b",
+        "keys": [
+          "password",
+          "username"
+        ],
+        "tier": "http_form"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "② 第一步 answer 调用成功（HTTP 200，不是 422/503）",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"code\":200,\"data\":{\"ok\":true,\"session_id\":\"cb565ecf5cf9410099bdced03f3f615b\",\"task_id\":\"8a73dcc7-f268-41c8-a50b-1dd3169733b8\",\"selector\":\"[data-aias-captcha-input=\\\"1\\\"]\",\"filled_len\":0,\"submitted\":true,\"captcha_kind\":\"none\",\"fill\":{\"filled\":{\"username\":{\"selector\":\"#email\",\"len\":14,\"mode\":\"type\",\""
+      }
+    },
+    {
+      "item": "T3",
+      "check": "① 第 1 步提交后自动进入第 2 步（step_advanced 事件 + 新字段）",
+      "ok": true,
+      "detail": {
+        "step": 2,
+        "new_fields": [
+          "captchacode",
+          "email_code",
+          "invite",
+          "nickname",
+          "question"
+        ],
+        "events": [
+          {
+            "source": "answer_submit",
+            "url_to": "http://host.docker.internal:18082/auth-lab/login",
+            "to_step": 2,
+            "url_from": "http://host.docker.internal:18082/auth-lab/login",
+            "from_step": null,
+            "new_fields": [
+              "captchacode",
+              "email_code",
+              "invite",
+              "nickname",
+              "question"
+            ],
+            "session_id": "cb565ecf5cf9410099bdced03f3f615b",
+            "url_changed": false,
+            "fields_changed": true,
+            "current_field_keys": [
+              "captchacode",
+              "email_code",
+              "invite",
+              "nickname",
+              "question"
+            ],
+            "previous_field_keys": [
+              "password",
+              "username"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "item": "T3",
+      "check": "① 第 2 步字段自动出现（email_code / 图形码 / question）",
+      "ok": true,
+      "detail": {
+        "keys": [
+          "captchacode",
+          "email_code",
+          "invite",
+          "nickname",
+          "question"
+        ],
+        "site": "AIAS Auth Lab P2-07 两步骤登录靶场 · 真实校验，不写数据库 邮箱验证码 Email code 发送验证码 图形验证码 Image captcha 刷新 安全问题 Security question 母亲的名字 第一所学校 最喜欢的城市 邀请码 Invite 昵称（可选）Nickname 登录 第一"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "② 第 2 步验证码图自动加载（api-json / img-fetch，真 PNG）",
+      "ok": true,
+      "detail": {
+        "source": "api-json",
+        "bytes": 2512,
+        "sha256": "923ba98006d698bb"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "③ 错码提交调用成功（HTTP 200）",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"code\":200,\"data\":{\"ok\":true,\"session_id\":\"cb565ecf5cf9410099bdced03f3f615b\",\"task_id\":\"8a73dcc7-f268-41c8-a50b-1dd3169733b8\",\"selector\":\"#email_code\",\"filled_len\":4,\"submitted\":true,\"captcha_kind\":\"image\",\"fill\":{\"filled\":{\"email_code\":{\"selector\":\"#email_code\",\"len\":6,\"mode\":\"type\",\"value_matches"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "③ 错码提交 → 站点原文回显，且任务仍在等人工（面板不卸载）",
+      "ok": true,
+      "detail": {
+        "outcome": "still_login",
+        "site": "AIAS Auth Lab P2-07 两步骤登录靶场 · 真实校验，不写数据库 邮箱验证码 Email code 发送验证码 图形验证码 Image captcha 刷新 安全问题 Security question 母亲的名字 第一所学校 最喜欢的城市 邀请码 Invite 昵称（可选）Nickname 登录 图形",
+        "state": "waiting_captcha"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "③ 站点原文非空（不是没通过但什么都没说）",
+      "ok": true,
+      "detail": "AIAS Auth Lab P2-07 两步骤登录靶场 · 真实校验，不写数据库 邮箱验证码 Email code 发送验证码 图形验证码 Image captcha 刷新 安全问题 Security question 母亲的名字 第一所学校 最喜欢的城市 邀请码 Invite 昵称（可选）Nickname 登录 图形"
+    },
+    {
+      "item": "T3",
+      "check": "③ 错码后面板状态仍是 waiting_login/waiting_captcha",
+      "ok": true,
+      "detail": "waiting_captcha"
+    },
+    {
+      "item": "T3",
+      "check": "④ 取到邮箱码与图形码原文（靶场调试开关 + 同一次响应里的 captcha_id）",
+      "ok": true,
+      "detail": {
+        "email_code": "515349",
+        "captcha_id": "c5cd38b0",
+        "captcha_code": "0348",
+        "cookie_id": "c5cd38b0",
+        "cookie_matches": true,
+        "grab_source": "api-json"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "④ 正确提交调用成功（HTTP 200）",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"code\":200,\"data\":{\"ok\":true,\"session_id\":\"cb565ecf5cf9410099bdced03f3f615b\",\"task_id\":\"8a73dcc7-f268-41c8-a50b-1dd3169733b8\",\"selector\":\"#email_code\",\"filled_len\":4,\"submitted\":true,\"captcha_kind\":\"image\",\"fill\":{\"filled\":{\"email_code\":{\"selector\":\"#email_code\",\"len\":6,\"mode\":\"type\",\"value_matches"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "④ 提交后站点原文（tail，用于定位失败原因）",
+      "ok": true,
+      "detail": {
+        "tail": "mail code\n发送验证码\n图形验证码 Image captcha\n刷新\n安全问题 Security question \n母亲的名字\n第一所学校\n最喜欢的城市\n邀请码 Invite \n昵称（可选）Nickname \n登录\n图形验证码必填",
+        "captcha_value": {
+          "selector": "#email_code",
+          "len": 4,
+          "typed_matches": true
+        },
+        "fill_errors": [],
+        "cookie_id_after": "b2c2a725"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "④ 全部正确 → 站点确认登录成功",
+      "ok": false,
+      "detail": {
+        "outcome": "still_login",
+        "site": "AIAS Auth Lab P2-07 两步骤登录靶场 · 真实校验，不写数据库 邮箱验证码 Email code 发送验证码 图形验证码 Image captcha 刷新 安全问题 Security question 母亲的名字 第一所学校 最喜欢的城市 邀请码 Invite 昵称（可选）Nickname 登录 图形"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "④ login_finished 事件 resumed=true，任务回 running",
+      "ok": true,
+      "detail": {
+        "resumed": true,
+        "stored": false,
+        "store_error": null,
+        "cookie_count": 1,
+        "state": "running"
+      }
+    },
+    {
+      "item": "T3",
+      "check": "⑤ 第二步不是人工刷新出来的：step_advanced.source=answer_submit",
+      "ok": true,
+      "detail": {
+        "auth_step_count": 3,
+        "advanced": [
+          {
+            "source": "answer_submit",
+            "url_to": "http://host.docker.internal:18082/auth-lab/login",
+            "to_step": 2,
+            "url_from": "http://host.docker.internal:18082/auth-lab/login",
+            "from_step": null,
+            "new_fields": [
+              "captchacode",
+              "email_code",
+              "invite",
+              "nickname",
+              "question"
+            ],
+            "session_id": "cb565ecf5cf9410099bdced03f3f615b",
+            "url_changed": false,
+            "fields_changed": true,
+            "current_field_keys": [
+              "captchacode",
+              "email_code",
+              "invite",
+              "nickname",
+              "question"
+            ],
+            "previous_field_keys": [
+              "password",
+              "username"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "pass": 14,
+  "fail": 1,
+  "generated_at": "2026-12-10T03:08:15.902493"
+}

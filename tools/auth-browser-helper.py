@@ -598,6 +598,10 @@ def _restore_screen_context(label: str) -> bool:
 
 def _screen_cookies_sync(label: str, full: bool, url: str = "") -> dict[str, Any]:
     entry = _screen_contexts.get(label)
+    if entry is None:
+        # 老版本只留一个 /tmp/aias_screen_state.json：取 cookie 前也做一次迁移，
+        # 否则"升级后没重新打开画面"会报 no_screen（cookie 其实还在文件里）。
+        _migrate_legacy_state()
     if entry is None and not _restore_screen_context(label):
         return {"ok": False, "error": "no_screen", "label": label,
                 "reason": f"label={label} 还没有打开过真实画面（先 /screen/show 带 label）",

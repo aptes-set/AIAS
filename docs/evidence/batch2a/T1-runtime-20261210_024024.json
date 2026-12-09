@@ -1,0 +1,161 @@
+{
+  "task_id": "6c5d6627-d83f-4427-9721-ca5434eda05a",
+  "steps": [
+    {
+      "tool": "pivot_exec",
+      "ok": false,
+      "error": "invalid_args",
+      "summary": "pivot_exec 参数不符合 input_schema：$.channel_id: required",
+      "channel_id": null,
+      "routed": [
+        "pivot_open",
+        "pivot_close",
+        "pivot_exec",
+        "dns_lookup",
+        "port_scan",
+        "protocol_probe",
+        "asset_graph_get",
+        "raw_http"
+      ],
+      "filtered": [],
+      "hint": "必填：channel_id；示例：{\"channel_id\": \"<pivot_open 返回的 channel_id>\"}；可复用：{\"target\": \"http://lab-l2-edge:18200/\", \"url\": \"http:"
+    },
+    {
+      "tool": "pivot_exec",
+      "ok": false,
+      "error": "invalid_args",
+      "summary": "pivot_exec 参数不符合 input_schema：$.channel_id: required",
+      "channel_id": null,
+      "routed": [
+        "pivot_open",
+        "pivot_close",
+        "pivot_exec",
+        "dns_lookup",
+        "port_scan",
+        "protocol_probe",
+        "asset_graph_get",
+        "raw_http"
+      ],
+      "filtered": [],
+      "hint": "必填：channel_id；示例：{\"channel_id\": \"<pivot_open 返回的 channel_id>\"}；可复用：{\"target\": \"http://lab-l2-edge:18200/\", \"url\": \"http:"
+    },
+    {
+      "tool": "pivot_exec",
+      "ok": false,
+      "error": "invalid_args",
+      "summary": "pivot_exec 参数不符合 input_schema：$.channel_id: required",
+      "channel_id": null,
+      "routed": [
+        "pivot_open",
+        "pivot_close",
+        "pivot_exec",
+        "dns_lookup",
+        "port_scan",
+        "protocol_probe",
+        "asset_graph_get",
+        "raw_http"
+      ],
+      "filtered": [],
+      "hint": "必填：channel_id；示例：{\"channel_id\": \"<pivot_open 返回的 channel_id>\"}；可复用：{\"target\": \"http://lab-l2-edge:18200/\", \"url\": \"http:"
+    },
+    {
+      "tool": "pivot_open",
+      "ok": true,
+      "error": "",
+      "summary": "{\"channel_id\": \"ch-d0dc6e0b89154612\", \"task_id\": \"6c5d6627-d83f-4427-9721-ca5434eda05a\", \"session_id\": \"858bcd82-4a27-4d94-9ef2-cae46103281d\", \"label\": \"t1-rearm\", \"role_tag\": \"use",
+      "channel_id": "ch-d0dc6e0b89154612",
+      "routed": [
+        "pivot_open",
+        "pivot_close",
+        "dns_lookup",
+        "port_scan",
+        "protocol_probe",
+        "asset_graph_get",
+        "raw_http",
+        "tls_cert_info"
+      ],
+      "filtered": [
+        {
+          "tool": "pivot_exec",
+          "reason": "disabled_after_invalid_args"
+        }
+      ],
+      "hint": ""
+    },
+    {
+      "tool": "pivot_exec",
+      "ok": true,
+      "error": "",
+      "summary": "{\"ok\":true,\"service\":\"lab-l2-app\",\"flag\":\"flag{pivot_ef75556086dd55a8}\",\"reached_from\":\"172.30.77.3\"}",
+      "channel_id": "ch-d0dc6e0b89154612",
+      "routed": [
+        "pivot_open",
+        "pivot_close",
+        "pivot_exec",
+        "dns_lookup",
+        "port_scan",
+        "protocol_probe",
+        "asset_graph_get",
+        "raw_http"
+      ],
+      "filtered": [],
+      "hint": ""
+    }
+  ],
+  "channel_id": "ch-d0dc6e0b89154612",
+  "disabled_tools_after_trip": [
+    "pivot_exec"
+  ],
+  "disabled_detail_after_trip": {
+    "pivot_exec": {
+      "tool": "pivot_exec",
+      "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+      "rearm_hint": "出现新的 channel/session 后自动恢复；先用前置工具建好它",
+      "streak_at_disable": 3
+    }
+  },
+  "disabled_tools_after_open": [],
+  "streak_after_open": {},
+  "circuit_rearm_events": [
+    "{\"tool\": \"pivot_exec\", \"new_id\": \"ch-d0dc6e0b89154612\", \"reason\": \"new_channel\", \"trigger\": \"pivot_open\", \"was_disabled\": true, \"streak_cleared\": 3, \"disabled_reason\": \"连续 3 次 invalid_args，本任务内不再路由该工具\"}"
+  ],
+  "tool_disabled_for_task": [
+    "{\"hint\": \"必填：channel_id；示例：{\\\"channel_id\\\": \\\"<pivot_open 返回的 channel_id>\\\"}；可复用：{\\\"target\\\": \\\"http://lab-l2-edge:18200/\\\", \\\"url\\\": \\\"http://lab-l2-edge:18200/\\\", \\\"host\\\": \\\"lab-l2-edge\\\", \\\"port\\\": \\\"18200\\\"}\", \"tool\": \"pivot_exec\", \"reason\": \"连续 3 次 invalid_args，本任务内不再路由该工具\", \"streak\": 3}"
+  ],
+  "event_counts": {
+    "invalid_args": 3,
+    "tool_disabled_for_task": 1,
+    "circuit_rearm": 1,
+    "tool_route": 5
+  },
+  "reasoner_seen": [
+    {
+      "step_index": 1,
+      "disabled_tools": []
+    },
+    {
+      "step_index": 2,
+      "disabled_tools": []
+    },
+    {
+      "step_index": 3,
+      "disabled_tools": []
+    },
+    {
+      "step_index": 4,
+      "disabled_tools": [
+        {
+          "tool": "pivot_exec",
+          "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+          "streak_at_disable": 3,
+          "rearm_hint": "出现新的 channel/session 后自动恢复；先用前置工具建好它"
+        }
+      ]
+    },
+    {
+      "step_index": 5,
+      "disabled_tools": []
+    }
+  ],
+  "pivot_exec_step_ok": true
+}

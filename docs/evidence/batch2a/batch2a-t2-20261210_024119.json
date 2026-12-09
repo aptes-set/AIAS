@@ -1,0 +1,47 @@
+{
+  "stage": "BATCH-2A",
+  "only": [
+    "T2"
+  ],
+  "results": [
+    {
+      "item": "T2",
+      "check": "① prompt 里确实要求输出 args_hint（schema + 规则两处原文）",
+      "ok": true,
+      "detail": {
+        "schema_line": true,
+        "rule_line": true
+      }
+    },
+    {
+      "item": "T2",
+      "check": "② 真 LLM 的 frame 里 args_hint 出现率（库内 decision_frame 统计）",
+      "ok": true,
+      "detail": {
+        "frames": 13,
+        "with_args_hint": 8,
+        "rate": 0.615,
+        "compiled_args_events": 8,
+        "source_counter": {
+          "from_hint": 20,
+          "from_next_action": 1,
+          "from_target": 5
+        }
+      }
+    },
+    {
+      "item": "T2",
+      "check": "③ hint 胜出场景统计（hint_only = next_action 抽不出来的键）",
+      "ok": true,
+      "detail": {
+        "steps_run": 0,
+        "steps_hint_only": 0,
+        "steps_hint_diff": 0,
+        "examples": []
+      }
+    }
+  ],
+  "pass": 3,
+  "fail": 0,
+  "generated_at": "2026-12-10T02:41:19.430662"
+}

@@ -11,8 +11,6 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-import httpx
-
 from app.captcha import helper_client as captcha_helper
 from app.llm import LLMClient
 from app.runtime.client import TaskRuntimeClient
@@ -315,8 +313,16 @@ async def _last_step_state(client: TaskRuntimeClient, task_id: str,
     return state
 
 
-def _step_advance_check(previous: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
-    """判定"是否进入了新步骤"：URL 变化 或 字段集合变化（任务书 §4 ③）。"""
+def _step_advance_check(previous: dict[str, Any], current: dict[str, Any],
+                        *, field_change_is_advance: bool = True) -> dict[str, Any]:
+    """判定"是否进入了新步骤"（任务书 §4 ③：URL 变化 或 字段集合变化）。
+
+    `field_change_is_advance` 决定"字段集合变了"算不算前进，原因（实测）：
+      · **提交之后**（answer → 自动探测）：字段一变就是真的换步骤了，必须算；
+      · **"重置本步"**（前端 reload=true 重新加载同一 URL）：多步站点会被打回第一步，
+        字段从 5 个变回 2 个 —— 这时字段集合同样变了，但它不是"进入下一步"，
+        记成 step_advanced 会让日志和面板骗人。所以 reload 的刷新只认 URL 变化。
+    """
     prev_keys = [str(item) for item in (previous.get("field_keys") or [])]
     curr_keys = [str(item) for item in (current.get("field_keys") or [])]
     prev_url = str(previous.get("url") or "")
@@ -324,8 +330,9 @@ def _step_advance_check(previous: dict[str, Any], current: dict[str, Any]) -> di
     url_changed = bool(prev_url and curr_url and prev_url != curr_url)
     fields_changed = set(prev_keys) != set(curr_keys)
     new_fields = [item for item in curr_keys if item not in prev_keys]
+    forward = field_change_is_advance and fields_changed
     return {
-        "advanced": bool(url_changed or fields_changed),
+        "advanced": bool(url_changed or forward),
         "url_changed": url_changed,
         "fields_changed": fields_changed,
         "new_fields": new_fields,
@@ -650,7 +657,7 @@ async def login_handoff_refresh(task_id: str,
     advance = _step_advance_check(previous, {
         "field_keys": _field_keys(payload),
         "url": str(payload.get("final_url") or payload.get("url") or ""),
-    })
+    }, field_change_is_advance=not request.reload)
     step = int(previous.get("step") or 0) or 1
     if advance["advanced"]:
         step += 1

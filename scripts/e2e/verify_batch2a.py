@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -533,9 +534,18 @@ def phase_t3(api: Api) -> None:
           str(state_after_wrong) in ("waiting_login", "waiting_captcha"), state_after_wrong)
 
     # ④ 全部正确：邮箱码（靶场调试开关下发）+ 图形码（Redis 原文）+ 安全问题 + 邀请码
-    send = httpx.post(f"{AUTH_LAB_HOST.rsplit('/login', 1)[0]}/send-code",
-                      json={"email": AUTH_LAB_EMAIL}, timeout=20, trust_env=False)
-    send_body = send.json() if send.headers.get("content-type", "").startswith("application/json") else {}
+    send_body: dict = {}
+    for attempt in range(3):
+        send = httpx.post(f"{AUTH_LAB_HOST.rsplit('/login', 1)[0]}/send-code",
+                          json={"email": AUTH_LAB_EMAIL}, timeout=20, trust_env=False)
+        send_body = (send.json() if send.headers.get("content-type", "").startswith(
+            "application/json") else {})
+        if send.status_code == 200 and send_body.get("debug_code"):
+            break
+        # 30 秒冷却：连着跑两次验收会撞上，等冷却再发（不然后面全是"邮箱码错误"）
+        wait = int(send_body.get("cooldown_seconds") or 31) + 1
+        print(f"  send-code HTTP {send.status_code}（冷却），等 {wait}s 再发", flush=True)
+        time.sleep(wait)
     email_code = str(send_body.get("debug_code") or "")
     # 错码已消费掉图形码：重新取一张（页面 JS 也会自动刷新）。
     # 关键：captcha_id 必须与 cookie 一致（服务端按 cookie 校验），helper 已把

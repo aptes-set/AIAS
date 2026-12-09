@@ -1,0 +1,137 @@
+{
+  "stage": "BATCH-2A",
+  "only": [
+    "T4"
+  ],
+  "results": [
+    {
+      "item": "T4",
+      "check": "① 建 label=alice → 打开画面 → sessionId=screen-login-alice",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "label": "alice",
+        "session_id": "screen-login-alice",
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "title": "AIAS Auth Lab 登录",
+        "visible": true,
+        "novnc": true,
+        "labels": [
+          "alice"
+        ]
+      }
+    },
+    {
+      "item": "T4",
+      "check": "② 建 label=bob → 打开画面 → sessionId=screen-login-bob",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "label": "bob",
+        "session_id": "screen-login-bob",
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "title": "AIAS Auth Lab 登录",
+        "visible": true,
+        "novnc": true,
+        "labels": [
+          "alice",
+          "bob"
+        ]
+      }
+    },
+    {
+      "item": "T4",
+      "check": "⑤ 重复 label=alice（create=true）被拒（label_exists）",
+      "ok": true,
+      "detail": {
+        "body": "helper /screen/show HTTP 409: label_exists: 画面会话 alice 已存在（覆盖会让越权判定失真）；换个 label，或先 /screen/close 删除。当前：['alice', 'bob']"
+      }
+    },
+    {
+      "item": "T4",
+      "check": "② 两个 label 的 cookie 都非空且互不覆盖（值不同）",
+      "ok": true,
+      "detail": {
+        "alice": {
+          "LAB_CAPTCHA_ID": "9c125bd2-c7eb-4789-a90a-b7e213dd0530"
+        },
+        "bob": {
+          "LAB_CAPTCHA_ID": "60dce417-7873-4ba3-a008-b21d76f116a1"
+        }
+      }
+    },
+    {
+      "item": "T4",
+      "check": "② 两个 storage_state 文件都存在且内容不同",
+      "ok": true,
+      "detail": {
+        "alice_file": "/tmp/aias_screen_state_alice.json",
+        "alice_sha": "0089d6d1e7a1885d4a103d238482d116",
+        "bob_file": "/tmp/aias_screen_state_bob.json",
+        "bob_sha": "815a58594d0e6660eea0a522697b561c"
+      }
+    },
+    {
+      "item": "T4",
+      "check": "③ 删除 alice：context 关闭 + storage_state 文件消失",
+      "ok": true,
+      "detail": {
+        "close": {
+          "ok": true,
+          "label": "alice",
+          "closed": true,
+          "storage_removed": true,
+          "storage_state": "/tmp/aias_screen_state_alice.json",
+          "labels": [
+            "bob"
+          ]
+        },
+        "file_exists": false
+      }
+    },
+    {
+      "item": "T4",
+      "check": "③ bob 不受影响（cookie 仍可取、文件仍在）",
+      "ok": true,
+      "detail": {
+        "bob_count": 1
+      }
+    },
+    {
+      "item": "T4",
+      "check": "④ 第 5 个 label 被拒（too_many_labels + 提示先删哪个）",
+      "ok": true,
+      "detail": {
+        "body": "helper /screen/show HTTP 409: too_many_labels: 画面会话上限 4 个，当前 ['bob', 'carol', 'dave', 'primary']；先删除一个（POST /screen/close {\"label\": \"...\"}）再建"
+      }
+    },
+    {
+      "item": "T4",
+      "check": "⑥ 容器重启后 alice 与 bob 的 cookie 各自恢复（非空且各自不同）",
+      "ok": true,
+      "detail": {
+        "before": {
+          "alice": 1,
+          "bob": 1
+        },
+        "alice": [
+          "LAB_CAPTCHA_ID"
+        ],
+        "bob": [
+          "LAB_CAPTCHA_ID"
+        ]
+      }
+    },
+    {
+      "item": "T4",
+      "check": "收尾：label 已清空",
+      "ok": true,
+      "detail": {
+        "raw": "---"
+      }
+    }
+  ],
+  "pass": 10,
+  "fail": 0,
+  "generated_at": "2026-12-10T03:19:27.247841"
+}

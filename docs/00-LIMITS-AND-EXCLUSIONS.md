@@ -137,6 +137,33 @@ N-31  【2026-12-10 登记】`G-04` 的稳定性依赖"本地测试服务器不�
       （`warnings.warn("[g04-retry] …")` + `docs/evidence/acceptance/g04-retries.jsonl`
       + G-04 detail 里的 `g04_retries_total=N`）；断言原样保留。
       根治（`local_server()` 启动后先做 ready 探测）留待后续批次。
+
+N-32  【2026-12-10 批 2A 登记】`args_hint` **保留**，依据是真实测而不是推测：
+      真 LLM（deepseek-chat）8 步里 8 步输出 args_hint（出现率 1.0），
+      `compiled_args.sources` 里 `from_hint` 11/13 个键，且有 1 例只有 hint 能给
+      （next_action 写 `with JSON body {...}`，`BODY_RE` 抽不出 body）。
+      注意口径：`docs/REPORT-2026-12-10-1B-FOLLOWUP.md` 的 `from_decision_frame=0`
+      只属于"喂了 user_instruction 的那一次"；同一报告第 2.2 节的自主模式是
+      `from_hint 13~28 条/次`。**下一会话不要再按"从不出现"去删它。**
+      证据：`docs/REPORT-2026-12-10-BATCH-2A.md` §2、`docs/evidence/batch2a/T2-frames-*.json`。
+
+N-33  【批 2A 登记】多会话的 label 上限 4 是常量（`AUTH_HELPER_MAX_LABELS` 可覆盖）；
+      `POST /login-handoff/screen/close` 只释放浏览器 context + 删该 label 的
+      storage_state 文件，**不删** DB 里的 auth_session（按 28800s TTL / 任务清理回收）。
+      越权判定器（批 2B）如果需要"删 label 即失效"，要在那一批里补一条会话作废通道。
+
+N-34  【批 2A 登记】多步登录的"第几步"由 `auth_step` / `step_advanced` 事件回读得出
+      （不落独立表），容器重启后仍可续算；但同一登录面若被 `/probe` 重新探测
+      （新 session_id），步数从头开始 —— 这是有意的：新会话就是新流程。
+
+N-35  【批 2A 登记】T3 的验收链依赖 auth-lab 的调试开关（`AUTH_LAB_DEBUG=true`）才能拿到
+      邮箱码、依赖 Redis 里的一次性图形码原文；真实站点走人工填码。这条只是验收便利，
+      不是产品依赖（产品里验证码由人看着图输入）。
+
+N-36  【批 2A 登记】`/login-handoff/*` 的 label 已透传到前端，但"选哪个 label 登录 / 删除 label"
+      的 UI 在批 2B；当前前端固定用 handoff 事件里的 label（默认 primary）。
+      同 label 的"重复打开页面"是幂等复用，只有 `create=true` 才判重复 label（409）。
+
 ```
 
 ## 4. 已知风险与缓解

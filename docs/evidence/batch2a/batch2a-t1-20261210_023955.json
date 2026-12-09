@@ -1,0 +1,110 @@
+{
+  "stage": "BATCH-2A",
+  "only": [
+    "T1"
+  ],
+  "results": [
+    {
+      "item": "T1",
+      "check": "准备：engagement + task + auth_session",
+      "ok": true,
+      "detail": {
+        "task": "77d4165d-6ac1-4a24-8cb2-0d363648c7c2",
+        "session": "a1e7bcf0-4ed8-4a00-a1c0-334ee2569a1a",
+        "edge_login": 200
+      }
+    },
+    {
+      "item": "T1",
+      "check": "① 前 3 步 pivot_exec 空参 → invalid_args（真 executor 判定）",
+      "ok": true,
+      "detail": [
+        {
+          "tool": "pivot_exec",
+          "error": "invalid_args"
+        },
+        {
+          "tool": "pivot_exec",
+          "error": "invalid_args"
+        },
+        {
+          "tool": "pivot_exec",
+          "error": "invalid_args"
+        }
+      ]
+    },
+    {
+      "item": "T1",
+      "check": "① 3 次后熔断：disabled_tools=[pivot_exec] + tool_disabled_for_task",
+      "ok": true,
+      "detail": {
+        "disabled": [
+          "pivot_exec"
+        ],
+        "detail": {
+          "pivot_exec": {
+            "tool": "pivot_exec",
+            "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+            "rearm_hint": "出现新的 channel/session 后自动恢复；先用前置工具建好它",
+            "streak_at_disable": 3
+          }
+        }
+      }
+    },
+    {
+      "item": "T1",
+      "check": "② 第 4 步 decision context 里能看到 disabled_tools（含 reason/streak/rearm_hint）",
+      "ok": true,
+      "detail": [
+        {
+          "tool": "pivot_exec",
+          "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+          "streak_at_disable": 3,
+          "rearm_hint": "出现新的 channel/session 后自动恢复；先用前置工具建好它"
+        }
+      ]
+    },
+    {
+      "item": "T1",
+      "check": "① 建 channel 后 circuit_rearm 事件（reason=new_channel）",
+      "ok": false,
+      "detail": []
+    },
+    {
+      "item": "T1",
+      "check": "① re-arm 后 streak 清空、disabled_tools 为空",
+      "ok": false,
+      "detail": {
+        "disabled": [
+          "pivot_exec"
+        ],
+        "streak": {
+          "pivot_exec": 3
+        }
+      }
+    },
+    {
+      "item": "T1",
+      "check": "① 第 5 步 pivot_exec 重新可用（路由里出现 + 真打通内网）",
+      "ok": false,
+      "detail": {
+        "routed": null,
+        "filtered": null,
+        "ok": null,
+        "summary": null
+      }
+    },
+    {
+      "item": "T1",
+      "check": "③ 新任务没有继承熔断状态（task_context 里没有 disabled_tools）",
+      "ok": true,
+      "detail": {
+        "task": "56bb5cc5-82a7-40b2-bcfc-3857c46218ed",
+        "rows_with_disabled": "0"
+      }
+    }
+  ],
+  "pass": 5,
+  "fail": 3,
+  "generated_at": "2026-12-10T02:39:55.443146"
+}

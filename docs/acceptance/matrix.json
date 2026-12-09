@@ -1696,6 +1696,83 @@
           }
         }
       ]
+    },
+    {
+      "name": "BATCH2A",
+      "title": "批 2A：多步登录 / 多会话隔离 / 熔断 re-arm / args_hint 取证",
+      "min_level": "L3",
+      "items": [
+        {
+          "id": "B2A-01",
+          "title": "多步登录：第 1 步提交后自动进入第 2 步（step_advanced + 新字段），错码回显且面板不卸载，全对后 login_finished resumed=true",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_batch2a.py --only T3",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "B2A-02",
+          "title": "多会话隔离：两个 label 各自 context + 独立 storage_state，删除只影响自己，helper 重启后各自恢复",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_batch2a.py --only T4",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "B2A-03",
+          "title": "负向：重复 label / 超过 4 个会话 / 错码提交都必须被拒且写明原因（不允许假装成功）",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_batch2a.py --only T4",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "B2A-04",
+          "title": "熔断 re-arm：pivot_exec 三振后由新 channel 自动解禁（circuit_rearm），新任务不继承禁用",
+          "level": "L3",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_batch2a.py --only T1",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "B2A-05",
+          "title": "args_hint 取舍取证：真 LLM 的 frame 里 args_hint 出现率 / source 分布 / hint_only 场景",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/e2e/verify_batch2a.py --only T2",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "FAIL=0"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

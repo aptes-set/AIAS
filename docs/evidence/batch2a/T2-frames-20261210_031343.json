@@ -1,0 +1,121 @@
+{
+  "summary": {
+    "task_id": "22aaeee3-0b02-42cf-a32b-0019d34f779d",
+    "target": "http://host.docker.internal:18082/auth-lab/login",
+    "steps_run": 8,
+    "steps_with_args_hint": 8,
+    "hint_rate": 1.0,
+    "hint_key_histogram": {
+      "2": 3,
+      "3": 4,
+      "4": 1
+    },
+    "source_counter": {
+      "from_hint": 18,
+      "from_target": 5
+    },
+    "steps_hint_only": 4,
+    "steps_hint_diff": 0,
+    "examples_hint_only": [
+      {
+        "step": 5,
+        "tool": "http_request",
+        "ok": true,
+        "error": "",
+        "capability": "auth.login",
+        "fallback": false,
+        "hint_len": 3,
+        "hint_keys": [
+          "body",
+          "method",
+          "url"
+        ],
+        "next_action": "Send POST http://host.docker.internal:18082/auth-lab/login with JSON body {\"username\":\"admin\",\"password\":\"admin\"} (no captcha fields) and compare the error message to the previous captcha-failure resp",
+        "args": {
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "body": "{\"username\":\"admin\",\"password\":\"admin\"}",
+          "method": "POST",
+          "timeout": 10
+        },
+        "sources": {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        "hint_only_keys": [
+          "body"
+        ],
+        "hint_diff": []
+      },
+      {
+        "step": 6,
+        "tool": "http_request",
+        "ok": true,
+        "error": "",
+        "capability": "auth.login",
+        "fallback": false,
+        "hint_len": 3,
+        "hint_keys": [
+          "body",
+          "method",
+          "url"
+        ],
+        "next_action": "Send POST http://host.docker.internal:18082/auth-lab/send-code with JSON body {\"phone\":\"13800000000\"} and inspect the response for code leakage or captcha enforcement",
+        "args": {
+          "url": "http://host.docker.internal:18082/auth-lab/send-code",
+          "body": "{\"phone\":\"13800000000\"}",
+          "method": "POST",
+          "timeout": 10
+        },
+        "sources": {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        "hint_only_keys": [
+          "body"
+        ],
+        "hint_diff": []
+      },
+      {
+        "step": 7,
+        "tool": "http_request",
+        "ok": true,
+        "error": "",
+        "capability": "auth.login",
+        "fallback": false,
+        "hint_len": 3,
+        "hint_keys": [
+          "body",
+          "method",
+          "url"
+        ],
+        "next_action": "Send POST http://host.docker.internal:18082/auth-lab/send-code with JSON body {\"phone\":\"13800000000\"} and inspect the response for a leaked verification code or field validation errors",
+        "args": {
+          "url": "http://host.docker.internal:18082/auth-lab/send-code",
+          "body": "{\"phone\":\"13800000000\"}",
+          "method": "POST",
+          "timeout": 10
+        },
+        "sources": {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        "hint_only_keys": [
+          "body"
+        ],
+        "hint_diff": []
+      }
+    ],
+    "examples_hint_diff": [],
+    "fallback_steps": 0,
+    "llm_available": true,
+    "model": "deepseek-chat"
+  },
+  "stdout_tail": " 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\"], \"hint_diff\": []}\n{\"step\": 7, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 3, \"hint_keys\": [\"body\", \"method\", \"url\"], \"next_action\": \"Send POST http://host.docker.internal:18082/auth-lab/send-code with JSON body {\\\"phone\\\":\\\"13800000000\\\"} and inspect the response for a leaked verification code or field validation errors\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\", \"body\": \"{\\\"phone\\\":\\\"13800000000\\\"}\", \"method\": \"POST\", \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\"], \"hint_diff\": []}\n{\"step\": 8, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 4, \"hint_keys\": [\"body\", \"headers\", \"method\", \"url\"], \"next_action\": \"Send POST http://host.docker.internal:18082/auth-lab/send-code with Content-Type application/x-www-form-urlencoded and body phone=13800000000\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\", \"body\": \"phone=13800000000\", \"method\": \"POST\", \"headers\": {\"Content-Type\": \"application/x-www-form-urlencoded\"}, \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"headers\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\", \"headers\"], \"hint_diff\": []}\n{\"summary\": {\"task_id\": \"22aaeee3-0b02-42cf-a32b-0019d34f779d\", \"target\": \"http://host.docker.internal:18082/auth-lab/login\", \"steps_run\": 8, \"steps_with_args_hint\": 8, \"hint_rate\": 1.0, \"hint_key_histogram\": {\"2\": 3, \"3\": 4, \"4\": 1}, \"source_counter\": {\"from_hint\": 18, \"from_target\": 5}, \"steps_hint_only\": 4, \"steps_hint_diff\": 0, \"examples_hint_only\": [{\"step\": 5, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 3, \"hint_keys\": [\"body\", \"method\", \"url\"], \"next_action\": \"Send POST http://host.docker.internal:18082/auth-lab/login with JSON body {\\\"username\\\":\\\"admin\\\",\\\"password\\\":\\\"admin\\\"} (no captcha fields) and compare the error message to the previous captcha-failure resp\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/login\", \"body\": \"{\\\"username\\\":\\\"admin\\\",\\\"password\\\":\\\"admin\\\"}\", \"method\": \"POST\", \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\"], \"hint_diff\": []}, {\"step\": 6, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 3, \"hint_keys\": [\"body\", \"method\", \"url\"], \"next_action\": \"Send POST http://host.docker.internal:18082/auth-lab/send-code with JSON body {\\\"phone\\\":\\\"13800000000\\\"} and inspect the response for code leakage or captcha enforcement\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\", \"body\": \"{\\\"phone\\\":\\\"13800000000\\\"}\", \"method\": \"POST\", \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\"], \"hint_diff\": []}, {\"step\": 7, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 3, \"hint_keys\": [\"body\", \"method\", \"url\"], \"next_action\": \"Send POST http://host.docker.internal:18082/auth-lab/send-code with JSON body {\\\"phone\\\":\\\"13800000000\\\"} and inspect the response for a leaked verification code or field validation errors\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/send-code\", \"body\": \"{\\\"phone\\\":\\\"13800000000\\\"}\", \"method\": \"POST\", \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\"], \"hint_diff\": []}], \"examples_hint_diff\": [], \"fallback_steps\": 0, \"llm_available\": true, \"model\": \"deepseek-chat\"}}\n",
+  "stderr_tail": "record tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\n"
+}

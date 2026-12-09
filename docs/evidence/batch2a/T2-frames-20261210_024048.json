@@ -1,0 +1,5 @@
+{
+  "summary": {},
+  "stdout_tail": "",
+  "stderr_tail": "record tree attempt failed: 假设不存在\nTraceback (most recent call last):\n  File \"/app/scripts/e2e/_batch2a_frames.py\", line 176, in <module>\n    sys.exit(asyncio.run(main()) or 0)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/runners.py\", line 190, in run\n    return runner.run(main)\n           ^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/runners.py\", line 118, in run\n    return self._loop.run_until_complete(task)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/base_events.py\", line 654, in run_until_complete\n    return future.result()\n           ^^^^^^^^^^^^^^^\n  File \"/app/scripts/e2e/_batch2a_frames.py\", line 132, in main\n    \"args\": compiled_payload.get(\"args\") or {},\n            ^^^^^^^^^^^^^^^^^^^^\nAttributeError: 'str' object has no attribute 'get'\n"
+}

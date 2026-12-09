@@ -68,6 +68,20 @@ def test_url_change_alone_means_step_advanced():
     assert result["fields_changed"] is False
 
 
+def test_fields_shrinking_is_not_advance_on_reload():
+    """"重置本步"（reload=true）退回第一步：字段变少不算"进入新步骤"。"""
+    previous = {"step": 2,
+                "field_keys": ["captchacode", "email_code", "invite", "question"],
+                "url": "http://lab/login"}
+    current = {"field_keys": ["password", "username"], "url": "http://lab/login"}
+    result = _step_advance_check(previous, current, field_change_is_advance=False)
+    assert result["advanced"] is False
+    assert result["fields_changed"] is True
+    assert result["new_fields"] == ["password", "username"]
+    # 提交之后的自动探测相反：字段一变就算换步骤
+    assert _step_advance_check(previous, current)["advanced"] is True
+
+
 def test_empty_previous_state_does_not_advance():
     """第一次探测（没有历史）不能被判成"进入第二步"。"""
     result = _step_advance_check({"step": 0, "field_keys": [], "url": ""},

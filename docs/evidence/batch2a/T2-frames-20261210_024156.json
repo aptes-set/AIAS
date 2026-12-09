@@ -1,0 +1,97 @@
+{
+  "summary": {
+    "task_id": "0ecc3fd5-d084-47a5-af95-129c1a5a19e6",
+    "target": "http://host.docker.internal:18082/auth-lab/login",
+    "steps_run": 8,
+    "steps_with_args_hint": 8,
+    "hint_rate": 1.0,
+    "hint_key_histogram": {
+      "2": 5,
+      "3": 2,
+      "4": 1
+    },
+    "source_counter": {
+      "from_hint": 15,
+      "from_next_action": 2,
+      "from_target": 2
+    },
+    "steps_hint_only": 2,
+    "steps_hint_diff": 0,
+    "examples_hint_only": [
+      {
+        "step": 6,
+        "tool": "http_request",
+        "ok": true,
+        "error": "",
+        "capability": "auth.login",
+        "fallback": false,
+        "hint_len": 3,
+        "hint_keys": [
+          "body",
+          "method",
+          "url"
+        ],
+        "next_action": "Send POST to http://host.docker.internal:18082/auth-lab/login with body {\"username\":\"test\",\"password\":\"test\"} and capture status, headers, and full body",
+        "args": {
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "body": "{\"username\":\"test\",\"password\":\"test\"}",
+          "method": "POST",
+          "timeout": 10
+        },
+        "sources": {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        "hint_only_keys": [
+          "body"
+        ],
+        "hint_diff": []
+      },
+      {
+        "step": 7,
+        "tool": "http_request",
+        "ok": true,
+        "error": "",
+        "capability": "auth.login",
+        "fallback": false,
+        "hint_len": 4,
+        "hint_keys": [
+          "body",
+          "headers",
+          "method",
+          "url"
+        ],
+        "next_action": "Send POST to http://host.docker.internal:18082/auth-lab/login with Content-Type application/x-www-form-urlencoded body username=test&password=test and capture status, headers, and full body",
+        "args": {
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "body": "username=test&password=test",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "timeout": 10
+        },
+        "sources": {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "headers": "from_hint",
+          "timeout": "from_target"
+        },
+        "hint_only_keys": [
+          "body",
+          "headers"
+        ],
+        "hint_diff": []
+      }
+    ],
+    "examples_hint_diff": [],
+    "fallback_steps": 0,
+    "llm_available": true,
+    "model": "deepseek-chat"
+  },
+  "stdout_tail": "ull body to check for captcha answer leakage\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/captcha?ts=1\"}, \"sources\": {\"url\": \"from_hint\"}, \"hint_only_keys\": [], \"hint_diff\": []}\n{\"step\": 6, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 3, \"hint_keys\": [\"body\", \"method\", \"url\"], \"next_action\": \"Send POST to http://host.docker.internal:18082/auth-lab/login with body {\\\"username\\\":\\\"test\\\",\\\"password\\\":\\\"test\\\"} and capture status, headers, and full body\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/login\", \"body\": \"{\\\"username\\\":\\\"test\\\",\\\"password\\\":\\\"test\\\"}\", \"method\": \"POST\", \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\"], \"hint_diff\": []}\n{\"step\": 7, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 4, \"hint_keys\": [\"body\", \"headers\", \"method\", \"url\"], \"next_action\": \"Send POST to http://host.docker.internal:18082/auth-lab/login with Content-Type application/x-www-form-urlencoded body username=test&password=test and capture status, headers, and full body\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/login\", \"body\": \"username=test&password=test\", \"method\": \"POST\", \"headers\": {\"Content-Type\": \"application/x-www-form-urlencoded\"}, \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"headers\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\", \"headers\"], \"hint_diff\": []}\n{\"step\": 8, \"tool\": \"js_api_extract\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 2, \"hint_keys\": [\"method\", \"url\"], \"next_action\": \"Send GET to http://host.docker.internal:18082/auth-lab/login and capture the full HTML body to extract the exact form field names and any JS-referenced login API path\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}, \"sources\": {\"url\": \"from_hint\"}, \"hint_only_keys\": [], \"hint_diff\": []}\n{\"summary\": {\"task_id\": \"0ecc3fd5-d084-47a5-af95-129c1a5a19e6\", \"target\": \"http://host.docker.internal:18082/auth-lab/login\", \"steps_run\": 8, \"steps_with_args_hint\": 8, \"hint_rate\": 1.0, \"hint_key_histogram\": {\"2\": 5, \"3\": 2, \"4\": 1}, \"source_counter\": {\"from_hint\": 15, \"from_next_action\": 2, \"from_target\": 2}, \"steps_hint_only\": 2, \"steps_hint_diff\": 0, \"examples_hint_only\": [{\"step\": 6, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 3, \"hint_keys\": [\"body\", \"method\", \"url\"], \"next_action\": \"Send POST to http://host.docker.internal:18082/auth-lab/login with body {\\\"username\\\":\\\"test\\\",\\\"password\\\":\\\"test\\\"} and capture status, headers, and full body\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/login\", \"body\": \"{\\\"username\\\":\\\"test\\\",\\\"password\\\":\\\"test\\\"}\", \"method\": \"POST\", \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\"], \"hint_diff\": []}, {\"step\": 7, \"tool\": \"http_request\", \"ok\": true, \"error\": \"\", \"capability\": \"auth.login\", \"fallback\": false, \"hint_len\": 4, \"hint_keys\": [\"body\", \"headers\", \"method\", \"url\"], \"next_action\": \"Send POST to http://host.docker.internal:18082/auth-lab/login with Content-Type application/x-www-form-urlencoded body username=test&password=test and capture status, headers, and full body\", \"args\": {\"url\": \"http://host.docker.internal:18082/auth-lab/login\", \"body\": \"username=test&password=test\", \"method\": \"POST\", \"headers\": {\"Content-Type\": \"application/x-www-form-urlencoded\"}, \"timeout\": 10}, \"sources\": {\"url\": \"from_hint\", \"body\": \"from_hint\", \"method\": \"from_hint\", \"headers\": \"from_hint\", \"timeout\": \"from_target\"}, \"hint_only_keys\": [\"body\", \"headers\"], \"hint_diff\": []}], \"examples_hint_diff\": [], \"fallback_steps\": 0, \"llm_available\": true, \"model\": \"deepseek-chat\"}}\n",
+  "stderr_tail": "record tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nreasoner next_action repeated ('Send GET to http://host.docker.internal:18082/auth-lab/login and capture status, headers, and body'); requesting a different action once\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\nrecord tree attempt failed: 假设不存在\n"
+}
