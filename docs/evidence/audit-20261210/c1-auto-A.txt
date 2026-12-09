@@ -1,0 +1,51 @@
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+reasoner next_action repeated ('Send POST to http://host.docker.internal:18082/auth-lab/login with body captcha_id=005fcd15-7350-4fb5-aea7-62c4d06de789&captcha=0000&username=admin&password=wrongpass and capture status, headers and body'); requesting a different action once
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+[run1] task=9f671d32-81d8-4065-9bb6-959a477609af caps=['recon.http', 'auth.login']
+  endpoints(2): ['/auth-lab/captcha', '/auth-lab/login']
+  qualified(1): ['/auth-lab/captcha']
+  tools: ['http_request', 'js_api_extract', 'pivot_exec']  calls=10
+  tools_by_step: ['js_api_extract', 'pivot_exec', 'http_request', 'js_api_extract', 'js_api_extract', 'js_api_extract', 'js_api_extract', 'js_api_extract', 'http_request', 'http_request']
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+[run2] task=8352ff43-2cf2-4ce8-acb7-fac1510c7d05 caps=['recon.http', 'auth.login']
+  endpoints(2): ['/auth-lab/captcha', '/auth-lab/login']
+  qualified(1): ['/auth-lab/captcha']
+  tools: ['graphql_schema_dump', 'http_request', 'js_api_extract']  calls=10
+  tools_by_step: ['js_api_extract', 'js_api_extract', 'js_api_extract', 'js_api_extract', 'js_api_extract', 'js_api_extract', 'http_request', 'js_api_extract', 'http_request', 'graphql_schema_dump']
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+[run3] task=2dddf505-ae35-48ae-91b5-f077b645d52c caps=['recon.http', 'auth.login']
+  endpoints(3): ['/auth-lab/captcha', '/auth-lab/login', '/auth-lab/send-code']
+  qualified(1): ['/auth-lab/captcha']
+  tools: ['http_request', 'js_api_extract', 'pivot_exec']  calls=10
+  tools_by_step: ['js_api_extract', 'pivot_exec', 'http_request', 'js_api_extract', 'http_request', 'js_api_extract', 'http_request', 'http_request', 'http_request', 'http_request']
+
+端点数量分布 [2, 2, 3]（min=2 max=3）
+合格条数分布 [1, 1, 1]（min=1 max=1）
+
+raw -> /tmp/fu-auto.json

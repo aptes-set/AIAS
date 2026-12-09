@@ -1,0 +1,401 @@
+{
+  "task1": {
+    "task_id": "9f671d32-81d8-4065-9bb6-959a477609af",
+    "sources": {
+      "from_hint": 15,
+      "from_next_action": 1,
+      "from_target": 3
+    },
+    "trace_hits": [
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/send-code",
+        "source": "from_hint",
+        "path": "/auth-lab/send-code"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/send-code",
+        "source": "from_hint",
+        "path": "/auth-lab/send-code"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1700000001",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      }
+    ],
+    "trace_urls": [
+      "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+      "http://host.docker.internal:18082/auth-lab/captcha?ts=1700000001",
+      "http://host.docker.internal:18082/auth-lab/login",
+      "http://host.docker.internal:18082/auth-lab/send-code"
+    ]
+  },
+  "task2": {
+    "task_id": "8352ff43-2cf2-4ce8-acb7-fac1510c7d05",
+    "sources": {
+      "from_hint": 13,
+      "from_target": 2
+    },
+    "trace_hits": [
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/send-code",
+        "source": "from_hint",
+        "path": "/auth-lab/send-code"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      }
+    ],
+    "trace_urls": [
+      "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+      "http://host.docker.internal:18082/auth-lab/login",
+      "http://host.docker.internal:18082/auth-lab/send-code"
+    ]
+  },
+  "task3": {
+    "task_id": "2dddf505-ae35-48ae-91b5-f077b645d52c",
+    "sources": {
+      "from_hint": 24,
+      "from_next_action": 1,
+      "from_target": 6
+    },
+    "trace_hits": [
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/send-code",
+        "source": "from_hint",
+        "path": "/auth-lab/send-code"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      }
+    ],
+    "trace_urls": [
+      "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+      "http://host.docker.internal:18082/auth-lab/login",
+      "http://host.docker.internal:18082/auth-lab/send-code"
+    ]
+  },
+  "task4": {
+    "task_id": "6e108ee6-99c2-44e4-93a2-af5f2c200cd3",
+    "sources": {
+      "from_hint": 28,
+      "from_next_action": 1,
+      "from_target": 7
+    },
+    "trace_hits": [
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/send-code",
+        "source": "from_hint",
+        "path": "/auth-lab/send-code"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      }
+    ],
+    "trace_urls": [
+      "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+      "http://host.docker.internal:18082/auth-lab/login",
+      "http://host.docker.internal:18082/auth-lab/send-code"
+    ]
+  },
+  "task5": {
+    "task_id": "86f07758-27b9-4ecd-a799-b0bb1afaa4c4",
+    "sources": {
+      "from_hint": 22,
+      "from_target": 7
+    },
+    "trace_hits": [
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/send-code",
+        "source": "from_hint",
+        "path": "/auth-lab/send-code"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      }
+    ],
+    "trace_urls": [
+      "http://host.docker.internal:18082/auth-lab/captcha",
+      "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+      "http://host.docker.internal:18082/auth-lab/login",
+      "http://host.docker.internal:18082/auth-lab/send-code"
+    ]
+  },
+  "task6": {
+    "task_id": "7aae8fd3-e4b3-4229-ba29-413fc7518d6e",
+    "sources": {
+      "from_hint": 22,
+      "from_next_action": 1,
+      "from_target": 5
+    },
+    "trace_hits": [
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/send-code",
+        "source": "from_hint",
+        "path": "/auth-lab/send-code"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/login",
+        "source": "from_hint",
+        "path": "/auth-lab/login"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/send-code",
+        "source": "from_hint",
+        "path": "/auth-lab/send-code"
+      },
+      {
+        "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=2",
+        "source": "from_hint",
+        "path": "/auth-lab/captcha"
+      }
+    ],
+    "trace_urls": [
+      "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+      "http://host.docker.internal:18082/auth-lab/captcha?ts=2",
+      "http://host.docker.internal:18082/auth-lab/login",
+      "http://host.docker.internal:18082/auth-lab/send-code"
+    ]
+  }
+}
+
+④（自主模式）命中 compiled_args 条数 = 60，去重 url = 6
+    http://host.docker.internal:18082/auth-lab/captcha
+    http://host.docker.internal:18082/auth-lab/captcha?ts=1
+    http://host.docker.internal:18082/auth-lab/captcha?ts=1700000001
+    http://host.docker.internal:18082/auth-lab/captcha?ts=2
+    http://host.docker.internal:18082/auth-lab/login
+    http://host.docker.internal:18082/auth-lab/send-code

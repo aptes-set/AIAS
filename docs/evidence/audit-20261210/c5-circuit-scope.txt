@@ -1,0 +1,13 @@
+⑤ 熔断作用域：
+  A disabled_tools = ['pivot_exec']  events=1
+  B disabled_tools = []  streak={}
+  pivot_exec 在 A 的路由表: False / 在 B 的路由表: True
+PASS ① 熔断是本任务级（A 禁用）
+PASS ② 新任务 B 自动恢复（B 可用）
+PASS ③ B 里没有遗产 disabled_tools
+record tree attempt failed: 假设不存在
+  A 的 tool_route.excluded_by_circuit = ['pivot_exec']
+  A 的 tool_route 排除原因样例 = ["{'tool': 'pivot_exec', 'reason': 'disabled_after_invalid_args'}"]
+  模型 prompt 里能看到 disabled 原因: False
+
+raw -> /tmp/fu-circuit-scope.json

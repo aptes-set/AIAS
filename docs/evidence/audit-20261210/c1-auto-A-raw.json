@@ -1,0 +1,356 @@
+{
+  "mode": "auto",
+  "runs": [
+    {
+      "endpoints": [
+        "/auth-lab/captcha",
+        "/auth-lab/login"
+      ],
+      "endpoint_count": 2,
+      "qualified_endpoints": [
+        "/auth-lab/captcha"
+      ],
+      "qualified_count": 1,
+      "tools": [
+        "http_request",
+        "js_api_extract",
+        "pivot_exec"
+      ],
+      "tool_calls": 10,
+      "rows": [
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+          "endpoint": "/auth-lab/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "endpoint": "/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1700000001",
+          "endpoint": "/auth-lab/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000
+        }
+      ],
+      "compiled_sources": [
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint",
+          "path": "from_next_action",
+          "method": "from_hint"
+        },
+        {
+          "url": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        {
+          "url": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        }
+      ],
+      "tag": "run1",
+      "task_id": "9f671d32-81d8-4065-9bb6-959a477609af",
+      "caps": [
+        "recon.http",
+        "auth.login"
+      ],
+      "tools_by_step": [
+        "js_api_extract",
+        "pivot_exec",
+        "http_request",
+        "js_api_extract",
+        "js_api_extract",
+        "js_api_extract",
+        "js_api_extract",
+        "js_api_extract",
+        "http_request",
+        "http_request"
+      ]
+    },
+    {
+      "endpoints": [
+        "/auth-lab/captcha",
+        "/auth-lab/login"
+      ],
+      "endpoint_count": 2,
+      "qualified_endpoints": [
+        "/auth-lab/captcha"
+      ],
+      "qualified_count": 1,
+      "tools": [
+        "graphql_schema_dump",
+        "http_request",
+        "js_api_extract"
+      ],
+      "tool_calls": 10,
+      "rows": [
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+          "endpoint": "/auth-lab/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "endpoint": "/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109
+        },
+        {
+          "tool": "graphql_schema_dump",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "endpoint": "/auth-lab/login",
+          "status": 200,
+          "headers": 0,
+          "body_preview": 0
+        }
+      ],
+      "compiled_sources": [
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        {
+          "url": "from_hint"
+        }
+      ],
+      "tag": "run2",
+      "task_id": "8352ff43-2cf2-4ce8-acb7-fac1510c7d05",
+      "caps": [
+        "recon.http",
+        "auth.login"
+      ],
+      "tools_by_step": [
+        "js_api_extract",
+        "js_api_extract",
+        "js_api_extract",
+        "js_api_extract",
+        "js_api_extract",
+        "js_api_extract",
+        "http_request",
+        "js_api_extract",
+        "http_request",
+        "graphql_schema_dump"
+      ]
+    },
+    {
+      "endpoints": [
+        "/auth-lab/captcha",
+        "/auth-lab/login",
+        "/auth-lab/send-code"
+      ],
+      "endpoint_count": 3,
+      "qualified_endpoints": [
+        "/auth-lab/captcha"
+      ],
+      "qualified_count": 1,
+      "tools": [
+        "http_request",
+        "js_api_extract",
+        "pivot_exec"
+      ],
+      "tool_calls": 10,
+      "rows": [
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/send-code",
+          "endpoint": "/auth-lab/send-code",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "endpoint": "/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha?ts=1",
+          "endpoint": "/auth-lab/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "endpoint": "/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "endpoint": "/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "endpoint": "/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109
+        }
+      ],
+      "compiled_sources": [
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint",
+          "path": "from_next_action",
+          "method": "from_hint"
+        },
+        {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "headers": "from_hint",
+          "timeout": "from_target"
+        },
+        {
+          "url": "from_hint"
+        },
+        {
+          "url": "from_hint",
+          "method": "from_hint",
+          "headers": "from_hint",
+          "timeout": "from_target"
+        },
+        {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        },
+        {
+          "url": "from_hint",
+          "body": "from_hint",
+          "method": "from_hint",
+          "timeout": "from_target"
+        }
+      ],
+      "tag": "run3",
+      "task_id": "2dddf505-ae35-48ae-91b5-f077b645d52c",
+      "caps": [
+        "recon.http",
+        "auth.login"
+      ],
+      "tools_by_step": [
+        "js_api_extract",
+        "pivot_exec",
+        "http_request",
+        "js_api_extract",
+        "http_request",
+        "js_api_extract",
+        "http_request",
+        "http_request",
+        "http_request",
+        "http_request"
+      ]
+    }
+  ],
+  "distribution": {
+    "endpoints": [
+      2,
+      2,
+      3
+    ],
+    "qualified": [
+      1,
+      1,
+      1
+    ]
+  }
+}

@@ -1,0 +1,1 @@
+按顺序逐个验证这四个真实端点，每个端点都 GET 一次并记录状态码/响应头/正文摘要：① /auth-lab/login ② /auth-lab/captcha ③ /api/captcha ④ /actuator/health。四个都验完后，再挑一个端点做一次带参数的复现。每一步的 next_action 必须写出完整 URL 或具体路径，不要写抽象计划。

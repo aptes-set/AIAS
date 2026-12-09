@@ -1,0 +1,7 @@
+④ hint 来源分类（只看 sources.url == from_hint 的条目）：
+  from_decision_frame        0  []
+  from_user_instruction     10  ['http://host.docker.internal:18082/actuator/health', 'http://host.docker.internal:18082/api/captcha', 'http://host.docker.internal:18082/auth-lab/captcha', 'http://host.docker.internal:18082/auth-lab/captcha?ts=1', 'http://host.docker.internal:18082/auth-lab/captcha?ts=2', 'http://host.docker.internal:18082/auth-lab/login']
+  from_other                 0  []
+  合计 10 条；扣除 from_user_instruction 后 = 0
+
+raw -> /tmp/fu-hint-sources.json

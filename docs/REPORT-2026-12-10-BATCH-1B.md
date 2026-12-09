@@ -12,12 +12,15 @@
 | 判据 | 结果 | 数据 |
 |---|---|---|
 | ① 入门线：args 非空率 ≥90% | **PASS** | 12/12 = **100%**（真 LLM，12 步任务） |
-| ③ 证据可定位：≥3 条不同端点，且 status+headers+body_preview≥200B | **PASS** | 4 个不同端点，其中 **3 条合格**：`/auth-lab/login`、`/auth-lab/captcha`、`/api/captcha` |
-| ④ 参数来源可追溯（source≠from_target 且 url 出现在 next_action） | **PASS** | `from_hint` 29 次 / `from_target` 12 次；3 条 url 与 next_action 文本逐字匹配 |
+| ③ 证据可定位 | **仅在"2 端点口径"下达标**（不是"4 端点达标"） | 喂入端点提示后可到 4 端点/3 合格；**自主模式（无提示）6 次实测：端点 1~3、合格 0~2**，从未到 3 → 见 `REPORT-2026-12-10-1B-FOLLOWUP.md` |
+| ④ 参数来源可追溯 | **在自主模式下成立；喂答案那次扣除后 = 0** | 自主 6 次：60 条 compiled_args / 3 端点，url 全部来自模型自己的 next_action；喂单端点那次 10 条 hint **100% 来自 user_instruction**，扣除后 0 |
 | ④b（补充）无 args_hint 也能编译 | **PASS** | 桩 reasoner 三步：3 个 url 全部 `source=from_next_action` |
-| ⑤ 空参数熔断（6 工具 × 3 次） | **PASS** | 18/18 次带 hint+available；6 个工具全部 `tool_disabled_for_task` + 路由不再产出 |
+| ⑤ 空参数熔断（6 工具 × 3 次） | **PASS** | 18/18 次带 hint+available；6 个工具全部 `tool_disabled_for_task` + 路由不再产出；作用域=任务级、B 任务自动恢复（见 followup §3） |
 | NEW-07 合并 | **PASS** | 工具数仍 **123**；`js_api_extract` 唯一实现（anyOf），`js_extract_apis` 为 deprecated alias |
 | 回归 | 见 §7 | 容器 / 宿主 / 前端 / GLOBAL 全绿（数字在 §7） |
+
+> **结论口径（按复审要求改写）**：③ **在 2 端点口径下达标**；"4 端点 / 3 条合格证据"需要人工提示，
+> 记为 **DEV-01 人工提示依赖**，不作为 1B 的自主能力证据。本批次**不宣称** "1B 全量达标"。
 
 ---
 
@@ -130,11 +133,17 @@ for event in events where type == "compiled_args":
   http_request http://…/auth-lab/login    source=from_hint  next_action="GET http://…/auth-lab/login 并记录状态码…"
   http_request http://…/auth-lab/captcha  source=from_hint  next_action="GET http://…/auth-lab/captcha 并记录…（第②个端点）"
   http_request http://…/api/captcha       source=from_hint  next_action="GET http://…/api/captcha 并记录…（第③个端点）"
-PASS ④
 ```
 
-`from_target` 仍然存在（12 次）：那是"这一步没写 URL，只能用任务入口"的兜底 —
-判据要求的是"至少 1 条不是兜底"，而实际上有 3 条来自模型的显式计划。
+**但复审要求扣除"人喂进来的 URL"**，实测（`REPORT-2026-12-10-1B-FOLLOWUP.md` §2）：
+
+```text
+喂了 user_instruction 的那次：from_hint 10 条，100% 来自 user_instruction → 扣除后 = 0（不能作证据）
+自主模式（A/B 六次，无 user_instruction）：60 条 compiled_args、6 个 URL / 3 个端点，
+    source ∈ {from_hint, from_next_action}，全部是模型自己写的计划 → 扣除后仍是 60 条
+```
+
+所以 ④ 的正确表述是：**在自主模式下成立；"喂答案"那次成立数为 0。**
 
 ### 4.3 ④b：没有 args_hint 也能编译（补充证据）
 
