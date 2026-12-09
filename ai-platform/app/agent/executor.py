@@ -284,13 +284,18 @@ async def _dispatch_http_request(args: dict, user_id: int, task_id: str) -> dict
     # 尝试恢复本任务落库过的会话（画面登录产生的 screen-login）。
     # 为什么需要：内存会话是进程内的，worker 重启/多进程后 current 就是空，
     # 工具会悄悄变成匿名请求 —— 用户要的是"登录一次，后面自动带着"。
+    # 2A/T4：画面会话按 label 拆成 screen-login-<label>；默认先试 primary，
+    # 再回落到老键（未带 label 的历史会话），保证旧任务不断。
     if cur is None and not args.get("sessionId") and task_id:
-        try:
-            await _dispatch_session_switch({"sessionId": "screen-login"},
-                                           user_id=user_id, task_id=task_id)
-            cur = store.current(user_id)
-        except Exception:  # noqa: BLE001 恢复失败就按匿名走，不阻塞
-            cur = None
+        for candidate in ("screen-login-primary", "screen-login"):
+            try:
+                await _dispatch_session_switch({"sessionId": candidate},
+                                               user_id=user_id, task_id=task_id)
+                cur = store.current(user_id)
+            except Exception:  # noqa: BLE001 恢复失败就按匿名走，不阻塞
+                cur = None
+            if cur is not None:
+                break
     sid = args.get("sessionId") or (cur.session_id if cur else None)
     sess = store.get(sid, user_id) if sid else None
 

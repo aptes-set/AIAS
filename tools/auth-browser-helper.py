@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import concurrent.futures
+import re
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
@@ -39,6 +40,11 @@ CONCURRENCY = os.getenv("AUTH_HELPER_CONCURRENCY", "serial").lower()
 HEADLESS = (os.getenv("AUTH_HELPER_HEADLESS") or "0") not in ("0", "false", "False")
 # 额外 Chromium 启动参数（容器以 root 运行时需要 --no-sandbox）
 SCREEN_STATE = os.getenv("AUTH_HELPER_SCREEN_STATE") or "/tmp/aias_screen_state.json"
+# 2A/T4：storage_state 按 label 分文件（同站多账号互不覆盖）
+SCREEN_STATE_DIR = os.path.dirname(SCREEN_STATE) or "/tmp"
+DEFAULT_LABEL = "primary"
+LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,15}$")
+MAX_SCREEN_LABELS = int(os.getenv("AUTH_HELPER_MAX_LABELS", "4") or 4)
 LAUNCH_ARGS = [a.strip() for a in (os.getenv("AUTH_HELPER_LAUNCH_ARGS") or "").split(",") if a.strip()]
 
 # 刷脸/活体 markers：与 adapter 的 browser.biometric_markers 同义
@@ -225,11 +231,18 @@ PROBE_JS = r"""
     const st = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
   };
-  const inputs = all('input,select,textarea').filter((el) => el.type !== 'hidden').slice(0, 60).map((el) => ({
-    name: el.name || '', id: el.id || '', type: (el.type || el.tagName || '').toLowerCase(),
-    placeholder: el.getAttribute('placeholder') || '', label: labelOf(el),
-    required: !!el.required, visible: visible(el), autocomplete: el.getAttribute('autocomplete') || '',
-  }));
+  const inputs = all('input,select,textarea').filter((el) => el.type !== 'hidden').slice(0, 60).map((el) => {
+    const base = {
+      name: el.name || '', id: el.id || '', type: (el.type || el.tagName || '').toLowerCase(),
+      placeholder: el.getAttribute('placeholder') || '', label: labelOf(el),
+      required: !!el.required, visible: visible(el), autocomplete: el.getAttribute('autocomplete') || '',
+    };
+    // 2A/T3：<select> 的选项文案要带出来，否则第二步（安全问题这类）只能靠猜。
+    if (String(el.tagName).toLowerCase() === 'select') {
+      base.options = Array.from(el.options || []).map((o) => (o.text || '').trim().slice(0, 40)).slice(0, 12);
+    }
+    return base;
+  });
   const hidden = all('input[type=hidden]').slice(0, 40).map((el) => ({
     name: el.name || '', id: el.id || '', has_value: !!(el.value || '').length }));
   const forms = all('form').slice(0, 10).map((f) => ({
@@ -274,7 +287,17 @@ PROBE_JS = r"""
   const canvas = all('canvas').map((c) => ({ id: c.id || '', cls: String(c.className || ''), visible: visible(c) }));
   const iframes = all('iframe').map((f) => ({ src: f.src || '', id: f.id || '', cls: String(f.className || '') }))
     .filter((f) => /recaptcha|hcaptcha|geetest|turnstile|captcha/i.test(f.src + f.id + f.cls));
-  const capInput = all('input').find((i) => /captcha|verify|vcode|code/i.test((i.name || '') + (i.id || '')));
+  const capInputHay = (i) => ((i.name || '') + ' ' + (i.id || '') + ' ' +
+                              (i.getAttribute('placeholder') || '')).toLowerCase();
+  // 2A/T3：先按强关键词找（captcha/verify/vcode/kaptcha），"code" 只能兜底 ——
+  // 多步站点的 email_code 里也有 code，按旧正则会把邮箱码当成图形码输入框。
+  const capInput = all('input').find((i) => /captcha|verify|vcode|kaptcha/.test(capInputHay(i)))
+    || all('input').find((i) => /code/.test(capInputHay(i)));
+  // 2A/T3：验证码"形态"只按**可见**元素判 —— 多步站点把第二步的验证码 img 放在
+  // hidden 的 section 里，第一步探测也会看到它；按不可见元素判成 image 会让
+  // "第一步提交"被 captcha_required 挡住（实测 auth-lab 就是这样）。
+  const visCapImgs = capImgs.filter((i) => i.visible);
+  const visCanvas = canvas.filter((c) => c.visible);
 
   const html = document.documentElement ? document.documentElement.outerHTML : '';
   const hints = [];
@@ -295,7 +318,9 @@ PROBE_JS = r"""
       imgs: capImgs.slice(0, 5), canvas: canvas.slice(0, 5), iframes: iframes.slice(0, 5),
       input_selector: capInput ? (capInput.id ? '#' + capInput.id : `input[name="${capInput.name}"]`) : '',
       input_visible: capInput ? visible(capInput) : false,
-      kind: iframes.length ? 'third_party' : (capImgs.length || canvas.length ? 'image' : 'none'),
+      kind: iframes.length ? 'third_party' : (visCapImgs.length || visCanvas.length ? 'image' : 'none'),
+      hidden_kind: (!visCapImgs.length && !visCanvas.length && (capImgs.length || canvas.length))
+        ? 'image' : 'none',
     },
     hints,
     csrf: all('input[type=hidden]').filter((e) => /execution|_token|lt|csrf/i.test((e.name || '') + (e.id || '')))
@@ -356,7 +381,9 @@ def _probe(body: dict[str, Any]) -> dict[str, Any]:
         with _lock:
             _sessions[session_id] = {"context": context, "page": page,
                                      "url": page.url, "task_id": task_id,
-                                     "captcha_kind": (info.get("captcha") or {}).get("kind") or "none"}
+                                     "captcha_kind": (info.get("captcha") or {}).get("kind") or "none",
+                                     "captcha_input_visible": bool(
+                                         (info.get("captcha") or {}).get("input_visible"))}
     except Exception:
         context.close()
         raise
@@ -400,8 +427,10 @@ def _pick_captcha_selector(page) -> str:
 
 _screen_pw = None
 _screen_browser = None
-_screen_context = None
-_screen_page = None
+# 2A/T4：一个 label 一套 context（同站不同账号必须互不覆盖）。
+# label -> {"context", "page", "state", "task_id", "url"}
+_screen_contexts: dict[str, dict[str, Any]] = {}
+_screen_lock = threading.Lock()
 # Playwright Sync 对象跟线程绑定：必须由一个**长期存活**的线程创建并持有。
 # 用一次性 threading.Thread 会让对象随线程退出而失效，下次调用报
 # "cannot switch to a different thread (which happens to have exited)"（用户实测）。
@@ -415,18 +444,53 @@ def _screen_call(fn, *args, timeout: int = 120):
     return future.result(timeout=timeout)
 
 
-def _show_screen_sync(url: str) -> dict[str, Any]:
-    """在**独立线程 + 独立 playwright 实例**里开有头窗口。
+def _normalize_label(body: dict[str, Any]) -> str:
+    """label 规则（任务书 §5 已定）：^[a-z0-9][a-z0-9-]{0,15}$，默认 primary。"""
+    raw = str(body.get("label") or "").strip().lower()
+    if not raw:
+        return DEFAULT_LABEL
+    if not LABEL_RE.match(raw):
+        raise HelperError(
+            "label 只允许 ^[a-z0-9][a-z0-9-]{0,15}$（例如 primary / alice / bob）", status=400)
+    return raw
+
+
+def _screen_state_path(label: str) -> str:
+    return os.path.join(SCREEN_STATE_DIR, f"aias_screen_state_{label}.json")
+
+
+def _screen_labels() -> list[str]:
+    with _screen_lock:
+        return sorted(_screen_contexts)
+
+
+def _migrate_legacy_state() -> None:
+    """老版本只有一个 /tmp/aias_screen_state.json；第一次按 label 用时迁给 primary。"""
+    target = _screen_state_path(DEFAULT_LABEL)
+    try:
+        if os.path.exists(SCREEN_STATE) and not os.path.exists(target):
+            os.replace(SCREEN_STATE, target)
+    except OSError:
+        pass
+
+
+def _show_screen_sync(label: str, url: str) -> dict[str, Any]:
+    """在**独立线程 + 独立 playwright 实例**里开有头窗口（按 label 各一套 context）。
 
     为什么必须独立（实测教训）：
       直接在当前请求线程复用 _ensure_browser() 会触发
       "It looks like you are using Playwright Sync API inside the asyncio loop"，
       而且会把全局 playwright 状态搞坏 —— 之后连 /probe 都 500（用户看到"AI 服务暂不可用"）。
       这里用单独的 playwright + 单独线程，和 headless 探测彻底隔离。
+
+    为什么按 label 分 context（2A/T4）：
+      同站两个账号（alice/bob）共用一个 context 时 cookie 会互相覆盖，
+      越权判定直接失真；所以 context 与 storage_state 都按 label 隔离。
     """
-    global _screen_pw, _screen_browser, _screen_context, _screen_page
+    global _screen_pw, _screen_browser
     from playwright.sync_api import sync_playwright
 
+    state_path = _screen_state_path(label)
     # 浏览器/上下文可能已被关闭（TargetClosedError），这里整体重建而不是复用死对象
     try:
         alive = _screen_browser is not None and _screen_browser.is_connected()
@@ -436,36 +500,70 @@ def _show_screen_sync(url: str) -> dict[str, Any]:
         _screen_pw = sync_playwright().start()
         _screen_browser = _screen_pw.chromium.launch(
             headless=False, args=LAUNCH_ARGS or ["--no-sandbox", "--disable-dev-shm-usage"])
-        _screen_context = None
-        _screen_page = None
-    if _screen_context is None:
+        with _screen_lock:
+            _screen_contexts.clear()
+    entry = _screen_contexts.get(label)
+    if entry is not None:
+        try:
+            if entry["context"].pages is None:
+                entry = None
+        except Exception:  # noqa: BLE001 context 已关闭
+            entry = None
+    if entry is None:
         kwargs = {"viewport": {"width": 1440, "height": 900}, "ignore_https_errors": True}
-        if os.path.exists(SCREEN_STATE):
-            kwargs["storage_state"] = SCREEN_STATE
-        _screen_context = _screen_browser.new_context(**kwargs)
-    if _screen_page is None or _screen_page.is_closed():
-        _screen_page = _screen_context.new_page()
-    _screen_page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        if os.path.exists(state_path):
+            kwargs["storage_state"] = state_path
+        context = _screen_browser.new_context(**kwargs)
+        entry = {"context": context, "page": None, "state": state_path,
+                 "task_id": "", "url": ""}
+        with _screen_lock:
+            _screen_contexts[label] = entry
+    page = entry.get("page")
+    if page is None or page.is_closed():
+        page = entry["context"].new_page()
+        entry["page"] = page
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
     try:
-        _screen_page.wait_for_load_state("networkidle", timeout=3000)
+        page.wait_for_load_state("networkidle", timeout=3000)
     except Exception:  # noqa: BLE001
         pass
-    _screen_page.bring_to_front()
+    page.bring_to_front()
     try:
-        _screen_context.storage_state(path=SCREEN_STATE)
+        entry["context"].storage_state(path=state_path)
     except Exception:  # noqa: BLE001 持久化失败不影响本次打开
         pass
-    return {"ok": True, "url": _screen_page.url, "title": _screen_page.title(),
-            "visible": True, "novnc": True}
+    entry["url"] = page.url
+    return {"ok": True, "label": label, "session_id": f"screen-login-{label}",
+            "url": page.url, "title": page.title(), "visible": True, "novnc": True,
+            "labels": _screen_labels()}
 
 
 def _show_screen(body: dict[str, Any]) -> dict[str, Any]:
-    """在有头浏览器里打开登录页，让 noVNC 真的看得见、人可以直接操作。"""
+    """在有头浏览器里打开登录页，让 noVNC 真的看得见、人可以直接操作。
+
+    body:
+      url      必填
+      label    primary / alice / bob …（默认 primary）
+      create   true 时"新建"语义：label 已存在就拒绝（覆盖会让越权判定失真）；
+               默认 false = 已存在就复用同一套 context（重新打开页面不算新会话）
+    """
     url = str(body.get("url") or "").strip()
     if not url.startswith("http"):
         raise HelperError("url 必填且必须是绝对地址", status=400)
+    label = _normalize_label(body)
+    create = bool(body.get("create"))
+    exists = label in _screen_contexts
+    if create and exists:
+        raise HelperError(
+            f"label_exists: 画面会话 {label} 已存在（覆盖会让越权判定失真）；"
+            f"换个 label，或先 /screen/close 删除。当前：{_screen_labels()}", status=409)
+    if not exists and len(_screen_contexts) >= MAX_SCREEN_LABELS:
+        raise HelperError(
+            f"too_many_labels: 画面会话上限 {MAX_SCREEN_LABELS} 个，当前 {_screen_labels()}；"
+            f"先删除一个（POST /screen/close {{\"label\": \"...\"}}）再建", status=409)
+    _migrate_legacy_state()
     try:
-        return _screen_call(_show_screen_sync, url, timeout=120)
+        return _screen_call(_show_screen_sync, label, url, timeout=120)
     except concurrent.futures.TimeoutError:
         return {"ok": False, "error": "screen_timeout", "reason": "有头窗口 120s 内没有打开"}
     except Exception as exc:  # noqa: BLE001
@@ -473,10 +571,11 @@ def _show_screen(body: dict[str, Any]) -> dict[str, Any]:
                 "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
-def _restore_screen_context() -> bool:
-    """从 storage_state 恢复画面上下文（容器重启后 cookie 不丢）。"""
-    global _screen_pw, _screen_browser, _screen_context, _screen_page
-    if not os.path.exists(SCREEN_STATE):
+def _restore_screen_context(label: str) -> bool:
+    """从该 label 的 storage_state 恢复画面上下文（容器重启后 cookie 不丢）。"""
+    global _screen_pw, _screen_browser
+    state_path = _screen_state_path(label)
+    if not os.path.exists(state_path):
         return False
     try:
         from playwright.sync_api import sync_playwright
@@ -485,26 +584,34 @@ def _restore_screen_context() -> bool:
             _screen_pw = sync_playwright().start()
             _screen_browser = _screen_pw.chromium.launch(
                 headless=False, args=LAUNCH_ARGS or ["--no-sandbox", "--disable-dev-shm-usage"])
-        _screen_context = _screen_browser.new_context(
+        context = _screen_browser.new_context(
             viewport={"width": 1440, "height": 900}, ignore_https_errors=True,
-            storage_state=SCREEN_STATE)
-        _screen_page = _screen_context.new_page()
+            storage_state=state_path)
+        page = context.new_page()
+        with _screen_lock:
+            _screen_contexts[label] = {"context": context, "page": page, "state": state_path,
+                                       "task_id": "", "url": "", "restored": True}
         return True
     except Exception:  # noqa: BLE001
         return False
 
 
-def _screen_cookies_sync(full: bool, url: str = "") -> dict[str, Any]:
-    global _screen_context, _screen_page
-    if _screen_context is None and not _restore_screen_context():
-        return {"ok": False, "error": "no_screen",
-                "reason": "还没有打开过真实画面（先调用 /screen/show）"}
-    if _screen_context is not None:
-        try:
-            _screen_context.storage_state(path=SCREEN_STATE)
-        except Exception:  # noqa: BLE001
-            pass
-    cookies = _screen_context.cookies()
+def _screen_cookies_sync(label: str, full: bool, url: str = "") -> dict[str, Any]:
+    entry = _screen_contexts.get(label)
+    if entry is None and not _restore_screen_context(label):
+        return {"ok": False, "error": "no_screen", "label": label,
+                "reason": f"label={label} 还没有打开过真实画面（先 /screen/show 带 label）",
+                "labels": _screen_labels()}
+    entry = _screen_contexts.get(label) or {}
+    context = entry.get("context")
+    page = entry.get("page")
+    if context is None:
+        return {"ok": False, "error": "no_screen", "label": label, "labels": _screen_labels()}
+    try:
+        context.storage_state(path=_screen_state_path(label))
+    except Exception:  # noqa: BLE001
+        pass
+    cookies = context.cookies()
     # 同一浏览器上下文里会累积多个站点的 cookie（实测 dlmu 与 gitee 混在一起）。
     # 落库前按目标域名过滤，否则请求会带上无关 cookie，容易被风控当成异常。
     if url:
@@ -524,8 +631,8 @@ def _screen_cookies_sync(full: bool, url: str = "") -> dict[str, Any]:
             pass
     page_url = title = ""
     try:
-        page_url = _screen_page.url if _screen_page is not None else ""
-        title = _screen_page.title() if _screen_page is not None else ""
+        page_url = page.url if page is not None else ""
+        title = page.title() if page is not None else ""
     except Exception:  # noqa: BLE001
         pass
     out = []
@@ -536,28 +643,72 @@ def _screen_cookies_sync(full: bool, url: str = "") -> dict[str, Any]:
         if full:
             item["value"] = c.get("value")
         out.append(item)
-    return {"ok": True, "count": len(cookies), "cookies": out, "url": page_url,
-            "title": title, "names": [c.get("name") for c in cookies]}
+    return {"ok": True, "label": label, "count": len(cookies), "cookies": out,
+            "url": page_url, "title": title, "names": [c.get("name") for c in cookies],
+            "storage_state": _screen_state_path(label), "labels": _screen_labels()}
 
 
 def _screen_cookies(body: dict[str, Any]) -> dict[str, Any]:
     """把有头窗口里当前的 cookie 交出来（人已经在 noVNC 里登录完成时用）。"""
+    label = _normalize_label(body)
     try:
-        return _screen_call(_screen_cookies_sync, bool(body.get("full")),
+        return _screen_call(_screen_cookies_sync, label, bool(body.get("full")),
                             str(body.get("url") or ""), timeout=60)
     except concurrent.futures.TimeoutError:
-        return {"ok": False, "error": "cookie_timeout"}
+        return {"ok": False, "error": "cookie_timeout", "label": label}
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": "cookie_failed", "reason": str(exc)[:200]}
+        return {"ok": False, "error": "cookie_failed", "label": label, "reason": str(exc)[:200]}
+
+
+def _screen_close_sync(label: str) -> dict[str, Any]:
+    with _screen_lock:
+        entry = _screen_contexts.pop(label, None)
+    closed = False
+    if entry is not None:
+        try:
+            entry["context"].close()
+            closed = True
+        except Exception:  # noqa: BLE001 已经关了也算关
+            closed = True
+    state_path = _screen_state_path(label)
+    removed = False
+    if os.path.exists(state_path):
+        try:
+            os.remove(state_path)
+            removed = True
+        except OSError:
+            removed = False
+    return {"ok": True, "label": label, "closed": closed, "storage_removed": removed,
+            "storage_state": state_path, "labels": _screen_labels()}
+
+
+def _screen_close(body: dict[str, Any]) -> dict[str, Any]:
+    """删除一个 label：释放 context + 删除对应 storage_state 文件（不影响其它 label）。"""
+    label = _normalize_label(body)
+    if label not in _screen_contexts and not os.path.exists(_screen_state_path(label)):
+        raise HelperError(
+            f"unknown label: {label}（当前 {_screen_labels()}）", status=404)
+    try:
+        return _screen_call(_screen_close_sync, label, timeout=60)
+    except concurrent.futures.TimeoutError:
+        return {"ok": False, "error": "close_timeout", "label": label}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": "close_failed", "label": label, "reason": str(exc)[:200]}
 
 
 def _refresh(body: dict[str, Any]) -> dict[str, Any]:
-    """在**同一个浏览器会话**里重新加载当前页并重新解析。
+    """在**同一个浏览器会话**里重新解析当前页（可选重新加载）。
 
     为什么必须复用 session（实测教训）：
       用户连续登录失败后，站点才下发图形验证码。而 /probe 每次 new_context()，
       不带 cookie、也没有失败计数 —— 站点认为"这是全新访客"，验证码不会出现。
       所以"重置本步"用 probe 永远探测不到验证码，必须 reload 同一个 page。
+
+    2A/T3 为什么默认**不** reload（实测教训）：
+      多步登录的第二步是前端异步切换出来的，page.goto() 会把页面打回第一步，
+      于是"提交后自动发现第二步字段"永远发现不了（auth-lab 实测）。
+      所以 reload 改成显式参数：回答提交后的探测传 reload=False（只重读 DOM），
+      "重置本步/换一张验证码"这种确实要刷新的场景传 reload=True。
 
     返回结构与 /probe 一致（session_id 不变），调用方可以直接刷新表单。
     """
@@ -569,8 +720,10 @@ def _refresh(body: dict[str, Any]) -> dict[str, Any]:
     page = session["page"]
     url = str(body.get("url") or "") or page.url
     settle_ms = int(body.get("settle_ms") or 1500)
+    reload = bool(body.get("reload"))
     try:
-        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        if reload or (url and url != page.url):
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
         try:
             page.wait_for_load_state("networkidle", timeout=settle_ms)
         except Exception:  # noqa: BLE001
@@ -578,17 +731,20 @@ def _refresh(body: dict[str, Any]) -> dict[str, Any]:
         info = page.evaluate(PROBE_JS)
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": "refresh_failed", "session_id": session_id,
-                "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
+                "reason": f"{type(exc).__name__}: {str(exc)[:200]}", "reloaded": reload}
 
     tier, reasons = _tier_of(info)
     kind = (info.get("captcha") or {}).get("kind") or "none"
     with _lock:
         if session_id in _sessions:
             _sessions[session_id]["captcha_kind"] = kind
+            _sessions[session_id]["captcha_input_visible"] = bool(
+                (info.get("captcha") or {}).get("input_visible"))
             _sessions[session_id]["url"] = page.url
     payload = {"ok": True, "session_id": session_id, "task_id": task_id,
                "requested_url": url, "final_url": page.url, "tier": tier, "reasons": reasons,
-               "has_password": info.get("has_password"), "refreshed": True}
+               "has_password": info.get("has_password"), "refreshed": True,
+               "reloaded": reload}
     payload.update({k: info.get(k) for k in
                     ("title", "forms", "inputs", "hidden", "captcha", "hints",
                      "body_text_head", "roles", "submit", "csrf", "buttons")})
@@ -669,10 +825,14 @@ def _grab(body: dict[str, Any]) -> dict[str, Any]:
             inner = payload.get("image") or payload.get("img") or payload.get("data") or ""
             if isinstance(inner, str) and inner:
                 img = inner if inner.startswith("data:") else "data:image/png;base64," + inner
+                # 2A/T3：api-json 形态把 captcha_id 一起回传 —— 图与 id 必须来自**同一次**
+                # 接口响应，否则调用方按 cookie 猜 id 会拿到已消费/上一张的验证码。
+                captcha_id = str(payload.get("captcha_id") or payload.get("captchaId")
+                                 or payload.get("id") or "")
                 return {"ok": True, "session_id": session_id, "task_id": task_id,
                         "selector": selector, "image": img, "bytes": int(len(img) * 0.75),
                         "sha256": hashlib.sha256(img.encode("utf-8")).hexdigest(),
-                        "source": "api-json", "src": src[:120],
+                        "source": "api-json", "src": src[:120], "captcha_id": captcha_id,
                         "page_url": page.url, "page_title": page.title()}
             return {"ok": False, "error": "captcha_json_without_image",
                     "src": src[:120], "keys": sorted(payload.keys())[:8]}
@@ -739,6 +899,27 @@ def _fill_fields(page, fields: dict[str, Any]) -> dict[str, Any]:
         if not selector:
             errors.append(f"{role}:not_found")
             continue
+        # 2A/T3：第二步常有 <select>（安全问题/区号）。fill/type 对 select 会直接抛
+        # "Element is not an <input>"，所以先判标签再决定填法。
+        tag = ""
+        try:
+            element = page.query_selector(selector)
+            if element is not None:
+                tag = str(element.evaluate("e => e.tagName.toLowerCase()") or "")
+        except Exception:  # noqa: BLE001 判不出标签就按 input 走老路
+            tag = ""
+        if tag == "select":
+            try:
+                page.select_option(selector, label=text, timeout=5000)
+                actual = str(page.input_value(selector, timeout=5000) or "")
+                if not actual:
+                    errors.append(f"{role}:select_empty")
+                    continue
+                filled[role] = {"selector": selector, "len": len(actual),
+                                "mode": "select", "value_matches": actual == text}
+            except Exception as exc:  # noqa: BLE001 选项文案不匹配也算"这一项没填上"
+                errors.append(f"{role}:{type(exc).__name__}")
+            continue
         try:
             # 必须用 click + 逐字符 type，不能用 fill：
             # fill 直接设 value，不派发 keydown/keypress/keyup；金智这类站点的密码
@@ -762,10 +943,18 @@ def _fill_fields(page, fields: dict[str, Any]) -> dict[str, Any]:
 
 
 def _find_submit_selector(page) -> str:
-    """在（可能带 shadow root 的）页面里找提交按钮，找不到返回空串。"""
+    """在（可能带 shadow root 的）页面里找提交按钮，找不到返回空串。
+
+    2A/T3 实测坑：标记属性会残留在 DOM 里 —— 第一步给"下一步"打了
+    data-aias-submit="1"，第二步再找"登录"又打一个，于是同一个选择器命中 2 个元素，
+    page.click 等到超时（Page.click: Timeout 15000ms exceeded）。
+    所以每次先把旧标记清掉，保证选择器唯一。
+    """
     try:
         return page.evaluate(r"""
         (() => {
+          document.querySelectorAll('[data-aias-submit]').forEach(
+            (e) => e.removeAttribute('data-aias-submit'));
           const all = (sel) => { const out = [];
             const walk = (root, d) => { if (d > 8) return;
               root.querySelectorAll(sel).forEach((e) => out.push(e));
@@ -804,30 +993,72 @@ def _answer(body: dict[str, Any]) -> dict[str, Any]:
 
     # 有验证码的站点：提交空验证码等于白白浪费一次尝试（金智这类 4 次就锁），
     # 所以这里必须拦住，而不是"允许空值"。
+    # 2A/T3：只有"验证码输入框当前可见"才拦 —— 多步站点的第二步验证码在第一步是
+    # hidden 的，那时根本不该要求填（实测 auth-lab 第一步被这条挡成 422）。
     kind = str(session.get("captcha_kind") or "none")
+    input_visible = bool(session.get("captcha_input_visible", True))
     has_inline_captcha = isinstance(fields, dict) and any(
         str(k).lower() in ("captcha", "captchacode") for k in fields.keys())
-    if kind != "none" and not value and not has_inline_captcha:
+    if kind != "none" and input_visible and not value and not has_inline_captcha:
         raise HelperError(
             f"captcha_required: 该站点有验证码（{kind}），提交前必须填；"
             "空验证码提交会消耗一次尝试", status=422)
     page = session["page"]
     selector = str(body.get("selector") or "")
+    # 调用方给的 selector 若是"某个要填的字段"（实测：分析器把 #email_code 当成图形码），
+    # 直接弃用 —— 否则验证码会被填进邮箱码框，站点回报"图形验证码错误"。
+    field_selectors = {str(item.get("selector")) for item in (fields or {}).values()
+                       if isinstance(item, dict)}
+    if selector and selector in field_selectors:
+        selector = ""
     if not selector:
+        # 2A/T3 实测坑：多步站点的 email_code 里也有 "code"，旧正则 /...|code/i 会
+        # 把"邮箱验证码"当成图形验证码输入框，value 被填进错的地方。
+        # 现在：先按强关键词（captcha/verify/vcode/kaptcha）找**可见**输入框，
+        # 再把 fields 里已经显式指定的选择器排除掉，最后才退回旧正则。
+        skip = [str(item.get("selector") or "") for item in (fields or {}).values()
+                if isinstance(item, dict)]
         selector = page.evaluate(r"""
-        (() => {
-          const el = Array.from(document.querySelectorAll('input')).find(
-            (i) => /captcha|verify|vcode|code/i.test((i.name||'') + (i.id||'') +
-                   (i.getAttribute('placeholder')||'')));
-          if (el) { el.setAttribute('data-aias-captcha-input','1'); return '[data-aias-captcha-input="1"]'; }
-          return '';
-        })()""") or ""
+        ((skip) => {
+          const hay = (i) => ((i.name||'') + ' ' + (i.id||'') + ' ' +
+                              (i.getAttribute('placeholder')||'')).toLowerCase();
+          const vis = (el) => { const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; };
+          const inputs = Array.from(document.querySelectorAll('input')).filter(
+            (i) => i.type !== 'hidden' && !skip.includes(i.id ? '#' + i.id : ''));
+          let pick = inputs.find((i) => vis(i) && /captcha|verify|vcode|kaptcha/.test(hay(i)));
+          if (!pick) pick = inputs.find((i) => /captcha|verify|vcode|kaptcha/.test(hay(i)));
+          if (!pick) pick = inputs.find((i) => vis(i) && /code/.test(hay(i)));
+          if (!pick) pick = inputs.find((i) => /code/.test(hay(i)));
+          if (!pick) return '';
+          pick.setAttribute('data-aias-captcha-input','1');
+          return '[data-aias-captcha-input="1"]';
+        })""", skip) or ""
     if not selector:
         return {"ok": False, "error": "captcha_input_not_found", "page_url": page.url}
     fill_result = _fill_fields(page, fields)
-    if not fill_result["filled"] and value:
-        page.fill(selector, value)
-        fill_result["filled"]["value"] = {"selector": selector, "len": len(value)}
+    # 2A/T3：验证码值必须单独填 —— 旧写法是"只有别的字段一个都没填上时才填 value"，
+    # 多步登录第二步（邮箱码/安全问题 + 图形码）会因此把图形码留空（实测）。
+    if value and not has_inline_captcha:
+        try:
+            page.click(selector, timeout=5000)
+        except Exception:  # noqa: BLE001 被遮罩挡着就聚焦
+            try:
+                page.focus(selector, timeout=5000)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            page.fill(selector, "", timeout=5000)
+            page.type(selector, value, delay=20, timeout=10000)
+            typed = ""
+            try:
+                typed = str(page.input_value(selector, timeout=3000) or "")
+            except Exception:  # noqa: BLE001
+                typed = ""
+            fill_result["filled"]["captcha_value"] = {
+                "selector": selector, "len": len(value), "typed_matches": typed == value}
+        except Exception as exc:  # noqa: BLE001
+            fill_result["errors"].append(f"captcha_value:{type(exc).__name__}")
     if not fill_result["filled"]:
         return {"ok": False, "error": "nothing_filled",
                 "reason": "既没有可填字段也没有 value（检查 fields 的 key 是否为 username/password）",
@@ -835,9 +1066,14 @@ def _answer(body: dict[str, Any]) -> dict[str, Any]:
     submitted = False
     if bool(body.get("submit")):
         target = str(body.get("submit_selector") or "") or _find_submit_selector(page)
+        clicked = False
         if target:
-            page.click(target, timeout=15000)
-        else:
+            try:
+                page.click(target, timeout=15000)
+                clicked = True
+            except Exception:  # noqa: BLE001 选择器歧义/被遮挡：退回回车提交
+                clicked = False
+        if not clicked:
             page.keyboard.press("Enter")
         submitted = True
         try:
@@ -849,7 +1085,10 @@ def _answer(body: dict[str, Any]) -> dict[str, Any]:
             "captcha_kind": kind, "fill": fill_result,
             "url": page.url, "title": page.title(),
             "cookie_count": len(session["context"].cookies()),
-            "body_text_head": _page_text(page)[:300]}
+            "body_text_head": _page_text(page)[:300],
+            # 2A/T3：站点的成功/失败文案常在页面**底部**（auth-lab 的 #out 就是），
+            # 只给 head 会把"登录成功"截掉，于是被判成 still_login。
+            "body_text_tail": _page_text(page)[-600:]}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -879,6 +1118,8 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "service": "auth-browser-helper",
                 "sessions": count,
+                "screen_labels": _screen_labels(),
+                "max_screen_labels": MAX_SCREEN_LABELS,
                 "biometric_markers": markers(),
                 "task_bound": True,
             })
@@ -907,6 +1148,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, _show_screen(body))
             elif path == "/screen/cookies":
                 self._json(200, _screen_cookies(body))
+            elif path == "/screen/close":
+                self._json(200, _screen_close(body))
             else:
                 self._json(404, {"ok": False, "error": "not found"})
         except HelperError as exc:

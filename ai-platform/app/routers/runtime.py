@@ -5,6 +5,7 @@ worker/orchestrator layer, not to an unbounded HTTP request.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -58,6 +59,8 @@ class LoginHandoffAnswerRequest(BaseModel):
     fields: dict[str, Any] | None = None
     submit: bool = False
     submit_selector: str = Field(default="", max_length=256)
+    # 2A/T3：提交后自动 refreshing 的等待时间（站点切换第二步常是前端异步渲染）
+    settle_ms: int = Field(default=1500, ge=0, le=15000)
 
 
 
@@ -226,14 +229,116 @@ def _looks_like_login_page(url_after: str, text: str, captcha_kind: str | None) 
     return False
 
 
+def _submission_succeeded(text: str) -> bool:
+    """站点自己说"登录成功"了没有（失败提示优先，避免"登录成功"与"错误"混在一屏时误判）。"""
+    low = " ".join(str(text or "").split()).lower()
+    if not low:
+        return False
+    if any(hint in low for hint in _FAIL_HINTS):
+        return False
+    return any(hint in low for hint in _OK_HINTS)
+
+
 class LoginHandoffRefreshRequest(BaseModel):
     session_id: str = Field(min_length=8, max_length=64)
     url: str = Field(default="", max_length=2048)
     settle_ms: int = Field(default=1500, ge=0, le=15000)
+    # 2A/T3：默认真的重新加载（前端"重置本步"沿用旧语义）；
+    # 提交后的自动探测传 false —— goto 会把多步表单打回第一步。
+    reload: bool = True
+
+
+def _event_payload(event: dict[str, Any]) -> dict[str, Any]:
+    """后端可能把 payload 存成 JSON 字符串（真栈实测），两种形态都要认。"""
+    raw = event.get("payload")
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, dict) else {}
+        except ValueError:
+            return {}
+    return {}
+
+
+def _field_keys(payload: dict[str, Any] | None) -> list[str]:
+    """一份 auth_step/refresh 结果里"当前这一步要填的字段"（排序去重）。"""
+    payload = payload or {}
+    keys: list[str] = []
+    for item in payload.get("fields") or []:
+        if isinstance(item, dict):
+            key = str(item.get("key") or "").strip().lower()
+            if key and key not in keys:
+                keys.append(key)
+    if not keys:
+        for key in (payload.get("roles") or {}):
+            text = str(key or "").strip().lower()
+            if text and text not in keys:
+                keys.append(text)
+    return sorted(keys)
+
+
+async def _last_step_state(client: TaskRuntimeClient, task_id: str,
+                           session_id: str) -> dict[str, Any]:
+    """从 task_event 里读这个会话的上一步（step / 字段集合 / URL）。
+
+    为什么不用内存：容器重启后事件还在，而内存状态没了；而且"第几步"本来就是要
+    留痕给人看的东西（step_advanced 事件要写 from_step/to_step）。
+    """
+    state: dict[str, Any] = {"step": 0, "field_keys": [], "url": ""}
+    try:
+        events = (await client.get_events(task_id, 0)).get("events") or []
+    except Exception:  # noqa: BLE001 读不到事件就按"第一步"处理，不阻塞登录
+        return state
+    for event in events:
+        if str(event.get("type") or "") not in ("auth_step", "step_advanced"):
+            continue
+        payload = _event_payload(event)
+        if str(payload.get("session_id") or "") != session_id:
+            continue
+        step = payload.get("step") or payload.get("to_step")
+        try:
+            state["step"] = int(step or state["step"] or 0)
+        except (TypeError, ValueError):
+            pass
+        if str(event.get("type")) == "auth_step":
+            keys = _field_keys(payload)
+            if keys:
+                state["field_keys"] = keys
+            state["url"] = str(payload.get("final_url") or payload.get("url") or state["url"])
+        elif str(event.get("type")) == "step_advanced":
+            keys = _field_keys({"fields": payload.get("new_fields") or []})
+            if keys:
+                state["field_keys"] = keys
+            state["url"] = str(payload.get("url_to") or state["url"])
+    return state
+
+
+def _step_advance_check(previous: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """判定"是否进入了新步骤"：URL 变化 或 字段集合变化（任务书 §4 ③）。"""
+    prev_keys = [str(item) for item in (previous.get("field_keys") or [])]
+    curr_keys = [str(item) for item in (current.get("field_keys") or [])]
+    prev_url = str(previous.get("url") or "")
+    curr_url = str(current.get("url") or "")
+    url_changed = bool(prev_url and curr_url and prev_url != curr_url)
+    fields_changed = set(prev_keys) != set(curr_keys)
+    new_fields = [item for item in curr_keys if item not in prev_keys]
+    return {
+        "advanced": bool(url_changed or fields_changed),
+        "url_changed": url_changed,
+        "fields_changed": fields_changed,
+        "new_fields": new_fields,
+        "previous_field_keys": prev_keys,
+        "current_field_keys": curr_keys,
+    }
 
 
 class LoginHandoffScreenRequest(BaseModel):
     url: str = Field(min_length=8, max_length=2048)
+    # 2A/T4：多会话 —— label 决定 sessionId（screen-login-<label>）与独立 storage_state
+    label: str = Field(default="", max_length=32)
+    create: bool = False
 
 
 @router.post("/tasks/{task_id}/login-handoff/screen")
@@ -241,16 +346,50 @@ async def login_handoff_screen(task_id: str,
                               request: LoginHandoffScreenRequest) -> dict[str, Any]:
     """在有头浏览器里打开真实页面（noVNC 看得到的那个窗口）。"""
     try:
-        async with httpx.AsyncClient(timeout=120, trust_env=False) as client:
-            resp = await client.post(
-                f"{captcha_helper.HELPER_URL}/screen/show", json={"url": request.url})
-            data = resp.json()
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
+        data = await captcha_helper.screen_show(request.url, request.label, request.create)
+    except captcha_helper.SessionExpired as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except captcha_helper.HelperUnavailable as exc:
+        text = str(exc)
+        if "HTTP 409" in text:
+            # label 重复 / 超过上限：这是用户可纠正的冲突，不是"服务不可用"
+            raise HTTPException(status_code=409, detail=text) from exc
+        raise HTTPException(status_code=503, detail=f"helper unreachable: {text}") from exc
     try:
         await TaskRuntimeClient().append_event(task_id, "screen_opened", {
-            "url": request.url, "ok": bool(data.get("ok")),
+            "url": request.url, "label": data.get("label") or request.label or "primary",
+            "session_id": data.get("session_id"),
+            "ok": bool(data.get("ok")),
             "title": data.get("title"), "reason": str(data.get("reason") or "")[:200],
+            "labels": data.get("labels"),
+        })
+    except Exception:  # noqa: BLE001
+        pass
+    return {"code": 200, "message": "ok", "data": data}
+
+
+class ScreenLabelRequest(BaseModel):
+    label: str = Field(default="", max_length=32)
+
+
+@router.post("/tasks/{task_id}/login-handoff/screen/close")
+async def login_handoff_screen_close(task_id: str,
+                                     request: ScreenLabelRequest | None = None) -> dict[str, Any]:
+    """删除一个画面会话（2A/T4）：释放 context + 删除该 label 的 storage_state。"""
+    body = request or ScreenLabelRequest()
+    label = (body.label or "primary").strip().lower()
+    try:
+        data = await captcha_helper.screen_close(label)
+    except captcha_helper.SessionExpired as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except captcha_helper.HelperUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
+    try:
+        await TaskRuntimeClient().append_event(task_id, "screen_closed", {
+            "label": label, "closed": data.get("closed"),
+            "storage_removed": data.get("storage_removed"),
+            "storage_state": data.get("storage_state"),
+            "labels": data.get("labels"),
         })
     except Exception:  # noqa: BLE001
         pass
@@ -264,6 +403,14 @@ class LoginHandoffFinishRequest(BaseModel):
     # 可选：人在"探测会话"（/captcha/answer 路径）里完成登录时，从该会话取 cookie。
     # 不传就走真实画面（/screen/cookies），前端行为不变。
     session_id: str = Field(default="", max_length=64)
+    # 2A/T4：多会话 label（默认 primary）→ sessionId = screen-login-<label>
+    label: str = Field(default="", max_length=32)
+
+
+def _screen_session_key(label: str) -> str:
+    """画面会话的键：默认 label 也带后缀（sessionId 一律 screen-login-<label>）。"""
+    text = (label or "primary").strip().lower() or "primary"
+    return f"screen-login-{text}"
 
 
 @router.post("/tasks/{task_id}/login-handoff/finish")
@@ -278,6 +425,8 @@ async def login_handoff_finish(task_id: str,
 
     body = request or LoginHandoffFinishRequest()
     source = "screen"
+    screen_label = (body.label or "primary").strip().lower() or "primary"
+    session_key = _screen_session_key(screen_label)
     try:
         if body.session_id:
             # 人在探测会话里完成（页面表单/answer 路径）：从该会话取 cookie。
@@ -285,16 +434,10 @@ async def login_handoff_finish(task_id: str,
             source = "session"
             data = await captcha_helper.status(body.session_id, task_id)
         else:
-            async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
-                resp = await client.post(
-                    f"{captcha_helper.HELPER_URL}/screen/cookies",
-                    json={"full": True, "url": body.url})
-                data = resp.json()
+            data = await captcha_helper.screen_cookies(screen_label, True, body.url)
     except captcha_helper.SessionExpired as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except captcha_helper.HelperUnavailable as exc:
-        raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
-    except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
 
     cookies = {c.get("name"): c.get("value") for c in (data.get("cookies") or [])
@@ -334,7 +477,7 @@ async def login_handoff_finish(task_id: str,
         except Exception:  # noqa: BLE001
             user_id = 0
     created = await _dispatch_session_create(
-        {"sessionId": "screen-login", "label": "screen-login", "roleTag": "user",
+        {"sessionId": session_key, "label": session_key, "roleTag": "user",
          "cookies": cookies, "ttlSeconds": 28800},
         user_id=user_id, task_id=task_id)
     auth_session_id = str(created.get("auth_session_id") or "")
@@ -353,10 +496,12 @@ async def login_handoff_finish(task_id: str,
         "cookie_count": len(cookies), "auth_session_id": auth_session_id,
         "resumed": resumed, "url": data.get("url"), "page_title": data.get("title"),
         "cookie_names": sorted(cookies.keys())[:20], "cookie_source": source,
+        "label": screen_label, "session_key": session_key,
     })
     return {"code": 200, "message": "ok", "data": {
         **data, "cookie_count": len(cookies), "stored": bool(auth_session_id),
         "auth_session_id": auth_session_id, "resumed": resumed, "cookie_source": source,
+        "label": screen_label, "session_key": session_key,
         "note": ("登录态已落库，任务已回到 running 继续扫描" if resumed
                  else "登录态已落库，但任务状态没有切回 running（看 login_finish_resume_failed 事件）"),
     }}
@@ -369,32 +514,32 @@ async def login_handoff_screen_cookies(task_id: str,
 
     用户问"抓到这些数据有啥用、AI 有没有同步登录态"——之前确实只把名字打出来看了。
     这里补上真正的闭环：cookie → backend auth_session（AES 密文）→ 后续工具可用。
+    2A/T4：带 label 时只取该 label 的 context，sessionId = screen-login-<label>。
     """
     import uuid as _uuid
 
+    body = request or {}
+    label = str(body.get("label") or "primary").strip().lower() or "primary"
+    screen_key = _screen_session_key(label)
     try:
-        async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
-            resp = await client.post(
-                f"{captcha_helper.HELPER_URL}/screen/cookies", json={"full": True})
-            data = resp.json()
-    except httpx.HTTPError as exc:
+        data = await captcha_helper.screen_cookies(label, True, str(body.get("url") or ""))
+    except captcha_helper.SessionExpired as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except captcha_helper.HelperUnavailable as exc:
         raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
 
     cookies = {c.get("name"): c.get("value") for c in (data.get("cookies") or [])
                if c.get("name") and c.get("value")}
     if not cookies:
         return {"code": 200, "message": "ok",
-                "data": {**data, "stored": False,
+                "data": {**data, "stored": False, "label": label,
                          "reason": "画面里没有可用的 cookie（先在画面里完成登录）"}}
 
     # 复用 P7 的落库通道：backend auth_session（AES-256-GCM 密文，带 task_id/expires_at）
-    from app.agent.executor import BACKEND_URL, _INTERNAL_HEADERS  # 延迟导入避免循环
-
-    session_key = "screen-login"
     payload = {
         "id": str(_uuid.uuid5(_uuid.NAMESPACE_URL,
-                             f"aias://task/{task_id}/session/{session_key}")),
-        "label": session_key,
+                             f"aias://task/{task_id}/session/{screen_key}")),
+        "label": screen_key,
         "roleTag": "user",
         "cookies": cookies,
         "headers": {},
@@ -425,6 +570,7 @@ async def login_handoff_screen_cookies(task_id: str,
                 "auth_session_id": auth_session_id, "cookie_count": len(cookies),
                 "cookie_names": sorted(cookies.keys())[:20],
                 "source": "novnc_screen", "url": data.get("url"),
+                "label": label, "session_key": screen_key,
                 "reusable_by_tools": True,
             })
         except Exception:  # noqa: BLE001
@@ -433,6 +579,7 @@ async def login_handoff_screen_cookies(task_id: str,
     return {"code": 200, "message": "ok", "data": {
         **data, "stored": stored, "auth_session_id": auth_session_id,
         "cookie_count": len(cookies), "store_error": store_error,
+        "label": label, "session_key": screen_key,
         "note": ("已落库 auth_session，后续工具可直接复用该登录态"
                  if stored else "落库失败，登录态只在画面里有"),
     }}
@@ -473,7 +620,8 @@ async def login_handoff_refresh(task_id: str,
     """同一会话重新加载：失败后站点才下发验证码/多步字段，靠它才能看到新表单。"""
     try:
         probed = await captcha_helper.refresh(request.session_id, task_id,
-                                              request.url, request.settle_ms)
+                                              request.url, request.settle_ms,
+                                              reload=request.reload)
     except captcha_helper.SessionExpired as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except captcha_helper.HelperUnavailable as exc:
@@ -485,6 +633,8 @@ async def login_handoff_refresh(task_id: str,
 
     enriched = await captcha_builder.enrich(probed)
     kind = enriched["captcha_kind"]
+    client = TaskRuntimeClient()
+    previous = await _last_step_state(client, task_id, request.session_id)
     payload = {
         "source": "url_probe", "refreshed": True,
         "url": probed.get("requested_url") or request.url,
@@ -497,13 +647,36 @@ async def login_handoff_refresh(task_id: str,
         "session_id": request.session_id,
         "body_text_head": probed.get("body_text_head"),
     }
-    client = TaskRuntimeClient()
+    advance = _step_advance_check(previous, {
+        "field_keys": _field_keys(payload),
+        "url": str(payload.get("final_url") or payload.get("url") or ""),
+    })
+    step = int(previous.get("step") or 0) or 1
+    if advance["advanced"]:
+        step += 1
+    payload["step"] = step
+    payload["step_advanced"] = bool(advance["advanced"])
+    payload["from_step"] = int(previous.get("step") or 0) or None
     try:
         await client.transition(task_id, "waiting_captcha" if kind != "none" else "waiting_login",
                                 actor="runtime", reason="login handoff refreshed")
     except Exception:  # noqa: BLE001
         pass
     await client.append_event(task_id, "auth_step", payload)
+    if advance["advanced"]:
+        # 2A/T3：进入新步骤要留痕（前端据此重建表单，报告据此说明"自动发现第二步"）
+        await client.append_event(task_id, "step_advanced", {
+            "session_id": request.session_id,
+            "from_step": payload["from_step"],
+            "to_step": step,
+            "new_fields": advance["new_fields"],
+            "previous_field_keys": advance["previous_field_keys"],
+            "current_field_keys": advance["current_field_keys"],
+            "url_from": str(previous.get("url") or ""),
+            "url_to": str(payload.get("final_url") or payload.get("url") or ""),
+            "url_changed": advance["url_changed"],
+            "fields_changed": advance["fields_changed"],
+        })
     return {"code": 200, "message": "ok", "data": payload}
 
 
@@ -532,12 +705,15 @@ async def login_handoff_answer(task_id: str,
     payload["source"] = "url_probe"
 
     # 把"站点到底说了什么"提炼出来给人看（用户反复要求："有什么回显要说出来"）
-    text = str(result.get("body_text_head") or "")
+    # 2A/T3：head + tail —— 成功文案常在页面底部（auth-lab 的 #out），只取 head 会漏。
+    text = " ".join(part for part in (
+        str(result.get("body_text_head") or ""),
+        str(result.get("body_text_tail") or ""),
+    ) if part)
     site_message = _site_message(text)
     payload["site_message"] = site_message
 
     client = TaskRuntimeClient()
-    await client.append_event(task_id, "auth_step", payload)
 
     if request.submit and result.get("ok"):
         # 判定"是否真的离开了登录页"。
@@ -549,10 +725,25 @@ async def login_handoff_answer(task_id: str,
         if still_login:
             # 保持 waiting：把站点回显写进事件，前端可以立刻重试
             payload["outcome"] = "still_login"
+            # 2A/T3：提交后**在同一会话里自动刷新一次** —— 第二步字段（邮箱码/图形码/安全问题）
+            # 只有刷新后才看得见。这一步是"人点提交 → 面板自己长出下一步"，不是人工点刷新。
+            refreshed = await _refresh_after_submit(
+                client, task_id, request.session_id, url_after or request.url,
+                settle_ms=request.settle_ms or 1500)
+            if refreshed:
+                payload.update(refreshed)
+            # 站点已经说"登录成功"（只是 URL 还挂在 /login）：这时不该让人再点一次提交，
+            # 而是把登录态落库并让任务回 running（finish 由前端/调用方紧接着调用）。
+            if _submission_succeeded(text):
+                payload["outcome"] = "login_succeeded"
+                payload["hint"] = "站点已确认登录成功；落库登录态后任务回 running"
             await client.append_event(task_id, "login_attempt", {
                 "ok": False,
                 "site_message": site_message,
                 "url": url_after,
+                "step": payload.get("step"),
+                "step_advanced": payload.get("step_advanced"),
+                "outcome": payload["outcome"],
                 "hint": "仍在登录页：账号/密码/验证码可能有误，或该站点需要二次验证",
             })
         else:
@@ -562,7 +753,73 @@ async def login_handoff_answer(task_id: str,
                                         reason="login handoff submitted")
             except Exception:  # noqa: BLE001
                 pass
+    await client.append_event(task_id, "auth_step", payload)
     return {"code": 200, "message": "ok", "data": payload}
+
+
+async def _refresh_after_submit(client: TaskRuntimeClient, task_id: str, session_id: str,
+                                url: str, *, settle_ms: int = 1500) -> dict[str, Any]:
+    """提交后的同会话自动刷新 + 步骤判定（任务书 §4 ①②③）。
+
+    刷新失败不改变提交结果：返回空 dict，调用方保留原 payload（"保持原状"）。
+    """
+    try:
+        probed = await captcha_helper.refresh(session_id, task_id, url, settle_ms, reload=False)
+    except Exception:  # noqa: BLE001 刷新是增强，不是提交的一部分
+        return {}
+    if not probed.get("ok", True):
+        return {}
+    from app.captcha import builder as captcha_builder
+
+    enriched = await captcha_builder.enrich(probed)
+    kind = enriched["captcha_kind"]
+    previous = await _last_step_state(client, task_id, session_id)
+    current = {
+        "field_keys": _field_keys({"fields": enriched["fields"], "roles": enriched["roles"]}),
+        "url": str(probed.get("final_url") or url or ""),
+    }
+    advance = _step_advance_check(previous, current)
+    step = int(previous.get("step") or 0) or 1
+    if advance["advanced"]:
+        step += 1
+    out: dict[str, Any] = {
+        "refreshed": True,
+        "fields": enriched["fields"],
+        "roles": enriched["roles"],
+        "analysis": enriched["analysis"],
+        "submit": enriched["submit"],
+        "captcha": {**enriched["captcha"], "kind": kind},
+        "final_url": probed.get("final_url"),
+        "title": probed.get("title"),
+        "step": step,
+        "step_advanced": bool(advance["advanced"]),
+        "from_step": int(previous.get("step") or 0) or None,
+        "current_field_keys": current["field_keys"],
+        "new_fields": advance["new_fields"],
+        "body_text_head": probed.get("body_text_head") or "",
+    }
+    if advance["advanced"]:
+        # ② 事件 step_advanced {from_step, to_step, new_fields}
+        await client.append_event(task_id, "step_advanced", {
+            "session_id": session_id,
+            "from_step": out["from_step"],
+            "to_step": step,
+            "new_fields": advance["new_fields"],
+            "previous_field_keys": advance["previous_field_keys"],
+            "current_field_keys": advance["current_field_keys"],
+            "url_from": str(previous.get("url") or ""),
+            "url_to": current["url"],
+            "url_changed": advance["url_changed"],
+            "fields_changed": advance["fields_changed"],
+            "source": "answer_submit",
+        })
+        try:
+            await client.transition(
+                task_id, "waiting_captcha" if kind != "none" else "waiting_login",
+                actor="runtime", reason="login step advanced")
+        except Exception:  # noqa: BLE001
+            pass
+    return out
 
 
 @router.post("/tasks/{task_id}/login")

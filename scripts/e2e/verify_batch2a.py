@@ -402,6 +402,17 @@ def _fields_payload(payload: dict, values: dict[str, str]) -> dict[str, Any]:
     return out
 
 
+def _captcha_selector(payload: dict) -> str:
+    """从 auth_step 的 fields 里取图形验证码输入框的选择器（key=captcha / captchaCode）。"""
+    for item in payload.get("fields") or []:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("key") or "").lower()
+        if key in ("captcha", "captchacode"):
+            return str(item.get("selector") or "")
+    return str((payload.get("captcha") or {}).get("input_selector") or "")
+
+
 def _captcha_code_from_session(task_id: str, session_id: str) -> tuple[str, str]:
     """从探测会话的 cookie 里拿 LAB_CAPTCHA_ID，再从 Redis 取图形验证码原文。"""
     status = helper_post("/status", {"session_id": session_id, "task_id": task_id})
@@ -414,9 +425,35 @@ def _captcha_code_from_session(task_id: str, session_id: str) -> tuple[str, str]
     return captcha_id, redis_get(f"captcha:{captcha_id}")
 
 
+def _grab_with_consistent_id(api: Api, base: str, task_id: str,
+                             session_id: str) -> dict:
+    """取验证码图，并保证"返回的 captcha_id == 浏览器 cookie 里的 LAB_CAPTCHA_ID"。
+
+    为什么需要重试：auth-lab 每次 GET /auth-lab/captcha 都会新建验证码并覆盖 cookie，
+    失败提交后页面 JS 也会自己刷新一次。如果页面那次 fetch 落在我们的 grab 之后，
+    cookie 会指向另一张图，提交时服务端按 cookie 校验就会判"验证码已失效"（实测）。
+    服务端以 cookie 为准，所以这里等到两者一致再返回。
+    """
+    import time as _time
+
+    last: dict = {}
+    for _ in range(5):
+        resp = api.client.post(f"{base}/captcha", headers=api.headers(), json={
+            "session_id": session_id, "selector": "", "reload": False, "url": AUTH_LAB})
+        last = (resp.json() or {}).get("data") or {}
+        grab_id = str(last.get("captcha_id") or "")
+        cookie_id, _code = _captcha_code_from_session(task_id, session_id)
+        if grab_id and grab_id == cookie_id:
+            return last
+        _time.sleep(0.8)
+    return last
+
+
 def phase_t3(api: Api) -> None:
     print("\n===== T3 多步登录（提交后自动发现第二步字段）=====", flush=True)
-    task_id = api.create_task(AUTH_LAB_HOST, {
+    # 注意：探测/提交发生在 helper 容器里，所以 URL 必须是容器视角（host.docker.internal）；
+    # 驱动自己调靶场接口（send-code）才用宿主视角（127.0.0.1）。
+    task_id = api.create_task(AUTH_LAB, {
         "allow_hosts": ["host.docker.internal"], "allow_ports": [18082],
         "e2e": "2A-T3"}, mode="login")
     if not task_id:
@@ -426,7 +463,7 @@ def phase_t3(api: Api) -> None:
 
     # ① 探测第一步
     resp = api.client.post(base, headers=api.headers(),
-                           json={"url": AUTH_LAB_HOST, "settle_ms": 2500})
+                           json={"url": AUTH_LAB, "settle_ms": 2500})
     step1 = (resp.json() or {}).get("data") or {}
     session_id = str(step1.get("session_id") or "")
     keys1 = _field_keys(step1)
@@ -446,6 +483,9 @@ def phase_t3(api: Api) -> None:
         "settle_ms": 2000,
     })
     data1 = (ans1.json() or {}).get("data") or {}
+    check("T3", "② 第一步 answer 调用成功（HTTP 200，不是 422/503）",
+          ans1.status_code == 200,
+          {"status": ans1.status_code, "body": str(ans1.text)[:300]})
     keys2 = _field_keys(data1)
     advanced_events = [e for e in _task_events(task_id, "step_advanced")
                        if str(e.get("session_id")) == session_id]
@@ -453,14 +493,16 @@ def phase_t3(api: Api) -> None:
           bool(advanced_events) and data1.get("step_advanced") is True,
           {"step": data1.get("step"), "new_fields": data1.get("new_fields"),
            "events": advanced_events[:1]})
-    check("T3", "① 第 2 步字段自动出现（email_code / captchaCode / question）",
-          {"email_code", "captchacode", "question"} <= set(k.lower() for k in keys2),
+    lowered2 = {k.lower() for k in keys2}
+    check("T3", "① 第 2 步字段自动出现（email_code / 图形码 / question）",
+          {"email_code", "question"} <= lowered2
+          and bool(lowered2 & {"captcha", "captchacode"}),
           {"keys": keys2, "site": (data1.get("site_message") or {}).get("text")})
 
     # ② 第二步验证码图自动加载（api-json 形态，图由接口返回）
     grab = api.client.post(f"{base}/captcha", headers=api.headers(), json={
         "session_id": session_id, "selector": "", "reload": False,
-        "url": AUTH_LAB_HOST})
+        "url": AUTH_LAB})
     grab_data = (grab.json() or {}).get("data") or {}
     check("T3", "② 第 2 步验证码图自动加载（api-json / img-fetch，真 PNG）",
           bool(grab_data.get("ok")) and str(grab_data.get("image") or "").startswith("data:image/"),
@@ -471,6 +513,7 @@ def phase_t3(api: Api) -> None:
     wrong = api.client.post(f"{base}/answer", headers=api.headers(), json={
         "session_id": session_id,
         "value": "0000",
+        "selector": _captcha_selector(data1),
         "fields": _fields_payload(data1, {"email_code": "000000",
                                           "question": "母亲的名字",
                                           "invite": AUTH_LAB_INVITE}),
@@ -479,6 +522,8 @@ def phase_t3(api: Api) -> None:
     wrong_data = (wrong.json() or {}).get("data") or {}
     wrong_text = str((wrong_data.get("site_message") or {}).get("text") or "")
     state_after_wrong = mysql(f"SELECT state FROM task WHERE id='{task_id}';")
+    check("T3", "③ 错码提交调用成功（HTTP 200）", wrong.status_code == 200,
+          {"status": wrong.status_code, "body": str(wrong.text)[:300]})
     check("T3", "③ 错码提交 → 站点原文回显，且任务仍在等人工（面板不卸载）",
           wrong_data.get("outcome") == "still_login",
           {"outcome": wrong_data.get("outcome"), "site": wrong_text,
@@ -492,17 +537,25 @@ def phase_t3(api: Api) -> None:
                       json={"email": AUTH_LAB_EMAIL}, timeout=20, trust_env=False)
     send_body = send.json() if send.headers.get("content-type", "").startswith("application/json") else {}
     email_code = str(send_body.get("debug_code") or "")
-    # 错码已消费掉图形码：重新取一张（页面 JS 也会自动刷新）
-    api.client.post(f"{base}/captcha", headers=api.headers(), json={
-        "session_id": session_id, "selector": "", "reload": False, "url": AUTH_LAB_HOST})
-    captcha_id, captcha_code = _captcha_code_from_session(task_id, session_id)
-    check("T3", "④ 取到邮箱码与图形码原文（靶场调试开关 + Redis）",
+    # 错码已消费掉图形码：重新取一张（页面 JS 也会自动刷新）。
+    # 关键：captcha_id 必须与 cookie 一致（服务端按 cookie 校验），helper 已把
+    # 同一次 api-json 响应里的 captcha_id 一起回传。
+    regrab_data = _grab_with_consistent_id(api, base, task_id, session_id)
+    captcha_id = str(regrab_data.get("captcha_id") or "")
+    if not captcha_id:
+        captcha_id, _ = _captcha_code_from_session(task_id, session_id)
+    captcha_code = redis_get(f"captcha:{captcha_id}") if captcha_id else ""
+    cookie_id_before, _ = _captcha_code_from_session(task_id, session_id)
+    check("T3", "④ 取到邮箱码与图形码原文（靶场调试开关 + 同一次响应里的 captcha_id）",
           bool(email_code) and bool(captcha_code),
-          {"email_code": email_code, "captcha_id": captcha_id[:8], "captcha_code": captcha_code})
+          {"email_code": email_code, "captcha_id": captcha_id[:8], "captcha_code": captcha_code,
+           "cookie_id": cookie_id_before[:8], "cookie_matches": cookie_id_before == captcha_id,
+           "grab_source": regrab_data.get("source")})
 
     ok_answer = api.client.post(f"{base}/answer", headers=api.headers(), json={
         "session_id": session_id,
         "value": captcha_code,
+        "selector": _captcha_selector(data1),
         "fields": _fields_payload(data1, {"email_code": email_code,
                                           "question": "母亲的名字",
                                           "invite": AUTH_LAB_INVITE}),
@@ -510,6 +563,13 @@ def phase_t3(api: Api) -> None:
         "settle_ms": 2000,
     })
     ok_data = (ok_answer.json() or {}).get("data") or {}
+    check("T3", "④ 正确提交调用成功（HTTP 200）", ok_answer.status_code == 200,
+          {"status": ok_answer.status_code, "body": str(ok_answer.text)[:300]})
+    check("T3", "④ 提交后站点原文（tail，用于定位失败原因）", True,
+          {"tail": str(ok_data.get("body_text_tail") or "")[-120:],
+           "captcha_value": ((ok_data.get("fill") or {}).get("filled") or {}).get("captcha_value"),
+           "fill_errors": (ok_data.get("fill") or {}).get("errors"),
+           "cookie_id_after": _captcha_code_from_session(task_id, session_id)[0][:8]})
     check("T3", "④ 全部正确 → 站点确认登录成功",
           ok_data.get("outcome") in ("login_succeeded", "left_login")
           or "登录成功" in str((ok_data.get("site_message") or {}).get("text") or ""),
@@ -526,6 +586,7 @@ def phase_t3(api: Api) -> None:
           bool(finished_events) and finished_events[-1].get("resumed") is True
           and str(state_final) == "running",
           {"resumed": fin_data.get("resumed"), "stored": fin_data.get("stored"),
+           "store_error": fin_data.get("store_error"),
            "cookie_count": fin_data.get("cookie_count"), "state": state_final})
 
     # ⑤ 全流程没有"人工点刷新表单"：step_advanced 由 answer 自动触发
@@ -566,7 +627,8 @@ def _file_exists(name: str) -> bool:
 
 def phase_t4(api: Api) -> None:
     print("\n===== T4 多会话（label 隔离 / 上限 / 删除 / 重启恢复）=====", flush=True)
-    task_id = api.create_task(AUTH_LAB_HOST, {
+    # 画面在 helper 容器里打开，URL 必须是容器视角
+    task_id = api.create_task(AUTH_LAB, {
         "allow_hosts": ["host.docker.internal"], "allow_ports": [18082],
         "e2e": "2A-T4"}, mode="login")
     if not task_id:
@@ -576,18 +638,22 @@ def phase_t4(api: Api) -> None:
 
     def show(label: str, create: bool = False) -> dict:
         resp = api.client.post(f"{base}/screen", headers=api.headers(),
-                               json={"url": AUTH_LAB_HOST, "label": label, "create": create})
+                               json={"url": AUTH_LAB, "label": label, "create": create})
         return {"status": resp.status_code, "body": resp.json()}
 
     def cookies(label: str) -> dict:
         resp = api.client.post(f"{base}/screen/cookies", headers=api.headers(),
-                               json={"label": label, "full": True, "url": AUTH_LAB_HOST})
+                               json={"label": label, "full": True, "url": AUTH_LAB})
         return {"status": resp.status_code, "body": resp.json()}
 
     def close(label: str) -> dict:
         resp = api.client.post(f"{base}/screen/close", headers=api.headers(),
                                json={"label": label})
         return {"status": resp.status_code, "body": resp.json()}
+
+    def failed(res: dict) -> str:
+        """Java 把非 2xx 包成 code=50000（HTTP 200），真正的错误在 message 里。"""
+        return str((res.get("body") or {}).get("message") or "")
 
     alice = show("alice", create=True)
     bob = show("bob", create=True)
@@ -597,6 +663,11 @@ def phase_t4(api: Api) -> None:
     check("T4", "② 建 label=bob → 打开画面 → sessionId=screen-login-bob",
           bob["status"] == 200 and (bob["body"].get("data") or {}).get("session_id")
           == "screen-login-bob", bob["body"].get("data"))
+
+    # ⑤ 重复 label（create=true）在"还没到上限"时就要拒绝
+    dup = show("alice", create=True)
+    check("T4", "⑤ 重复 label=alice（create=true）被拒（label_exists）",
+          "label_exists" in failed(dup), {"body": failed(dup)[:200]})
 
     calice = cookies("alice")
     cbob = cookies("bob")
@@ -627,25 +698,18 @@ def phase_t4(api: Api) -> None:
           and _file_exists(b_file),
           {"bob_count": (still_bob["body"].get("data") or {}).get("count")})
 
-    # ④ 上限：primary / carol / dave / erin 补满 4 个，第 5 个拒绝
+    # ④ 上限：bob 还在，再补 primary / carol / dave 到 4 个，第 5 个拒绝
     show("primary", create=True)
     show("carol", create=True)
     show("dave", create=True)
-    show("erin", create=True)
-    fifth = show("frank")
-    check("T4", "④ 第 5 个 label 被拒（409 too_many_labels + 提示先删哪个）",
-          fifth["status"] == 409
-          and "too_many_labels" in json.dumps(fifth["body"], ensure_ascii=False),
-          {"status": fifth["status"], "body": str(fifth["body"])[:200]})
-
-    # ⑤ 重复 label：create=true 拒绝
-    dup = show("alice", create=True)
-    check("T4", "⑤ 重复 label=alice（create=true）被拒（409 label_exists）",
-          dup["status"] == 409 and "label_exists" in json.dumps(dup["body"], ensure_ascii=False),
-          {"status": dup["status"], "body": str(dup["body"])[:200]})
+    fifth = show("erin", create=True)
+    check("T4", "④ 第 5 个 label 被拒（too_many_labels + 提示先删哪个）",
+          "too_many_labels" in failed(fifth), {"body": failed(fifth)[:200]})
 
     # ⑥ 容器重启 → alice/bob 各自从自己的 storage_state 恢复
-    alice2 = show("alice", create=True)   # 已经被删过，重新建
+    for label in ("primary", "carol", "dave"):
+        close(label)
+    show("alice", create=True)   # 上面被删过，重新建（此刻 bob + alice = 2 个）
     cookies_before = {}
     for label in ("alice", "bob"):
         cookies_before[label] = (cookies(label)["body"].get("data") or {}).get("cookies") or []
@@ -669,7 +733,8 @@ def phase_t4(api: Api) -> None:
           bool(restored["alice"]) and bool(restored["bob"])
           and {c.get("value") for c in restored["alice"]}
           != {c.get("value") for c in restored["bob"]},
-          {"alice": [c.get("name") for c in restored["alice"]],
+          {"before": {k: len(v) for k, v in cookies_before.items()},
+           "alice": [c.get("name") for c in restored["alice"]],
            "bob": [c.get("name") for c in restored["bob"]]})
 
     # 收尾：把 label 全删掉，别给下一次跑留状态

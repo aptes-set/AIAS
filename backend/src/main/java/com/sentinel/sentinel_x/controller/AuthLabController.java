@@ -48,6 +48,11 @@ public class AuthLabController {
     /**
      * 图形验证码。Accept 含 image/* 时返回 PNG 并下发 Cookie（浏览器 &lt;img&gt; 场景）；
      * 否则返回 JSON {captcha_id, image}（自动化/Adapter 场景）。
+     *
+     * <p>2A/T3：**两条分支都下发 Cookie**。多步登录里"图"可能由自动化接口取（JSON），
+     * 但最终的 POST /auth-lab/login 若不带 captchaId，服务端按 Cookie 校验 ——
+     * JSON 分支不下发 Cookie 会让"看图输入"与"服务端校验的那张图"不是同一张，
+     * 表现为"图形验证码错误或已失效"（实测）。</p>
      */
     @GetMapping("/captcha")
     public ResponseEntity<?> captcha(
@@ -59,19 +64,26 @@ public class AuthLabController {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("captcha_id", result.getCaptchaId());
             body.put("image", result.getImage());
-            return ResponseEntity.ok(body);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .header(HttpHeaders.SET_COOKIE, captchaCookie(result.getCaptchaId()).toString())
+                    .body(body);
         }
         byte[] png = Base64.getDecoder().decode(result.getImage());
-        ResponseCookie cookie = ResponseCookie.from(CAPTCHA_COOKIE, result.getCaptchaId())
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_PNG)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.SET_COOKIE, captchaCookie(result.getCaptchaId()).toString())
+                .body(png);
+    }
+
+    /** 页面 &lt;img&gt; 与自动化接口共用同一个 Cookie 语义（同名/同 path/同 TTL）。 */
+    private ResponseCookie captchaCookie(String captchaId) {
+        return ResponseCookie.from(CAPTCHA_COOKIE, captchaId)
                 .path("/auth-lab")
                 .maxAge(300)
                 .sameSite("Lax")
                 .build();
-        return ResponseEntity.ok()
-                .contentType(MediaType.IMAGE_PNG)
-                .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(png);
     }
 
     /** 发邮箱验证码；冷却期内重复申请返回 429。 */

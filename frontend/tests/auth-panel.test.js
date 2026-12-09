@@ -160,6 +160,106 @@ describe('AuthPanel 表单已删除（登录只走真实画面）', () => {
   })
 })
 
+describe('AuthPanel 多步登录（2A/T3：提交后自动进入第二步）', () => {
+  // 第一步：分析器给出账号 + 密码（analyzed fields 才会渲染表单）
+  const STEP1 = {
+    ...HANDOFF,
+    fields: [
+      { key: 'username', label: '邮箱', selector: '#email', type: 'text', required: true },
+      { key: 'password', label: '密码', selector: '#password', type: 'password', required: true }
+    ],
+    captcha: { kind: 'none' },
+    step: 1
+  }
+
+  it('分析器给出字段时才渲染表单（纯 roles 兜底不渲染）', async () => {
+    const withFields = mountPanel({ handoff: STEP1 })
+    await flushPromises()
+    expect(withFields.find('[data-test="handoff-form"]').exists()).toBe(true)
+    expect(withFields.find('[data-test="field-username"]').exists()).toBe(true)
+    expect(withFields.find('[data-test="field-password"]').exists()).toBe(true)
+    expect(withFields.text()).toContain('第 1 步')
+    withFields.unmount()
+
+    const rolesOnly = mountPanel({ handoff: HANDOFF })
+    await flushPromises()
+    expect(rolesOnly.find('[data-test="handoff-form"]').exists()).toBe(false)
+  })
+
+  it('提交第一步 → answer 返回 step_advanced → 面板自动出现第二步字段且保留已填值', async () => {
+    handoffAnswerMock.mockResolvedValue({
+      code: 200,
+      data: {
+        ok: true,
+        outcome: 'still_login',
+        step: 2,
+        step_advanced: true,
+        site_message: { kind: 'unknown', text: '第一步通过，请继续完成验证码/安全问题/邀请码' },
+        fields: [
+          { key: 'email_code', label: '邮箱验证码', selector: '#email_code', type: 'text', required: true },
+          { key: 'captcha', label: '图形验证码', selector: '#captchaCode', type: 'captcha', required: true },
+          { key: 'question', label: '安全问题', selector: '#question', type: 'select', required: true,
+            options: ['母亲的名字', '第一所学校'] },
+          { key: 'invite', label: '邀请码', selector: '#invite', type: 'text', required: true }
+        ],
+        captcha: { kind: 'image', imgs: [], input_selector: '#captchaCode' }
+      }
+    })
+    handoffCaptchaMock.mockResolvedValue({ code: 200, data: { ok: true, image: 'data:image/png;base64,AAA', source: 'api-json' } })
+
+    const wrapper = mountPanel({ handoff: STEP1 })
+    await flushPromises()
+    // 填第一步
+    const username = wrapper.find('[data-test="field-username"] input')
+    const password = wrapper.find('[data-test="field-password"] input')
+    await username.setValue('lab@aias.local')
+    await password.setValue('Lab@12345')
+
+    await wrapper.find('[data-test="handoff-submit"]').trigger('submit')
+    await flushPromises()
+
+    // ① 自动进入第二步：字段是第二步的（email_code / captchaCode / question / invite）
+    expect(handoffAnswerMock).toHaveBeenCalledTimes(1)
+    const [, body] = handoffAnswerMock.mock.calls[0]
+    expect(body.fields.username).toMatchObject({ value: 'lab@aias.local', selector: '#email' })
+    expect(body.fields.password).toMatchObject({ value: 'Lab@12345', selector: '#password' })
+    expect(wrapper.find('[data-test="field-email_code"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="field-captchaCode"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="field-question"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="field-password"]').exists()).toBe(false)
+    // ② 第二步的验证码图自动加载（复用 grab，不再 reload 页面）
+    expect(handoffCaptchaMock).toHaveBeenCalled()
+    expect(handoffCaptchaMock.mock.calls.at(-1)[1]).toMatchObject({ reload: false })
+    expect(wrapper.find('[data-test="captcha-image"]').exists()).toBe(true)
+    // ③ 面板没卸载，站点原文可见
+    expect(wrapper.text()).toContain('第一步通过')
+    expect(wrapper.find('[data-test="handoff-form"]').exists()).toBe(true)
+  })
+
+  it('错码提交（无 step_advanced）→ 面板保留、显示站点原文、不重复刷新', async () => {
+    handoffAnswerMock.mockResolvedValue({
+      code: 200,
+      data: {
+        ok: true,
+        outcome: 'still_login',
+        step: 1,
+        step_advanced: false,
+        site_message: { kind: 'failed', text: '图形验证码错误或已失效，请刷新后重试' }
+      }
+    })
+    const wrapper = mountPanel({ handoff: STEP1 })
+    await flushPromises()
+    await wrapper.find('[data-test="field-username"] input').setValue('lab@aias.local')
+    await wrapper.find('[data-test="field-password"] input').setValue('bad')
+    await wrapper.find('[data-test="handoff-submit"]').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="handoff-form"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('图形验证码错误')
+    expect(handoffRefreshMock).not.toHaveBeenCalled()
+  })
+})
+
 describe('AuthPanel 画面登录完成（finish）', () => {
   it('点「我已在画面里登录完成」调用 finish 并回显 cookie 数量', async () => {
     handoffFinishMock.mockResolvedValue({

@@ -72,6 +72,12 @@ public class LoginHandoffController {
         payload.put("url", text(safe.get("url")) == null ? "" : text(safe.get("url")));
         payload.put("resume", !Boolean.FALSE.equals(safe.get("resume")));
         payload.put("user_id", uid());
+        // 2A/T4：多会话 label 透传（sessionId = screen-login-<label>）
+        payload.put("label", text(safe.get("label")) == null ? "" : text(safe.get("label")));
+        String sessionId = text(safe.get("session_id"));
+        if (sessionId != null && !sessionId.isBlank()) {
+            payload.put("session_id", sessionId);
+        }
         JsonNode node = aiServiceClient.postForJson(
                 "/api/v1/runtime/tasks/" + taskId + "/login-handoff/finish", payload);
         return Result.success(dataMap(node));
@@ -110,8 +116,29 @@ public class LoginHandoffController {
         }
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("url", url);
+        // 2A/T4：label 决定用哪一套浏览器 context（同站多账号互不覆盖）
+        payload.put("label", text(safe.get("label")) == null ? "" : text(safe.get("label")));
+        payload.put("create", Boolean.TRUE.equals(safe.get("create")));
         JsonNode node = aiServiceClient.postForJson(
                 "/api/v1/runtime/tasks/" + taskId + "/login-handoff/screen", payload);
+        return Result.success(dataMap(node));
+    }
+
+    /** 2A/T4：删除一个画面会话（释放 context + 删除该 label 的 storage_state）。 */
+    @PostMapping("/screen/close")
+    public Result<Map<String, Object>> screenClose(@PathVariable String taskId,
+                                                   @RequestBody(required = false) Map<String, Object> body) {
+        taskRuntimeService.get(uid(), taskId);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        String label = text(safe.get("label"));
+        if (label == null || label.isBlank()) {
+            throw new com.sentinel.sentinel_x.common.BusinessException(
+                    com.sentinel.sentinel_x.common.ErrorCode.PARAM_ERROR, "label 必填");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("label", label);
+        JsonNode node = aiServiceClient.postForJson(
+                "/api/v1/runtime/tasks/" + taskId + "/login-handoff/screen/close", payload);
         return Result.success(dataMap(node));
     }
 
@@ -123,6 +150,9 @@ public class LoginHandoffController {
         Map<String, Object> safe = body == null ? Map.of() : body;
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("full", Boolean.TRUE.equals(safe.get("full")));
+        // 2A/T4：按 label 取 cookie（alice 与 bob 各自一套 screen-login-<label>）
+        payload.put("label", text(safe.get("label")) == null ? "" : text(safe.get("label")));
+        payload.put("url", text(safe.get("url")) == null ? "" : text(safe.get("url")));
         // auth_session 落库需要 X-User-Id；Java 这层已经知道当前登录用户，直接带过去
         payload.put("user_id", uid());
         JsonNode node = aiServiceClient.postForJson(

@@ -68,10 +68,16 @@ async def grab(session_id: str, task_id: str, selector: str = "",
     return await _post("/captcha/grab", payload)
 
 
-async def refresh(session_id: str, task_id: str, url: str = "", settle_ms: int = 1500) -> dict[str, Any]:
-    """在同一会话里重新加载并重新解析（验证码/多步字段变化后必须用它，不能新开会话）。"""
+async def refresh(session_id: str, task_id: str, url: str = "", settle_ms: int = 1500,
+                  reload: bool = True) -> dict[str, Any]:
+    """同一会话重新解析当前页（reload=True 才真的重新加载）。
+
+    2A/T3：提交后的探测必须 reload=False —— 多步登录的第二步是前端异步切换出来的，
+    page.goto() 会把页面打回第一步。
+    """
     return await _post("/captcha/refresh", {"session_id": session_id, "task_id": task_id,
-                                            "url": url, "settle_ms": settle_ms})
+                                            "url": url, "settle_ms": settle_ms,
+                                            "reload": bool(reload)})
 
 
 async def status(session_id: str, task_id: str) -> dict[str, Any]:
@@ -81,6 +87,28 @@ async def status(session_id: str, task_id: str) -> dict[str, Any]:
     （它和"真实画面"是两套 context，不能互相读）。跨任务仍由 helper 的 _session 拦（403）。
     """
     return await _post("/status", {"session_id": session_id, "task_id": task_id})
+
+
+async def screen_show(url: str, label: str = "", create: bool = False) -> dict[str, Any]:
+    """在有头浏览器里打开页面；label 决定用哪一套 context（2A/T4 多会话）。
+
+    create=True 表示"新建会话"语义：label 已存在时 helper 返回 409（覆盖会让越权判定失真）。
+    """
+    payload: dict[str, Any] = {"url": url, "label": label or ""}
+    if create:
+        payload["create"] = True
+    return await _post("/screen/show", payload, timeout=180)
+
+
+async def screen_cookies(label: str = "", full: bool = True, url: str = "") -> dict[str, Any]:
+    """取某个 label 的画面 cookie（按 label 隔离，互不覆盖）。"""
+    return await _post("/screen/cookies", {"label": label or "", "full": bool(full),
+                                           "url": url or ""}, timeout=90)
+
+
+async def screen_close(label: str) -> dict[str, Any]:
+    """删除一个 label：释放 context + 删除该 label 的 storage_state 文件。"""
+    return await _post("/screen/close", {"label": label or ""}, timeout=90)
 
 
 async def answer(session_id: str, task_id: str, *,

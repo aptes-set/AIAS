@@ -120,6 +120,11 @@ export function showLoginHandoffScreen(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff/screen`, payload)
 }
 
+/** 2A/T4：删除一个画面会话（释放 context + 删除该 label 的 storage_state）。 */
+export function closeLoginHandoffScreen(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/login-handoff/screen/close`, payload)
+}
+
 export function fetchLoginHandoffScreenCookies(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff/screen/cookies`, payload || {})
 }
