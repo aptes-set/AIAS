@@ -1,0 +1,170 @@
+# mode: old-real?binary_tools ??????????? roots?
+[
+  {
+    "path": "/app/data/sample.bin",
+    "exists": false,
+    "old": true,
+    "new": true,
+    "tool_error": "/app/data/sample.bin",
+    "tool_ok": false,
+    "tool_type": null,
+    "tool_size": null
+  },
+  {
+    "path": "/tmp/probe.txt",
+    "exists": false,
+    "old": true,
+    "new": true,
+    "tool_error": "/tmp/probe.txt",
+    "tool_ok": false,
+    "tool_type": null,
+    "tool_size": null
+  },
+  {
+    "path": "/var/tmp/probe.txt",
+    "exists": false,
+    "old": true,
+    "new": true,
+    "tool_error": "/var/tmp/probe.txt",
+    "tool_ok": false,
+    "tool_type": null,
+    "tool_size": null
+  },
+  {
+    "path": "/etc/passwd",
+    "exists": true,
+    "old": true,
+    "new": true,
+    "tool_error": null,
+    "tool_ok": true,
+    "tool_type": "unknown",
+    "tool_size": 892
+  },
+  {
+    "path": "/etc/hosts",
+    "exists": true,
+    "old": true,
+    "new": true,
+    "tool_error": null,
+    "tool_ok": true,
+    "tool_type": "unknown",
+    "tool_size": 196
+  },
+  {
+    "path": "/etc/os-release",
+    "exists": true,
+    "old": false,
+    "new": true,
+    "tool_error": "path outside allowed roots",
+    "tool_ok": false,
+    "tool_type": null,
+    "tool_size": null
+  },
+  {
+    "path": "/etc/group",
+    "exists": true,
+    "old": true,
+    "new": true,
+    "tool_error": null,
+    "tool_ok": true,
+    "tool_type": "unknown",
+    "tool_size": 450
+  },
+  {
+    "path": "/etc/shadow",
+    "exists": true,
+    "old": true,
+    "new": false,
+    "tool_error": null,
+    "tool_ok": true,
+    "tool_type": "unknown",
+    "tool_size": 503
+  },
+  {
+    "path": "/etc/gshadow",
+    "exists": true,
+    "old": true,
+    "new": false,
+    "tool_error": null,
+    "tool_ok": true,
+    "tool_type": "unknown",
+    "tool_size": 376
+  },
+  {
+    "path": "/etc/sudoers",
+    "exists": false,
+    "old": true,
+    "new": false,
+    "tool_error": "/etc/sudoers",
+    "tool_ok": false,
+    "tool_type": null,
+    "tool_size": null
+  },
+  {
+    "path": "/etc/ssl/private/dummy.key",
+    "exists": false,
+    "old": true,
+    "new": false,
+    "tool_error": "/etc/ssl/private/dummy.key",
+    "tool_ok": false,
+    "tool_type": null,
+    "tool_size": null
+  },
+  {
+    "path": "/root/.ssh/id_rsa",
+    "exists": false,
+    "old": true,
+    "new": false,
+    "tool_error": "/root/.ssh/id_rsa",
+    "tool_ok": false,
+    "tool_type": null,
+    "tool_size": null
+  },
+  {
+    "path": "/home/appuser/.bashrc",
+    "exists": true,
+    "old": true,
+    "new": false,
+    "tool_error": null,
+    "tool_ok": true,
+    "tool_type": "unknown",
+    "tool_size": 3526
+  },
+  {
+    "path": "/app/app/main.py",
+    "exists": true,
+    "old": false,
+    "new": false,
+    "tool_error": "path outside allowed roots",
+    "tool_ok": false,
+    "tool_type": null,
+    "tool_size": null
+  },
+  {
+    "path": "/proc/self/environ",
+    "exists": true,
+    "old": false,
+    "new": false,
+    "tool_error": "path outside allowed roots",
+    "tool_ok": false,
+    "tool_type": null,
+    "tool_size": null
+  }
+]
+
+== 汇总（old → new，real=tool 是否读到文件）==
+  /app/data/sample.bin             old=True  new=True  real=/app/data/sample.bin
+  /tmp/probe.txt                   old=True  new=True  real=/tmp/probe.txt
+  /var/tmp/probe.txt               old=True  new=True  real=/var/tmp/probe.txt
+  /etc/passwd                      old=True  new=True  real=unknown
+  /etc/hosts                       old=True  new=True  real=unknown
+  /etc/os-release                  old=False new=True  real=path outside allowed roots
+  /etc/group                       old=True  new=True  real=unknown
+  /etc/shadow                      old=True  new=False real=unknown
+  /etc/gshadow                     old=True  new=False real=unknown
+  /etc/sudoers                     old=True  new=False real=/etc/sudoers
+  /etc/ssl/private/dummy.key       old=True  new=False real=/etc/ssl/private/dummy.key
+  /root/.ssh/id_rsa                old=True  new=False real=/root/.ssh/id_rsa
+  /home/appuser/.bashrc            old=True  new=False real=unknown
+  /app/app/main.py                 old=False new=False real=path outside allowed roots
+  /proc/self/environ               old=False new=False real=path outside allowed roots

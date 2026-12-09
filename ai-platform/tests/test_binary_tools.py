@@ -66,5 +66,26 @@ async def test_path_outside_roots_is_rejected():
     assert "error" in out
 
 
+def test_path_policy_matrix():
+    """1B 后按工具族收窄的白名单（逐路径，不是整目录）。
+
+    改动前：/etc、/root、/home 整目录放行 → 读本地文件的工具能打开
+            /etc/shadow、/etc/ssl/private、/root/.ssh、/home/*/.bashrc。
+    改动后：只放行工作区 + 四个 LFI 标准文件，其余拒绝（见 docs 报告 §path_roots）。
+    """
+    from app.agent.path_roots import within_roots
+
+    allowed = ["/app/data/sample.bin", "/tmp/probe.txt", "/var/tmp/probe.txt",
+               "/etc/passwd", "/etc/hosts", "/etc/group", "/etc/os-release"]
+    denied = ["/etc/shadow", "/etc/gshadow", "/etc/sudoers",
+              "/etc/ssl/private/dummy.key", "/root/.ssh/id_rsa",
+              "/home/appuser/.bashrc", "/app/app/main.py", "/proc/self/environ"]
+
+    for path in allowed:
+        assert within_roots(path), f"{path} 应该放行"
+    for path in denied:
+        assert not within_roots(path), f"{path} 应该拒绝"
+
+
 def test_binary_tools_registered():
     assert {"file_type", "hash_file", "strings_extract", "elf_info", "pe_info"} <= TOOL_NAMES
