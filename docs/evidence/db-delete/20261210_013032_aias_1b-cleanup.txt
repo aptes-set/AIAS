@@ -1,0 +1,12 @@
+# 1B cleanup precheck (R6 step 1+2)
++---------------+-----+
+| t             | n   |
++---------------+-----+
+| TASK          |  10 |
+| task_event    | 505 |
+| task_evidence |  41 |
+| task_attempt  |   0 |
+| task_context  |  10 |
+| task_tree     |  10 |
+| auth_session  |   0 |
++---------------+-----+

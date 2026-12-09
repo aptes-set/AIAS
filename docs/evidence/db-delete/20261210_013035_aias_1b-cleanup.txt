@@ -1,0 +1,9 @@
+# 1B cleanup (R6: precheck written first)
++---------------+----+
+| t             | n  |
++---------------+----+
+| task          |  0 |
+| task_event    |  0 |
+| task_evidence | 23 |
+| scan_task     |  1 |
++---------------+----+

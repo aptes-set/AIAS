@@ -1,0 +1,165 @@
+{
+  "task": "ea235be6-2785-47ef-a5ab-6f0839bc0e26",
+  "observations": [
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": "captcha_required"
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/captcha",
+      "status": 200,
+      "headers": 12,
+      "body_preview": 2000,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/api/captcha",
+      "status": 200,
+      "headers": 12,
+      "body_preview": 2000,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/actuator/health",
+      "status": 200,
+      "headers": 12,
+      "body_preview": 49,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 12,
+      "body_preview": 109,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 12,
+      "body_preview": 109,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 12,
+      "body_preview": 109,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 12,
+      "body_preview": 109,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/captcha",
+      "status": 200,
+      "headers": 12,
+      "body_preview": 2000,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": "captcha_required"
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": "captcha_required"
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": "captcha_required"
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": ""
+    },
+    {
+      "tool": "js_api_extract",
+      "url": null,
+      "status": null,
+      "headers": 0,
+      "body_preview": 0,
+      "err": "url or content required"
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": ""
+    },
+    {
+      "tool": "http_request",
+      "url": "http://host.docker.internal:18082/auth-lab/login",
+      "status": 200,
+      "headers": 10,
+      "body_preview": 2000,
+      "err": ""
+    }
+  ]
+}

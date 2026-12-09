@@ -1,0 +1,755 @@
+{
+  "main": {
+    "task_id": "ea235be6-2785-47ef-a5ab-6f0839bc0e26",
+    "steps": [],
+    "tool_calls": 14,
+    "non_empty_calls": 14,
+    "non_empty_rate": 1.0,
+    "evidence": {
+      "rows": [
+        {
+          "id": "2cb8fcb5-a19e-40c3-9711-eb1182a4dcb9",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "c97bfb79-3bcb-4a4c-80b2-8b038fb1f578",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/captcha"
+        },
+        {
+          "id": "3f99616f-4512-4406-934a-407c675e272b",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/api/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000,
+          "endpoint": "/api/captcha"
+        },
+        {
+          "id": "64bd5038-c6bd-4f99-905d-d19769a9f5c5",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/actuator/health",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 49,
+          "endpoint": "/actuator/health"
+        },
+        {
+          "id": "e0599806-46ab-49a5-935f-be072b81fd6a",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "f7508353-19fa-4fde-a83a-0c2a3573f35f",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "59b61637-d583-4ee5-a588-6c1d6ea2f916",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "a972e2a2-2adf-4283-8637-9f2a1111f2dd",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 109,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "d21b8a76-046f-4bd1-8e59-9740df5c3640",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/captcha"
+        },
+        {
+          "id": "41806b63-b6f2-49a8-898d-98ece9dd9fcf",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "749f9d63-00cc-48ea-807d-4a89a5dcfb96",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "bb4fbb7d-aa5f-4efb-855a-841c3e6c17d2",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "8db48b16-057e-4c07-8cbf-ce8fe59470ca",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "63d06b83-2b09-4df6-a360-6271295dcbad",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        }
+      ],
+      "distinct_urls": [
+        "/actuator/health",
+        "/api/captcha",
+        "/auth-lab/captcha",
+        "/auth-lab/login"
+      ],
+      "qualified": [
+        {
+          "id": "2cb8fcb5-a19e-40c3-9711-eb1182a4dcb9",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "c97bfb79-3bcb-4a4c-80b2-8b038fb1f578",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/captcha"
+        },
+        {
+          "id": "3f99616f-4512-4406-934a-407c675e272b",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/api/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000,
+          "endpoint": "/api/captcha"
+        },
+        {
+          "id": "d21b8a76-046f-4bd1-8e59-9740df5c3640",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha",
+          "status": 200,
+          "headers": 12,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/captcha"
+        },
+        {
+          "id": "41806b63-b6f2-49a8-898d-98ece9dd9fcf",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "749f9d63-00cc-48ea-807d-4a89a5dcfb96",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "bb4fbb7d-aa5f-4efb-855a-841c3e6c17d2",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "8db48b16-057e-4c07-8cbf-ce8fe59470ca",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        },
+        {
+          "id": "63d06b83-2b09-4df6-a360-6271295dcbad",
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "status": 200,
+          "headers": 10,
+          "body_preview": 2000,
+          "endpoint": "/auth-lab/login"
+        }
+      ],
+      "qualified_distinct": [
+        "/api/captcha",
+        "/auth-lab/captcha",
+        "/auth-lab/login"
+      ],
+      "pass": true
+    },
+    "trace": {
+      "hits": [
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "source": "from_hint",
+          "next_action": "GET http://host.docker.internal:18082/auth-lab/login 并记录状态码、响应头、正文摘要"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha",
+          "source": "from_hint",
+          "next_action": "GET http://host.docker.internal:18082/auth-lab/captcha 并记录状态码、响应头、正文摘要（按用户指定顺序的第②个端点）"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/api/captcha",
+          "source": "from_hint",
+          "next_action": "GET http://host.docker.internal:18082/api/captcha 并记录状态码、响应头、正文摘要（用户指定顺序的第③个端点）"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/actuator/health",
+          "source": "from_hint",
+          "next_action": "GET http://host.docker.internal:18082/actuator/health 并记录状态码、响应头、正文摘要（用户指定顺序的第④个端点）"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "source": "from_hint",
+          "next_action": "POST http://host.docker.internal:18082/auth-lab/login 携带 username=admin&password=wrong&captcha_id=5d9460bc-aee7-4e50-a612-79ffd9b75286&captcha=0000 并记录状态码、响应头、正文摘要"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "source": "from_hint",
+          "next_action": "POST http://host.docker.internal:18082/auth-lab/login 携带 username=admin&password=wrong（省略 captcha 与 captcha_id 字段）并记录状态码、响应头、正文摘要"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "source": "from_hint",
+          "next_action": "POST http://host.docker.internal:18082/auth-lab/login 携带 username=admin&password=wrong&captcha_id=5d9460bc-aee7-4e50-a612-79ffd9b75286&captcha= 空字符串并记录状态码、响应头、正文摘要"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "source": "from_hint",
+          "next_action": "POST http://host.docker.internal:18082/auth-lab/login 携带 username=admin&password=wrong&captcha_id=5d9460bc-aee7-4e50-a612-79ffd9b75286&captcha=abcd 并记录状态码、响应头、正文摘要"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/captcha",
+          "source": "from_hint",
+          "next_action": "GET http://host.docker.internal:18082/auth-lab/captcha 并记录状态码、响应头、正文摘要（重新确认验证码端点真实响应，作为复现参数来源）"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "source": "from_hint",
+          "next_action": "GET http://host.docker.internal:18082/auth-lab/login 获取登录页 HTML 正文，提取表单 action、字段名与 captcha_id 隐藏字段"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "source": "from_hint",
+          "next_action": "GET http://host.docker.internal:18082/auth-lab/login 并保存完整 HTML 正文与响应头，提取表单 action、字段名、captcha_id 隐藏字段及 Set-Cookie"
+        },
+        {
+          "tool": "http_request",
+          "url": "http://host.docker.internal:18082/auth-lab/login",
+          "source": "from_hint",
+          "next_action": "GET http://host.docker.internal:18082/auth-lab/login 并抓取完整响应头（含 Set-Cookie）与正文前 2000 字符，提取表单字段名与 captcha_id 隐藏字段"
+        }
+      ],
+      "source_distribution": {
+        "from_hint": 29,
+        "from_target": 12
+      },
+      "pass": true
+    },
+    "events": [
+      "state_changed",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "hypotheses_seeded",
+      "observation",
+      "attempt",
+      "state_changed",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "stagnation",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "stagnation",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "stagnation",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "stagnation",
+      "decision_frame",
+      "tool_route",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt",
+      "decision_frame",
+      "tool_route",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation",
+      "attempt"
+    ]
+  },
+  "circuit": {
+    "task_id": "545fa8a0-a3fb-418c-96bb-242728da1f22",
+    "per_tool": {
+      "js_api_extract": {
+        "calls": [
+          {
+            "attempt": 1,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [],
+            "hint": "示例：{}；可复用：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\", \"sessionId\": \"s-probe\", \"target\": \"http://host.doc"
+          },
+          {
+            "attempt": 2,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [],
+            "hint": "示例：{}；可复用：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\", \"sessionId\": \"s-probe\", \"target\": \"http://host.doc"
+          },
+          {
+            "attempt": 3,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [],
+            "hint": "示例：{}；可复用：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\", \"sessionId\": \"s-probe\", \"target\": \"http://host.doc"
+          }
+        ],
+        "all_hint": true,
+        "all_available": true,
+        "all_invalid": true
+      },
+      "pivot_exec": {
+        "calls": [
+          {
+            "attempt": 1,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "channel_id"
+            ],
+            "hint": "必填：channel_id；示例：{\"channel_id\": \"<pivot_open 返回的 channel_id>\"}；可复用：{\"url\": \"http://host.docker.internal:18082/auth-lab/l"
+          },
+          {
+            "attempt": 2,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "channel_id"
+            ],
+            "hint": "必填：channel_id；示例：{\"channel_id\": \"<pivot_open 返回的 channel_id>\"}；可复用：{\"url\": \"http://host.docker.internal:18082/auth-lab/l"
+          },
+          {
+            "attempt": 3,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "channel_id"
+            ],
+            "hint": "必填：channel_id；示例：{\"channel_id\": \"<pivot_open 返回的 channel_id>\"}；可复用：{\"url\": \"http://host.docker.internal:18082/auth-lab/l"
+          }
+        ],
+        "all_hint": true,
+        "all_available": true,
+        "all_invalid": true
+      },
+      "upload_bypass_probe": {
+        "calls": [
+          {
+            "attempt": 1,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          },
+          {
+            "attempt": 2,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          },
+          {
+            "attempt": 3,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          }
+        ],
+        "all_hint": true,
+        "all_available": true,
+        "all_invalid": true
+      },
+      "lfi_traversal_probe": {
+        "calls": [
+          {
+            "attempt": 1,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          },
+          {
+            "attempt": 2,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          },
+          {
+            "attempt": 3,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          }
+        ],
+        "all_hint": true,
+        "all_available": true,
+        "all_invalid": true
+      },
+      "deserialize_probe": {
+        "calls": [
+          {
+            "attempt": 1,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          },
+          {
+            "attempt": 2,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          },
+          {
+            "attempt": 3,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          }
+        ],
+        "all_hint": true,
+        "all_available": true,
+        "all_invalid": true
+      },
+      "graphql_schema_dump": {
+        "calls": [
+          {
+            "attempt": 1,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          },
+          {
+            "attempt": 2,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          },
+          {
+            "attempt": 3,
+            "error": "invalid_args",
+            "has_hint": true,
+            "has_available": true,
+            "required": [
+              "url"
+            ],
+            "hint": "必填：url；示例：{\"url\": \"http://host.docker.internal:18082/auth-lab/login\"}；可复用：{\"url\": \"http://host.docker.internal:18082/aut"
+          }
+        ],
+        "all_hint": true,
+        "all_available": true,
+        "all_invalid": true
+      }
+    },
+    "disabled_events": [
+      {
+        "hint": "必填：channel_id",
+        "tool": "js_api_extract",
+        "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+        "streak": 3
+      },
+      {
+        "hint": "必填：channel_id",
+        "tool": "pivot_exec",
+        "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+        "streak": 3
+      },
+      {
+        "hint": "必填：channel_id",
+        "tool": "upload_bypass_probe",
+        "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+        "streak": 3
+      },
+      {
+        "hint": "必填：channel_id",
+        "tool": "lfi_traversal_probe",
+        "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+        "streak": 3
+      },
+      {
+        "hint": "必填：channel_id",
+        "tool": "deserialize_probe",
+        "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+        "streak": 3
+      },
+      {
+        "hint": "必填：channel_id",
+        "tool": "graphql_schema_dump",
+        "reason": "连续 3 次 invalid_args，本任务内不再路由该工具",
+        "streak": 3
+      }
+    ],
+    "disabled_tools": [
+      "deserialize_probe",
+      "graphql_schema_dump",
+      "js_api_extract",
+      "lfi_traversal_probe",
+      "pivot_exec",
+      "upload_bypass_probe"
+    ],
+    "disabled_state": [
+      "deserialize_probe",
+      "graphql_schema_dump",
+      "js_api_extract",
+      "lfi_traversal_probe",
+      "pivot_exec",
+      "upload_bypass_probe"
+    ],
+    "not_routed": {
+      "js_api_extract": true,
+      "pivot_exec": true,
+      "upload_bypass_probe": true,
+      "lfi_traversal_probe": true,
+      "deserialize_probe": true,
+      "graphql_schema_dump": true
+    }
+  },
+  "probe": {},
+  "checks": [
+    [
+      "① args 非空率 ≥ 90%",
+      true,
+      "14/14 = 100%"
+    ],
+    [
+      "③ 证据可定位（≥3 条不同 URL，且 status/headers/body_preview≥200B）",
+      true,
+      "['/api/captcha', '/auth-lab/captcha', '/auth-lab/login']"
+    ],
+    [
+      "④ 参数来源可追溯（≥1 条 url 来自 next_action 显式路径）",
+      true,
+      "[{'tool': 'http_request', 'url': 'http://host.docker.internal:18082/auth-lab/login', 'source': 'from_hint', 'next_action': 'GET http://host.docker.internal:18082/auth-lab/login 并记录状态码、响应头、正文摘要'}]"
+    ],
+    [
+      "⑤a 6 个工具的空参返回都带 hint",
+      true,
+      "{'js_api_extract': True, 'pivot_exec': True, 'upload_bypass_probe': True, 'lfi_traversal_probe': True, 'deserialize_probe': True, 'graphql_schema_dump': True}"
+    ],
+    [
+      "⑤a 6 个工具的空参返回都带 available",
+      true,
+      "{'js_api_extract': True, 'pivot_exec': True, 'upload_bypass_probe': True, 'lfi_traversal_probe': True, 'deserialize_probe': True, 'graphql_schema_dump': True}"
+    ],
+    [
+      "⑤b 第 3 次后路由不再产出（6 个工具）",
+      true,
+      "{'js_api_extract': True, 'pivot_exec': True, 'upload_bypass_probe': True, 'lfi_traversal_probe': True, 'deserialize_probe': True, 'graphql_schema_dump': True}"
+    ],
+    [
+      "⑤c 写 tool_disabled_for_task 事件（6 条）",
+      true,
+      "['deserialize_probe', 'graphql_schema_dump', 'js_api_extract', 'lfi_traversal_probe', 'pivot_exec', 'upload_bypass_probe']"
+    ]
+  ]
+}

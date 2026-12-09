@@ -1,0 +1,17 @@
+task=ea235be6-2785-47ef-a5ab-6f0839bc0e26 evidence_rows=14 tool_calls=14
+? ??=14/14 = 100%
+? distinct urls: ['/actuator/health', '/api/captcha', '/auth-lab/captcha', '/auth-lab/login']
+? qualified distinct: ['/api/captcha', '/auth-lab/captcha', '/auth-lab/login']
+? source ??: {'from_hint': 29, 'from_target': 12}
+
+================ 判定 ================
+PASS ① args 非空率 ≥ 90%  14/14 = 100%
+PASS ③ 证据可定位（≥3 条不同 URL，且 status/headers/body_preview≥200B）  ['/api/captcha', '/auth-lab/captcha', '/auth-lab/login']
+PASS ④ 参数来源可追溯（≥1 条 url 来自 next_action 显式路径）  [{'tool': 'http_request', 'url': 'http://host.docker.internal:18082/auth-lab/login', 'source': 'from_hint', 'next_action': 'GET http://host.docker.internal:18082/auth-lab/login 并记录状态码、响应头、正文摘要'}]
+PASS ⑤a 6 个工具的空参返回都带 hint  {'js_api_extract': True, 'pivot_exec': True, 'upload_bypass_probe': True, 'lfi_traversal_probe': True, 'deserialize_probe': True, 'graphql_schema_dump': True}
+PASS ⑤a 6 个工具的空参返回都带 available  {'js_api_extract': True, 'pivot_exec': True, 'upload_bypass_probe': True, 'lfi_traversal_probe': True, 'deserialize_probe': True, 'graphql_schema_dump': True}
+PASS ⑤b 第 3 次后路由不再产出（6 个工具）  {'js_api_extract': True, 'pivot_exec': True, 'upload_bypass_probe': True, 'lfi_traversal_probe': True, 'deserialize_probe': True, 'graphql_schema_dump': True}
+PASS ⑤c 写 tool_disabled_for_task 事件（6 条）  ['deserialize_probe', 'graphql_schema_dump', 'js_api_extract', 'lfi_traversal_probe', 'pivot_exec', 'upload_bypass_probe']
+
+raw -> /tmp/verify_1b.json
+7/7 PASS

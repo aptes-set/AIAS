@@ -1,0 +1,12 @@
+# 1B acceptance cleanup precheck
++---------------+------+
+| t             | n    |
++---------------+------+
+| TASK          |   10 |
+| task_event    | 1018 |
+| task_evidence |  109 |
+| task_attempt  |    0 |
+| task_context  |   10 |
+| task_tree     |   10 |
+| auth_session  |    0 |
++---------------+------+

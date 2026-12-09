@@ -1,0 +1,13 @@
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+record tree attempt failed: 假设不存在
+
+================ 判定 ================
+PASS ⑤a 6 个工具的空参返回都带 hint  {'js_api_extract': True, 'pivot_exec': True, 'upload_bypass_probe': True, 'lfi_traversal_probe': True, 'deserialize_probe': True, 'graphql_schema_dump': True}
+PASS ⑤a 6 个工具的空参返回都带 available  {'js_api_extract': True, 'pivot_exec': True, 'upload_bypass_probe': True, 'lfi_traversal_probe': True, 'deserialize_probe': True, 'graphql_schema_dump': True}
+PASS ⑤b 第 3 次后路由不再产出（6 个工具）  {'js_api_extract': True, 'pivot_exec': True, 'upload_bypass_probe': True, 'lfi_traversal_probe': True, 'deserialize_probe': True, 'graphql_schema_dump': True}
+PASS ⑤c 写 tool_disabled_for_task 事件（6 条）  ['deserialize_probe', 'graphql_schema_dump', 'js_api_extract', 'lfi_traversal_probe', 'pivot_exec', 'upload_bypass_probe']
+PASS ?b ? args_hint ???? next_action ??? URL?from_next_action?  [{'tool': 'http_request', 'url': 'http://host.docker.internal:18082/auth-lab/login', 'source': 'from_next_action'}, {'tool': 'http_request', 'url': 'http://host.docker.internal:18082/auth-lab/captcha', 'source': 'from_next_action'}, {'tool'
+
+raw -> /tmp/verify_1b.json
+5/5 PASS
