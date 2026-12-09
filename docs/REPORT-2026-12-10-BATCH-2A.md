@@ -2,7 +2,7 @@
 
 > 任务书：`docs/PROMPT-SESSION-3-2026-12-10-BATCH-2A.md`
 > 上游基线：AIAS `a085db7`（v8-clean）／AIAS-docker `c837d1a`（main）
-> 本会话提交：`2b2f11c`（T1）、`413e475`（T1 补丁）、`00d3d90`（T3+T4）
+> 本会话提交：`2b2f11c`（T1）、`413e475`（T1 补丁）、`00d3d90`（T3+T4）、`1b26054`（报告/矩阵/限制/证据）
 > 验收脚本：`scripts/e2e/verify_batch2a.py`（宿主执行，真栈：backend + AI + helper + auth-lab + L2 靶场）
 
 ## 结论
