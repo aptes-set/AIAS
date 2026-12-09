@@ -16,6 +16,26 @@
 | L5 | **独立复现**：verifier 在干净环境按文档一条命令复现（含负向） | `acceptance.ps1 -Stage X -Clean` + verifier 复核表 |
 | L6 | **对抗验收**：红队盲测 + 破坏性（杀 worker/越界/token 耗尽/断电恢复）+ 稳定性（3 次一致 ≥90%）+ 成本与可解释性 + 跨环境 | 发布验收报告 |
 
+## 1.1 硬约束（2026-12-09 复核后加，违反即不许收口）
+
+> 这三条是被真实事故逼出来的，不是流程洁癖：
+> 夜跑出现过"`docker exec java -version` 通过 → 宣称沙箱多语言可用"，实际 `execute_code` 只认 python/bash；
+> 也出现过"单测挂 L3"和"核心工具成功却被判 schema 不合法"没人发现。
+
+```text
+H1  L3/L4 条目必须是**产品路径**证据：走工具/走 API/走真栈脚本，
+    禁止用 `docker exec <bin> --version`、`printenv`、`ls`、`cat` 这类"东西在不在"的检查冒充能力验证。
+    机器校验：scripts/check-matrix-rules.py（G-08）。确属部署态配置断言的，改成服务进程内断言脚本。
+
+H2  每个 L3+ 阶段至少一条**负向用例**（该拒的必须拒：越权/跨任务/过期/无证据 confirmed/越界 replay…）。
+    只验"能过"的阶段不算收口。
+
+H3  每个阶段收口必须跑**代码自检**（G-07：scripts/e2e/audit_code_selfcheck.py）：
+    占位/stub、core 工具输出 schema、注册表一致性、公网硬编码、沙箱语言、OOB 隔离。
+    **自检 FAIL 只能修，不许记 BLOCKED 跳过**（代码问题带病收口 = 把 bug 交给下一阶段）。
+```
+
+
 ## 2. 每阶段四件套
 
 ```text
@@ -31,7 +51,7 @@
 算完成 = 该阶段所有非 manual 条目 PASS
        + 负向条目“正确失败”（FAIL 就是 PASS 的语义在矩阵里用 expect.fail=true 表达）
        + manual 条目记 PENDING-HUMAN（不计入 PASS，也不阻塞开发，但阻塞“发布”）
-       + 全局门禁（G-*）通过
+       + 全局门禁（G-*）通过，其中 G-07（代码自检）与 G-08（矩阵规则）**必须**在
        + 证据落盘，可由第三条命令复跑
 
 不算完成（任一条命中即打回）：

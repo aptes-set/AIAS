@@ -133,6 +133,7 @@ async def main() -> int:
         "fail": sum(1 for r in RESULTS if not r["ok"]),
     }
     print(json.dumps({"summary": {"pass": summary["pass"], "fail": summary["fail"]}}, ensure_ascii=False))
+    print(f"summary: PASS={summary['pass']} FAIL={summary['fail']}")
     return 0 if summary["fail"] == 0 else 1
 
 

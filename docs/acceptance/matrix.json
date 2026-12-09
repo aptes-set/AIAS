@@ -45,14 +45,15 @@
         },
         {
           "id": "P45-03",
-          "title": "线上默认 continuous 且额度为 2000/21600/8M",
+          "title": "线上默认 continuous 且额度 2000/21600/8M（服务进程内断言）",
           "level": "L3",
           "kind": "cmd",
-          "command": "docker exec aias-ai printenv | Select-String -Pattern 'RUNTIME_BUDGET_MODE=continuous|RUNTIME_MAX_STEPS_PER_TASK=2000|RUNTIME_MAX_TOKENS_PER_TASK=8000000'",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/check_p45_budget_env.py",
           "expect": {
             "exit": 0,
             "contains": [
-              "RUNTIME_BUDGET_MODE=continuous"
+              "[PASS] P45-03",
+              "FAIL=0"
             ]
           }
         },
@@ -454,6 +455,21 @@
               "FAIL=0"
             ]
           }
+        },
+        {
+          "id": "P12A-06",
+          "title": "负向对照：健康目标必须 refuted / strict / 401（防背答案）",
+          "level": "L4",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/audit_negative_controls.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] 负向1",
+              "FAIL=0"
+            ]
+          }
         }
       ]
     },
@@ -476,7 +492,7 @@
         {
           "id": "G-02",
           "title": "后端全量测试",
-          "level": "L3",
+          "level": "L2",
           "kind": "cmd",
           "cwd": "backend",
           "command": "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B test",
@@ -504,7 +520,7 @@
         {
           "id": "G-04",
           "title": "AI 全量：只允许 known-red 失败",
-          "level": "L3",
+          "level": "L2",
           "kind": "knownred",
           "cwd": "ai-platform",
           "command": "python -m pytest -q --no-header",
@@ -533,6 +549,36 @@
               "task_rows=0"
             ]
           }
+        },
+        {
+          "id": "G-07",
+          "title": "代码自检（stub/占位、core 输出 schema、注册表一致性、硬编码域名、OOB 隔离）",
+          "level": "L2",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/audit_code_selfcheck.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] A3",
+              "FAIL=0"
+            ]
+          }
+        },
+        {
+          "id": "G-08",
+          "title": "矩阵规则校验（L3/L4 必须产品路径、阶段必须有负向、必须含审计门禁）",
+          "level": "L0",
+          "kind": "cmd",
+          "cwd": ".",
+          "command": "python scripts/check-matrix-rules.py",
+          "expect": {
+            "exit": 0,
+            "contains": [
+              "[PASS] R1",
+              "FAIL=0"
+            ]
+          }
         }
       ]
     },
@@ -548,7 +594,8 @@
           "kind": "todo",
           "reason": "PENDING-HUMAN / 需要授权环境"
         }
-      ]
+      ],
+      "status": "planned"
     },
     {
       "name": "P8",
@@ -562,7 +609,8 @@
           "kind": "todo",
           "reason": "后续阶段"
         }
-      ]
+      ],
+      "status": "planned"
     },
     {
       "name": "P9",
@@ -576,7 +624,8 @@
           "kind": "manual",
           "reason": "PENDING-HUMAN"
         }
-      ]
+      ],
+      "status": "planned"
     },
     {
       "name": "P10",
@@ -590,7 +639,8 @@
           "kind": "todo",
           "reason": "后续阶段"
         }
-      ]
+      ],
+      "status": "planned"
     },
     {
       "name": "P11",
@@ -604,7 +654,8 @@
           "kind": "manual",
           "reason": "PENDING-HUMAN"
         }
-      ]
+      ],
+      "status": "planned"
     },
     {
       "name": "P13",
@@ -618,7 +669,8 @@
           "kind": "todo",
           "reason": "后续阶段"
         }
-      ]
+      ],
+      "status": "planned"
     }
   ]
 }
