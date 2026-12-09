@@ -117,7 +117,9 @@ def detect_login_wall(observation: dict[str, Any], target: str = "") -> dict[str
         reason = f"HTTP {status} 且响应含登录表单特征"
     elif has_password:
         reason = "响应里出现密码输入框（服务端渲染的登录页）"
-    elif _is_spa_login_page(url, text, observation):
+    elif _is_spa_login_page(url or target, text, observation):
+        # url 常常是 None（http_request 的 data.url 就是 null），
+        # 必须回落到调用方给的 target，否则 SPA 判定永远拿不到路径
         # SPA 登录页：HTML 里没有 password input，密码框是前端 JS 渲染的。
         # 实测 dlmu：/login 返回 200 + 统一身份认证骨架，旧判定完全命中不了。
         reason = "SPA 登录页（HTML 无密码框，由前端渲染）"
