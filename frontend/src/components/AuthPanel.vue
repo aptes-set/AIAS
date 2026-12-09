@@ -221,9 +221,14 @@ async function captureScreenCookies() {
       errorMessage.value = data.reason || '抓 cookie 失败'
       return
     }
-    const names = (data.names || []).join(', ')
-    if (data.count > 0) {
-      statusMessage.value = `已从真实画面抓到 ${data.count} 个 cookie（${names}）`
+    const names = (data.cookie_names || data.names || []).slice(0, 6).join(', ')
+    const count = data.cookie_count || data.count || 0
+    if (data.stored) {
+      errorMessage.value = ''
+      statusMessage.value = `已落库 auth_session（${count} 个 cookie：${names}…）。`
+        + 'AI 之后的请求会自动带上这个登录态，不用再切会话。'
+    } else if (count > 0) {
+      errorMessage.value = `抓到 ${count} 个 cookie，但落库失败：${data.store_error || '未知原因'}`
     } else {
       errorMessage.value = '画面里还没有 cookie，确认你已经在画面里点了登录'
     }
