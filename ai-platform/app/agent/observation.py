@@ -8,6 +8,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
+# 透传给下一步的结构化句柄（有界标量）：工具返回里有就带上，没有就跳过。
+_PASSTHROUGH_KEYS: tuple[str, ...] = (
+    "channel_id", "channelId", "session_id", "sessionId", "current",
+    "label", "role_tag", "roleTag", "auth_session_id",
+    "cookie_count", "cookies_count",
+)
+
 
 def normalize(tool: str, result: Any) -> dict[str, Any]:
     doc = result if isinstance(result, dict) else {"value": result}
@@ -51,7 +58,7 @@ def _data(doc: dict) -> dict:
     links = doc.get("links") or doc.get("urls") or []
     if not isinstance(links, list):
         links = []
-    return {
+    data = {
         "status": doc.get("status_code") or doc.get("status"),
         "url": doc.get("url") or doc.get("final_url"),
         "headers": {str(k)[:80]: str(v)[:500] for k, v in list(headers.items())[:40]},
@@ -60,6 +67,21 @@ def _data(doc: dict) -> dict:
         "forms": doc.get("forms") if isinstance(doc.get("forms"), list) else [],
         "title": doc.get("title"),
     }
+    # 2A/T1：下一步真正要用的"句柄"（channel_id / sessionId …）必须结构化透传。
+    # 之前它们只出现在 summary 文本里，导致：
+    #   · compile_args 的 from_observation 永远抽不到（_from_observation 读的正是 data.session_id）；
+    #   · 熔断 re-arm 看不到"新 channel / 新会话"，只能靠人猜；
+    #   · 模型拿到一坨 JSON 字符串，还得自己正则。
+    # 只透传有界标量，且没有任何 manifest 约束 output_schema.properties.data（全部 additionalProperties=true）。
+    for key in _PASSTHROUGH_KEYS:
+        if key in data:
+            continue
+        value = doc.get(key)
+        if isinstance(value, str) and value.strip():
+            data[key] = value[:200]
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            data[key] = value
+    return data
 
 
 def _summary(doc: dict) -> str:

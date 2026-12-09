@@ -260,6 +260,31 @@ def test_new_task_starts_with_empty_disabled_tools():
 
 # --------------------------------------------------------------------------- ③ 原有事件不动
 
+def test_new_channel_id_reaches_observation_data():
+    """re-arm 和参数编译都靠结构化句柄：channel_id/sessionId 必须进 data，不能只在 summary 里。
+
+    修之前（真栈实测）：pivot_open ok=true、summary 里 JSON 带 channel_id，但
+    observation.data 只有 status/url/headers/body_preview/links/forms/title，
+    于是 from_observation 抽不到、re-arm 也看不到"新前置"。
+    """
+    from app.agent.observation import normalize
+
+    pivot = normalize("pivot_open", {"ok": True, "channel_id": "ch-1",
+                                     "session_id": "s-1", "summary": "opened"})
+    assert pivot["data"]["channel_id"] == "ch-1"
+    assert pivot["data"]["session_id"] == "s-1"
+
+    session = normalize("session_create", {"ok": True, "sessionId": "sess-9",
+                                           "current": "sess-9", "cookie_count": 3})
+    assert session["data"]["sessionId"] == "sess-9"
+    assert session["data"]["cookie_count"] == 3
+
+    http = normalize("http_request", {"ok": True, "status_code": 200,
+                                      "body_preview": "hi"})
+    assert http["data"]["status"] == 200
+    assert "channel_id" not in http["data"]
+
+
 def test_existing_circuit_events_unchanged():
     client = _Client()
     reasoner = _Reasoner("t1", capability="crypto.attack")
