@@ -278,6 +278,12 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     wanted = {part.strip().upper() for part in args.only.split(",") if part.strip()}
 
+    # acceptance.ps1 在每个阶段开始时会 `touch /tmp/runtime.pause`（避免 worker 抢任务）；
+    # L6 验的正是 worker 行为，所以本脚本临时解除暂停，退出时原样恢复。
+    pause_flag = "/tmp/runtime.pause"
+    had_pause = docker("exec", "aias-ai", "sh", "-c", f"test -f {pause_flag}")[0] == 0
+    docker("exec", "aias-ai", "sh", "-c", f"rm -f {pause_flag}")
+
     api = Api()
     api.login()
     task_id = ""
@@ -299,6 +305,8 @@ def main(argv: list[str] | None = None) -> int:
             item_stability()
     finally:
         cleanup()
+        if had_pause:
+            docker("exec", "aias-ai", "sh", "-c", f"touch {pause_flag}")
 
     passed = sum(1 for row in RESULTS if row["ok"])
     failed = sum(1 for row in RESULTS if not row["ok"])

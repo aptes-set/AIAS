@@ -1,8 +1,8 @@
 {
   "updated_at": "2026-12-09",
-  "reason": "P10/C4+C2 收口：旧栈测试 46 模块归档并从收集范围排除、app/agents/** 删除；宿主串行实测 1471 passed / 0 failed / 36 skipped",
+  "reason": "P10/C4 + C2/C6 收口后宿主串行实测：1473 passed / 0 failed / 36 skipped",
   "baseline": {
-    "passed": 1471,
+    "passed": 1473,
     "failed": 0,
     "skipped": 36,
     "xfailed": 0

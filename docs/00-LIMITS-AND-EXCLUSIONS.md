@@ -102,10 +102,14 @@ N-27  【2026-12-09 复审 B11】httpx 默认 `trust_env=True` 在 Windows 会�
       等于在证据链上插了一个可篡改点。已给 17 个内部/目标侧模块补 `trust_env=False`，
       G-07 新增 A10 规则防回归；有意保留代理能力的只有 `app/llm.py` / `app/providers/**` /
       `app/auth/service.py`（走公网、可能真的需要代理）。
-N-28  【2026-12-09 复审 B1】P9 的载/空/错三态**仍是 route shim**（Playwright `page.route` 伪造），
-      不是真后端故障：P9-01 的 59 条检查里 12 条标了 `shim:true` 却仍计入 PASS。
-      真后端注入（`docker pause` 造慢响应 / 临时改表名造真 500）需要独占后端，
-      本轮验收窗口内没做到，故如实登记；下一步见报告 C7。
+N-28  【2026-12-09 复审 B1 已修】P9 的载/空/错三态已从 route shim 换成**真后端故障注入**：
+      载态 = `docker pause aias-backend`（实录 paused_ms=3062，try/finally unpause）；
+      错态 = `RENAME TABLE task -> task_p9fault` 制造真 SQL 故障（实录 657ms，还原后表在且 0 行）；
+      空态 = 真 0 行数据。证据固定 `shim:false` + `fault_injection`，`shim_true_checks=0`。
+      仍存在的两点边界：①错态的传输层是 `HTTP 200 + code=50000`（后端 GlobalExceptionHandler
+      把未捕获异常统一包成业务错误码），页面错态由真故障驱动但不是字面 5xx；
+      ②reports 页的空/错态未覆盖（report 有真数据，清库会毁其它阶段证据）。
+      另有 UI 观感问题待 P9-05 人眼判定：错态下错误横幅与"还没有任务"空态块同时渲染。
 N-29  【2026-12-09 复审 C6】ROE 闸门覆盖两条路径：任务创建（engagement 归属/状态/目标范围）
       与 runtime 取 scope 时的 `roe.active` 判定（pivot/越界动作在发请求前被拒，layer=roe）。
       **尚未覆盖**：backend 侧 PoC replay 的 ROE 复核（仍只查 task scope）、

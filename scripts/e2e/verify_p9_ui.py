@@ -587,6 +587,7 @@ def real_three_states(browser, page, no_shots: bool) -> bool:
     error_visible = False
     error_text = ""
     stale_rows = -1
+    empty_during_error = -1
     try:
         with renamed_table("task", "task_p9fault") as rinfo:
             err_detail.update({"fault_table": f"{rinfo['from']} -> {rinfo['to']}"})
@@ -601,6 +602,8 @@ def real_three_states(browser, page, no_shots: bool) -> bool:
                 settle(page, 400)
                 error_text = (page.inner_text('[data-test="task-error"]') or "").strip()
                 stale_rows = page.locator('[data-test="task-row"]').count()
+                # 真故障时的真实观感：错误横幅与空态文案是否同时出现（供人眼 review）
+                empty_during_error = page.locator('[data-test="empty-state"]').count()
             except Exception as exc:  # noqa: BLE001
                 err_detail["error_state_error"] = f"{type(exc).__name__}: {str(exc)[:120]}"
             if not no_shots:
@@ -611,6 +614,7 @@ def real_three_states(browser, page, no_shots: bool) -> bool:
             "api_http": err_api.get("http"), "api_code": err_api.get("code"),
             "api_message": err_api.get("message"), "error_text": error_text[:120],
             "stale_rows": stale_rows, "fault_ms": fault_info.get("fault_ms"),
+            "empty_state_alongside_error": empty_during_error,
             "restored": fault_info.get("restored"), "task_after": fault_info.get("task_after"),
         })
         real_error = error_visible and err_api.get("code") not in (None, 200)
@@ -1286,16 +1290,25 @@ def review_markdown(npass: int, nfail: int) -> str:
                  "已降级为 `[FIXTURE]`（不进 PASS/FAIL），截图保留供人眼判断。"
                  "详情页的真栈分支改由\"不存在的 taskId -> 真 not-found 态\"覆盖。")
     real_rename = next((f for f in FAULTS if f.get("kind") == "rename"), None)
-    if real_rename:
+    err_check = next((item for item in RESULTS
+                      if item["check"].startswith("tasks error state visible")), None)
+    err_detail = (err_check or {}).get("detail") or {}
+    idx = 4
+    if err_detail.get("empty_state_alongside_error", 0) > 0:
+        lines.append(f"{idx}. **错态与空态文案同时出现（本次真故障实测）**：`/tasks` 在真后端失败时"
+                     "既显示错误横幅（" + str(err_detail.get("error_text", "")).split("\n")[0] +
+                     " + 重试），又显示「还没有任务，去创建一个」空态块（`error` 与 `!total` 两个分支同时命中）。"
+                     "这是真故障下才暴露的观感问题：容易被误读成\"确实没有任务\"。"
+                     "P9-05 人眼评审请以 `state-tasks-error.png` 为准判断是否需要在错态时抑制空态块。")
+        idx += 1
+    if real_rename and empty_detail.get("fallback_reason"):
         before = (real_rename.get("task_before") or {}).get("row_count")
         after = (real_rename.get("task_after") or {}).get("row_count")
-        lines.append(f"4. **`aias.task` 行数不是 0**：故障注入前后实测 `{before} -> {after}` 行。"
+        lines.append(f"{idx}. **注入期间 `aias.task` 有并发真任务行**：故障注入前后实测 `{before} -> {after}` 行，"
                      "这些行由并行阶段/其它用例写入（本脚本只做 GET + 表改名，不插行），"
-                     "本脚本不删他人真任务行；G-06 的 `task=0` 需由对应的并行阶段收口。"
-                     "空态因此在 admin 名下即有任务时，改用另一真账号（0 任务）走同一产品路径验证。")
-        idx = 5
-    else:
-        idx = 4
+                     "本脚本不删他人真任务行；G-06 的 `task=0` 需由对应并行阶段收口。"
+                     f"空态因此改用真账号 `{empty_detail.get('account')}`（名下 0 条任务）走同一产品路径验证。")
+        idx += 1
     for obs in OBSERVATIONS:
         if obs.get("kind") == "real_ua_login":
             lines.append(f"{idx}. **真实 UA 登录 observation**：HTTP {obs.get('http')}，"
