@@ -678,7 +678,7 @@ def _grab(body: dict[str, Any]) -> dict[str, Any]:
                     "src": src[:120], "keys": sorted(payload.keys())[:8]}
         img = "data:image/png;base64," + str(raw["b64"])
         return {"ok": True, "session_id": session_id, "task_id": task_id,
-                "selector": selector, "image": img, "bytes": int(len(str(b64)) * 0.75),
+                "selector": selector, "image": img, "bytes": int(len(str(raw["b64"])) * 0.75),
                 "sha256": hashlib.sha256(img.encode("utf-8")).hexdigest(),
                 "source": "img-fetch", "src": src[:120],
                 "page_url": page.url, "page_title": page.title()}
