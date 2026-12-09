@@ -303,11 +303,27 @@ function seedValues(list, reset = false) {
 async function applyHandoff(info) {
   if (!info || !info.session_id) return
   const roles = info.roles || {}
+  // 第 1 层：LLM 分析给出的字段（含它自己起的标签与选择器）；没有才退回规则
+  const analyzed = Array.isArray(info.fields) ? info.fields : []
   const list = []
-  if (roles.username) list.push({ key: 'username', label: '账号（学工号/邮箱/手机）', label_orig: 'Username', type: 'text', required: true })
-  if (roles.password) list.push({ key: 'password', label: '密码', label_orig: 'Password', type: 'password', required: true })
+  if (analyzed.length) {
+    for (const f of analyzed) {
+      list.push({
+        key: f.key === 'captcha' ? 'captchaCode' : f.key,
+        label: f.label || (f.key === 'password' ? '密码' : f.key === 'captcha' ? '验证码' : '账号'),
+        label_orig: f.key === 'password' ? 'Password' : f.key === 'captcha' ? 'Captcha' : 'Username',
+        type: f.type === 'captcha' ? 'captcha' : f.type || 'text',
+        required: f.required !== false,
+        selector: f.selector
+      })
+    }
+  } else {
+    if (roles.username) list.push({ key: 'username', label: '账号（学工号/邮箱/手机）', label_orig: 'Username', type: 'text', required: true })
+    if (roles.password) list.push({ key: 'password', label: '密码', label_orig: 'Password', type: 'password', required: true })
+  }
   const cap = info.captcha || {}
-  if (cap.kind && cap.kind !== 'none') {
+  const capKind = (info.analysis && info.analysis.captcha_kind) || cap.kind || 'none'
+  if (!analyzed.some((f) => f.key === 'captcha') && capKind !== 'none') {
     list.push({ key: 'captchaCode', label: '验证码', label_orig: 'Captcha', type: 'captcha', required: true })
   }
   seedValues(list, true)
@@ -317,12 +333,12 @@ async function applyHandoff(info) {
     fields: list,
     steps: [{ id: 'login', title: info.title || '登录' }],
     step: { id: 'login', title: info.title || '登录' },
-    captcha: cap.kind && cap.kind !== 'none'
+    captcha: capKind && capKind !== 'none'
       ? { id: info.session_id, image: cap.image || '', refreshable: true }
       : null,
     __handoff: info
   }
-  if (cap.kind && cap.kind !== 'none' && !cap.image) {
+  if (capKind && capKind !== 'none' && !cap.image) {
     await refreshCaptcha()
   }
 }

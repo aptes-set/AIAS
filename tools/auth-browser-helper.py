@@ -253,13 +253,15 @@ PROBE_JS = r"""
     if (pw) roles.password = pw.id ? '#' + pw.id : 'input[type=password]';
   }
 
-  // 提交按钮：id/class/文案
-  let submitSel = '';
-  const btns = all('button, a').filter((b) => {
+  // 提交按钮：id/class/文案（定位用）
+  // 同时保留"所有可见按钮"给 LLM 分析用（它要能区分 忘记密码/注册/第三方登录）
+  const allBtns = all('button, a').filter(visible).slice(0, 12);
+  const btns = allBtns.filter((b) => {
     const t = (b.innerText || '').trim();
     return /登录|登 录|sign in|login|submit/i.test(t) || /submit|login-button/i.test((b.id || '') + ' ' + (b.className || ''));
   });
   const visibleBtn = btns.filter(visible)[0] || btns[0];
+  let submitSel = '';
   if (visibleBtn) submitSel = visibleBtn.id ? '#' + visibleBtn.id : '';
 
   // 验证码线索
@@ -281,6 +283,10 @@ PROBE_JS = r"""
 
   return {
     url: location.href, title: document.title, forms, inputs, hidden, roles,
+    buttons: allBtns.map((b) => ({ tag: b.tagName.toLowerCase(),
+      text: (b.innerText || '').trim().slice(0, 20), id: b.id || '',
+      cls: String(b.className || '').slice(0, 60), type: b.getAttribute('type') || '',
+      visible: visible(b) })),
     submit: { selector: submitSel, text: visibleBtn ? (visibleBtn.innerText || '').trim().slice(0, 20) : '' },
     has_password: inputs.some((i) => i.type === 'password'),
     captcha: {
@@ -356,7 +362,7 @@ def _probe(body: dict[str, Any]) -> dict[str, Any]:
                "has_password": info.get("has_password")}
     payload.update({k: info.get(k) for k in
                     ("title", "forms", "inputs", "hidden", "captcha", "hints", "body_text_head",
-                     "roles", "submit", "csrf")})
+                     "roles", "submit", "csrf", "buttons")})
     return payload
 
 

@@ -65,8 +65,14 @@ async def login_handoff(args: dict, user_id: int = 0, task_id: str = "") -> dict
         # helper 不可达 ≠ 没有验证码：必须报错，不许静默继续
         return {"ok": False, "error": "helper_unavailable", "reason": str(exc)[:300]}
 
-    captcha = probed.get("captcha") or {}
-    kind = str(captcha.get("kind") or "none")
+    # 与 runtime 端点共用同一份"LLM 分析 + 规则兜底"合并逻辑
+    from app.captcha import builder as captcha_builder
+
+    enriched = await captcha_builder.enrich(probed)
+    captcha = enriched["captcha"]
+    kind = enriched["captcha_kind"]
+    roles = enriched["roles"]
+    submit = enriched["submit"]
     state = "waiting_captcha" if kind != "none" else "waiting_login"
     payload = {
         "source": "url_probe",
@@ -74,8 +80,10 @@ async def login_handoff(args: dict, user_id: int = 0, task_id: str = "") -> dict
         "url": url,
         "tier": probed.get("tier"),
         "reasons": probed.get("reasons"),
-        "roles": probed.get("roles"),
-        "submit": probed.get("submit"),
+        "roles": roles,
+        "fields": enriched["fields"],
+        "analysis": enriched["analysis"],
+        "submit": submit,
         "csrf": probed.get("csrf"),
         "captcha": captcha,
         "session_id": probed.get("session_id"),

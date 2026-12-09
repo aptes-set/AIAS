@@ -118,6 +118,8 @@ class RuntimeWorker:
         self.redis = redis
         # 暂停日志只打一次，避免 2s 一行的刷屏
         self._pause_logged = False
+        # 自动登录墙接管的失败计数（避免 helper 抖动时每个 tick 都重试）
+        self._login_handoff_attempts: dict[str, int] = {}
         # 已经因为缺 key 转过 waiting_user 的任务（后端 transition 抖动时防重复事件）
         self.credentials_pending: set[str] = set()
 
@@ -240,6 +242,53 @@ class RuntimeWorker:
                 })
             except Exception as exc:  # noqa: BLE001
                 logger.warning("runtime ready_to_report event %s failed: %s", task_id, exc)
+
+    async def _maybe_login_handoff(self, task_id: str, task: dict, result: dict) -> bool:
+        """扫描时遇到登录墙 → 自动转人工登录。返 True 表示本 tick 不再推进。
+
+        为什么放在 worker 而不是 executor：
+          · 不改任何工具的行为，也不改 tool_router 的路由；
+          · 只在"检测到登录墙"这一个事件上切换任务状态（waiting_login/waiting_captcha）；
+          · 探测失败不阻塞扫描（只写一条事件，继续跑），避免 helper 抖动拖死任务。
+        """
+        from app.captcha.detect import detect_login_wall
+
+        observation = result.get("observation") or {}
+        wall = detect_login_wall(observation, str(task.get("target") or ""))
+        if not wall:
+            return False
+        # 同一任务连续失败 2 次就不再试（helper 挂了别把 tick 刷爆）
+        attempts = self._login_handoff_attempts.get(task_id, 0)
+        if attempts >= 2:
+            return False
+        self._login_handoff_attempts[task_id] = attempts + 1
+
+        url = wall.get("url") or str(task.get("target") or "")
+        if not url.startswith("http"):
+            return False
+        try:
+            from app.agent.login_handoff_tool import login_handoff
+
+            out = await login_handoff(
+                {"url": url, "label": "auto-detected login wall"}, task_id=task_id)
+        except Exception as exc:  # noqa: BLE001 探测失败不能拖死扫描
+            logger.warning("auto login handoff %s failed: %s", task_id, exc)
+            out = {"ok": False, "error": type(exc).__name__, "reason": str(exc)[:200]}
+
+        try:
+            await self.client.append_event(task_id, "login_wall_detected", {
+                "detected": wall,
+                "handoff_ok": bool(out.get("ok")),
+                "reason": str(out.get("reason") or "")[:300],
+            })
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("login_wall_detected event %s failed: %s", task_id, exc)
+
+        if out.get("ok"):
+            logger.info("auto login handoff %s -> %s (url=%s)",
+                        task_id, out.get("task_state"), url)
+            return True
+        return False
 
     async def _handle_budget_overrun(self, task_id: str, detail: str,
                                      state: dict[str, object], limits: dict[str, int]) -> bool:
@@ -456,6 +505,11 @@ class RuntimeWorker:
                             ),
                         )
                 state["steps"] = int(state["steps"]) + 1
+                # 登录墙：转人工（命中则本 tick 不再推进，扫描在此暂停等人）
+                if await self._maybe_login_handoff(task_id, task, result):
+                    await self._save_state(task_id, state)
+                    self.steps[task_id] = int(state["steps"])
+                    return
                 await self._apply_step_result(task_id, state, result)
                 # P4.5：先刷新 service 在这次 step 里写过的 context，再保存计数，
                 # 否则旧副本会把停滞计数/机制计数覆盖掉（重启即失效）。

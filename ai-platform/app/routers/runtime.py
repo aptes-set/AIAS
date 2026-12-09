@@ -143,8 +143,13 @@ async def login_handoff(task_id: str, request: LoginHandoffRequest) -> dict[str,
     except captcha_helper.HelperUnavailable as exc:
         raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {exc}") from exc
 
-    captcha = probed.get("captcha") or {}
-    has_captcha = str(captcha.get("kind") or "none") != "none"
+    # 第 1 层 LLM 分析 + 第 2 层规则兜底（两条路径共用同一份合并逻辑）
+    from app.captcha import builder as captcha_builder
+
+    enriched = await captcha_builder.enrich(probed)
+    captcha = enriched["captcha"]
+    kind = enriched["captcha_kind"]
+    has_captcha = kind != "none"
     state = "waiting_captcha" if has_captcha else "waiting_login"
     payload = {
         "source": "url_probe",
@@ -152,10 +157,12 @@ async def login_handoff(task_id: str, request: LoginHandoffRequest) -> dict[str,
         "url": request.url,
         "tier": probed.get("tier"),
         "reasons": probed.get("reasons"),
-        "roles": probed.get("roles"),
-        "submit": probed.get("submit"),
+        "roles": enriched["roles"],
+        "fields": enriched["fields"],
+        "analysis": enriched["analysis"],
+        "submit": enriched["submit"],
         "csrf": probed.get("csrf"),
-        "captcha": captcha,
+        "captcha": {**captcha, "kind": kind},
         "session_id": probed.get("session_id"),
         "title": probed.get("title"),
         "final_url": probed.get("final_url"),
