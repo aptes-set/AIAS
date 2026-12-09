@@ -338,17 +338,21 @@ async def _dispatch_http_request(args: dict, user_id: int, task_id: str) -> dict
                 pass
 
     # M5: 检测验证码，命中则返回暂停信号
+    # 2026-12-10 审计 NEW-03：旧实现 `return {"__pause__": pause}` 把整个响应丢掉 →
+    # 新 ReasoningRuntime 不认识 __pause__ → normalize 出 "ok=true 但 data 全 null" 的假证据。
+    # 改成"响应照常返回 + 附带 pause 标记"：
+    #   · 旧 planner 仍然靠 result 里有 __pause__ 键触发暂停；
+    #   · 新 runtime 由 runtime/pause.py 翻成 captcha_required（证据仍然带 url/status/body）。
+    r = resp.to_dict()
+    if args.get("label"):
+        r["label"] = args["label"]
     try:
         from app.collector.captcha import detect_captcha
         pause = detect_captcha(resp)
         if pause:
-            return {"__pause__": pause}
+            r["__pause__"] = pause
     except Exception:
         pass
-
-    r = resp.to_dict()
-    if args.get("label"):
-        r["label"] = args["label"]
     return r
 
 
@@ -820,10 +824,13 @@ async def _dispatch_mutate_compare(args: dict, user_id: int, task_id: str) -> di
     engine = get_engine()
     base_resp = await engine.execute(baseline_spec, user_id=user_id, task_id=task_id)
 
-    # baseline 命中验证码 → 走暂停
+    # baseline 命中验证码 → 走暂停（响应照常带回去，见 NEW-03）
     pause = detect_captcha(base_resp) if not base_resp.error else None
     if pause:
-        return {"__pause__": pause}
+        merged = base_resp.to_dict()
+        merged["__pause__"] = pause
+        merged["note"] = "baseline 命中验证码，变异对照未执行"
+        return merged
 
     results = []
     pause_hit = None
@@ -860,7 +867,9 @@ async def _dispatch_mutate_compare(args: dict, user_id: int, task_id: str) -> di
                 pass
 
     if pause_hit:
-        return {"__pause__": pause_hit}
+        # 同上：把暂停标记挂在 table 上，而不是把整张对照表丢掉
+        table["__pause__"] = pause_hit
+        table["note"] = "变异对照已执行，但其中一次响应命中验证码"
     return table
 
 

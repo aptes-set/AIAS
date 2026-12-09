@@ -74,6 +74,15 @@ async def refresh(session_id: str, task_id: str, url: str = "", settle_ms: int =
                                             "url": url, "settle_ms": settle_ms})
 
 
+async def status(session_id: str, task_id: str) -> dict[str, Any]:
+    """读某个（任务绑定的）浏览器会话状态，含当前 cookie 列表。
+
+    用途：人在 /captcha/answer 这条路径里完成登录后，finish 需要从这个会话取 cookie
+    （它和"真实画面"是两套 context，不能互相读）。跨任务仍由 helper 的 _session 拦（403）。
+    """
+    return await _post("/status", {"session_id": session_id, "task_id": task_id})
+
+
 async def answer(session_id: str, task_id: str, *,
                  value: str = "", selector: str = "",
                  fields: dict[str, Any] | None = None,

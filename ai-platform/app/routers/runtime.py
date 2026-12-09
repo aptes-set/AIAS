@@ -261,6 +261,9 @@ class LoginHandoffFinishRequest(BaseModel):
     url: str = Field(default="", max_length=2048)
     resume: bool = True
     user_id: int = 0
+    # 可选：人在"探测会话"（/captcha/answer 路径）里完成登录时，从该会话取 cookie。
+    # 不传就走真实画面（/screen/cookies），前端行为不变。
+    session_id: str = Field(default="", max_length=64)
 
 
 @router.post("/tasks/{task_id}/login-handoff/finish")
@@ -274,17 +277,44 @@ async def login_handoff_finish(task_id: str,
     import uuid as _uuid
 
     body = request or LoginHandoffFinishRequest()
+    source = "screen"
     try:
-        async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
-            resp = await client.post(
-                f"{captcha_helper.HELPER_URL}/screen/cookies",
-                json={"full": True, "url": body.url})
-            data = resp.json()
+        if body.session_id:
+            # 人在探测会话里完成（页面表单/answer 路径）：从该会话取 cookie。
+            # 跨任务仍由 helper 的 _session 拦（403），等价于画面路径。
+            source = "session"
+            data = await captcha_helper.status(body.session_id, task_id)
+        else:
+            async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
+                resp = await client.post(
+                    f"{captcha_helper.HELPER_URL}/screen/cookies",
+                    json={"full": True, "url": body.url})
+                data = resp.json()
+    except captcha_helper.SessionExpired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except captcha_helper.HelperUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
 
     cookies = {c.get("name"): c.get("value") for c in (data.get("cookies") or [])
                if c.get("name") and c.get("value")}
+    if body.url and cookies:
+        # 与 /screen/cookies 同口径：只落目标域的 cookie，避免把无关站点混进会话
+        try:
+            from urllib.parse import urlparse
+
+            host = (urlparse(body.url).hostname or "").lower()
+            if host:
+                keep = {}
+                for item in (data.get("cookies") or []):
+                    domain = str(item.get("domain") or "").lstrip(".").lower()
+                    if not domain or host == domain or host.endswith("." + domain) or domain.endswith(host):
+                        if item.get("name") and item.get("value"):
+                            keep[item["name"]] = item["value"]
+                cookies = keep or cookies
+        except Exception:  # noqa: BLE001 过滤失败就不过滤
+            pass
     client = TaskRuntimeClient()
     if not cookies:
         await client.append_event(task_id, "login_finish_failed", {
@@ -322,11 +352,11 @@ async def login_handoff_finish(task_id: str,
     await client.append_event(task_id, "login_finished", {
         "cookie_count": len(cookies), "auth_session_id": auth_session_id,
         "resumed": resumed, "url": data.get("url"), "page_title": data.get("title"),
-        "cookie_names": sorted(cookies.keys())[:20],
+        "cookie_names": sorted(cookies.keys())[:20], "cookie_source": source,
     })
     return {"code": 200, "message": "ok", "data": {
         **data, "cookie_count": len(cookies), "stored": bool(auth_session_id),
-        "auth_session_id": auth_session_id, "resumed": resumed,
+        "auth_session_id": auth_session_id, "resumed": resumed, "cookie_source": source,
         "note": ("登录态已落库，任务已回到 running 继续扫描" if resumed
                  else "登录态已落库，但任务状态没有切回 running（看 login_finish_resume_failed 事件）"),
     }}

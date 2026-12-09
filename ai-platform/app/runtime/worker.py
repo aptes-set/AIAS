@@ -120,6 +120,8 @@ class RuntimeWorker:
         self._pause_logged = False
         # 自动登录墙接管的失败计数（避免 helper 抖动时每个 tick 都重试）
         self._login_handoff_attempts: dict[str, int] = {}
+        # 验证码转等待的尝试计数（避免每 tick 重复 transition/事件）
+        self._captcha_attempts: dict[str, int] = {}
         # 已经因为缺 key 转过 waiting_user 的任务（后端 transition 抖动时防重复事件）
         self.credentials_pending: set[str] = set()
 
@@ -289,6 +291,38 @@ class RuntimeWorker:
                         task_id, out.get("task_state"), url)
             return True
         return False
+
+    async def _maybe_captcha_wait(self, task_id: str, task: dict, result: dict) -> bool:
+        """验证码拦截 → 转 waiting_captcha（返 True 表示本 tick 不再推进该任务）。
+
+        背景（2026-12-10 审计 NEW-03）：`http_request` 命中验证码时只回一个
+        `__pause__` 标记，新 runtime 没人认，于是被记成"成功但空"的证据。
+        service 现在把它翻成 `error=captcha_required`；这里负责把状态机推过去，
+        让人能接手（画面登录/人工填码），而不是让模型继续盲打。
+        """
+        observation = (result or {}).get("observation") or {}
+        if str(observation.get("error") or "") != "captcha_required":
+            return False
+        if self._captcha_attempts.get(task_id, 0) >= 2:  # 已经在等人，别每 tick 刷事件
+            return False
+        self._captcha_attempts[task_id] = self._captcha_attempts.get(task_id, 0) + 1
+        pause = observation.get("pause") or {}
+        try:
+            await self.client.transition(task_id, "waiting_captcha", actor="runtime",
+                                         reason="captcha detected in http response")
+        except Exception as exc:  # noqa: BLE001 状态已变/后端抖动都不该拖死任务
+            logger.warning("captcha wait transition %s failed: %s", task_id, exc)
+            return False
+        try:
+            await self.client.append_event(task_id, "captcha_pause", {
+                "kind": pause.get("kind"),
+                "reason": str(pause.get("reason") or "")[:300],
+                "url": (observation.get("data") or {}).get("url"),
+                "hint": observation.get("hint"),
+            })
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("captcha_pause event %s failed: %s", task_id, exc)
+        return True
 
     async def _handle_budget_overrun(self, task_id: str, detail: str,
                                      state: dict[str, object], limits: dict[str, int]) -> bool:
@@ -505,11 +539,17 @@ class RuntimeWorker:
                             ),
                         )
                 state["steps"] = int(state["steps"]) + 1
-                # 登录墙：转人工（命中则本 tick 不再推进，扫描在此暂停等人）
+                # 登录墙：转人工（命中则本 tick 不再推进这个任务）
+                # 2026-12-10 审计 NEW-08：这里原来是 `return`，会连带跳过本 tick 的其它任务。
                 if await self._maybe_login_handoff(task_id, task, result):
                     await self._save_state(task_id, state)
                     self.steps[task_id] = int(state["steps"])
-                    return
+                    continue
+                # 验证码：同样转人工（waiting_captcha），不再把"空证据"记成成功
+                if await self._maybe_captcha_wait(task_id, task, result):
+                    await self._save_state(task_id, state)
+                    self.steps[task_id] = int(state["steps"])
+                    continue
                 await self._apply_step_result(task_id, state, result)
                 # P4.5：先刷新 service 在这次 step 里写过的 context，再保存计数，
                 # 否则旧副本会把停滞计数/机制计数覆盖掉（重启即失效）。

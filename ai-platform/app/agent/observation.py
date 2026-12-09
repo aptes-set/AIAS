@@ -32,6 +32,9 @@ def normalize(tool: str, result: Any) -> dict[str, Any]:
         "error": str(doc.get("error") or ""),
         "summary": _summary(doc),
         "data": _data(doc),
+        # 2026-12-10 审计 NEW-03：验证码暂停标记要跟着 observation 走，
+        # 否则新 runtime 看不到它（旧 planner 直接读 result["__pause__"]）。
+        "pause": doc.get("__pause__") if isinstance(doc.get("__pause__"), dict) else None,
         "verified": bool(doc.get("verified") or doc.get("is_verified") or doc.get("confirmed")),
         "verification": doc.get("verification") if isinstance(doc.get("verification"), dict) else {},
         "evidence_ids": evidence_ids,

@@ -18,6 +18,7 @@ from .reasoner import Reasoner
 from .scope import normalize_scope
 from .target_model import extract_target_model
 from . import critic as critic_module
+from . import pause as pause_module
 from . import projection as projection_module
 from . import stagnation as stagnation_module
 from app.security.egress import task_targets
@@ -548,6 +549,9 @@ class ReasoningRuntime:
                 args,
                 approved=set(context.approved),
             )
+        # 批 1（NEW-03）：验证码暂停 → captcha_required（不再是"成功但空"的假证据）。
+        # 状态机推进在 worker._maybe_captcha_wait 里，这里只改 observation 语义。
+        captcha_paused = pause_module.apply(observation)
         result_hash = _hash_json(_bounded_observation(observation))
         schema_warn = observation.get("output_schema_warn") or []
         if schema_warn:
@@ -720,6 +724,7 @@ class ReasoningRuntime:
             "usage": dict(getattr(self.reasoner, "last_usage", {}) or {}),
             "attempt": attempt.model_dump(mode="json"),
             "observation": observation,
+            "captcha_paused": captcha_paused,
             "tree": tree,
         }
 
