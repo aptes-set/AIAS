@@ -193,101 +193,165 @@ powershell -File scripts\db-safe-delete.ps1 -Table task -Where "1=1" -ExpectCoun
 
 # Phase 7 · L6 升级（5 维）
 
-## 7.0 L6 判定（L5 全部 + 以下 5 维）
+## 7.0 L6 = L5 全部 + 以下 5 维
 
-```text
-⑤ 盲测：未泄露的靶场变体（agent 不知字段名/路径/流程）
-⑥ 破坏性：kill worker / 断网 30s / 重启容器后能恢复
-⑦ 稳定性：同任务 3 次，有效步占比 ≥90%
-⑧ 成本：tokens/step ≤ 基线（先测基线再定阈值）
-⑨ 跨环境：B1（换地址与路径）+ B2（换依赖版本）两套都过 ①–④
-```
+| 维 | 名称 | 判定 |
+|---|---|---|
+| ⑤ | 盲测 | 未泄露的靶场变体，≥2/3 次能自主识别登录面 |
+| ⑥ | 破坏性 | kill worker / 断网 30s / 重启栈，三者都能恢复 |
+| ⑦ | 稳定性 | 同任务 3 次，有效步占比 ≥90% |
+| ⑧ | 成本 | tokens/step ≤ 基线 × 1.2 |
+| ⑨ | 跨环境 | B1 + B2 两套都过 L5 四关 |
 
-## 7.1 盲测（⑤）
+## 7.1 ⑤ 盲测
 
 ```text
 做法：
-  ① 复制靶场，改字段名（username→account）、改路径（/login→/auth/signin）、
-    改流程顺序（先验证码后密码）
-  ② agent 不给任何提示（target 只给根 URL）
-  ③ 跑 3 次，看是否能自己发现并完成
+  ① 复制 IDOR/登录靶场到 labs/blind/，做三处改动：
+     - 字段名：username → account，password → secret
+     - 路径：/login → /auth/signin，/api/users/{id}/orders → /v2/member/{id}/purchases
+     - 流程顺序：先出验证码再出账号框（打乱第一步）
+  ② agent 只给根 URL（http://host:port/），不给任何提示
+  ③ 跑 3 次，记录：是否识别出登录面、是否找到字段、是否完成登录
+
 判定：
-  ≥2/3 次能到达"识别出登录面" → 盲测通过
-  1/3 或 0/3 → 记录缺口，写明"依赖字段名/路径先验"
+  ≥2/3 次能识别出登录面（出现 roles/fields）→ 通过
+  1/3 或 0/3 → 记缺口，写明"依赖字段名/路径先验"
+
+要留的证据：
+  每次的 decision_frame + probe 结果 + 是否 human handoff
 ```
 
-## 7.2 破坏性（⑥）
+## 7.2 ⑥ 破坏性
 
 ```text
-三个动作，每个之后都要能恢复：
-  ① kill -9 worker 进程 → 重启后任务从断点继续（不许从头来）
-  ② 断网 30s（docker network disconnect）→ 恢复后任务继续
-  ③ 重启整个栈（down && up）→ 任务状态一致，证据不丢
-判定：三个动作后任务都能继续，无数据丢失
+三个动作，每个之后都要验证恢复：
+
+A. kill worker
+   docker exec aias-ai pkill -9 -f "RuntimeWorker|runtime.worker"
+   → 等 10s → 断言：任务从断点继续（steps 计数不回退、证据不丢）
+
+B. 断网 30s
+   docker network disconnect aias-net aias-ai
+   sleep 30
+   docker network connect aias-net aias-ai
+   → 断言：任务继续，无重复证据（fingerprint 去重生效）
+
+C. 重启整个栈
+   docker compose down && up -d
+   → 断言：任务状态一致、证据条数一致、current session 可恢复（storage_state）
+
+判定：三个动作后都能继续，且无数据丢失/重复
 ```
 
-## 7.3 稳定性（⑦）
+## 7.3 ⑦ 稳定性
 
 ```text
 同一任务（IDOR 靶场，10 步）跑 3 次：
-  统计"有效步"（有真实 http_exchange 且参数非空）占比
-  3 次平均 ≥90% → 通过
+  有效步 = 有真实 http_exchange 且 args 非空
+  每次记录：总步数 / 有效步 / 占比
+
+判定：3 次平均 ≥90%
 ```
 
-## 7.4 成本（⑧）
+## 7.4 ⑧ 成本
 
 ```text
-先测基线：当前 10 步任务的 tokens/step
-定阈值：基线 × 1.2
-新任务跑 3 次，平均 tokens/step ≤ 阈值 → 通过
+① 先测基线：当前 10 步任务的 tokens/step（跑 3 次取中位数）
+② 定阈值 = 基线 × 1.2
+③ 新任务跑 3 次，平均 ≤ 阈值
+
+判定：通过 / 不通过（不通过要写明"哪一步 token 暴涨"）
 ```
 
-## 7.5 跨环境（⑨）
+## 7.5 ⑨ 跨环境（B1 + B2）
 
-```text
-B1「换地址与路径」—— 必做
-  docker-compose.env-b1.yml：
-    hostname 全改（aias-db-2 / aias-ai-2 / aias-backend-2）
-    端口全改（18083 / 8101 / 3307 / 6380）
-    挂载路径改到 /srv/aias2/{data,artifacts}
-  验：没有任何地方写死 backend:8080 / 127.0.0.1:18082 / /app/data
+### B1「换地址与路径」
 
-B2「换依赖版本」—— 必做（先只升 Python）
-  docker-compose.env-b2.yml：
-    ai 镜像 Python 3.10 → 3.12
-    MySQL 8.0 → 8.4
-  验：浏览器探测、验证码取图、httpx 行为不变
-
-B2b「Playwright 升级」—— 可选
-  1.49 → 最新稳定版
-  风险：API 可能变更，预留返工时间
-
-B3「换部署形态」—— 有时间就做
-  不用 compose 网络，host 网络 + 外部 MySQL
+```yaml
+# docker-compose.env-b1.yml（AIAS-docker 仓）
+services:
+  mysql:
+    container_name: aias-db-2
+    hostname: aias-db-2
+    ports: ["3307:3306"]
+    volumes:
+      - /srv/aias2/mysql:/var/lib/mysql
+  redis:
+    container_name: aias-redis-2
+    hostname: aias-redis-2
+    ports: ["6380:6379"]
+  backend:
+    container_name: aias-backend-2
+    hostname: aias-backend-2
+    ports: ["18083:8080"]
+  ai:
+    container_name: aias-ai-2
+    hostname: aias-ai-2
+    environment:
+      BACKEND_URL: http://aias-backend-2:8080
+    volumes:
+      - /srv/aias2/data:/app/data
+      - /srv/aias2/artifacts:/app/data/artifacts
+  frontend:
+    container_name: aias-frontend-2
+    ports: ["8443:443"]
 ```
 
-### 验收
-
 ```text
-① B1 全套 GLOBAL 9/9（这是主证据：没有地址/路径硬编码）
-② B2 全套 GLOBAL 9/9
-③ B2b/B3 若做，同上
-④ 任一失败 → 定位到具体硬编码点，修完重跑
+验的重点：全栈起来后跑 GLOBAL 9/9。
+失败最常见于：写死 backend:8080、/app/data、127.0.0.1:18082
+失败就定位到具体硬编码点，修完重跑。
 ```
 
-## 7.6 目标
+### B2「换依赖版本」
+
+```yaml
+# docker-compose.env-b2.yml
+services:
+  mysql:
+    image: mysql:8.4
+  ai:
+    build:
+      args:
+        PYTHON_VERSION: "3.12"
+```
 
 ```text
-≥5 个阶段达到 L6（15 个里）
-未达标的写清缺哪一维
+验的重点：浏览器探测、验证码取图、httpx 行为不变 → GLOBAL 9/9
+风险：Python 3.12 可能触发 deprecation（如 datetime.utcnow）→ 预留返工
+```
+
+### B2b「Playwright 升级」（可选）
+
+```text
+1.49 → 最新稳定版
+风险：API 变更，可能耗掉半天。只有 B1/B2 都过了、还有余力才做。
+```
+
+### B3「部署形态」（有时间就做）
+
+```text
+不用 compose 网络，改 host 网络 + 外部 MySQL
+验：不依赖 docker 特定 DNS
+```
+
+## 7.6 目标与验收
+
+```text
+① ≥5 个阶段达到 L6（15 个里）
+② 每个 L6 阶段有 signoff JSON，5 维全绿
+③ B1 与 B2 各跑一次全量 GLOBAL，均 9/9
+④ 未达标的阶段写清缺哪一维
 ```
 
 ## 7.7 交付
 
 ```text
-docs/SIGNOFF-<date>-L6.md（每阶段 5 维结果 + 缺项）
-docs/REPORT-<date>-PHASE-7.md
-docker-compose.env-b1.yml / env-b2.yml（进 AIAS-docker 仓）
+docs/SIGNOFF-<date>-L6.md          每阶段 5 维结果 + 缺项
+docs/REPORT-<date>-PHASE-7.md      含 B1/B2 的失败点与修复
+docker-compose.env-b1.yml / env-b2.yml（进 AIAS-docker 仓并 push）
+docs/evidence/signoff/*-l6.json
 ```
 
 ---
@@ -313,6 +377,7 @@ docker-compose.env-b1.yml / env-b2.yml（进 AIAS-docker 仓）
 | 4 | pivot | POST 通；DELETE 仍拒；gopher 单次成功且第二次失败 |
 | 5 | 改名 | 逐表行数差 0；回滚演练成功；GLOBAL 9/9 |
 | 5 | 迁移 | ai_session 17 条 hash 一致；crawl_* 行数一致 |
+| 5 | auth_session 归属（N-23） | 伪造 user_id → 400 且零写入；不传 → 用 task 归属 |
 | 6 | L5 | ≥10 阶段（目标 15） |
 | 7 | L6 | ≥5 阶段；B1+B2 各 GLOBAL 9/9 |
 | 1 | P9 reports 空/错态（N-28） | 空态有文案、错态有重试、不同时空态块 |
@@ -346,16 +411,4 @@ git diff --stat <phase 起点>..HEAD -- ai-platform/app/runtime/models.py ai-pla
 3. 确认基线：git log -3、GLOBAL 跑一次、主库 task=0
 4. 创建 STATE-MASTER，填入"当前 Phase: 1"
 5. 开始 Phase 1 的 1.1（越权判定器），先写 verify_authz.py 再写产品代码
-```
-
-# 附录 D · 不在本次执行范围（需产品决策）
-
-```text
-N-23  auth_session 的 tenant/actor 仍由调用方给出。
-      多租户正式上线前必须由产品定义 tenant 来源，三选一：
-        ① JWT claim（后端签发时写入 tenant_id）
-        ② 请求头（网关注入 X-Tenant-Id，后端校验签名）
-        ③ 后端在 auth_session 创建时自动下发（按 engagement 归属推导）
-      这是产品/架构决策，不是技术任务，本次不实现，仅登记。
-      影响：多租户环境下，auth_session 可能被跨租户引用（当前靠调用方自觉）。
 ```

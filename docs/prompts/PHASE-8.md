@@ -193,54 +193,92 @@ powershell -File scripts\db-safe-delete.ps1 -Table task -Where "1=1" -ExpectCoun
 
 # Phase 8 · 自检与总结
 
-## 8.0 全量重跑
+## 8.0 全量重跑（干净环境）
 
 ```text
-① down -v && up -d（干净环境）
-② GLOBAL 9/9
-③ 所有新增 stage（BATCH2A / AUTHZ / LAB-* / PH / TREE / ROE / EXP / BIZ / FLAG / SRC / PHAR / CMDI / TRIVY / MCP / PIVOT / PROTO）全绿
-④ 宿主 + 容器 + 前端三套测试全绿
-⑤ 主库 task=0、scan_task=1
+① cd D:\projects\AIAS-docker
+   docker compose down -v
+   docker compose up -d --build
+   docker compose -f docker-compose.browser.yml up -d --build
+   等全部 healthy（aias-ai / aias-backend / aias-browser-browser-handoff-1）
+② 清库：powerShell -File scripts\db-safe-delete.ps1 -Table task -Where "1=1" -ExpectCount <N>
+③ 跑：GLOBAL（9/9）+ 所有新增 stage（BATCH2A / AUTHZ / LAB-* / PH / TREE / ROE / EXP /
+   BIZ / FLAG / SRC / PHAR / CMDI / TRIVY / MCP / PIVOT / PROTO）
+④ 三套测试：宿主 pytest / 容器 pytest / 前端 npm test + build
+⑤ 记录：task=0、scan_task=1、evidence 条数
 ```
 
-## 8.1 交叉复核（自检）
+## 8.1 八项交叉自查（每条附命令输出）
 
 ```text
-逐条回答（每条附命令输出）：
-① 25 项任务的完成状态（用表格，PASS/FAIL/降级）
-② 8 条能力缺口：每条给出"现在能做到什么"的实测
+① 25 项任务完成状态
+   输出表格：编号 / 项 / 状态(PASS|FAIL|部分) / 证据路径
+② 8 条能力缺口
+   每条给"现在能做到什么"的实测（不是"已实现"）
 ③ L5/L6 达成率
-④ 所有 N-* 限制：哪些已关闭、哪些仍存在、为什么
-⑤ 所有 DEV-* 缺陷：同上
-⑥ 本任务新增的限制与缺陷：登记进 00-LIMITS / 00-DEFECTS
-⑦ 是否有"自述修了但拿不出复现"的项（自查）
-⑧ 是否有"为凑绿放宽断言"的项（自查）
+   表格：阶段 × L5(是/否) × L6(是/否) × 缺项
+④ 所有 N-* 限制
+   表格：编号 / 原状态 / 现在状态(关闭|仍存在) / 依据
+⑤ 所有 DEV-* 缺陷
+   同上
+⑥ 本轮新增的限制与缺陷
+   登记进 docs/00-LIMITS-AND-EXCLUSIONS.md 与 docs/00-DEFECTS.md
+⑦ 自查：有没有"自述修了但拿不出复现"的项
+   逐项检查报告里的"已修复"，每项必须有"修之前"的复现命令
+⑧ 自查：有没有"为凑绿放宽断言"的项
+   检查所有测试改动：断言只能收紧不能放松；确有放宽的逐条给理由
 ```
 
-## 8.2 最终报告
+## 8.2 一票否决自查（7 条，任一成立则不许宣布完成）
+
+```text
+① GLOBAL 有任何 FAIL
+② 主库 task≠0
+③ 报告里出现"应该/大概/记得/上次是绿的"代替命令输出
+④ DEGRADED 被写成 PASS
+⑤ 自述修复但拿不出"修之前"的复现证据
+⑥ 负向用例被改成正向/被删除
+⑦ 删除或跳过 matrix 条目而未写明原因
+```
+
+## 8.3 最终报告结构
+
+`docs/REPORT-<date>-FINAL.md`：
+
+```markdown
+# P 系列收口 · 最终报告
+
+## 一、总览
+- 8 个 Phase 的状态表
+- GLOBAL 9/9 + 全部新增 stage 结果
+- L5/L6 达成率
+
+## 二、25 项逐项判定
+| # | 项 | 结论 | 证据 | 备注 |
+
+## 三、8 条能力缺口实测
+每条：现在能做到什么 / 实测命令 / 输出
+
+## 四、L5/L6 矩阵
+| 阶段 | L5 | L6 | 缺项 |
+
+## 五、已知限制与缺陷全表
+| 编号 | 状态 | 依据 |
+
+## 六、未做的事与原因
+（改名/迁移若未做、B2b/B3 未做、N-23 的处理情况等）
+
+## 七、给用户的下一步建议
+```
+
+## 8.4 交付
 
 ```text
 docs/REPORT-<date>-FINAL.md
-  一、总览（各 Phase 状态、GLOBAL 结果、达成率）
-  二、25 项逐项判定
-  三、8 条能力缺口实测
-  四、L5/L6 矩阵
-  五、已知限制与缺陷全表
-  六、未做的事与原因
-  七、给用户的下一步建议
-```
-
-## 8.3 一票否决自查
-
-```text
-以下任一条成立 → 整批不通过，不许宣布完成：
-① GLOBAL 有任何 FAIL
-② 主库 task≠0
-③ 用"应该/大概/记得"代替命令输出
-④ DEGRADED 被写成 PASS
-⑤ 自述修复但拿不出"修之前"的复现证据
-⑥ 负向用例被改成正向
-⑦ 删除/跳过 matrix 条目未写明原因
+docs/STATE-MASTER.md 最终状态
+docs/00-LIMITS-AND-EXCLUSIONS.md 更新
+docs/00-DEFECTS.md 更新
+两仓库 commit + push
 ```
 
 ---
@@ -266,6 +304,7 @@ docs/REPORT-<date>-FINAL.md
 | 4 | pivot | POST 通；DELETE 仍拒；gopher 单次成功且第二次失败 |
 | 5 | 改名 | 逐表行数差 0；回滚演练成功；GLOBAL 9/9 |
 | 5 | 迁移 | ai_session 17 条 hash 一致；crawl_* 行数一致 |
+| 5 | auth_session 归属（N-23） | 伪造 user_id → 400 且零写入；不传 → 用 task 归属 |
 | 6 | L5 | ≥10 阶段（目标 15） |
 | 7 | L6 | ≥5 阶段；B1+B2 各 GLOBAL 9/9 |
 | 1 | P9 reports 空/错态（N-28） | 空态有文案、错态有重试、不同时空态块 |
@@ -299,16 +338,4 @@ git diff --stat <phase 起点>..HEAD -- ai-platform/app/runtime/models.py ai-pla
 3. 确认基线：git log -3、GLOBAL 跑一次、主库 task=0
 4. 创建 STATE-MASTER，填入"当前 Phase: 1"
 5. 开始 Phase 1 的 1.1（越权判定器），先写 verify_authz.py 再写产品代码
-```
-
-# 附录 D · 不在本次执行范围（需产品决策）
-
-```text
-N-23  auth_session 的 tenant/actor 仍由调用方给出。
-      多租户正式上线前必须由产品定义 tenant 来源，三选一：
-        ① JWT claim（后端签发时写入 tenant_id）
-        ② 请求头（网关注入 X-Tenant-Id，后端校验签名）
-        ③ 后端在 auth_session 创建时自动下发（按 engagement 归属推导）
-      这是产品/架构决策，不是技术任务，本次不实现，仅登记。
-      影响：多租户环境下，auth_session 可能被跨租户引用（当前靠调用方自觉）。
 ```

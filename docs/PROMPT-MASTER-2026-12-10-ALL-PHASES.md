@@ -1068,205 +1068,407 @@ docs/STATE-MASTER.md 更新
 
 ---
 
+## 5.6 补：auth_session 归属不再信任调用方声明（N-23）
+
+### 现状（实测）
+
+```text
+backend/src/.../InternalAuthSessionController.java:30
+  @RequestHeader(value = "X-User-Id", required = false) Long userId
+  authSessionService.create(taskId, userId, body)
+
+→ 直接把 header 里的 userId 当授权依据写库，从不校验该 user 是否拥有该 task
+→ 数据库里 auth_session 与 engagement 都没有 tenant 字段，隔离只靠 user_id
+```
+
+### 风险
+
+```text
+① AI 侧传错 user_id → 登录态落到别人名下（实测踩到过：/finish 首次实现时报 X-User-Id 必填）
+② 内部 token 泄露 → 可给任意 task 写 session，读到别人的 cookie
+③ 多 worker 上下文串号 → session 归属错乱
+```
+
+### 要做的（三层校验）
+
+```java
+Long taskOwner = taskRuntimeService.ownerOf(taskId);          // 查 task.user_id
+if (taskOwner == null)                    → 404 任务不存在
+if (userId != null && !userId.equals(taskOwner))
+                                          → 400 "X-User-Id 与任务归属不一致"
+authSessionService.create(taskId, taskOwner, body);           // 用真实归属写入
+```
+
+同一套校验要覆盖三个内部端点：
+
+```text
+POST /api/internal/v1/tasks/{id}/sessions          （创建）
+GET  /api/internal/v1/tasks/{id}/sessions/{sid}    （解密读取）
+POST/DELETE /api/internal/v1/tasks/{id}/sessions/{sid}/revoke（若有）
+```
+
+AI 侧：`/login-handoff/finish`、`/login-handoff/screen/cookies` 传入的 `user_id`
+要与 task 归属一致；不一致时后端返回 400，AI 侧把 400 透出给前端（不静默重试）。
+
+### 验收
+
+```text
+① 正确 user_id → 200，session 落在 task 归属名下
+② 伪造其他 user_id → 400 "X-User-Id 与任务归属不一致"，且**没有写入任何行**
+   （用 SELECT COUNT(*) 证明：伪造前后该 task 的 auth_session 行数不变）
+③ 不传 X-User-Id → 200（用 task 归属），行为向后兼容
+④ 读取端点同样校验：用错误 user_id 读 → 400；正确 → 200
+⑤ 负向：不存在的 taskId → 404（不是 500）
+⑥ AI 侧 /finish 传错 user_id → 前端看到 400 与明确文案
+```
+
+---
+
 # Phase 6 · L5 升级（15 阶段 × 4 关）
 
-## 6.0 L5 判定（必须全部满足）
+## 6.0 L5 四关（必须全部满足才算 L5）
 
+| 关 | 名称 | 判定 |
+|---|---|---|
+| ① | 干净环境 | `docker compose down -v` 后 `up -d`，从零跑通该阶段 |
+| ② | 可复现 | 连跑 2 次，通过的 item 集合一致；evidence hash 等价（允许 timestamp/端口/随机 id 差异） |
+| ③ | 负向 | 该阶段至少 1 条"该失败时确实失败"的用例 |
+| ④ | 门禁 | `acceptance.ps1` 该 stage 全绿 + 自动 signoff JSON |
+
+**注意**：`down -v` 会清空 MySQL/Redis 卷。做法二选一（写进报告）：
 ```text
-① 干净环境：docker compose down -v && up -d 后从零跑通
-② 可复现：连跑 2 次，evidence hash 等价（允许 timestamp/端口/随机 id 差异）
-③ 负向：该 stage 至少 1 条"该失败时确实失败"的用例
-④ 门禁：acceptance.ps1 该 stage 全绿 + 自动 signoff JSON
+方案 A（推荐）：只在"该阶段不依赖持久数据"时用 down -v（如 P45/P6/P12A）
+方案 B：用 down -v 前先 mysqldump，跑完 restore（适合 P7/P9/P13 这类依赖证据的）
+任选其一，但必须在报告里说明该阶段用的是哪个方案、为什么
 ```
 
-## 6.1 15 个阶段清单
+## 6.1 15 个阶段与各自的负向用例
+
+| 阶段 | 正向要点 | 必须有的负向用例（③关） |
+|---|---|---|
+| P45 | 预算语义（continuous/ask/auto_extend/off/hard_stop） | 超预算时必须转 waiting_user，不许静默继续 |
+| P5 | 发布流程（build/release/回滚） | 回滚到不存在版本 → 明确失败 |
+| P6 | OOB DNS 外带 | 无 DNS 服务时必须报"外带不可用"，不许假装成功 |
+| P7 | pivot 通道（GET/HEAD + POST/PUT） | DELETE 必须被拒（N-25 保留用例） |
+| P8 | actor/权限模型 | 无 actor 时工具必须拒绝执行 |
+| P9 | 载/空/错三态 + reports 页 | 注入 500 时必须显示错态，不许白屏 |
+| P10 | legacy 清理（app/agents 已删） | 扫描器对故意插入的 legacy import 必须变红 |
+| P11 | 发布签字 + L6 项 | 未签字的 stage 不许标 PASS |
+| P12A | JWT/OAuth/GraphQL/IDOR API | 无效 token 必须拒绝 |
+| P12B | upload/LFI/反序列化 | 合法文件上传必须通过（不许全拒） |
+| P12C | 业务模型/TDG | 正常业务流必须零误报 |
+| P12D | 扫描器接入（trivy/kube-bench） | db 缺失时必须 degraded，不许报 0 漏洞 |
+| P13 | ROE 闸门 | 超 scope 目标必须拒（layer=roe） |
+| TENANT | 多租户隔离 | 跨租户引用 session 必须拒（Phase 5.6 的 400） |
+| GLOBAL | 8+1 条全局门禁 | 任一红必须整体失败 |
+
+## 6.2 每阶段的做法（顺序固定）
 
 ```text
-P45 / P5 / P6 / P7 / P8 / P9 / P10 / P11 / P12A / P12B / P12C / P12D / P13 / TENANT / GLOBAL
+① 先写 verify_l5_<stage>.py：
+   - 记录阶段开始前的状态（task 数、evidence 数）
+   - down -v（按 6.0 选方案）
+   - up -d + 等待 healthy（每个服务最多 120s）
+   - 跑该 stage 的 matrix items（acceptance.ps1 -Only <stage>）
+   - 连跑第 2 次，比对 item 集合
+   - 跑负向用例，断言"确实失败"
+   - 生成 signoff JSON 到 docs/evidence/signoff/<stage>-<ts>.json
+② 4 关全过 → STATE-MASTER 标 L5
+③ 任一关不过 → 记录 {stage, 关, 现象, 复现命令, 是否阻塞}
 ```
 
-## 6.2 每阶段的做法
+## 6.3 signoff JSON 格式（每阶段一份）
 
-```text
-① 写一个 verify_l5_<stage>.py：
-   - down -v（只针对该 stage 依赖的服务）
-   - up
-   - 跑该 stage 的 matrix items
-   - 连跑 2 次，比对 evidence
-   - 生成 signoff JSON（含 evidence hash、运行时间、负向用例结果）
-② 4 关全过 → 标记 L5
-③ 任一关不过 → 记录缺口（缺哪关、为什么）
+```json
+{
+  "stage": "P7",
+  "level": "L5",
+  "timestamp": "2026-12-10T05:00:00+08:00",
+  "gate": {
+    "clean_env": {"method": "down_-v", "ok": true},
+    "reproducible": {"runs": 2, "items_equal": true, "evidence_hash_equal": true},
+    "negative": {"case": "DELETE must be rejected", "ok": true, "evidence": "..."},
+    "acceptance": {"json": "docs/evidence/acceptance/P7-<ts>.json", "failed": 0}
+  },
+  "items": {"total": 7, "passed": 7},
+  "notes": ""
+}
 ```
 
-## 6.3 验收
+## 6.4 验收
 
 ```text
 ① ≥10 个阶段达到 L5（目标 15/15）
-② 每个 L5 阶段有 signoff JSON
-③ 未达标的阶段：写清缺哪一关 + 复现命令
+② 每个 L5 阶段有 signoff JSON，且 gate 四关全 true
+③ 未达标的阶段：写清缺哪一关 + 复现命令 + 是否阻塞后续
 ④ 全量重跑 GLOBAL 9/9
+⑤ 主库 task=0
 ```
 
-## 6.4 交付
+## 6.5 交付
 
 ```text
-docs/SIGNOFF-<date>-L5.md（每阶段等级 + 证据路径 + 缺项）
-docs/REPORT-<date>-PHASE-6.md
+docs/SIGNOFF-<date>-L5.md          每阶段等级 + signoff 路径 + 缺项
+docs/REPORT-<date>-PHASE-6.md      逐阶段 4 关结果表 + 失败明细
+docs/evidence/signoff/*.json       每阶段一份
+docs/STATE-MASTER.md 更新
 ```
 
 ---
 
 # Phase 7 · L6 升级（5 维）
 
-## 7.0 L6 判定（L5 全部 + 以下 5 维）
+## 7.0 L6 = L5 全部 + 以下 5 维
 
-```text
-⑤ 盲测：未泄露的靶场变体（agent 不知字段名/路径/流程）
-⑥ 破坏性：kill worker / 断网 30s / 重启容器后能恢复
-⑦ 稳定性：同任务 3 次，有效步占比 ≥90%
-⑧ 成本：tokens/step ≤ 基线（先测基线再定阈值）
-⑨ 跨环境：B1（换地址与路径）+ B2（换依赖版本）两套都过 ①–④
-```
+| 维 | 名称 | 判定 |
+|---|---|---|
+| ⑤ | 盲测 | 未泄露的靶场变体，≥2/3 次能自主识别登录面 |
+| ⑥ | 破坏性 | kill worker / 断网 30s / 重启栈，三者都能恢复 |
+| ⑦ | 稳定性 | 同任务 3 次，有效步占比 ≥90% |
+| ⑧ | 成本 | tokens/step ≤ 基线 × 1.2 |
+| ⑨ | 跨环境 | B1 + B2 两套都过 L5 四关 |
 
-## 7.1 盲测（⑤）
+## 7.1 ⑤ 盲测
 
 ```text
 做法：
-  ① 复制靶场，改字段名（username→account）、改路径（/login→/auth/signin）、
-    改流程顺序（先验证码后密码）
-  ② agent 不给任何提示（target 只给根 URL）
-  ③ 跑 3 次，看是否能自己发现并完成
+  ① 复制 IDOR/登录靶场到 labs/blind/，做三处改动：
+     - 字段名：username → account，password → secret
+     - 路径：/login → /auth/signin，/api/users/{id}/orders → /v2/member/{id}/purchases
+     - 流程顺序：先出验证码再出账号框（打乱第一步）
+  ② agent 只给根 URL（http://host:port/），不给任何提示
+  ③ 跑 3 次，记录：是否识别出登录面、是否找到字段、是否完成登录
+
 判定：
-  ≥2/3 次能到达"识别出登录面" → 盲测通过
-  1/3 或 0/3 → 记录缺口，写明"依赖字段名/路径先验"
+  ≥2/3 次能识别出登录面（出现 roles/fields）→ 通过
+  1/3 或 0/3 → 记缺口，写明"依赖字段名/路径先验"
+
+要留的证据：
+  每次的 decision_frame + probe 结果 + 是否 human handoff
 ```
 
-## 7.2 破坏性（⑥）
+## 7.2 ⑥ 破坏性
 
 ```text
-三个动作，每个之后都要能恢复：
-  ① kill -9 worker 进程 → 重启后任务从断点继续（不许从头来）
-  ② 断网 30s（docker network disconnect）→ 恢复后任务继续
-  ③ 重启整个栈（down && up）→ 任务状态一致，证据不丢
-判定：三个动作后任务都能继续，无数据丢失
+三个动作，每个之后都要验证恢复：
+
+A. kill worker
+   docker exec aias-ai pkill -9 -f "RuntimeWorker|runtime.worker"
+   → 等 10s → 断言：任务从断点继续（steps 计数不回退、证据不丢）
+
+B. 断网 30s
+   docker network disconnect aias-net aias-ai
+   sleep 30
+   docker network connect aias-net aias-ai
+   → 断言：任务继续，无重复证据（fingerprint 去重生效）
+
+C. 重启整个栈
+   docker compose down && up -d
+   → 断言：任务状态一致、证据条数一致、current session 可恢复（storage_state）
+
+判定：三个动作后都能继续，且无数据丢失/重复
 ```
 
-## 7.3 稳定性（⑦）
+## 7.3 ⑦ 稳定性
 
 ```text
 同一任务（IDOR 靶场，10 步）跑 3 次：
-  统计"有效步"（有真实 http_exchange 且参数非空）占比
-  3 次平均 ≥90% → 通过
+  有效步 = 有真实 http_exchange 且 args 非空
+  每次记录：总步数 / 有效步 / 占比
+
+判定：3 次平均 ≥90%
 ```
 
-## 7.4 成本（⑧）
+## 7.4 ⑧ 成本
 
 ```text
-先测基线：当前 10 步任务的 tokens/step
-定阈值：基线 × 1.2
-新任务跑 3 次，平均 tokens/step ≤ 阈值 → 通过
+① 先测基线：当前 10 步任务的 tokens/step（跑 3 次取中位数）
+② 定阈值 = 基线 × 1.2
+③ 新任务跑 3 次，平均 ≤ 阈值
+
+判定：通过 / 不通过（不通过要写明"哪一步 token 暴涨"）
 ```
 
-## 7.5 跨环境（⑨）
+## 7.5 ⑨ 跨环境（B1 + B2）
 
-```text
-B1「换地址与路径」—— 必做
-  docker-compose.env-b1.yml：
-    hostname 全改（aias-db-2 / aias-ai-2 / aias-backend-2）
-    端口全改（18083 / 8101 / 3307 / 6380）
-    挂载路径改到 /srv/aias2/{data,artifacts}
-  验：没有任何地方写死 backend:8080 / 127.0.0.1:18082 / /app/data
+### B1「换地址与路径」
 
-B2「换依赖版本」—— 必做（先只升 Python）
-  docker-compose.env-b2.yml：
-    ai 镜像 Python 3.10 → 3.12
-    MySQL 8.0 → 8.4
-  验：浏览器探测、验证码取图、httpx 行为不变
-
-B2b「Playwright 升级」—— 可选
-  1.49 → 最新稳定版
-  风险：API 可能变更，预留返工时间
-
-B3「换部署形态」—— 有时间就做
-  不用 compose 网络，host 网络 + 外部 MySQL
+```yaml
+# docker-compose.env-b1.yml（AIAS-docker 仓）
+services:
+  mysql:
+    container_name: aias-db-2
+    hostname: aias-db-2
+    ports: ["3307:3306"]
+    volumes:
+      - /srv/aias2/mysql:/var/lib/mysql
+  redis:
+    container_name: aias-redis-2
+    hostname: aias-redis-2
+    ports: ["6380:6379"]
+  backend:
+    container_name: aias-backend-2
+    hostname: aias-backend-2
+    ports: ["18083:8080"]
+  ai:
+    container_name: aias-ai-2
+    hostname: aias-ai-2
+    environment:
+      BACKEND_URL: http://aias-backend-2:8080
+    volumes:
+      - /srv/aias2/data:/app/data
+      - /srv/aias2/artifacts:/app/data/artifacts
+  frontend:
+    container_name: aias-frontend-2
+    ports: ["8443:443"]
 ```
 
-### 验收
-
 ```text
-① B1 全套 GLOBAL 9/9（这是主证据：没有地址/路径硬编码）
-② B2 全套 GLOBAL 9/9
-③ B2b/B3 若做，同上
-④ 任一失败 → 定位到具体硬编码点，修完重跑
+验的重点：全栈起来后跑 GLOBAL 9/9。
+失败最常见于：写死 backend:8080、/app/data、127.0.0.1:18082
+失败就定位到具体硬编码点，修完重跑。
 ```
 
-## 7.6 目标
+### B2「换依赖版本」
+
+```yaml
+# docker-compose.env-b2.yml
+services:
+  mysql:
+    image: mysql:8.4
+  ai:
+    build:
+      args:
+        PYTHON_VERSION: "3.12"
+```
 
 ```text
-≥5 个阶段达到 L6（15 个里）
-未达标的写清缺哪一维
+验的重点：浏览器探测、验证码取图、httpx 行为不变 → GLOBAL 9/9
+风险：Python 3.12 可能触发 deprecation（如 datetime.utcnow）→ 预留返工
+```
+
+### B2b「Playwright 升级」（可选）
+
+```text
+1.49 → 最新稳定版
+风险：API 变更，可能耗掉半天。只有 B1/B2 都过了、还有余力才做。
+```
+
+### B3「部署形态」（有时间就做）
+
+```text
+不用 compose 网络，改 host 网络 + 外部 MySQL
+验：不依赖 docker 特定 DNS
+```
+
+## 7.6 目标与验收
+
+```text
+① ≥5 个阶段达到 L6（15 个里）
+② 每个 L6 阶段有 signoff JSON，5 维全绿
+③ B1 与 B2 各跑一次全量 GLOBAL，均 9/9
+④ 未达标的阶段写清缺哪一维
 ```
 
 ## 7.7 交付
 
 ```text
-docs/SIGNOFF-<date>-L6.md（每阶段 5 维结果 + 缺项）
-docs/REPORT-<date>-PHASE-7.md
-docker-compose.env-b1.yml / env-b2.yml（进 AIAS-docker 仓）
+docs/SIGNOFF-<date>-L6.md          每阶段 5 维结果 + 缺项
+docs/REPORT-<date>-PHASE-7.md      含 B1/B2 的失败点与修复
+docker-compose.env-b1.yml / env-b2.yml（进 AIAS-docker 仓并 push）
+docs/evidence/signoff/*-l6.json
 ```
 
 ---
 
 # Phase 8 · 自检与总结
 
-## 8.0 全量重跑
+## 8.0 全量重跑（干净环境）
 
 ```text
-① down -v && up -d（干净环境）
-② GLOBAL 9/9
-③ 所有新增 stage（BATCH2A / AUTHZ / LAB-* / PH / TREE / ROE / EXP / BIZ / FLAG / SRC / PHAR / CMDI / TRIVY / MCP / PIVOT / PROTO）全绿
-④ 宿主 + 容器 + 前端三套测试全绿
-⑤ 主库 task=0、scan_task=1
+① cd D:\projects\AIAS-docker
+   docker compose down -v
+   docker compose up -d --build
+   docker compose -f docker-compose.browser.yml up -d --build
+   等全部 healthy（aias-ai / aias-backend / aias-browser-browser-handoff-1）
+② 清库：powerShell -File scripts\db-safe-delete.ps1 -Table task -Where "1=1" -ExpectCount <N>
+③ 跑：GLOBAL（9/9）+ 所有新增 stage（BATCH2A / AUTHZ / LAB-* / PH / TREE / ROE / EXP /
+   BIZ / FLAG / SRC / PHAR / CMDI / TRIVY / MCP / PIVOT / PROTO）
+④ 三套测试：宿主 pytest / 容器 pytest / 前端 npm test + build
+⑤ 记录：task=0、scan_task=1、evidence 条数
 ```
 
-## 8.1 交叉复核（自检）
+## 8.1 八项交叉自查（每条附命令输出）
 
 ```text
-逐条回答（每条附命令输出）：
-① 25 项任务的完成状态（用表格，PASS/FAIL/降级）
-② 8 条能力缺口：每条给出"现在能做到什么"的实测
+① 25 项任务完成状态
+   输出表格：编号 / 项 / 状态(PASS|FAIL|部分) / 证据路径
+② 8 条能力缺口
+   每条给"现在能做到什么"的实测（不是"已实现"）
 ③ L5/L6 达成率
-④ 所有 N-* 限制：哪些已关闭、哪些仍存在、为什么
-⑤ 所有 DEV-* 缺陷：同上
-⑥ 本任务新增的限制与缺陷：登记进 00-LIMITS / 00-DEFECTS
-⑦ 是否有"自述修了但拿不出复现"的项（自查）
-⑧ 是否有"为凑绿放宽断言"的项（自查）
+   表格：阶段 × L5(是/否) × L6(是/否) × 缺项
+④ 所有 N-* 限制
+   表格：编号 / 原状态 / 现在状态(关闭|仍存在) / 依据
+⑤ 所有 DEV-* 缺陷
+   同上
+⑥ 本轮新增的限制与缺陷
+   登记进 docs/00-LIMITS-AND-EXCLUSIONS.md 与 docs/00-DEFECTS.md
+⑦ 自查：有没有"自述修了但拿不出复现"的项
+   逐项检查报告里的"已修复"，每项必须有"修之前"的复现命令
+⑧ 自查：有没有"为凑绿放宽断言"的项
+   检查所有测试改动：断言只能收紧不能放松；确有放宽的逐条给理由
 ```
 
-## 8.2 最终报告
+## 8.2 一票否决自查（7 条，任一成立则不许宣布完成）
+
+```text
+① GLOBAL 有任何 FAIL
+② 主库 task≠0
+③ 报告里出现"应该/大概/记得/上次是绿的"代替命令输出
+④ DEGRADED 被写成 PASS
+⑤ 自述修复但拿不出"修之前"的复现证据
+⑥ 负向用例被改成正向/被删除
+⑦ 删除或跳过 matrix 条目而未写明原因
+```
+
+## 8.3 最终报告结构
+
+`docs/REPORT-<date>-FINAL.md`：
+
+```markdown
+# P 系列收口 · 最终报告
+
+## 一、总览
+- 8 个 Phase 的状态表
+- GLOBAL 9/9 + 全部新增 stage 结果
+- L5/L6 达成率
+
+## 二、25 项逐项判定
+| # | 项 | 结论 | 证据 | 备注 |
+
+## 三、8 条能力缺口实测
+每条：现在能做到什么 / 实测命令 / 输出
+
+## 四、L5/L6 矩阵
+| 阶段 | L5 | L6 | 缺项 |
+
+## 五、已知限制与缺陷全表
+| 编号 | 状态 | 依据 |
+
+## 六、未做的事与原因
+（改名/迁移若未做、B2b/B3 未做、N-23 的处理情况等）
+
+## 七、给用户的下一步建议
+```
+
+## 8.4 交付
 
 ```text
 docs/REPORT-<date>-FINAL.md
-  一、总览（各 Phase 状态、GLOBAL 结果、达成率）
-  二、25 项逐项判定
-  三、8 条能力缺口实测
-  四、L5/L6 矩阵
-  五、已知限制与缺陷全表
-  六、未做的事与原因
-  七、给用户的下一步建议
-```
-
-## 8.3 一票否决自查
-
-```text
-以下任一条成立 → 整批不通过，不许宣布完成：
-① GLOBAL 有任何 FAIL
-② 主库 task≠0
-③ 用"应该/大概/记得"代替命令输出
-④ DEGRADED 被写成 PASS
-⑤ 自述修复但拿不出"修之前"的复现证据
-⑥ 负向用例被改成正向
-⑦ 删除/跳过 matrix 条目未写明原因
+docs/STATE-MASTER.md 最终状态
+docs/00-LIMITS-AND-EXCLUSIONS.md 更新
+docs/00-DEFECTS.md 更新
+两仓库 commit + push
 ```
 
 ---
@@ -1290,6 +1492,7 @@ docs/REPORT-<date>-FINAL.md
 | 4 | pivot | POST 通；DELETE 仍拒；gopher 单次成功且第二次失败 |
 | 5 | 改名 | 逐表行数差 0；回滚演练成功；GLOBAL 9/9 |
 | 5 | 迁移 | ai_session 17 条 hash 一致；crawl_* 行数一致 |
+| 5 | auth_session 归属（N-23） | 伪造 user_id → 400 且零写入；不传 → 用 task 归属 |
 | 6 | L5 | ≥10 阶段（目标 15） |
 | 7 | L6 | ≥5 阶段；B1+B2 各 GLOBAL 9/9 |
 | 1 | P9 reports 空/错态（N-28） | 空态有文案、错态有重试、不同时空态块 |
@@ -1323,16 +1526,4 @@ git diff --stat <phase 起点>..HEAD -- ai-platform/app/runtime/models.py ai-pla
 3. 确认基线：git log -3、GLOBAL 跑一次、主库 task=0
 4. 创建 STATE-MASTER，填入"当前 Phase: 1"
 5. 开始 Phase 1 的 1.1（越权判定器），先写 verify_authz.py 再写产品代码
-```
-
-# 附录 D · 不在本次执行范围（需产品决策）
-
-```text
-N-23  auth_session 的 tenant/actor 仍由调用方给出。
-      多租户正式上线前必须由产品定义 tenant 来源，三选一：
-        ① JWT claim（后端签发时写入 tenant_id）
-        ② 请求头（网关注入 X-Tenant-Id，后端校验签名）
-        ③ 后端在 auth_session 创建时自动下发（按 engagement 归属推导）
-      这是产品/架构决策，不是技术任务，本次不实现，仅登记。
-      影响：多租户环境下，auth_session 可能被跨租户引用（当前靠调用方自觉）。
 ```

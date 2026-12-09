@@ -337,6 +337,62 @@ docs/STATE-MASTER.md 更新
 
 ---
 
+## 5.6 补：auth_session 归属不再信任调用方声明（N-23）
+
+### 现状（实测）
+
+```text
+backend/src/.../InternalAuthSessionController.java:30
+  @RequestHeader(value = "X-User-Id", required = false) Long userId
+  authSessionService.create(taskId, userId, body)
+
+→ 直接把 header 里的 userId 当授权依据写库，从不校验该 user 是否拥有该 task
+→ 数据库里 auth_session 与 engagement 都没有 tenant 字段，隔离只靠 user_id
+```
+
+### 风险
+
+```text
+① AI 侧传错 user_id → 登录态落到别人名下（实测踩到过：/finish 首次实现时报 X-User-Id 必填）
+② 内部 token 泄露 → 可给任意 task 写 session，读到别人的 cookie
+③ 多 worker 上下文串号 → session 归属错乱
+```
+
+### 要做的（三层校验）
+
+```java
+Long taskOwner = taskRuntimeService.ownerOf(taskId);          // 查 task.user_id
+if (taskOwner == null)                    → 404 任务不存在
+if (userId != null && !userId.equals(taskOwner))
+                                          → 400 "X-User-Id 与任务归属不一致"
+authSessionService.create(taskId, taskOwner, body);           // 用真实归属写入
+```
+
+同一套校验要覆盖三个内部端点：
+
+```text
+POST /api/internal/v1/tasks/{id}/sessions          （创建）
+GET  /api/internal/v1/tasks/{id}/sessions/{sid}    （解密读取）
+POST/DELETE /api/internal/v1/tasks/{id}/sessions/{sid}/revoke（若有）
+```
+
+AI 侧：`/login-handoff/finish`、`/login-handoff/screen/cookies` 传入的 `user_id`
+要与 task 归属一致；不一致时后端返回 400，AI 侧把 400 透出给前端（不静默重试）。
+
+### 验收
+
+```text
+① 正确 user_id → 200，session 落在 task 归属名下
+② 伪造其他 user_id → 400 "X-User-Id 与任务归属不一致"，且**没有写入任何行**
+   （用 SELECT COUNT(*) 证明：伪造前后该 task 的 auth_session 行数不变）
+③ 不传 X-User-Id → 200（用 task 归属），行为向后兼容
+④ 读取端点同样校验：用错误 user_id 读 → 400；正确 → 200
+⑤ 负向：不存在的 taskId → 404（不是 500）
+⑥ AI 侧 /finish 传错 user_id → 前端看到 400 与明确文案
+```
+
+---
+
 ---
 
 # 附录 A · 验收标准总表（速查）
@@ -358,6 +414,7 @@ docs/STATE-MASTER.md 更新
 | 4 | pivot | POST 通；DELETE 仍拒；gopher 单次成功且第二次失败 |
 | 5 | 改名 | 逐表行数差 0；回滚演练成功；GLOBAL 9/9 |
 | 5 | 迁移 | ai_session 17 条 hash 一致；crawl_* 行数一致 |
+| 5 | auth_session 归属（N-23） | 伪造 user_id → 400 且零写入；不传 → 用 task 归属 |
 | 6 | L5 | ≥10 阶段（目标 15） |
 | 7 | L6 | ≥5 阶段；B1+B2 各 GLOBAL 9/9 |
 | 1 | P9 reports 空/错态（N-28） | 空态有文案、错态有重试、不同时空态块 |
@@ -391,16 +448,4 @@ git diff --stat <phase 起点>..HEAD -- ai-platform/app/runtime/models.py ai-pla
 3. 确认基线：git log -3、GLOBAL 跑一次、主库 task=0
 4. 创建 STATE-MASTER，填入"当前 Phase: 1"
 5. 开始 Phase 1 的 1.1（越权判定器），先写 verify_authz.py 再写产品代码
-```
-
-# 附录 D · 不在本次执行范围（需产品决策）
-
-```text
-N-23  auth_session 的 tenant/actor 仍由调用方给出。
-      多租户正式上线前必须由产品定义 tenant 来源，三选一：
-        ① JWT claim（后端签发时写入 tenant_id）
-        ② 请求头（网关注入 X-Tenant-Id，后端校验签名）
-        ③ 后端在 auth_session 创建时自动下发（按 engagement 归属推导）
-      这是产品/架构决策，不是技术任务，本次不实现，仅登记。
-      影响：多租户环境下，auth_session 可能被跨租户引用（当前靠调用方自觉）。
 ```

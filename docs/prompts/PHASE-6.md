@@ -193,48 +193,92 @@ powershell -File scripts\db-safe-delete.ps1 -Table task -Where "1=1" -ExpectCoun
 
 # Phase 6 · L5 升级（15 阶段 × 4 关）
 
-## 6.0 L5 判定（必须全部满足）
+## 6.0 L5 四关（必须全部满足才算 L5）
 
+| 关 | 名称 | 判定 |
+|---|---|---|
+| ① | 干净环境 | `docker compose down -v` 后 `up -d`，从零跑通该阶段 |
+| ② | 可复现 | 连跑 2 次，通过的 item 集合一致；evidence hash 等价（允许 timestamp/端口/随机 id 差异） |
+| ③ | 负向 | 该阶段至少 1 条"该失败时确实失败"的用例 |
+| ④ | 门禁 | `acceptance.ps1` 该 stage 全绿 + 自动 signoff JSON |
+
+**注意**：`down -v` 会清空 MySQL/Redis 卷。做法二选一（写进报告）：
 ```text
-① 干净环境：docker compose down -v && up -d 后从零跑通
-② 可复现：连跑 2 次，evidence hash 等价（允许 timestamp/端口/随机 id 差异）
-③ 负向：该 stage 至少 1 条"该失败时确实失败"的用例
-④ 门禁：acceptance.ps1 该 stage 全绿 + 自动 signoff JSON
+方案 A（推荐）：只在"该阶段不依赖持久数据"时用 down -v（如 P45/P6/P12A）
+方案 B：用 down -v 前先 mysqldump，跑完 restore（适合 P7/P9/P13 这类依赖证据的）
+任选其一，但必须在报告里说明该阶段用的是哪个方案、为什么
 ```
 
-## 6.1 15 个阶段清单
+## 6.1 15 个阶段与各自的负向用例
+
+| 阶段 | 正向要点 | 必须有的负向用例（③关） |
+|---|---|---|
+| P45 | 预算语义（continuous/ask/auto_extend/off/hard_stop） | 超预算时必须转 waiting_user，不许静默继续 |
+| P5 | 发布流程（build/release/回滚） | 回滚到不存在版本 → 明确失败 |
+| P6 | OOB DNS 外带 | 无 DNS 服务时必须报"外带不可用"，不许假装成功 |
+| P7 | pivot 通道（GET/HEAD + POST/PUT） | DELETE 必须被拒（N-25 保留用例） |
+| P8 | actor/权限模型 | 无 actor 时工具必须拒绝执行 |
+| P9 | 载/空/错三态 + reports 页 | 注入 500 时必须显示错态，不许白屏 |
+| P10 | legacy 清理（app/agents 已删） | 扫描器对故意插入的 legacy import 必须变红 |
+| P11 | 发布签字 + L6 项 | 未签字的 stage 不许标 PASS |
+| P12A | JWT/OAuth/GraphQL/IDOR API | 无效 token 必须拒绝 |
+| P12B | upload/LFI/反序列化 | 合法文件上传必须通过（不许全拒） |
+| P12C | 业务模型/TDG | 正常业务流必须零误报 |
+| P12D | 扫描器接入（trivy/kube-bench） | db 缺失时必须 degraded，不许报 0 漏洞 |
+| P13 | ROE 闸门 | 超 scope 目标必须拒（layer=roe） |
+| TENANT | 多租户隔离 | 跨租户引用 session 必须拒（Phase 5.6 的 400） |
+| GLOBAL | 8+1 条全局门禁 | 任一红必须整体失败 |
+
+## 6.2 每阶段的做法（顺序固定）
 
 ```text
-P45 / P5 / P6 / P7 / P8 / P9 / P10 / P11 / P12A / P12B / P12C / P12D / P13 / TENANT / GLOBAL
+① 先写 verify_l5_<stage>.py：
+   - 记录阶段开始前的状态（task 数、evidence 数）
+   - down -v（按 6.0 选方案）
+   - up -d + 等待 healthy（每个服务最多 120s）
+   - 跑该 stage 的 matrix items（acceptance.ps1 -Only <stage>）
+   - 连跑第 2 次，比对 item 集合
+   - 跑负向用例，断言"确实失败"
+   - 生成 signoff JSON 到 docs/evidence/signoff/<stage>-<ts>.json
+② 4 关全过 → STATE-MASTER 标 L5
+③ 任一关不过 → 记录 {stage, 关, 现象, 复现命令, 是否阻塞}
 ```
 
-## 6.2 每阶段的做法
+## 6.3 signoff JSON 格式（每阶段一份）
 
-```text
-① 写一个 verify_l5_<stage>.py：
-   - down -v（只针对该 stage 依赖的服务）
-   - up
-   - 跑该 stage 的 matrix items
-   - 连跑 2 次，比对 evidence
-   - 生成 signoff JSON（含 evidence hash、运行时间、负向用例结果）
-② 4 关全过 → 标记 L5
-③ 任一关不过 → 记录缺口（缺哪关、为什么）
+```json
+{
+  "stage": "P7",
+  "level": "L5",
+  "timestamp": "2026-12-10T05:00:00+08:00",
+  "gate": {
+    "clean_env": {"method": "down_-v", "ok": true},
+    "reproducible": {"runs": 2, "items_equal": true, "evidence_hash_equal": true},
+    "negative": {"case": "DELETE must be rejected", "ok": true, "evidence": "..."},
+    "acceptance": {"json": "docs/evidence/acceptance/P7-<ts>.json", "failed": 0}
+  },
+  "items": {"total": 7, "passed": 7},
+  "notes": ""
+}
 ```
 
-## 6.3 验收
+## 6.4 验收
 
 ```text
 ① ≥10 个阶段达到 L5（目标 15/15）
-② 每个 L5 阶段有 signoff JSON
-③ 未达标的阶段：写清缺哪一关 + 复现命令
+② 每个 L5 阶段有 signoff JSON，且 gate 四关全 true
+③ 未达标的阶段：写清缺哪一关 + 复现命令 + 是否阻塞后续
 ④ 全量重跑 GLOBAL 9/9
+⑤ 主库 task=0
 ```
 
-## 6.4 交付
+## 6.5 交付
 
 ```text
-docs/SIGNOFF-<date>-L5.md（每阶段等级 + 证据路径 + 缺项）
-docs/REPORT-<date>-PHASE-6.md
+docs/SIGNOFF-<date>-L5.md          每阶段等级 + signoff 路径 + 缺项
+docs/REPORT-<date>-PHASE-6.md      逐阶段 4 关结果表 + 失败明细
+docs/evidence/signoff/*.json       每阶段一份
+docs/STATE-MASTER.md 更新
 ```
 
 ---
@@ -260,6 +304,7 @@ docs/REPORT-<date>-PHASE-6.md
 | 4 | pivot | POST 通；DELETE 仍拒；gopher 单次成功且第二次失败 |
 | 5 | 改名 | 逐表行数差 0；回滚演练成功；GLOBAL 9/9 |
 | 5 | 迁移 | ai_session 17 条 hash 一致；crawl_* 行数一致 |
+| 5 | auth_session 归属（N-23） | 伪造 user_id → 400 且零写入；不传 → 用 task 归属 |
 | 6 | L5 | ≥10 阶段（目标 15） |
 | 7 | L6 | ≥5 阶段；B1+B2 各 GLOBAL 9/9 |
 | 1 | P9 reports 空/错态（N-28） | 空态有文案、错态有重试、不同时空态块 |
@@ -293,16 +338,4 @@ git diff --stat <phase 起点>..HEAD -- ai-platform/app/runtime/models.py ai-pla
 3. 确认基线：git log -3、GLOBAL 跑一次、主库 task=0
 4. 创建 STATE-MASTER，填入"当前 Phase: 1"
 5. 开始 Phase 1 的 1.1（越权判定器），先写 verify_authz.py 再写产品代码
-```
-
-# 附录 D · 不在本次执行范围（需产品决策）
-
-```text
-N-23  auth_session 的 tenant/actor 仍由调用方给出。
-      多租户正式上线前必须由产品定义 tenant 来源，三选一：
-        ① JWT claim（后端签发时写入 tenant_id）
-        ② 请求头（网关注入 X-Tenant-Id，后端校验签名）
-        ③ 后端在 auth_session 创建时自动下发（按 engagement 归属推导）
-      这是产品/架构决策，不是技术任务，本次不实现，仅登记。
-      影响：多租户环境下，auth_session 可能被跨租户引用（当前靠调用方自觉）。
 ```
