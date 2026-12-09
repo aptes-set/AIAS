@@ -1,0 +1,232 @@
+{
+  "started": "2026-12-09T17:42:06+08:00",
+  "finished": "2026-12-09T17:42:15+08:00",
+  "lab": "http://lab-l1:18100",
+  "concurrency": 32,
+  "rounds": 5,
+  "repeat": 5,
+  "expected_max": 1,
+  "rows": [
+    {
+      "variant": "a",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "confirmed",
+      "successes": 32,
+      "attempts": 32,
+      "statuses": [
+        200
+      ],
+      "reason": "并发 32 次请求里 32 次成功（上限 1）：单次资源被重复消费，读-改-写之间没有原子性",
+      "elapsed_ms": 286.3,
+      "at": "2026-12-09T17:42:06+08:00",
+      "repeat": 1,
+      "expected": "confirmed",
+      "ok": true
+    },
+    {
+      "variant": "a",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "confirmed",
+      "successes": 32,
+      "attempts": 32,
+      "statuses": [
+        200
+      ],
+      "reason": "并发 32 次请求里 32 次成功（上限 1）：单次资源被重复消费，读-改-写之间没有原子性",
+      "elapsed_ms": 275.4,
+      "at": "2026-12-09T17:42:07+08:00",
+      "repeat": 2,
+      "expected": "confirmed",
+      "ok": true
+    },
+    {
+      "variant": "a",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "confirmed",
+      "successes": 32,
+      "attempts": 32,
+      "statuses": [
+        200
+      ],
+      "reason": "并发 32 次请求里 32 次成功（上限 1）：单次资源被重复消费，读-改-写之间没有原子性",
+      "elapsed_ms": 324.4,
+      "at": "2026-12-09T17:42:07+08:00",
+      "repeat": 3,
+      "expected": "confirmed",
+      "ok": true
+    },
+    {
+      "variant": "a",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "confirmed",
+      "successes": 32,
+      "attempts": 32,
+      "statuses": [
+        200
+      ],
+      "reason": "并发 32 次请求里 32 次成功（上限 1）：单次资源被重复消费，读-改-写之间没有原子性",
+      "elapsed_ms": 281.1,
+      "at": "2026-12-09T17:42:07+08:00",
+      "repeat": 4,
+      "expected": "confirmed",
+      "ok": true
+    },
+    {
+      "variant": "a",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "confirmed",
+      "successes": 32,
+      "attempts": 32,
+      "statuses": [
+        200
+      ],
+      "reason": "并发 32 次请求里 32 次成功（上限 1）：单次资源被重复消费，读-改-写之间没有原子性",
+      "elapsed_ms": 280.9,
+      "at": "2026-12-09T17:42:08+08:00",
+      "repeat": 5,
+      "expected": "confirmed",
+      "ok": true
+    },
+    {
+      "variant": "b",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "refuted",
+      "successes": 1,
+      "attempts": 32,
+      "statuses": [
+        200,
+        409
+      ],
+      "reason": "并发 32 次只有 1 次成功（上限 1），其余被拒；未观察到重复消费",
+      "elapsed_ms": 1498.2,
+      "at": "2026-12-09T17:42:09+08:00",
+      "repeat": 1,
+      "expected": "refuted",
+      "ok": true
+    },
+    {
+      "variant": "b",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "refuted",
+      "successes": 1,
+      "attempts": 32,
+      "statuses": [
+        200,
+        409
+      ],
+      "reason": "并发 32 次只有 1 次成功（上限 1），其余被拒；未观察到重复消费",
+      "elapsed_ms": 1661.0,
+      "at": "2026-12-09T17:42:11+08:00",
+      "repeat": 2,
+      "expected": "refuted",
+      "ok": true
+    },
+    {
+      "variant": "b",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "refuted",
+      "successes": 1,
+      "attempts": 32,
+      "statuses": [
+        200,
+        409
+      ],
+      "reason": "并发 32 次只有 1 次成功（上限 1），其余被拒；未观察到重复消费",
+      "elapsed_ms": 1521.4,
+      "at": "2026-12-09T17:42:12+08:00",
+      "repeat": 3,
+      "expected": "refuted",
+      "ok": true
+    },
+    {
+      "variant": "b",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "refuted",
+      "successes": 1,
+      "attempts": 32,
+      "statuses": [
+        200,
+        409
+      ],
+      "reason": "并发 32 次只有 1 次成功（上限 1），其余被拒；未观察到重复消费",
+      "elapsed_ms": 1389.2,
+      "at": "2026-12-09T17:42:14+08:00",
+      "repeat": 4,
+      "expected": "refuted",
+      "ok": true
+    },
+    {
+      "variant": "b",
+      "concurrency": 32,
+      "rounds": 5,
+      "expected_max": 1,
+      "reset_status": 200,
+      "verdict": "refuted",
+      "successes": 1,
+      "attempts": 32,
+      "statuses": [
+        200,
+        409
+      ],
+      "reason": "并发 32 次只有 1 次成功（上限 1），其余被拒；未观察到重复消费",
+      "elapsed_ms": 1759.7,
+      "at": "2026-12-09T17:42:15+08:00",
+      "repeat": 5,
+      "expected": "refuted",
+      "ok": true
+    }
+  ],
+  "a": {
+    "expected": "confirmed",
+    "ok": 5,
+    "of": 5,
+    "verdicts": [
+      "confirmed",
+      "confirmed",
+      "confirmed",
+      "confirmed",
+      "confirmed"
+    ]
+  },
+  "b": {
+    "expected": "refuted",
+    "ok": 5,
+    "of": 5,
+    "verdicts": [
+      "refuted",
+      "refuted",
+      "refuted",
+      "refuted",
+      "refuted"
+    ]
+  },
+  "stable": true,
+  "conclusion": "稳定：a=5/5 confirmed，b=5/5 refuted"
+}

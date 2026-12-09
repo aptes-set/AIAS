@@ -60,16 +60,57 @@ N-19 引擎沙箱修复通过"镜像重建 + 容器重启"落地；运行态由 
 ## 3.5 P 系列收口新增限制（2026-12-09）
 
 ```text
-N-20  trivy / kube-bench 二进制不在当前镜像内（trivy release 资产在本网络 404，且本机没有可检查的 K8s 节点）。
-      P12D-05/06 验的是“接线 + 归一化 + 显式降级”，不是“真扫到了 CVE/CIS”。
-      engine/Dockerfile 已留出安装位；镜像内补二进制后同一工具无需改码即可产出 findings。
+N-20  【2026-12-09 夜已真扫】trivy 0.77.0 + kube-bench 0.16.0 已装进 aias/engine:7.0
+      （engine/Dockerfile 用 TRIVY_VERSION/KUBE_BENCH_VERSION 从 GitHub release 下载并当场 --version 自证；
+      docker build 不继承系统代理，compose 侧 build.args 已接 HTTP_PROXY/HTTPS_PROXY）。
+      P12D-05 真扫 engine/data/iac 夹具（Dockerfile + k8s Deployment + Terraform）：40 条 findings
+      （critical 1 / high 15 / medium 7 / low 17），首条 DS-0002 "Image user should not be 'root'"。
+      P12D-06 真 CIS：kind 控制面节点 sx-lab-control-plane（k8s v1.30.0）内实跑
+      `kube-bench run --targets master --benchmark cis-1.24` → PASS 40 / FAIL 9 / WARN 12（61 项），
+      原始 JSON 落 engine/data/kube-bench/node-report.json（PROVENANCE.json 记 node/命令/sha256），
+      engine-tools 本身不是节点，按 KUBE_BENCH_NODE_REPORT 回放该真报告（source=node-report）。
+      仍存在的边界：镜像不内置 trivy 漏洞库，container_image_scan(target_type=image) 会显式降级
+      （trivy_scanner 强制 --skip-db-update）；config/fs 扫描不需要 DB，已真跑。
+      降级语义：degraded 一律 ok=false + error=tool_degraded，P12D-05/06 打 [DEGRADED] 且不计通过。
 N-21  MCP 只能连 MCP_CONFIG 里显式列出的 server（fail-closed）；仓库不带默认 server 配置，
       验收用 scripts/e2e/mcp_fixture_server.py 夹具证明握手/列工具/调用/拒绝链路。
-N-22  app/agents/** 其余 60 个文件与旧表（crawl_* / ai_session / http_exchange / scan_task）仍在：
-      它们全部被现行代码引用，RENAME 会直接打断产品功能；P10 只做了可逆部分（见报告）。
+N-22  【2026-12-09 P10 收口已更新】`app/agents/**` **已整体物理删除（57 个 .py 文件 / 4 个包：根 + authz + business + web）**：
+      旧表（crawl_* / ai_session / http_exchange / scan_task）与旧算法栈（orchestrator / branches /
+      attack_tree / verification / dag / persister / mission / playbooks / authz / business / web）
+      全部不在仓库里了；`scripts/e2e/scan_legacy_imports.py --root ai-platform/app --exclude agents` = 0 行。
+      能力对照与**确实没有新实现的 8 条**（IDOR 会话比对、业务模型库/规则/TDG、跨步骤占位符解析、
+      flag 主动探测、源码审计引擎、phar hunter、命令注入 hunter、研究结论回注任务树）
+      见 `ai-platform/tests/archive/README.md` 的「能力缺口清单」。
 N-23  auth_session 的 tenant/actor 来源仍由调用方给出（与 P8 的 actor 问题同源），
       多租户上线前需要产品定 tenant 来源（JWT claim / header / 后端下发）。
 N-24  P9-05（视觉人眼签字）与 P11-04（发布签字）为 PENDING-HUMAN：截图与自动门禁已就绪，签字未做。
+N-25  P7 pivot 的能力边界（B6 复核确认）：通道是“入口代理参数”式 **HTTP 转发**，只支持 GET/HEAD，
+      要求目标侧存在登录后可用的代理/SSRF 式入口；不做任意 TCP 隧道、端口转发、SOCKS，
+      跑不了 MySQL/Redis/SMB 协议层。需要真隧道属于新工作项（见 P7-CONTRACT §4.1）。
+      负向用例：tests/test_pivot_tools.py::test_exec_channel_rejects_write_methods。
+N-26  网络品牌：Docker 网络 `sentinel-net` 计划改名 `aias-net`，但**必须 recreate 整张网络**
+      （所有容器重建 + L2「非内网来源 403」要重验），因此不在验收窗口内直接改仓库文件。
+      已交付一键脚本 `scripts/migrate-network-sentinel-to-aias.ps1`（`-DryRun` 演算 / `-Apply` 执行 /
+      `-Rollback` 一条命令回滚）与逐行清单 `docs/P10-NETWORK-RENAME-PLAN.md`（73 处 / 22 文件）。
+      兼容别名保留**一个版本**：`-Apply` 会额外 `docker network create sentinel-net` 建一张空网络，
+      让仓库外老脚本的 `docker run --network sentinel-net` 不报 "network not found"（连不到 aias-net
+      上的服务）；下个大版本删掉。Java 包名 `com.sentinel.sentinel_x`、库名 `sentinel_x`、
+      `MYSQL_USER=sentinel`、前端包名一律不动。
+N-27  【2026-12-09 复审 B11】httpx 默认 `trust_env=True` 在 Windows 会读注册表代理：
+      宿主配了 Clash 系统代理时，连 `http://127.0.0.1:<port>` 都被送到代理（实测 502 + 空 body），
+      导致 13 条本地 lab 用例在 G-04 假失败；更严重的是工具流量（含证据抓取）经过代理，
+      等于在证据链上插了一个可篡改点。已给 17 个内部/目标侧模块补 `trust_env=False`，
+      G-07 新增 A10 规则防回归；有意保留代理能力的只有 `app/llm.py` / `app/providers/**` /
+      `app/auth/service.py`（走公网、可能真的需要代理）。
+N-28  【2026-12-09 复审 B1】P9 的载/空/错三态**仍是 route shim**（Playwright `page.route` 伪造），
+      不是真后端故障：P9-01 的 59 条检查里 12 条标了 `shim:true` 却仍计入 PASS。
+      真后端注入（`docker pause` 造慢响应 / 临时改表名造真 500）需要独占后端，
+      本轮验收窗口内没做到，故如实登记；下一步见报告 C7。
+N-29  【2026-12-09 复审 C6】ROE 闸门覆盖两条路径：任务创建（engagement 归属/状态/目标范围）
+      与 runtime 取 scope 时的 `roe.active` 判定（pivot/越界动作在发请求前被拒，layer=roe）。
+      **尚未覆盖**：backend 侧 PoC replay 的 ROE 复核（仍只查 task scope）、
+      工具层直连（construct/logic/authz 等工具不做 ROE 判定，只受 egress/scope 约束）。
+      无 engagement 的任务 = public 任务：可以存在、可以只读公共知识，但**不允许发起动作**。
 ```
 
 ## 4. 已知风险与缓解

@@ -1,0 +1,97 @@
+{
+    "stage":  "P12D",
+    "generated_at":  "2026-12-09T17:34:24.8373576+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P12D",
+                        "id":  "P12D-01",
+                        "title":  "机制库加载 + 治理四规则（trust/ttl/acl/conflict）离线判定",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-01",
+                        "output_tail":  "[PASS] P12D-01 机制库加载（\u003e=10 条且带治理字段） -\u003e {\u0027count\u0027: 14}\r\n[PASS] P12D-01 治理规则：ACL 丢弃（acme 专属机制在 public 租户不可见） -\u003e {\u0027public_dropped\u0027: [{\u0027id\u0027: \u0027cloud_kube_bench_cis\u0027, \u0027reason\u0027: \u0027acl\u0027}], \u0027acme_dropped\u0027: [{\u0027id\u0027: \u0027cloud_kube_bench_cis\u0027, \u0027reason\u0027: \u0027suppressed_by_trust\u0027, \u0027winner\u0027: \u0027cloud_iac_misconfig\u0027}]}\r\n[PASS] P12D-01 治理规则：低 trust 被 min_trust 过滤 -\u003e {\u0027kept\u0027: [\u0027lfi_traversal_read\u0027, \u0027ssrf_oob_blind\u0027], \u0027all\u0027: [\u0027lfi_traversal_read\u0027, \u0027ssrf_oob_blind\u0027, \u0027upload_double_extension\u0027, \u0027deser_php_pop\u0027, \u0027deser_java_readobject\u0027]}\r\n[PASS] P12D-01 治理规则：冲突组标记 + 低 trust 不覆盖高 trust -\u003e {\u0027conflicts\u0027: [{\u0027group\u0027: \u0027jwt-forgery\u0027, \u0027winner\u0027: \u0027jwt_kid_traversal\u0027, \u0027candidates\u0027: [{\u0027id\u0027: \u0027jwt_kid_traversal\u0027, \u0027trust_level\u0027: 90, \u0027version\u0027: 2}, {\u0027id\u0027: \u0027jwt_alg_none\u0027, \u0027trust_level\u0027: 55, \u0027version\u0027: 1}]}], \u0027dropped\u0027: [{\u0027id\u0027: \u0027cloud_kube_bench_cis\u0027, \u0027reason\u0027: \u0027acl\u0027}, {\u0027id\u0027: \u0027jwt_alg_none\u0027, \u0027reason\u0027: \u0027suppressed_by_trust\u0027, \u0027winner\u0027: \u0027jwt_kid_traversal\u0027}]}\r\n[PASS] P12D-01 治理规则：ttl 过期不返回 -\u003e {\u0027dropped\u0027: [{\u0027id\u0027: \u0027jwt_kid_traversal\u0027, \u0027reason\u0027: \u0027expired\u0027}]}\r\n{\"summary\": {\"pass\": 5, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12D-01 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12D",
+                        "id":  "P12D-02",
+                        "title":  "机制检索工具：signal 命中 + ACL 丢弃 + min_trust 过滤（真工具调用）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-02",
+                        "output_tail":  "[PASS] P12D-02 机制检索命中 jwt 相关机制 -\u003e {\u0027ids\u0027: [\u0027jwt_kid_traversal\u0027], \u0027dropped\u0027: [{\u0027id\u0027: \u0027cloud_kube_bench_cis\u0027, \u0027reason\u0027: \u0027acl\u0027}, {\u0027id\u0027: \u0027jwt_alg_none\u0027, \u0027reason\u0027: \u0027suppressed_by_trust\u0027, \u0027winner\u0027: \u0027jwt_kid_traversal\u0027}]}\r\n[PASS] P12D-02 机制检索对 public 租户丢弃 acl 受限机制 -\u003e {\u0027dropped\u0027: [{\u0027id\u0027: \u0027cloud_kube_bench_cis\u0027, \u0027reason\u0027: \u0027acl\u0027}]}\r\n[PASS] P12D-02 min_trust 过滤生效（cloud 只剩高 trust 机制） -\u003e {\u0027kept\u0027: [\u0027cloud_iac_misconfig\u0027]}\r\n{\"summary\": {\"pass\": 3, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12D-02 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12D",
+                        "id":  "P12D-03",
+                        "title":  "攻击链：confirmed+evidence 发现串成有序链（机制/证据/ATT\u0026CK/gaps）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-03",
+                        "output_tail":  "[PASS] P12D-03 confirmed 发现被串成有序链（带机制/证据/ATT\u0026CK） -\u003e {\u0027length\u0027: 2, \u0027mechanisms\u0027: [\u0027jwt_kid_traversal\u0027, \u0027upload_double_extension\u0027], \u0027score\u0027: 6}\r\n[PASS] P12D-03 链里带 gaps/next_targets（可直接驱动下一步） -\u003e {\u0027gaps\u0027: [{\u0027finding\u0027: \u0027f1\u0027, \u0027mechanism\u0027: \u0027jwt_kid_traversal\u0027, \u0027gap\u0027: \u0027precondition_missing\u0027, \u0027missing\u0027: [\u0027jwt_token_obtained\u0027], \u0027hint\u0027: [\u0027admin_endpoint_reachable\u0027, \u0027session_forgery\u0027]}, {\u0027finding\u0027: \u0027f2\u0027, \u0027mechanism\u0027: \u0027upload_double_extension\u0027, \u0027gap\u0027: \u0027precondition_missing\u0027, \u0027missing\u0027: [\u0027upload_endpoint_found\u0027], \u0027hint\u0027: [\u0027webshell_execution\u0027, \u0027lfi_from_upload_dir\u0027]}], \u0027next_targets\u0027: [\u0027admin_endpoint_reachable\u0027, \u0027balance_inflation\u0027, \u0027cloud_metadata_access\u0027, \u0027cluster_enumeration\u0027, \u0027command_execution\u0027]}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12D-03 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12D",
+                        "id":  "P12D-04",
+                        "title":  "负向：未确认 / 无证据发现不得构造攻击链（ok=false + reason）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-04",
+                        "output_tail":  "[PASS] P12D-04 负向 未确认发现被拒绝（ok=false + 明确 reason） -\u003e {\u0027reason\u0027: \u0027没有任何 confirmed 且带 evidence_ids 的发现：链不能凭空构造（未确认的条目一律拒绝，避免报告里出现“疑似”攻击链）\u0027, \u0027rejected\u0027: [{\u0027index\u0027: 0, \u0027id\u0027: \u0027f9\u0027, \u0027reason\u0027: \u0027status=candidate (need confirmed)\u0027}]}\r\n[PASS] P12D-04 负向 无 evidence_ids 的发现被拒绝 -\u003e {\u0027rejected\u0027: [{\u0027index\u0027: 0, \u0027id\u0027: \u0027f8\u0027, \u0027reason\u0027: \u0027no evidence_ids\u0027}]}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12D-04 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12D",
+                        "id":  "P12D-05",
+                        "title":  "trivy 工具化：经 engine-tools 真调用，findings 或显式降级（含 reason）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-05",
+                        "output_tail":  "[PASS] P12D-05 trivy 经 engine-tools 真调用（结构化结论：findings 或显式降级） -\u003e {\u0027degraded\u0027: True, \u0027count\u0027: 0, \u0027reason\u0027: \u0027trivy 二进制不可用（trivy not installed）：工具链就绪，扫描能力取决于镜像是否安装 trivy\u0027}\r\n[PASS] P12D-05 降级时必须给出可解释原因（不是静默成功） -\u003e {\u0027reason\u0027: \u0027trivy 二进制不可用（trivy not installed）：工具链就绪，扫描能力取决于镜像是否安装 trivy\u0027}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12D-05 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12D",
+                        "id":  "P12D-06",
+                        "title":  "kube-bench 工具化：经 engine-tools 真调用，无集群时显式降级",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-06",
+                        "output_tail":  "[PASS] P12D-06 kube-bench 经 engine-tools 真调用并返回结论 -\u003e {\u0027status\u0027: 200, \u0027reason\u0027: \u0027kube-bench 二进制不可用（kube-bench not installed）：接线就绪，需要镜像内安装 kube-bench\u0027}\r\n[PASS] P12D-06 无集群/无二进制时显式降级并说明（需要节点内运行） -\u003e {\u0027degraded\u0027: True, \u0027reason\u0027: \u0027kube-bench 二进制不可用（kube-bench not installed）：接线就绪，需要镜像内安装 kube-bench\u0027}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12D-06 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12D",
+                        "id":  "P12D-07",
+                        "title":  "MCP 接线：真起 stdio server → 列工具 → 调用；负向：危险工具/未配置 server 被拒",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_p12d.py --only P12D-07",
+                        "output_tail":  "[PASS] P12D-07 MCP 起进程 + initialize + tools/list -\u003e {\u0027server\u0027: \u0027fixture\u0027, \u0027tools\u0027: [\u0027echo\u0027, \u0027add\u0027, \u0027shell_exec\u0027], \u0027protocol\u0027: \u00272024-11-05\u0027}\r\n[PASS] P12D-07 MCP tools/call 真调用成功（echo 回显） -\u003e {\u0027result\u0027: \u0027{\"content\": [{\"type\": \"text\", \"text\": \"p12d-mcp-ok\"}], \"isError\": false}\u0027}\r\n[PASS] P12D-07 负向 危险工具名/未配置 server/无配置 全部被策略拒绝 -\u003e {\u0027shell_exec\u0027: \u0027policy: tool not allowed: shell_exec\u0027, \u0027unknown\u0027: \"MCP server 不在白名单: nope（已配置: [\u0027fixture\u0027]）\", \u0027unconfigured\u0027: \u0027没有配置任何 MCP server（fail-closed）：需要 MCP_CONFIG 里的 servers 列表\u0027}\r\n{\"summary\": {\"pass\": 3, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12D-07 汇总\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  7,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

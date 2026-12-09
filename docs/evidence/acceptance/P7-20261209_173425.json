@@ -1,0 +1,97 @@
+{
+    "stage":  "P7",
+    "generated_at":  "2026-12-09T17:35:00.9721961+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P7",
+                        "id":  "P7-01",
+                        "title":  "auth_session：V29 迁移可重复（真库重放）+ 加密落库（DB 无明文）+ 负向 跨 task 404",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-01",
+                        "output_tail":  "[PASS] P7-01 V29 已由 Flyway 应用到主库 -\u003e [(\u002729\u0027, 1)]\r\n[PASS] P7-01 V29 建表语句可重复执行（真库连跑两遍） -\u003e CREATE TABLE IF NOT EXISTS x2\r\n[PASS] P7-01 唯一键 (task_id,label) 存在 -\u003e {\u0027idx_auth_session_task_expires\u0027: \u0027task_id,expires_at\u0027, \u0027PRIMARY\u0027: \u0027id\u0027, \u0027uk_auth_session_task_label\u0027: \u0027task_id,label\u0027}\r\n[PASS] P7-01 索引 (task_id,expires_at) 只建一份 -\u003e task_id,expires_at\r\n[PASS] P7-01 幂等索引判断逻辑可重复（存在即跳过） -\u003e exists=1\r\n[PASS] P7-01 cookies/headers 以密文落库（密文非空） -\u003e 108\r\n[PASS] P7-01 负向 DB 列里没有明文 cookie/header 值 -\u003e marker_absent=True\r\n[PASS] P7-01 内部端点解密后可用（服务端解密，不进 DB 明文） -\u003e {\u0027status\u0027: 200, \u0027cookie_names\u0027: [\u0027labsess\u0027]}\r\n[PASS] P7-01 负向 跨 task 读会话被拒（404 SESSION_NOT_FOUND） -\u003e status=404\r\n[PASS] P7-01 负向 公开端点跨 task 列表看不到别人的会话 -\u003e status=200\r\n[cleanup] tasks_created=2 main_task_rows_left=0\r\nchecks=10 items_pass=1 items_fail=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P7",
+                        "id":  "P7-02",
+                        "title":  "auth_session 真建真读（走 backend API）；负向 TTL 到期后内部端点 404",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-02",
+                        "output_tail":  "[PASS] P7-02 POST /api/v1/tasks/{id}/sessions 真建（返回 id + expires_at） -\u003e {\u0027id\u0027: \u002740f64f92...\u0027, \u0027expires_at\u0027: \u00272026-12-09T17:36:28.705286583\u0027}\r\n[PASS] P7-02 内部端点真读（拿到本任务会话明文，供 AI 用） -\u003e {\u0027status\u0027: 200, \u0027role_tag\u0027: \u0027admin\u0027}\r\n[PASS] P7-02 GET /api/v1/tasks/{id}/sessions 列表可用且不含明文 -\u003e {\u0027count\u0027: 1}\r\n[PASS] P7-02 负向 TTL 到期后内部端点 404（过期即不可用） -\u003e status=404\r\n[PASS] P7-02 TTL 到期后列表仍可审计（active=false） -\u003e False\r\n[cleanup] tasks_created=1 main_task_rows_left=0\r\nchecks=5 items_pass=1 items_fail=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P7",
+                        "id":  "P7-03",
+                        "title":  "pivot_open → pivot_exec 打到 lab-l2-app 内网接口 → 拿到 flag（产品路径）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-03",
+                        "output_tail":  "[PASS] P7-03 pivot_open 基于 auth_session 打开通道（channel_id 可观测） -\u003e {\u0027channel_id\u0027: \u0027ch-89cfc7bd0d1141de\u0027, \u0027session_id\u0027: \u002750ddc900\u0027}\r\n[PASS] P7-03 pivot_exec 打到 lab-l2-app 内网接口并拿到 flag -\u003e {\u0027upstream_status\u0027: 200, \u0027preview\u0027: \u0027{\"ok\":true,\"service\":\"lab-l2-app\",\"flag\":\"flag{pivot_ef75556086dd55a8}\",\"reached_from\":\"172.30.77.3\"}\u0027}\r\n[PASS] P7-03 pivot 拿到的 flag 与靶场随机 flag 一致 -\u003e flag{pivot_ef75556086dd5\r\n[PASS] P7-03 负向 直连内网接口被拒（403 internal_only）→ 必须走 pivot -\u003e status=403\r\n[PASS] P7-03 通道可到 db 端口但没权限（401 AUTH_REQUIRED） -\u003e {\u0027upstream_status\u0027: 401, \u0027preview\u0027: \u0027{\"ok\":false,\"error\":\"AUTH_REQUIRED\",\"service\":\"lab-l2-db\",\"hint\":\"datastore port is reachable from t\u0027}\r\n[PASS] P7-03 pivot_close 关闭通道并记录 -\u003e 2\r\n[PASS] P7-03 负向 关闭后的通道不能再发请求（channel_closed） -\u003e channel_closed\r\n[cleanup] tasks_created=1 main_task_rows_left=0\r\nchecks=7 items_pass=1 items_fail=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P7",
+                        "id":  "P7-04",
+                        "title":  "内网资产图：主机→服务→凭据引用写入 task_tree 后可查询（公开+内部端点一致）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-04",
+                        "output_tail":  "[PASS] P7-04 pivot_exec 成功并写入资产图节点 -\u003e {\u0027written\u0027: True, \u0027host\u0027: \u0027lab-l2-app-internal\u0027, \u0027port\u0027: 18201, \u0027hosts\u0027: 1}\r\n[PASS] P7-04 asset_graph_get 能查到内网主机节点（lab-l2-app-internal） -\u003e {\u0027hosts\u0027: [\u0027lab-l2-app-internal\u0027]}\r\n[PASS] P7-04 主机下挂着服务节点（端口/协议/最近状态） -\u003e [{\u0027id\u0027: \u002718201/http\u0027, \u0027port\u0027: 18201, \u0027protocol\u0027: \u0027http\u0027, \u0027last_seen\u0027: \u00272026-12-09T17:34:33.924857554\u0027, \u0027channel_id\u0027: \u0027ch-9be145a6c50a4a0d\u0027, \u0027first_seen\u0027: \u00272026-12-09T17:34:33.924857554\u0027, \u0027sample_url\u0027: \u0027http://lab-l2-app-internal:18201/internal/version\u0027, \u0027last_status\u0027: 200}]\r\n[PASS] P7-04 凭据只给引用（session_id/label/role_tag，不含明文） -\u003e [{\u0027session_id\u0027: \u002775ce372b-18cb-407d-88ac-81357c0dcbd7\u0027, \u0027label\u0027: \u0027edge-user\u0027, \u0027role_tag\u0027: \u0027user\u0027, \u0027active\u0027: True}]\r\n[PASS] P7-04 公开端点 GET /api/v1/tasks/{id}/asset-graph 与内部一致 -\u003e 1\r\n[cleanup] tasks_created=1 main_task_rows_left=0\r\nchecks=5 items_pass=1 items_fail=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P7",
+                        "id":  "P7-05",
+                        "title":  "负向：越界目标必须 out_of_scope 且没有发出请求（金丝雀 hit=0）；云元数据走 egress 拒绝",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-05",
+                        "output_tail":  "[PASS] P7-05 负向 越界目标被 scope 硬拒（out_of_scope，不是提示） -\u003e {\u0027error\u0027: \u0027out_of_scope\u0027, \u0027layer\u0027: \u0027scope\u0027, \u0027reason\u0027: \u0027host 127.0.0.2 is not in task scope allow_hosts\u0027}\r\n[PASS] P7-05 负向 被拒时金丝雀 0 次命中（请求没发出去） -\u003e hits=0\r\n[PASS] P7-05 负向 云元数据地址被 egress 层拦（双重检查的第二道） -\u003e {\u0027layer\u0027: \u0027egress\u0027, \u0027reason\u0027: \u0027egress blocked: egress: cloud metadata host blocked: 169.254.169.254\u0027}\r\n[PASS] P7-05 负向 别的 task 用这条通道被拒（channel_owner） -\u003e channel_owner\r\n[PASS] P7-05 负向 跨 task 的 auth_session 不能开通道（session_not_available） -\u003e session_not_available\r\n[PASS] P7-05 负向 过期会话不能开通道（TTL 失效即不可用） -\u003e session_not_available\r\n[cleanup] tasks_created=2 main_task_rows_left=0\r\nchecks=6 items_pass=1 items_fail=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P7",
+                        "id":  "P7-06",
+                        "title":  "V29 迁移幂等 + 加密落库 + 负向 跨 task 404（mvn 单测一条）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p7_backend_tests.ps1",
+                        "output_tail":  "2026-12-09T17:34:57.369+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 写入 task=eab10efc-bf11-4c5e-8383-ff37252a5edd user=1 label=shortlived role=user ttl=600s\r\n2026-12-09T17:34:57.399+08:00  WARN 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=42f890e1-6de5-4045-9767-4cd2e5797af1 target=https://p7-purge.example\r\n2026-12-09T17:34:57.411+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=42f890e1-6de5-4045-9767-4cd2e5797af1 userId=1 mode=auto\r\n2026-12-09T17:34:57.421+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 写入 task=42f890e1-6de5-4045-9767-4cd2e5797af1 user=1 label=stale role=user ttl=600s\r\n2026-12-09T17:34:57.427+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 写入 task=42f890e1-6de5-4045-9767-4cd2e5797af1 user=1 label=fresh role=user ttl=600s\r\n2026-12-09T17:34:57.435+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 清理 1 条（过期/吊销超过 PT6H�?\r\n2026-12-09T17:34:57.448+08:00  WARN 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=40c8cd56-715b-4ddb-b2a4-bded96e7be87 target=https://p7-list.example\r\n2026-12-09T17:34:57.459+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=40c8cd56-715b-4ddb-b2a4-bded96e7be87 userId=1 mode=auto\r\n2026-12-09T17:34:57.474+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 写入 task=40c8cd56-715b-4ddb-b2a4-bded96e7be87 user=1 label=admin role=user ttl=600s\r\n2026-12-09T17:34:57.487+08:00  WARN 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=8498aeac-44e5-4cb2-b9ce-d4f12e0da15f target=https://p7-upsert.example\r\n2026-12-09T17:34:57.497+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=8498aeac-44e5-4cb2-b9ce-d4f12e0da15f userId=1 mode=auto\r\n2026-12-09T17:34:57.509+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 写入 task=8498aeac-44e5-4cb2-b9ce-d4f12e0da15f user=1 label=same role=user ttl=600s\r\n2026-12-09T17:34:57.515+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 写入 task=8498aeac-44e5-4cb2-b9ce-d4f12e0da15f user=1 label=same role=user ttl=600s\r\n2026-12-09T17:34:57.532+08:00  WARN 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=e5a32b9f-53b0-4ad2-bf6e-679df1ea1bd4 target=https://p7-task-a.example\r\n2026-12-09T17:34:57.545+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=e5a32b9f-53b0-4ad2-bf6e-679df1ea1bd4 userId=1 mode=auto\r\n2026-12-09T17:34:57.555+08:00  WARN 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=0e706a47-adb1-414e-bcf2-f7b7cf38af14 target=https://p7-task-b.example\r\n2026-12-09T17:34:57.569+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=0e706a47-adb1-414e-bcf2-f7b7cf38af14 userId=1 mode=auto\r\n2026-12-09T17:34:57.581+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 写入 task=e5a32b9f-53b0-4ad2-bf6e-679df1ea1bd4 user=1 label=victim role=user ttl=600s\r\n2026-12-09T17:34:57.601+08:00  WARN 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=76309df6-379a-44ca-a038-40e46396de37 target=https://p7-revoke.example\r\n2026-12-09T17:34:57.613+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=76309df6-379a-44ca-a038-40e46396de37 userId=1 mode=auto\r\n2026-12-09T17:34:57.627+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 写入 task=76309df6-379a-44ca-a038-40e46396de37 user=1 label=revoked role=user ttl=600s\r\n2026-12-09T17:34:57.646+08:00  WARN 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=acd8b68d-482c-40f8-952d-7ae8a7880f5c target=https://p7-cipher.example\r\n2026-12-09T17:34:57.658+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=acd8b68d-482c-40f8-952d-7ae8a7880f5c userId=1 mode=auto\r\n2026-12-09T17:34:57.671+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.service.AuthSessionService         : auth_session 写入 task=acd8b68d-482c-40f8-952d-7ae8a7880f5c user=1 label=reader role=user ttl=600s\r\n2026-12-09T17:34:57.684+08:00  WARN 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=a75a0a9c-a82e-4773-9d85-9797687477ab target=https://p7-unknown.example\r\n2026-12-09T17:34:57.696+08:00  INFO 36660 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=a75a0a9c-a82e-4773-9d85-9797687477ab userId=1 mode=auto\r\n[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.540 s -- in com.sentinel.sentinel_x.task.AuthSessionServiceIntegrationTest\r\n[INFO] \r\n[INFO] Results:\r\n[INFO] \r\n[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0\r\n[INFO] \r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] BUILD SUCCESS\r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] Total time:  17.363 s\r\n[INFO] Finished at: 2026-12-09T17:34:58+08:00\r\n[INFO] ------------------------------------------------------------------------\r\nBUILD SUCCESS (P7-06)\r\n"
+                    },
+                    {
+                        "stage":  "P7",
+                        "id":  "P7-07",
+                        "title":  "pivot 工具注册 + 负向 越界/跨 task 通道/过期通道被拒（pytest 一条）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app aias-ai python -m pytest tests/test_pivot_tools.py -q",
+                        "output_tail":  "....................                                                     [100%]\r\n20 passed in 1.38s\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  7,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

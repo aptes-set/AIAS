@@ -1,0 +1,69 @@
+{
+  "stage": "SCAN-RESTORE",
+  "only": "S2-02",
+  "generated_at": "2026-12-09T09:53:28.136546+00:00",
+  "results": [
+    {
+      "item": "S1-01",
+      "check": "创建扫描任务（http_header）",
+      "ok": true,
+      "detail": 87
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描完成（FINISHED）",
+      "ok": true,
+      "detail": "FINISHED"
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描详情含结果（findings/headers）",
+      "ok": true,
+      "detail": {
+        "chars": 2945,
+        "head": "{\"target\":\"http://lab-l1:18100\",\"findings\":[{\"header\":\"Content-Security-Policy\",\"status\":\"missing\",\"value\":null,\"descrip"
+      }
+    },
+    {
+      "item": "S2-02",
+      "check": "一键入库 imported>0",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "resp": {
+          "imported": 14,
+          "skipped": 0,
+          "taskId": "87"
+        }
+      }
+    },
+    {
+      "item": "S2-02",
+      "check": "重复入库幂等（imported=0）",
+      "ok": true,
+      "detail": {
+        "imported": 0,
+        "skipped": 14,
+        "taskId": "87"
+      }
+    },
+    {
+      "item": "S1-02",
+      "check": "信息类扫描结果入库（http_header → low）",
+      "ok": true,
+      "detail": {
+        "count": 14,
+        "levels": [
+          "low"
+        ],
+        "sample": [
+          "缺少安全响应头: Content-Security-Policy",
+          "缺少安全响应头: X-Content-Type-Options",
+          "缺少安全响应头: X-Frame-Options"
+        ]
+      }
+    }
+  ],
+  "pass": 6,
+  "fail": 0
+}

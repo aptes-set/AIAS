@@ -1,0 +1,57 @@
+{
+  "generated_at": "2026-12-09T18:13:05.230697",
+  "checks": [
+    {
+      "item": "L6-D",
+      "check": "P12B 连跑 3 次 item 集合一致（≥90%）",
+      "ok": true,
+      "detail": {
+        "consistency_pct": 100.0,
+        "runs": [
+          [],
+          [],
+          []
+        ]
+      }
+    },
+    {
+      "item": "L6-D",
+      "check": "三次退出码全 0",
+      "ok": false,
+      "detail": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "item": "L6-D",
+      "check": "runs",
+      "ok": true,
+      "detail": [
+        {
+          "run": 1,
+          "exit": 1,
+          "elapsed_s": 0.2,
+          "items": []
+        },
+        {
+          "run": 2,
+          "exit": 1,
+          "elapsed_s": 0.2,
+          "items": []
+        },
+        {
+          "run": 3,
+          "exit": 1,
+          "elapsed_s": 0.2,
+          "items": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "pass": 2,
+    "fail": 1
+  }
+}

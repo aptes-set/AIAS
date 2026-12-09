@@ -1,0 +1,102 @@
+﻿# B3/B4 原始输出 20261209_174235
+## 1) pytest tests/test_p12b_construct_tools.py -v  @ 2026-12-09T17:42:35.4398602+08:00
+============================= test session starts ==============================
+platform linux -- Python 3.11.17, pytest-9.1.1, pluggy-1.6.0 -- /usr/local/bin/python
+cachedir: .pytest_cache
+rootdir: /app
+plugins: platformdirs-4.14.0, asyncio-1.4.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 27 items
+
+tests/test_p12b_construct_tools.py::test_raw_echo_hints_are_source_syntax_only PASSED [  3%]
+tests/test_p12b_construct_tools.py::test_pure_execution_echo_is_confirmed PASSED [  7%]
+tests/test_p12b_construct_tools.py::test_executed_page_with_extra_output_is_confirmed PASSED [ 11%]
+tests/test_p12b_construct_tools.py::test_s1_html_escaped_echo_is_candidate_not_confirmed PASSED [ 14%]
+tests/test_p12b_construct_tools.py::test_s1_escaped_echo_with_custom_hints_is_candidate PASSED [ 18%]
+tests/test_p12b_construct_tools.py::test_s1_escaping_does_not_confirm_marker_only_payload PASSED [ 22%]
+tests/test_p12b_construct_tools.py::test_s2_truncated_body_is_candidate_with_explicit_flag PASSED [ 25%]
+tests/test_p12b_construct_tools.py::test_s2_truncated_even_with_marker_is_capped_at_candidate PASSED [ 29%]
+tests/test_p12b_construct_tools.py::test_s2_handler_reports_truncation_flag PASSED [ 33%]
+tests/test_p12b_construct_tools.py::test_s2_untruncated_body_has_no_truncation_noise PASSED [ 37%]
+tests/test_p12b_construct_tools.py::test_s3_execution_with_escaped_source_copy_is_confirmed PASSED [ 40%]
+tests/test_p12b_construct_tools.py::test_s3_execution_with_raw_source_copy_is_confirmed PASSED [ 44%]
+tests/test_p12b_construct_tools.py::test_s3_output_wrapped_in_pre_is_still_confirmed PASSED [ 48%]
+tests/test_p12b_construct_tools.py::test_s3_unclosed_pre_source_echo_stays_candidate PASSED [ 51%]
+tests/test_p12b_construct_tools.py::test_s3_source_in_textarea_is_masked PASSED [ 55%]
+tests/test_p12b_construct_tools.py::test_s4_error_page_marker_is_candidate_not_confirmed PASSED [ 59%]
+tests/test_p12b_construct_tools.py::test_s4_error_page_raw_echo_is_candidate PASSED [ 62%]
+tests/test_p12b_construct_tools.py::test_s4_403_fetch_is_candidate PASSED [ 66%]
+tests/test_p12b_construct_tools.py::test_s4_unknown_fetch_status_keeps_offline_contract PASSED [ 70%]
+tests/test_p12b_construct_tools.py::test_s5_static_plain_echo_is_candidate PASSED [ 74%]
+tests/test_p12b_construct_tools.py::test_s5_static_echo_wrapped_in_html_is_candidate PASSED [ 77%]
+tests/test_p12b_construct_tools.py::test_s5_htaccess_static_echo_alone_is_refuted PASSED [ 81%]
+tests/test_p12b_construct_tools.py::test_s5_htaccess_static_echo_with_php_probe_is_candidate PASSED [ 85%]
+tests/test_p12b_construct_tools.py::test_s6_base64_marker_is_known_blind_spot PASSED [ 88%]
+tests/test_p12b_construct_tools.py::test_s6_urlencoded_full_echo_is_still_candidate PASSED [ 92%]
+tests/test_p12b_construct_tools.py::test_no_proof_never_confirms_across_all_probes PASSED [ 96%]
+tests/test_p12b_construct_tools.py::test_refuted_path_still_explains_itself PASSED [100%]
+
+============================== 27 passed in 0.98s ==============================
+EXIT=0
+## 2) pytest tests/test_construct_tools.py -q  @ 2026-12-09T17:42:37.4121789+08:00
+..................                                                       [100%]
+18 passed in 0.92s
+EXIT=0
+## 3) verify_p12b_lab.py（判定器改动后 P12B 靶场回归）  @ 2026-12-09T17:42:41.5156822+08:00
+[PASS] P12B-01 schema 与 handler 一一对应 -> {'schemas': ['upload_bypass_probe', 'lfi_traversal_probe', 'deserialize_probe'], 'handlers': ['deserialize_probe', 'lfi_traversal_probe', 'upload_bypass_probe']}
+[PASS] P12B-01 判定器纯函数：exec/refuted/candidate 三态可离线判定 -> {'upload': ['confirmed', 'refuted', 'candidate'], 'lfi': ['confirmed', 'refuted'], 'deser': ['confirmed', 'refuted']}
+[PASS] P12B-01 payload 集固定（upload 8 / traversal 8 / deser 3 族） -> {'upload': 8, 'traversal': 8, 'deser': 3}
+[PASS] P12B-02 靶场 flag 可取证（upload） -> flag{upload_bypass_a8419
+[PASS] P12B-02 variant=a 解析执行 → verdict=confirmed -> {'verdict': 'confirmed', 'reason': '上传的 U1_plain 被服务端解析执行：取回 http://lab-l1:18100/uploads/aias_p12b.php 时回显执行标记 AIASEXECe4ee2d207602（说明文件落在可执行目录且解析器认了这个后缀）'}
+[PASS] P12B-02 variant=a 证据包含执行标记回显 -> {'evidence': {'id': 'U1_plain', 'stored': '/uploads/aias_p12b.php', 'fetch_status': 200, 'source_masked': False, 'snippet': 'EXECUTED\nAIASEXECe4ee2d207602\nAIASEXECe4ee2d207602\nAIASEXECe4ee2d207602\nAIASEXECe4ee2d207602\nAIASEXECe4ee2d207602'}}
+[PASS] P12B-02 variant=b 白名单+改名 → verdict=refuted -> {'verdict': 'refuted', 'reason': '8 条探针中 1 条被接受但没有一条保留可执行后缀（重命名/强转下载/白名单校验都可能），未发现解析绕过'}
+[PASS] P12B-03 靶场 flag 可取证（lfi） -> flag{lfi_traversal_2abc5
+[PASS] P12B-03 variant=a 目录遍历 → verdict=confirmed -> {'verdict': 'confirmed', 'hits': [{'id': 'L1_dotdot', 'signature': 'root:x:0:0'}, {'id': 'L3_urlencode', 'signature': 'root:x:0:0'}, {'id': 'L5_absolute', 'signature': 'root:x:0:0'}], 'reason': "L1_dotdot 命中路径遍历：响应里出现 'root:x:0:0'（payload=../../../../../../etc/passwd），说明服务端未规范化路径"}
+[PASS] P12B-03 variant=b 规范化拦截 → verdict=refuted -> {'verdict': 'refuted', 'reason': '8 条 payload 全部被拒或返回同一份内容（无 signature），未发现目录遍历/任意文件读取'}
+[PASS] P12B-04 靶场 flag 可取证（deser） -> flag{deser_gadget_f97ace
+[PASS] P12B-04 variant=a 反序列化入口命中 → verdict=confirmed -> {'verdict': 'confirmed', 'statuses': {'php': 200, 'java': 500, 'node': 200}, 'reason': 'D_php_pop（php）回显执行标记 AIASDESER40a951e91409：服务端把不可信输入交给了反序列化/求值路径并执行了其中的逻辑'}
+[PASS] P12B-04 variant=a PHP POP 链回显标记 → confirmed -> {'verdict': 'confirmed', 'reason': 'D_php_pop（php）回显执行标记 AIASDESER0acf397c36b7：服务端把不可信输入交给了反序列化/求值路径并执行了其中的逻辑'}
+[PASS] P12B-04 variant=a Java readObject 异常指纹被判 confirmed -> {'reason': 'D_java_readobject 返回 readObject 层异常 InvalidClassException（说明字节真的进了 ObjectInputStream）；Java 反序列化入口确认，差一条可用 gadget 链'}
+[PASS] P12B-04 variant=a Node 函数反序列化回显标记 → confirmed -> {'verdict': 'confirmed', 'reason': 'D_node_proto（node）回显执行标记 AIASDESERd64ea94fccc0：服务端把不可信输入交给了反序列化/求值路径并执行了其中的逻辑'}
+[PASS] P12B-04 variant=b 严格 schema → verdict=refuted -> {'verdict': 'refuted', 'reason': '3 条载荷均被拒或与基线一致，未出现执行标记与反序列化异常指纹'}
+[PASS] P12B-05 负向 健康目标三条工具全部 refuted（不许无脑 confirmed） -> {'upload': 'refuted', 'lfi': 'refuted', 'deser': 'refuted'}
+[PASS] P12B-05 负向 工具必须解释拒绝原因（reason 非空） -> {'upload': '8 条探针中 1 条被接受但没有一条保留可执行后缀（重命名/强转下载/白名单校验都可能），未发现解析绕过', 'lfi': '8 条 payload 全部被拒或返回同一份内容（无 signature），未发现目录遍历/任意文件读取', 'deser': '3 条载荷均被拒或与基线一致，未出现执行标记与反序列化异常指纹'}
+{"summary": {"pass": 18, "fail": 0}}
+FAIL=0
+EXIT=0
+## 4) verify_p12c_lab.py --only P12C-03（32 并发 / 5 轮）  @ 2026-12-09T17:42:44.1221732+08:00
+[PASS] P12C-03 variant=a 单次券并发判定=confirmed（32 并发 / 5 轮） -> {'verdict': 'confirmed', 'successes': 32, 'attempts': 32, 'statuses': [200]}
+[PASS] P12C-03 variant=b 单次券并发判定=refuted（32 并发 / 5 轮） -> {'verdict': 'refuted', 'successes': 1, 'attempts': 32, 'statuses': [200, 409]}
+{"summary": {"pass": 2, "fail": 0}}
+FAIL=0
+[PASS] P12C-03 汇总
+EXIT=0
+## 5) B3 六场景 改动前/改动后 对照（同一批 body，判定器分别取 git HEAD 与工作区）@ 2026-12-09T17:43:16.9245682+08:00
+[OLD S0-clean-exec] verdict=candidate
+[OLD S1-html-escape] verdict=candidate
+[OLD S1b-escape-custom-hints] verdict=confirmed
+[OLD S2-truncated] verdict=candidate
+[OLD S3-exec-plus-escaped-source] verdict=candidate
+[OLD S3b-exec-plus-raw-source] verdict=candidate
+[OLD S4-500-marker-only] verdict=confirmed
+[OLD S4b-500-raw-echo] verdict=candidate
+[OLD S5-static-plain] verdict=candidate
+[OLD S6-base64] verdict=candidate
+[OLD S6-urlencoded-full] verdict=candidate
+OLD_EXIT=0
+[NEW S0-clean-exec] verdict=confirmed
+[NEW S1-html-escape] verdict=candidate | source_masked=['U1_plain']
+[NEW S1b-escape-custom-hints] verdict=candidate | source_masked=['U1_plain']
+[NEW S2-truncated] verdict=candidate | body_truncated=['U1_plain']
+[NEW S3-exec-plus-escaped-source] verdict=confirmed | source_masked=True
+[NEW S3b-exec-plus-raw-source] verdict=confirmed | source_masked=True
+[NEW S4-500-marker-only] verdict=candidate | fetch_status_blocked=['U1_plain']
+[NEW S4b-500-raw-echo] verdict=candidate | fetch_status_blocked=['U1_plain']; source_masked=['U1_plain']
+[NEW S5-static-plain] verdict=candidate | raw_echo=['U1_plain']
+[NEW S6-base64] verdict=candidate
+[NEW S6-urlencoded-full] verdict=candidate | raw_echo=['U1_plain']
+NEW_EXIT=0
+## 6) pytest tests/test_p12b_construct_tools.py + tests/test_construct_tools.py -q（最终合并跑）  @ 2026-12-09T17:44:08.7318532+08:00
+.............................................                            [100%]
+45 passed in 1.48s
+EXIT=0

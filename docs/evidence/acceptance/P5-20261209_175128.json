@@ -1,0 +1,145 @@
+{
+    "stage":  "P5",
+    "generated_at":  "2026-12-09T17:52:36.8514792+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-01",
+                        "title":  "V27 claim/experiment 迁移可重复（空库 + 重复启动）",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B \"-Dtest=FlywayFreshDatabaseTest\" test",
+                        "output_tail":  "17:51:43.223 [main] INFO org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor -- +---+\r\n| 1 |\r\n+---+\r\n| 1 |\r\n+---+\r\n\r\n17:51:43.228 [main] INFO org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor -- +---+\r\n| 1 |\r\n+---+\r\n| 1 |\r\n+---+\r\n\r\n17:51:43.271 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"23 - user device code width\"\r\n17:51:43.308 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"24 - task finding optional hypothesis\"\r\n17:51:43.372 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"25 - scan task http exchange drift\"\r\n17:51:43.666 [main] WARN org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor -- DB: Integer display width is deprecated and will be removed in a future release. (SQL State: HY000 - Error Code: 1681)\r\n17:51:43.712 [main] WARN org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor -- DB: Integer display width is deprecated and will be removed in a future release. (SQL State: HY000 - Error Code: 1681)\r\n17:51:43.781 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"26 - task context\"\r\n17:51:43.830 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"27 - p5 claim experiment poc\"\r\n17:51:43.992 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"28 - legacy finding rename\"\r\n17:51:44.014 [main] WARN org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor -- DB: PROCEDURE aias_flyway_fresh_a8e2e8465b59.__v28_drop_legacy_finding_checks does not exist (SQL State: 42000 - Error Code: 1305)\r\n17:51:44.106 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"29 - auth session\"\r\n17:51:44.172 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"30 - user device code repair\"\r\n17:51:44.206 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"31 - drop archived legacy findings\"\r\n17:51:44.232 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"32 - task engagement tenant\"\r\n17:51:44.322 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_a8e2e8465b59` to version \"33 - drop archived legacy findings apply\"\r\n17:51:44.371 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Successfully applied 17 migrations to schema `aias_flyway_fresh_a8e2e8465b59`, now at version v33 (execution time 00:03.383s)\r\n[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.77 s -- in com.sentinel.sentinel_x.migration.FlywayFreshDatabaseTest\r\n[INFO] \r\n[INFO] Results:\r\n[INFO] \r\n[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0\r\n[INFO] \r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] BUILD SUCCESS\r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] Total time:  13.665 s\r\n[INFO] Finished at: 2026-12-09T17:51:44+08:00\r\n[INFO] ------------------------------------------------------------------------\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-02",
+                        "title":  "stop → 基于当前内容生成报告",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-02",
+                        "output_tail":  "[PASS] P5-02 stop 后 ≤10s 生成报告（kind=incomplete） -\u003e {\u0027kind\u0027: \u0027incomplete\u0027, \u0027state\u0027: \u0027stopped\u0027, \u0027wait_s\u0027: 0.0}\r\n[PASS] P5-02 stop 报告仍为九段 -\u003e 9/9\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-P5-02-20261209_175147.json\r\nsummary: PASS=2 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-03",
+                        "title":  "手动出报告：POST /api/v1/tasks/{id}/report",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-03",
+                        "output_tail":  "[PASS] P5-03 运行中任务可手动出报告（HTTP 200） -\u003e 200\r\n[PASS] P5-03 手动报告带 report_id/markdown -\u003e {\u0027report_id\u0027: \u0027b8e58a86-6efa-42b7-bf26-b64735c76cf2\u0027, \u0027chars\u0027: 1363}\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-P5-03-20261209_175149.json\r\nsummary: PASS=2 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-04",
+                        "title":  "final 报告九段结构",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-04",
+                        "output_tail":  "[PASS] P5-04 报告九段齐全（固定中文标题） -\u003e 9/9\r\n[PASS] P5-04 five_lens 五视角齐全 -\u003e [\u0027attack_surface\u0027, \u0027business\u0027, \u0027code_audit\u0027, \u0027dataflow\u0027, \u0027evidence_chain\u0027]\r\n[PASS] P5-04 thinking/推理草稿不进报告正文 -\u003e {\u0027markdown_chars\u0027: 1369}\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-P5-04-20261209_175151.json\r\nsummary: PASS=3 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-05",
+                        "title":  "负向：confirmed 无 PoC 必须被拒",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-05",
+                        "output_tail":  "[PASS] P5-05 confirmed 无 PoC 被拒绝（409 POC_REQUIRED） -\u003e {\u0027status\u0027: 409, \u0027code\u0027: \u0027POC_REQUIRED\u0027}\r\n[PASS] P5-05 verified PoC 创建成功 -\u003e 3d6c9139-dde0-4743-b8b8-c8cc9d1f1ef1\r\n[PASS] P5-05 带 verified PoC 的 confirmed finding 放行 -\u003e {\u0027status\u0027: 200, \u0027body\u0027: \"{\u0027code\u0027: 200, \u0027data\u0027: {\u0027id\u0027: \u002719fbd16f-cc58-4cef-8406-5442059628b4\u0027, \u0027task_id\u0027: \u00274fee81e9-f88d-4807-b407-7b49b026beda\u0027, \u0027hypothesis_id\u0027: None, \u0027title\u0027: \u0027confirm\"}\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-P5-05-20261209_175153.json\r\nsummary: PASS=3 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-06",
+                        "title":  "重复 finalize 幂等（同一 report_id）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-06",
+                        "output_tail":  "[PASS] P5-06 重复 finalize 返回同一 report_id -\u003e {\u0027first\u0027: \u002709e7fa6d-a2e5-4f6d-8bbe-8e5dddc61494\u0027, \u0027again\u0027: \u002709e7fa6d-a2e5-4f6d-8bbe-8e5dddc61494\u0027}\r\n[PASS] P5-06 regenerate 仍是同一 report_id（内容重写） -\u003e 09e7fa6d-a2e5-4f6d-8bbe-8e5dddc61494\r\n[PASS] P5-06 库中只有一份报告 -\u003e 1\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-P5-06-20261209_175156.json\r\nsummary: PASS=3 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-07",
+                        "title":  "PoC 可回放（按报告重放请求）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-07",
+                        "output_tail":  "[PASS] P5-07 按 PoC 真发请求并匹配 expected_result -\u003e {\u0027status\u0027: 200, \u0027matchedExpected\u0027: True, \u0027url\u0027: \u0027http://lab-l1:18100/healthz\u0027, \u0027elapsedMs\u0027: \u0027207\u0027}\r\n[PASS] P5-07 越界目标 replay 被拒（409 SCOPE_DENIED） -\u003e {\u0027status\u0027: 409, \u0027code\u0027: \u0027SCOPE_DENIED\u0027}\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-P5-07-20261209_175159.json\r\nsummary: PASS=2 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-08",
+                        "title":  "PDF 中文与章节可抽取（pypdf）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-08",
+                        "output_tail":  "[PASS] P5-08 PDF 端点返回真 PDF（%PDF + \u003e5KB） -\u003e {\u0027status\u0027: 200, \u0027bytes\u0027: 450516, \u0027path\u0027: \u0027D:\\\\projects\\\\AIAS\\\\docs\\\\evidence\\\\acceptance\\\\p5-report-20261209_175217.pdf\u0027}\r\n[PASS] P5-08 pypdf 抽取到中文段落标题「执行摘要/发现详情/结论与后续动作」 -\u003e {\u0027pages\u0027: 2, \u0027chars\u0027: 1373}\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-P5-08-20261209_175219.json\r\nsummary: PASS=2 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-09",
+                        "title":  "PDF 负向：无 token 401 / 他人任务 404",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-09",
+                        "output_tail":  "[PASS] P5-09 无 token 取 PDF → 401 -\u003e 401\r\n[PASS] P5-09 他人任务取 PDF → 404 -\u003e 404\r\n[cleanup] tasks=1 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-P5-09-20261209_175221.json\r\nsummary: PASS=2 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-10",
+                        "title":  "断点续跑：杀 worker 后从同一 frontier 继续，重复动作=0",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p5_resume.py",
+                        "output_tail":  "[PASS] P5-10 创建续跑任务 -\u003e 200\r\n[PASS] P5-10 第一轮 worker 被杀（exit 137，非优雅退出） -\u003e {\u0027rc\u0027: 137, \u0027payload\u0027: {\u0027raw_stderr\u0027: None, \u0027raw_stdout\u0027: None}}\r\n[PASS] P5-10 第一轮已落库步数（task_context.steps\u003e=2） -\u003e {\u0027steps\u0027: 2, \u0027seconds_spent\u0027: 0, \u0027tokens_spent\u0027: \u00270\u0027}\r\n[PASS] P5-10 新进程从同一 frontier 继续（起始 steps\u003e=2，不是 0） -\u003e {\u0027context_before\u0027: {\u0027steps\u0027: 2, \u0027seconds_spent\u0027: 0, \u0027tokens_spent\u0027: \u00270\u0027}, \u0027payload\u0027: {\u0027raw_stderr\u0027: None}}\r\n[PASS] P5-10 续跑后步数继续累加（steps\u003e=4） -\u003e {\u0027context\u0027: {\u0027steps\u0027: 4, \u0027seconds_spent\u0027: 0, \u0027tokens_spent\u0027: \u00270\u0027}, \u0027rc\u0027: 0}\r\n[PASS] P5-10 四次动作全部入库（attempts=4） -\u003e {\u0027attempts\u0027: \u00274\u0027, \u0027run1_records\u0027: [{\u0027fingerprint\u0027: \u002770245e9f997bddc38b73005685792e6ff45c22baaf5a06d704c059bb1a84ac03\u0027, \u0027attempt_status\u0027: \u0027success\u0027, \u0027duplicate\u0027: False, \u0027evidence_ids\u0027: [\u0027e32a356f-759d-4899-bd1f-2536df9461ee\u0027], \u0027ok\u0027: True, \u0027error\u0027: \u0027\u0027}, {\u0027fingerprint\u0027: None, \u0027attempt_status\u0027: \u0027duplicate\u0027, \u0027duplicate\u0027: True, \u0027evidence_ids\u0027: [], \u0027ok\u0027: False, \u0027error\u0027: \u0027duplicate fingerprint\u0027}], \u0027run2_records\u0027: [{\u0027fingerprint\u0027: None, \u0027attempt_status\u0027: \u0027duplicate\u0027, \u0027duplicate\u0027: True, \u0027evidence_ids\u0027: [], \u0027ok\u0027: False, \u0027error\u0027: \u0027duplicate fingerprint\u0027}, {\u0027fingerprint\u0027: None, \u0027attempt_status\u0027: \u0027duplicate\u0027, \u0027duplicate\u0027: True, \u0027evidence_ids\u0027: [], \u0027ok\u0027: False, \u0027error\u0027: \u0027duplicate fingerprint\u0027}]}\r\n[PASS] P5-10 续跑后重复动作只记账不执行（duplicate=3，证据只有 1 条） -\u003e {\u0027duplicates\u0027: \u00273\u0027, \u0027evidence\u0027: \u00271\u0027}\r\n[cleanup] task=0106ae1b-24e3-4458-a8b7-7ae991686f11 remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-resume-20261209_175236.json\r\nsummary: PASS=7 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-11",
+                        "title":  "报告可读性（人眼）",
+                        "level":  "L5",
+                        "kind":  "manual",
+                        "status":  "PENDING-HUMAN",
+                        "detail":  "视觉/语义需人工确认",
+                        "exit":  0,
+                        "command":  null,
+                        "output_tail":  ""
+                    }
+                ],
+    "summary":  {
+                    "pass":  10,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  1
+                }
+}

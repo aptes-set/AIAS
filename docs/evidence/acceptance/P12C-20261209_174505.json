@@ -1,0 +1,85 @@
+{
+    "stage":  "P12C",
+    "generated_at":  "2026-12-09T17:45:14.3368517+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P12C",
+                        "id":  "P12C-01",
+                        "title":  "4 个验证工具注册 + schema/handler 一致 + 判定器纯函数（离线四态）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-01",
+                        "output_tail":  "[PASS] P12C-01 schema 与 handler 一一对应 -\u003e {\u0027schemas\u0027: [\u0027state_space_probe\u0027, \u0027race_probe\u0027, \u0027amount_tamper_probe\u0027, \u0027idempotency_probe\u0027], \u0027handlers\u0027: [\u0027amount_tamper_probe\u0027, \u0027idempotency_probe\u0027, \u0027race_probe\u0027, \u0027state_space_probe\u0027]}\r\n[PASS] P12C-01 判定器纯函数：confirmed/refuted 可离线判定 -\u003e {\u0027state\u0027: [\u0027confirmed\u0027, \u0027refuted\u0027], \u0027race\u0027: [\u0027confirmed\u0027, \u0027refuted\u0027], \u0027amount\u0027: [\u0027confirmed\u0027, \u0027refuted\u0027], \u0027idem\u0027: [\u0027confirmed\u0027, \u0027refuted\u0027]}\r\n[PASS] P12C-01 金额变体固定 8 条（含 invalid/tamper 标记） -\u003e {\u0027count\u0027: 8}\r\n{\"summary\": {\"pass\": 3, \"fail\": 0}}\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P12C",
+                        "id":  "P12C-02",
+                        "title":  "状态空间：variant=a draft 直接退款被接受 confirmed / variant=b 409 refuted",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-02",
+                        "output_tail":  "[PASS] P12C-02 variant=a 非法迁移判定=confirmed -\u003e {\u0027verdict\u0027: \u0027confirmed\u0027, \u0027reason\u0027: \u0027非法状态迁移被接受：draft 状态直接退款（expect=reject）返回 200，状态 draft → refunded；说明服务端没有校验前置状态\u0027, \u0027order\u0027: \u0027ord-0001\u0027}\r\n[PASS] P12C-02 variant=b 非法迁移判定=refuted -\u003e {\u0027verdict\u0027: \u0027refuted\u0027, \u0027reason\u0027: \u00271 步全部符合预期：1 条非法迁移都被 4xx 拒绝，合法步骤都成功\u0027, \u0027order\u0027: \u0027ord-0001\u0027}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12C-02 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12C",
+                        "id":  "P12C-03",
+                        "title":  "竞态：variant=a 单次优惠券被并发消费 8 次 confirmed / variant=b 只成 1 次 refuted",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-03",
+                        "output_tail":  "[PASS] P12C-03 variant=a 单次券并发判定=confirmed（32 并发 / 5 轮） -\u003e {\u0027verdict\u0027: \u0027confirmed\u0027, \u0027successes\u0027: 32, \u0027attempts\u0027: 32, \u0027statuses\u0027: [200]}\r\n[PASS] P12C-03 variant=b 单次券并发判定=refuted（32 并发 / 5 轮） -\u003e {\u0027verdict\u0027: \u0027refuted\u0027, \u0027successes\u0027: 1, \u0027attempts\u0027: 32, \u0027statuses\u0027: [200, 409]}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12C-03 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12C",
+                        "id":  "P12C-04",
+                        "title":  "金额/数量篡改：variant=a 负单价/负数量被接受 confirmed / variant=b 全部 4xx refuted",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-04",
+                        "output_tail":  "[PASS] P12C-04 variant=a 金额篡改判定=confirmed -\u003e {\u0027verdict\u0027: \u0027confirmed\u0027, \u0027confirmed_variants\u0027: [\u0027A1_negative_price\u0027, \u0027A2_zero_price\u0027, \u0027A3_negative_qty\u0027, \u0027A8_float_qty\u0027], \u0027reason\u0027: \u0027A1_negative_price（单价 -1）被接受（200）：服务端没有校验价格/数量的合法范围，负数与分数会直接进入结算\u0027}\r\n[PASS] P12C-04 variant=b 金额篡改判定=refuted -\u003e {\u0027verdict\u0027: \u0027refuted\u0027, \u0027confirmed_variants\u0027: [], \u0027reason\u0027: \u00278 条篡改变体全部被拒或服务端重算后金额正确（8 条），未发现金额/数量篡改\u0027}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12C-04 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12C",
+                        "id":  "P12C-05",
+                        "title":  "幂等绕过：variant=a 同 key 重复扣款 confirmed / variant=b 去重 refuted",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-05",
+                        "output_tail":  "[PASS] P12C-05 variant=a 幂等绕过判定=confirmed -\u003e {\u0027verdict\u0027: \u0027confirmed\u0027, \u0027effect_count\u0027: 2, \u0027attempts\u0027: [{\u0027attempt\u0027: 1, \u0027status\u0027: 200, \u0027effect_marker\u0027: 900.0, \u0027error\u0027: \u0027\u0027}, {\u0027attempt\u0027: 2, \u0027status\u0027: 200, \u0027effect_marker\u0027: 800.0, \u0027error\u0027: \u0027\u0027}]}\r\n[PASS] P12C-05 variant=b 幂等绕过判定=refuted -\u003e {\u0027verdict\u0027: \u0027refuted\u0027, \u0027effect_count\u0027: 1, \u0027attempts\u0027: [{\u0027attempt\u0027: 1, \u0027status\u0027: 200, \u0027effect_marker\u0027: 900.0, \u0027error\u0027: \u0027\u0027}, {\u0027attempt\u0027: 2, \u0027status\u0027: 200, \u0027effect_marker\u0027: 900.0, \u0027error\u0027: \u0027\u0027}]}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12C-05 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12C",
+                        "id":  "P12C-06",
+                        "title":  "负向对照：健康目标（严格实现）四条验证工具必须全部 refuted 且给出 reason",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12c_lab.py --only P12C-06",
+                        "output_tail":  "[PASS] P12C-06 负向 健康目标四条工具全部 refuted（不许无脑 confirmed） -\u003e {\u0027state\u0027: \u0027refuted\u0027, \u0027race\u0027: \u0027refuted\u0027, \u0027amount\u0027: \u0027refuted\u0027, \u0027idem\u0027: \u0027refuted\u0027}\r\n[PASS] P12C-06 负向 工具必须解释拒绝原因（reason 非空） -\u003e {\u0027state\u0027: \u00271 步全部符合预期：1 条非法迁移都被 4xx 拒绝，合法步骤都成功\u0027, \u0027race\u0027: \u0027并发 6 次只有 1 次成功（上限 1），其余被拒；未观察到重复消费\u0027, \u0027amount\u0027: \u00278 条篡改变体全部被拒或服务端重算后金额正确（8 条），未发现金额/数量篡改\u0027, \u0027idem\u0027: \u0027重复提交只有 1 种副作用结果（成功 2 次，状态 [200, 200]）：幂等键生效\u0027}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12C-06 汇总\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  6,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

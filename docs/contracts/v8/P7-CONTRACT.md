@@ -109,6 +109,22 @@ GET  /api/v1/tasks/{taskId}/asset-graph            公开只读（归属校验�
   跨 task 使用按 out_of_scope 拒绝。
 ```
 
+### 4.1 能力边界（B6 复核，2026-12-09）
+
+```text
+pivot 是**HTTP 转发通道**，不是任意 TCP 隧道。以下都是"不支持"，不是"还没做"：
+
+  · 只能 GET / HEAD（CHANNEL_METHODS）。POST/PUT/DELETE/PATCH/CONNECT 在发出请求前
+    就被拒：{"ok": false, "error": "method_not_supported_by_channel"}；
+    负向用例 tests/test_pivot_tools.py::test_exec_channel_rejects_write_methods。
+  · 落地方式是"入口的代理参数"（entry_url?param=<inner_url>），所以**目标上必须存在一个
+    登录后可见的代理/SSRF 式入口**；没有这种入口就没有通道。
+  · 因此不能跑非 HTTP 协议（MySQL 3306 / Redis 6379 / SMB 445 的协议层），
+    也不能做端口转发/反向 shell/SOCKS。lab-l2-db 的 18202 只是"HTTP 打得到、没权限"
+    （401 AUTH_REQUIRED），不代表能连 MySQL 协议。
+  · 需要真正 TCP 隧道（chisel/ligolo/socks5）的话，属于新工作项，不是本契约的实现缺口。
+```
+
 ## 5. 靶场 `labs/L2`（18200）
 
 ```text

@@ -1,0 +1,68 @@
+{
+  "stage": "P12D",
+  "generated_at": "2026-12-09T17:55:14.163341+08:00",
+  "note": "P12-D trivy / kube-bench 真扫描证据（不是接线证据）；degraded 语义已改为 ok=false + error=tool_degraded",
+  "engine_image": [
+    "aias/engine:7.0 49f00724bbaa 1.01GB"
+  ],
+  "trivy": {
+    "version": "Version: 0.77.0",
+    "download_url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz",
+    "tarball_sha256": "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6",
+    "binary_sha256_in_image": "ced1c210b96d6c27142c6d08b2abcd5a818cc3248c9d98deb23e8f93ed39ac37",
+    "fixture": "/app/data/iac (Dockerfile + k8s/deployment.yaml + terraform/main.tf)",
+    "scan": "trivy fs <dir> --scanners misconfig（config 扫描不需要漏洞库）",
+    "count": 40,
+    "by_severity": {
+      "HIGH": 15,
+      "LOW": 17,
+      "MEDIUM": 7,
+      "CRITICAL": 1
+    },
+    "first_finding": {
+      "id": "DS-0002",
+      "severity": "HIGH",
+      "title": "Image user should not be 'root'",
+      "target": "Dockerfile",
+      "type": "misconfig",
+      "package": "",
+      "installed": "",
+      "fixed": "",
+      "url": "https://avd.aquasec.com/misconfig/ds-0002"
+    },
+    "raw_evidence": "docs/evidence/acceptance/trivy-iac-20261209_180500.json",
+    "product_path": "aias-ai container_image_scan -> POST engine-tools /internal/tool/trivy -> normalize_trivy"
+  },
+  "kube_bench": {
+    "version": "0.16.0",
+    "node": "sx-lab-control-plane",
+    "node_image": "kindest/node:v1.30.0",
+    "benchmark": "cis-1.24",
+    "targets": "master",
+    "command": "/root/kube-bench run --targets master --benchmark cis-1.24 --config-dir /etc/kube-bench/cfg --json --outputfile /root/kb-master.json",
+    "collected_at": "2026-12-09T17:41:00+08:00",
+    "report_sha256": "1a9d13a0983dbc91db64ae40eaaabea566f105f7f7cf0cba91a311b0749dba5e",
+    "totals": {
+      "total_pass": 40,
+      "total_fail": 9,
+      "total_warn": 12,
+      "total_info": 0
+    },
+    "first_fail": {
+      "id": "1.1.12",
+      "title": "Ensure that the etcd data directory ownership is set to etcd:etcd (Automated)"
+    },
+    "raw_evidence": "docs/evidence/acceptance/kube-bench-sx-lab-control-plane-20261209_174100.json",
+    "product_path": "engine-tools 不是节点，按 KUBE_BENCH_NODE_REPORT 回放该真报告（source=node-report）；节点内实跑路径 source=node-live"
+  },
+  "acceptance": {
+    "P12D-05": "PASS exit=0 count=40 degraded=false",
+    "P12D-06": "PASS exit=0 count=61 fail_count=9 source=node-report node=sx-lab-control-plane",
+    "full_P12D-01..07": "PASS 17 checks / FAIL=0 / exit=0"
+  },
+  "negative_controls": {
+    "verify_degraded_branch": "[DEGRADED] P12D-06 ... FAIL=1 exit=1（降级不计通过）",
+    "offnode_kube_bench": "ok=false degraded=true error=tool_degraded（非节点容器不再刷假 FAIL）",
+    "image_scan_without_db": "ok=false degraded=true error=tool_degraded（不再伪装成 0 条发现）"
+  }
+}

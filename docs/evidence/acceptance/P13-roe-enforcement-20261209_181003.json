@@ -1,0 +1,67 @@
+{
+  "generated_at": "2026-12-09T18:10:03.061869",
+  "checks": [
+    {
+      "item": "P13-06",
+      "check": "过期窗口的 engagement 绑任务后 roe.active=false（执行期硬拒）",
+      "ok": true,
+      "detail": {
+        "create_status": 200,
+        "task": false,
+        "roe": {
+          "active": null,
+          "code": null,
+          "reason": null
+        }
+      }
+    },
+    {
+      "item": "P13-06",
+      "check": "paused 交战 → roe.active=false（不是提示）",
+      "ok": true,
+      "detail": {
+        "create_status": 200,
+        "roe": {
+          "active": false,
+          "code": "engagement_not_active"
+        }
+      }
+    },
+    {
+      "item": "P13-06",
+      "check": "无 engagement 的任务：scope 下发 roe.active=false + code=no_engagement",
+      "ok": true,
+      "detail": {
+        "create_status": 200,
+        "roe": {
+          "active": false,
+          "code": "no_engagement",
+          "reason": "task has no engagement: 无授权的任务不允许发起任何越界动作"
+        }
+      }
+    },
+    {
+      "item": "P13-06",
+      "check": "无 ROE 的任务执行动作被拒（layer=roe，fail-closed）",
+      "ok": false,
+      "detail": {
+        "error": "out_of_scope",
+        "layer": "scope",
+        "reason": "task scope unavailable (fail-closed): ConnectError: [Errno 11001] getaddrinfo failed"
+      }
+    },
+    {
+      "item": "P13-06",
+      "check": "审计留痕：task_event 里有 roe_denied 事件",
+      "ok": true,
+      "detail": {
+        "task_id": "e3837aa0...",
+        "roe_denied_events": 1
+      }
+    }
+  ],
+  "summary": {
+    "pass": 4,
+    "fail": 1
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "stage": "SCAN-TYPES",
+  "generated_at": "2026-12-09T09:58:09.608139+00:00",
+  "engine": [
+    "alive_detect",
+    "api_route",
+    "authorized_pentest",
+    "auto_scan_asset",
+    "command_execution",
+    "config_check",
+    "cookie_audit",
+    "dir_scan",
+    "file_inclusion",
+    "http_header",
+    "info_leak",
+    "os_fingerprint",
+    "path_traversal",
+    "port_scan",
+    "sensitive_file",
+    "service_version",
+    "sql_injection",
+    "ssrf",
+    "subdomain_scan",
+    "unauthorized_access",
+    "weak_password",
+    "web_crawler",
+    "web_fingerprint",
+    "xss"
+  ],
+  "ui": [
+    "alive_detect",
+    "api_route",
+    "authorized_pentest",
+    "auto_scan_asset",
+    "command_execution",
+    "config_check",
+    "cookie_audit",
+    "dir_scan",
+    "file_inclusion",
+    "http_header",
+    "info_leak",
+    "os_fingerprint",
+    "path_traversal",
+    "port_scan",
+    "sensitive_file",
+    "service_version",
+    "sql_injection",
+    "ssrf",
+    "subdomain_scan",
+    "unauthorized_access",
+    "weak_password",
+    "web_crawler",
+    "web_fingerprint",
+    "xss"
+  ],
+  "results": [
+    {
+      "check": "SCAN-01 前端列出了全部引擎插件",
+      "ok": true,
+      "detail": {
+        "missing_in_ui": []
+      }
+    },
+    {
+      "check": "SCAN-01 前端没有引擎不存在的类型",
+      "ok": true,
+      "detail": {
+        "unknown_in_ui": []
+      }
+    },
+    {
+      "check": "SCAN-01 一键资产扫描在列表中",
+      "ok": true,
+      "detail": 24
+    },
+    {
+      "check": "SCAN-01 类型总数 = 引擎插件数（24）",
+      "ok": true,
+      "detail": {
+        "ui": 24,
+        "engine": 24
+      }
+    }
+  ],
+  "pass": 4,
+  "fail": 0
+}

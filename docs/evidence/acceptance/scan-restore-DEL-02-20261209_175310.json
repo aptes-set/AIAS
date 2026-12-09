@@ -1,0 +1,64 @@
+{
+  "stage": "SCAN-RESTORE",
+  "only": "DEL-02",
+  "generated_at": "2026-12-09T09:53:10.997227+00:00",
+  "results": [
+    {
+      "item": "S1-01",
+      "check": "创建扫描任务（http_header）",
+      "ok": true,
+      "detail": 82
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描完成（FINISHED）",
+      "ok": true,
+      "detail": "FINISHED"
+    },
+    {
+      "item": "S1-01",
+      "check": "扫描详情含结果（findings/headers）",
+      "ok": true,
+      "detail": {
+        "chars": 2945,
+        "head": "{\"target\":\"http://lab-l1:18100\",\"findings\":[{\"header\":\"Content-Security-Policy\",\"status\":\"missing\",\"value\":null,\"descrip"
+      }
+    },
+    {
+      "item": "S3-01",
+      "check": "生成扫描报告",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "31"
+      }
+    },
+    {
+      "item": "S3-01",
+      "check": "报告正文非空",
+      "ok": true,
+      "detail": {
+        "chars": 25068
+      }
+    },
+    {
+      "item": "DEL-02",
+      "check": "报告正文来自漏洞表（含入库的漏洞名）",
+      "ok": true,
+      "detail": {
+        "head": "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>扫描报告</title><style>@page{size:A4;margin:16mm 15mm;}:root{color-scheme:light;}body{font-family:-apple-sys"
+      }
+    },
+    {
+      "item": "S3-01",
+      "check": "PDF 导出（%PDF）",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bytes": 16465
+      }
+    }
+  ],
+  "pass": 7,
+  "fail": 0
+}
