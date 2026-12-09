@@ -82,7 +82,10 @@ def _scan_items(n):
     ]
 
 
-def test_summarize_scan_fallback_50_items():
+def test_summarize_scan_fallback_50_items(monkeypatch):
+    # ???NEW-06?????? LLM????????? API key ?? LLM ???
+    from app.services import batch as batch_module
+    monkeypatch.setattr(batch_module.llm, "available", False)
     res = client.post("/api/v1/summarize-scan", json={"scan_task_id": "task-001", "vulnerabilities": _scan_items(50)})
     assert res.status_code == 200
     body = res.json()

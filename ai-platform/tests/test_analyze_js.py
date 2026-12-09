@@ -37,7 +37,10 @@ def fresh_cache(monkeypatch):
     monkeypatch.setattr(analyzer_module, "cache", TTLCache())
 
 
-def test_analyze_js_idor_via_rules():
+def test_analyze_js_idor_via_rules(monkeypatch):
+    # ???NEW-06?????????????? LLM?
+    from app.services import analyzer as analyzer_module
+    monkeypatch.setattr(analyzer_module.llm, "available", False)
     res = client.post("/api/v1/analyze-js", json={
         "code_snippet": IDOR_SNIPPET,
         "file_path": "src/pages/OrderDetail.vue",

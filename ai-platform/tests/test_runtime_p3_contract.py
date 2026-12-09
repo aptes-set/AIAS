@@ -44,7 +44,19 @@ from app.runtime.service import (
 from app.runtime.tool_router import ToolRouter
 from app.runtime.worker import RuntimeWorker
 
-ROOT = Path(__file__).resolve().parents[1]
+def _resolve_root() -> Path:
+    """仓库根：宿主布局是 ai-platform/，容器布局是 /app（compose 挂的是仓库根 scripts/）。
+
+    2026-12-10 审计 NEW-06：原来写死 parents[1]，容器里 /app/scripts 是仓库根那一份，
+    找不到 ai-platform/scripts/probe_capabilities.py → 3 条用例在容器里永久失败。
+    """
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "scripts" / "probe_capabilities.py").exists():
+            return parent
+    return Path(__file__).resolve().parents[1]
+
+
+ROOT = _resolve_root()
 
 
 # --------------------------------------------------------------------------
@@ -828,9 +840,26 @@ def test_service_emits_schema_warn_event_for_non_core_tool(monkeypatch):
 # --------------------------------------------------------------------------
 
 
+def _script_path(relative: str) -> Path:
+    """把 "scripts/x.py" 解析成真实文件：宿主在 ai-platform/scripts/，
+    容器里 compose 把它挂到 /app/ai-scripts（仓库根 scripts/ 挂的是 /app/scripts）。
+
+    2026-12-10 审计 NEW-06：容器内两种挂载点不同，写死任何一个都会永久红。
+    """
+    name = Path(relative).name
+    candidates = [ROOT / relative, ROOT / name, ROOT / "ai-scripts" / name]
+    for parent in Path(__file__).resolve().parents:
+        candidates += [parent / relative, parent / name,
+                       parent / "ai-scripts" / name, parent / "scripts" / name]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return ROOT / relative
+
+
 def _load_module(relative: str, name: str):
     """Load a repo script by path (scripts/ is not an installed package)."""
-    path = ROOT / relative
+    path = _script_path(relative)
     assert path.exists(), f"missing {path}"
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)

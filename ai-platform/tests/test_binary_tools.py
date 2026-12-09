@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import struct
+from pathlib import Path
 
 import pytest
 
@@ -56,7 +57,12 @@ async def test_file_tools_on_tmp(tmp_path):
 
 @pytest.mark.asyncio
 async def test_path_outside_roots_is_rejected():
-    out = await file_type({"path": "/etc/passwd"})
+    # 2026-12-10 审计 NEW-06：负样本原来用 /etc/passwd，但 path_roots 的
+    # _BASE_ROOTS 有意包含 /etc（容器内读配置文件是产品行为），于是容器里这条
+    # 必然失败。这里改用"一定不在白名单里"的仓库源码路径（宿主/容器都成立），
+    # 断言本身不放宽：仍然必须被拒。
+    outside = Path(__file__).resolve().parents[1] / "app" / "collector" / "spec.py"
+    out = await file_type({"path": str(outside)})
     assert "error" in out
 
 

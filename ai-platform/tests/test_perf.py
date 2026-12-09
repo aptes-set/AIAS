@@ -81,7 +81,11 @@ def test_retriever_search_cache():
     assert len(r._cache) == 2
 
 
-def test_summarize_batch_fallback():
+def test_summarize_batch_fallback(monkeypatch):
+    # 2026-12-10 ?? NEW-06????? DEEPSEEK_API_KEY?fallback ?? False?
+    # ???????"????"??????? LLM??????????? key?
+    from app.services import batch as batch_module
+    monkeypatch.setattr(batch_module.llm, "available", False)
     """批量归纳（降级模式）：分批正确、分组计数覆盖全部条目。"""
     items = []
     for i in range(45):

@@ -45,7 +45,10 @@ def test_extract_detects_hardcoded_key_and_iv():
     assert _KEY16 not in str(ext["findings"])
 
 
-def test_analyze_crypto_high_risk():
+def test_analyze_crypto_high_risk(monkeypatch):
+    # ???NEW-06?????????????? LLM?
+    from app.services import crypto_audit as crypto_module
+    monkeypatch.setattr(crypto_module.llm, "available", False)
     res = client.post("/api/v1/analyze-crypto", json={"code_snippet": CRYPTOJS_HARDCODED, "file_path": "src/crypto.js"})
     assert res.status_code == 200
     body = res.json()

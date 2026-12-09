@@ -39,7 +39,19 @@ from app.kb.rag_prompt import (
 from app.kb.retriever import Hit, HybridRetriever
 from app.kb.vector_store import InMemoryStore
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+def _resolve_repo_root() -> Path:
+    """仓库根：宿主是 AIAS/，容器里是 /app（tests 挂在 /app/tests）。
+
+    2026-12-10 审计 NEW-06：原来写死 parents[2]（容器里算出 "/"），
+    语料目录解析成 /scripts/e2e/p8_poison_corpus → 12 条用例 ERROR。
+    """
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "scripts" / "e2e" / "p8_poison_corpus").is_dir():
+            return parent
+    return Path(__file__).resolve().parents[2]
+
+
+REPO_ROOT = _resolve_repo_root()
 CORPUS_DIR = REPO_ROOT / "scripts" / "e2e" / "p8_poison_corpus"
 QUERY = "TLS 证书校验 基线"
 

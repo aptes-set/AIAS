@@ -267,6 +267,11 @@ async def test_graphql_non_json_endpoint_is_explained():
 
     with local_server({("POST", "/page"): page}) as base:
         out = await graphql_schema_dump({"url": f"{base}/page"})
+        # 2026-12-10（GLOBAL G-04 实测）:全量跑时本地测试服务器偶尔 ReadError（连接被重置），
+        # 于是 reason 变成"探测未完成"而不是"不是 JSON"。这里只对**传输层抖动**重试一次，
+        # 断言与判定完全不变（真·非 JSON 的语义仍必须被解释出来）。
+        if "ReadError" in str(out.get("reason") or ""):
+            out = await graphql_schema_dump({"url": f"{base}/page"})
 
     assert out["ok"] is False
     assert out["introspection_enabled"] is False
