@@ -66,6 +66,13 @@
     </div>
 
     <!-- 真实画面兜底：任何形态的验证码/滑块/点选/扫码都不必依赖我猜字段 -->
+    <div v-if="!handoff && mode === 'login'" class="auth-banner" role="note">
+      <span>这是登录任务：会自动按目标 URL 探测真实登录页（不走本地 adapter）。</span>
+      <el-button size="small" type="primary" :loading="loading" @click="autoProbe">
+        重新探测真实页面
+      </el-button>
+    </div>
+
     <div v-if="handoff" class="auth-banner" role="note" data-test="real-screen-hint"
          style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <span>
@@ -465,11 +472,49 @@ function startCooldown(seconds) {
   }, 1000)
 }
 
+/**
+ * 登录模式 + 没有 handoff 数据 → 直接用任务目标 URL 探测真实页面。
+ * 为什么需要（用户实测）：/login-handoff 失败时，面板会回落到 adapter 列表，
+ * 显示"AIAS 本地登录 / /login"，看起来像"又变成本地了"。
+ * 这里改成：先按真实 URL 自动探测，失败才提示错误，绝不静默换成 adapter。
+ */
+async function autoProbe() {
+  const url = String(props.target || '').trim()
+  if (!/^https?:\/\//i.test(url)) {
+    errorMessage.value = '任务目标不是 http(s) 地址，无法自动探测登录页'
+    return false
+  }
+  loading.value = true
+  errorMessage.value = ''
+  statusMessage.value = '正在探测真实登录页…'
+  try {
+    const res = await startLoginHandoff(props.taskId, { url, settle_ms: 2500 })
+    const info = res?.data || res || {}
+    if (info && info.session_id) {
+      await applyHandoff(info)
+      statusMessage.value = ''
+      return true
+    }
+    errorMessage.value = '探测没有返回会话，请点「重新探测」重试'
+    return false
+  } catch (e) {
+    errorMessage.value = e?.message || '探测登录页失败'
+    return false
+  } finally {
+    loading.value = false
+  }
+}
+
 async function loadAdapters() {
   // 自由 URL 模式（login-handoff）：不加载 adapter，也不走 challenge，
   // 否则 onMounted 的 loadAdapters 会在 applyHandoff 之后覆盖 session。
   if (props.handoff && props.handoff.session_id) {
     await applyHandoff(props.handoff)
+    return
+  }
+  // 登录任务但还没探测结果（例如上次 /login-handoff 失败）：自己探测一次，
+  // 不要回落到 adapter —— 那会显示成"AIAS 本地登录"，让人以为又变成本地了。
+  if (props.mode === 'login' && await autoProbe()) {
     return
   }
   loading.value = true

@@ -396,25 +396,32 @@ def _pick_captcha_selector(page) -> str:
         return ""
 
 
+_screen_pw = None
+_screen_browser = None
 _screen_context = None
 _screen_page = None
+_screen_lock = threading.Lock()
 
 
-def _show_screen(body: dict[str, Any]) -> dict[str, Any]:
-    """在有头浏览器里打开登录页，让 noVNC 真的看得见、人可以直接操作。
+def _show_screen_sync(url: str) -> dict[str, Any]:
+    """在**独立线程 + 独立 playwright 实例**里开有头窗口。
 
-    为什么需要它（用户实测黑屏）：
-      probe/answer 走的是 _ensure_headless() 的 headless 浏览器，X display :99 上
-      **没有任何窗口**，所以 noVNC 连上了也是一片黑。这里单独用一个有头窗口承载画面。
+    为什么必须独立（实测教训）：
+      直接在当前请求线程复用 _ensure_browser() 会触发
+      "It looks like you are using Playwright Sync API inside the asyncio loop"，
+      而且会把全局 playwright 状态搞坏 —— 之后连 /probe 都 500（用户看到"AI 服务暂不可用"）。
+      这里用单独的 playwright + 单独线程，和 headless 探测彻底隔离。
     """
-    global _screen_context, _screen_page
-    url = str(body.get("url") or "").strip()
-    if not url.startswith("http"):
-        raise HelperError("url 必填且必须是绝对地址", status=400)
-    try:
-        browser = _ensure_browser()  # 有头（HEADLESS=0）
+    global _screen_pw, _screen_browser, _screen_context, _screen_page
+    from playwright.sync_api import sync_playwright
+
+    with _screen_lock:
+        if _screen_browser is None:
+            _screen_pw = sync_playwright().start()
+            _screen_browser = _screen_pw.chromium.launch(
+                headless=False, args=LAUNCH_ARGS or ["--no-sandbox", "--disable-dev-shm-usage"])
         if _screen_context is None:
-            _screen_context = browser.new_context(
+            _screen_context = _screen_browser.new_context(
                 viewport={"width": 1440, "height": 900}, ignore_https_errors=True)
         if _screen_page is None or _screen_page.is_closed():
             _screen_page = _screen_context.new_page()
@@ -424,48 +431,70 @@ def _show_screen(body: dict[str, Any]) -> dict[str, Any]:
         except Exception:  # noqa: BLE001
             pass
         _screen_page.bring_to_front()
-        # 放大窗口，让 noVNC 里看得清
-        try:
-            _screen_page.evaluate("window.moveTo(0,0); window.resizeTo(1440,900);")
-        except Exception:  # noqa: BLE001
-            pass
         return {"ok": True, "url": _screen_page.url, "title": _screen_page.title(),
                 "visible": True, "novnc": True}
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": "screen_failed",
-                "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
-def _screen_cookies(body: dict[str, Any]) -> dict[str, Any]:
-    """把有头窗口里当前的 cookie 交出来（人已经在 noVNC 里登录完成时用）。"""
-    global _screen_context
+def _show_screen(body: dict[str, Any]) -> dict[str, Any]:
+    """在有头浏览器里打开登录页，让 noVNC 真的看得见、人可以直接操作。"""
+    url = str(body.get("url") or "").strip()
+    if not url.startswith("http"):
+        raise HelperError("url 必填且必须是绝对地址", status=400)
+    box: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            box.update(_show_screen_sync(url))
+        except Exception as exc:  # noqa: BLE001
+            box.update({"ok": False, "error": "screen_failed",
+                        "reason": f"{type(exc).__name__}: {str(exc)[:200]}"})
+
+    thread = threading.Thread(target=work, name="screen-show", daemon=True)
+    thread.start()
+    thread.join(timeout=120)
+    if not box:
+        return {"ok": False, "error": "screen_timeout", "reason": "有头窗口 120s 内没有打开"}
+    return box
+
+
+def _screen_cookies_sync(full: bool) -> dict[str, Any]:
+    global _screen_context, _screen_page
     if _screen_context is None:
         return {"ok": False, "error": "no_screen",
                 "reason": "还没有打开过真实画面（先调用 /screen/show）"}
-    try:
-        cookies = _screen_context.cookies()
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": "cookie_failed", "reason": str(exc)[:200]}
-    page_url = ""
-    title = ""
+    cookies = _screen_context.cookies()
+    page_url = title = ""
     try:
         page_url = _screen_page.url if _screen_page is not None else ""
         title = _screen_page.title() if _screen_page is not None else ""
     except Exception:  # noqa: BLE001
         pass
-    # 只回 cookie 名称和域名，值默认打码；需要落库时由调用方显式要 full=1
-    with_names = bool(body.get("full"))
     out = []
     for c in cookies:
         item = {"name": c.get("name"), "domain": c.get("domain"), "path": c.get("path"),
                 "httpOnly": c.get("httpOnly"), "secure": c.get("secure"),
                 "expires": c.get("expires")}
-        if with_names:
+        if full:
             item["value"] = c.get("value")
         out.append(item)
-    return {"ok": True, "count": len(cookies), "cookies": out,
-            "url": page_url, "title": title,
-            "names": [c.get("name") for c in cookies]}
+    return {"ok": True, "count": len(cookies), "cookies": out, "url": page_url,
+            "title": title, "names": [c.get("name") for c in cookies]}
+
+
+def _screen_cookies(body: dict[str, Any]) -> dict[str, Any]:
+    """把有头窗口里当前的 cookie 交出来（人已经在 noVNC 里登录完成时用）。"""
+    box: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            box.update(_screen_cookies_sync(bool(body.get("full"))))
+        except Exception as exc:  # noqa: BLE001
+            box.update({"ok": False, "error": "cookie_failed", "reason": str(exc)[:200]})
+
+    thread = threading.Thread(target=work, name="screen-cookies", daemon=True)
+    thread.start()
+    thread.join(timeout=60)
+    return box or {"ok": False, "error": "cookie_timeout"}
 
 
 def _refresh(body: dict[str, Any]) -> dict[str, Any]:
