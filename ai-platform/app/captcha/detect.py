@@ -67,6 +67,35 @@ def _extract(observation: dict[str, Any]) -> tuple[int | None, str, str]:
     return status, "\n".join(chunks)[:60_000], url
 
 
+_LOGIN_URL_HINTS = ("/login", "/signin", "/sign-in", "/sso", "/cas", "/auth/login",
+                     "/authserver", "/idp", "/oauth2/authorize", "?service=")
+_LOGIN_TITLE_HINTS = ("登录", "登 录", "认证", "sign in", "signin", "log in", "login")
+_SPA_MARKERS = ("sso_redirect", "统一身份认证", "sso", "cas", "oauth", "login-form",
+'id="login', 'name="username"', 'name="password"')
+
+
+def _is_spa_login_page(url: str, text: str, observation: dict[str, Any]) -> bool:
+    """判断"这是登录页"而不依赖密码框是否存在。
+
+    命中条件（都要满足，避免把所有带"登录"字样的页面都判成登录墙）：
+      1) URL 带登录类路径（/login、/sso、/cas、/authserver…）
+      2) 页面标题或正文是认证语义（登录/认证/sign in…）
+      3) 正文有 SPA 认证骨架标记（sso_redirect / 统一身份认证 / oauth…）或存在表单
+    """
+    low_url = str(url or "").lower()
+    if not any(hint in low_url for hint in _LOGIN_URL_HINTS):
+        return False
+    low_text = str(text or "").lower()
+    if not any(hint in low_text[:5000] for hint in _LOGIN_TITLE_HINTS):
+        return False
+    # 已经登录的页面通常有"退出/个人中心"，直接排除
+    if any(hint in low_text for hint in ("退出登录", "logout", "个人中心", "dashboard")):
+        return False
+    if any(marker in low_text for marker in _SPA_MARKERS):
+        return True
+    return "<form" in low_text
+
+
 def detect_login_wall(observation: dict[str, Any], target: str = "") -> dict[str, Any] | None:
     """命中返回 {reason, status, url, has_password_field, sample}；否则 None。"""
     if not isinstance(observation, dict):
@@ -88,6 +117,10 @@ def detect_login_wall(observation: dict[str, Any], target: str = "") -> dict[str
         reason = f"HTTP {status} 且响应含登录表单特征"
     elif has_password:
         reason = "响应里出现密码输入框（服务端渲染的登录页）"
+    elif _is_spa_login_page(url, text, observation):
+        # SPA 登录页：HTML 里没有 password input，密码框是前端 JS 渲染的。
+        # 实测 dlmu：/login 返回 200 + 统一身份认证骨架，旧判定完全命中不了。
+        reason = "SPA 登录页（HTML 无密码框，由前端渲染）"
     if not reason:
         return None
 
