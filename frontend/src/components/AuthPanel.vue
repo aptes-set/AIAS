@@ -204,7 +204,7 @@
         <p v-if="statusMessage" class="auth-status" role="status" data-test="auth-status">{{ statusMessage }}</p>
 
         <div class="auth-form__actions">
-          <el-button :loading="loading" @click="loadChallenge">重置本步</el-button>
+          <el-button :loading="loading" @click="handoff ? reprobe() : loadChallenge()">重置本步</el-button>
           <el-button type="primary" native-type="submit" :loading="submitting" data-test="auth-submit">
             提交
           </el-button>
@@ -218,13 +218,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { CopyDocument, Link, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import {
-  createTaskAuthChallenge,
-  getTaskAuthAdapters,
-  openTaskBrowser,
-  refreshTaskAuthCaptcha,
-  sendTaskAuthCode,
-  submitTaskAuth, answerLoginHandoff } from '@/api/tasks'
+import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff } from '@/api/tasks'
 
 const props = defineProps({
   taskId: { type: String, required: true },
@@ -250,6 +244,7 @@ const captchaLoading = ref(false)
 const browserLoading = ref(false)
 const browserSession = ref(null)
 const errorMessage = ref('')
+const lastOutcome = ref('')
 const statusMessage = ref('')
 const blockedBiometric = ref(false)
 const needsBrowser = ref(false)
@@ -300,6 +295,34 @@ function seedValues(list, reset = false) {
  * 自由 URL 模式：把 /probe 的结果映射成面板认识的 session 形状。
  * 复用同一个渲染器，避免再造一套表单。
  */
+/**
+ * 自由 URL 模式的"重置本步"：重新探测同一 URL（验证码会换一张、页面状态也刷新）。
+ * 之前的实现调用 loadChallenge，但没有 adapter 就什么都不做 —— 点了没反应。
+ */
+async function reprobe() {
+  if (!props.handoff || !props.handoff.url) return
+  loading.value = true
+  errorMessage.value = ''
+  statusMessage.value = '正在重新探测登录页…'
+  try {
+    const res = await startLoginHandoff(props.taskId, {
+      url: props.handoff.url,
+      settle_ms: 2500
+    })
+    const info = res?.data || res || {}
+    if (info && info.session_id) {
+      await applyHandoff(info)
+      statusMessage.value = '已重新探测'
+    } else {
+      errorMessage.value = '重新探测没有返回会话，请稍后再试'
+    }
+  } catch (e) {
+    errorMessage.value = e?.message || '重新探测失败'
+  } finally {
+    loading.value = false
+  }
+}
+
 async function applyHandoff(info) {
   if (!info || !info.session_id) return
   const roles = info.roles || {}
@@ -326,7 +349,10 @@ async function applyHandoff(info) {
   if (!analyzed.some((f) => f.key === 'captcha') && capKind !== 'none') {
     list.push({ key: 'captchaCode', label: '验证码', label_orig: 'Captcha', type: 'captcha', required: true })
   }
-  seedValues(list, true)
+  // 只有"换了会话"才重置输入；同一会话重复渲染（事件轮询会反复触发 watch）
+  // 必须保留用户已经填的账号密码，否则提交时 username 是空的（实测踩到）
+  const sameSession = session.value?.__handoff?.session_id === info.session_id
+  seedValues(list, !sameSession)
   adapterId.value = ''
   session.value = {
     login_url: info.final_url || info.url || '',
@@ -482,11 +508,31 @@ async function submit() {
         submit: true
       })
       const data = res?.data || res || {}
+      const siteText = (data.site_message && data.site_message.text) || ''
+      const siteKind = (data.site_message && data.site_message.kind) || 'unknown'
+      const filledCount = Object.keys((data.fill && data.fill.filled) || {}).length
+      const fillErrors = (data.fill && data.fill.errors) || []
       if (data.ok === false) {
-        errorMessage.value = data.error || '提交失败'
-      } else {
-        statusMessage.value = data.submitted ? '已提交，正在等待页面响应…' : '已填好，等待提交'
+        errorMessage.value = data.error || data.reason || '提交失败'
+      } else if (data.outcome === 'still_login') {
+        // 提交了但还在登录页：把站点原话显示出来，别让人对着"等待响应"干等
+        statusMessage.value = ''
+        errorMessage.value = siteText
+          ? `站点返回：${siteText}`
+          : '提交后仍停留在登录页（账号/密码可能有误，或该站点需要二次验证）'
+        if (fillErrors.length) {
+          errorMessage.value += `（未填上的字段：${fillErrors.join(', ')}）`
+        }
+      } else if (data.outcome === 'left_login') {
+        errorMessage.value = ''
+        statusMessage.value = `已离开登录页（cookie ${data.cookie_count || 0} 个），继续扫描`
         clearPasswordValues()
+      } else {
+        errorMessage.value = ''
+        statusMessage.value = data.submitted
+          ? `已提交：填了 ${filledCount} 个字段，当前 URL ${data.url || ''}`
+          : '已填好，等待提交'
+        if (siteText) statusMessage.value += `｜站点：${siteText}`
       }
     } catch (e) {
       errorMessage.value = e?.message || '提交失败'

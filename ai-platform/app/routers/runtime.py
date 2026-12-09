@@ -177,6 +177,43 @@ async def login_handoff(task_id: str, request: LoginHandoffRequest) -> dict[str,
     return {"code": 200, "message": "ok", "data": payload}
 
 
+_LOGIN_PAGE_HINTS = ("login", "signin", "sign-in", "sso", "auth", "cas", "验证码", "密码")
+_FAIL_HINTS = ("wrong", "incorrect", "invalid", "failed", "error", "denied",
+               "错误", "失败", "不正确", "有误", "验证码错", "锁定", "locked")
+_OK_HINTS = ("success", "welcome", "dashboard", "已登录", "登录成功", "退出登录", "logout")
+
+
+def _site_message(text: str) -> dict[str, str]:
+    """从页面文本里抽出"站点对这次提交说了什么"。"""
+    body = " ".join(str(text or "").split())
+    low = body.lower()
+    kind = "unknown"
+    if any(h in low for h in _FAIL_HINTS):
+        kind = "failed"
+    elif any(h in low for h in _OK_HINTS):
+        kind = "success"
+    message = ""
+    for line in str(text or "").splitlines():
+        clean = line.strip()
+        if not clean or len(clean) > 160:
+            continue
+        if any(h in clean.lower() for h in _FAIL_HINTS + _OK_HINTS):
+            message = clean
+            break
+    return {"kind": kind, "text": message or body[:160]}
+
+
+def _looks_like_login_page(url_after: str, text: str, captcha_kind: str | None) -> bool:
+    """是否仍然停在登录页：URL 命中登录关键词，或页面里仍有密码框/登录文案。"""
+    low_url = str(url_after or "").lower()
+    if any(hint in low_url for hint in _LOGIN_PAGE_HINTS):
+        return True
+    low_text = str(text or "").lower()
+    if 'type="password"' in low_text or "密码" in low_text:
+        return True
+    return False
+
+
 @router.post("/tasks/{task_id}/login-handoff/answer")
 async def login_handoff_answer(task_id: str,
                                request: LoginHandoffAnswerRequest) -> dict[str, Any]:
@@ -200,13 +237,33 @@ async def login_handoff_answer(task_id: str,
         raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {text}") from exc
     payload = dict(result)
     payload["source"] = "url_probe"
+
+    # 把"站点到底说了什么"提炼出来给人看（用户反复要求："有什么回显要说出来"）
+    text = str(result.get("body_text_head") or "")
+    site_message = _site_message(text)
+    payload["site_message"] = site_message
+
     client = TaskRuntimeClient()
     await client.append_event(task_id, "auth_step", payload)
+
     if request.submit and result.get("ok"):
-        # 提交后如果还在登录页，保持 waiting 让人看着；离开了就给回 running 继续跑
-        left_login = str(result.get("url") or "").rstrip("/") != str(
-            result.get("login_url") or "").rstrip("/")
-        if left_login and int(result.get("cookie_count") or 0) > 0:
+        # 判定"是否真的离开了登录页"。
+        # 旧实现用 result["login_url"] 比较，但 helper 根本不返回这个字段 →
+        # 永远判成"已离开" → 任务被放回 running → 前端 showAuth=false → 面板整个消失。
+        url_after = str(result.get("url") or "")
+        still_login = _looks_like_login_page(url_after, text, payload.get("captcha_kind"))
+        payload["still_on_login_page"] = still_login
+        if still_login:
+            # 保持 waiting：把站点回显写进事件，前端可以立刻重试
+            payload["outcome"] = "still_login"
+            await client.append_event(task_id, "login_attempt", {
+                "ok": False,
+                "site_message": site_message,
+                "url": url_after,
+                "hint": "仍在登录页：账号/密码/验证码可能有误，或该站点需要二次验证",
+            })
+        else:
+            payload["outcome"] = "left_login"
             try:
                 await client.transition(task_id, "running", actor="runtime",
                                         reason="login handoff submitted")
