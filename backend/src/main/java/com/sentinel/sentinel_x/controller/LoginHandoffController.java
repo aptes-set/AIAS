@@ -62,6 +62,37 @@ public class LoginHandoffController {
         return Result.success(data);
     }
 
+    /** 在有头浏览器里打开真实页面，让 noVNC 能看到并可操作。 */
+    @PostMapping("/screen")
+    public Result<Map<String, Object>> screen(@PathVariable String taskId,
+                                              @RequestBody(required = false) Map<String, Object> body) {
+        taskRuntimeService.get(uid(), taskId);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        String url = text(safe.get("url"));
+        if (url == null || url.isBlank()) {
+            throw new com.sentinel.sentinel_x.common.BusinessException(
+                    com.sentinel.sentinel_x.common.ErrorCode.PARAM_ERROR, "url 必填");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("url", url);
+        JsonNode node = aiServiceClient.postForJson(
+                "/api/v1/runtime/tasks/" + taskId + "/login-handoff/screen", payload);
+        return Result.success(dataMap(node));
+    }
+
+    /** 抓真实画面里的 cookie（人已在 noVNC 里登录完成时用）。 */
+    @PostMapping("/screen/cookies")
+    public Result<Map<String, Object>> screenCookies(@PathVariable String taskId,
+                                                     @RequestBody(required = false) Map<String, Object> body) {
+        taskRuntimeService.get(uid(), taskId);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("full", Boolean.TRUE.equals(safe.get("full")));
+        JsonNode node = aiServiceClient.postForJson(
+                "/api/v1/runtime/tasks/" + taskId + "/login-handoff/screen/cookies", payload);
+        return Result.success(dataMap(node));
+    }
+
     /** 自由 URL 模式取验证码图（对应 helper /captcha/grab，不需要 adapter）。 */
     @PostMapping("/captcha")
     public Result<Map<String, Object>> captcha(@PathVariable String taskId,

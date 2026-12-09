@@ -116,6 +116,14 @@ export function startLoginHandoff(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff`, payload)
 }
 
+export function showLoginHandoffScreen(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/login-handoff/screen`, payload)
+}
+
+export function fetchLoginHandoffScreenCookies(taskId, payload) {
+  return request.post(`${BASE}/${taskId}/login-handoff/screen/cookies`, payload || {})
+}
+
 export function grabLoginHandoffCaptcha(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff/captcha`, payload)
 }

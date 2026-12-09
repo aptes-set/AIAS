@@ -10,6 +10,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+import httpx
+
 from app.captcha import helper_client as captcha_helper
 from app.llm import LLMClient
 from app.runtime.client import TaskRuntimeClient
@@ -228,6 +230,46 @@ class LoginHandoffRefreshRequest(BaseModel):
     session_id: str = Field(min_length=8, max_length=64)
     url: str = Field(default="", max_length=2048)
     settle_ms: int = Field(default=1500, ge=0, le=15000)
+
+
+class LoginHandoffScreenRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+
+
+@router.post("/tasks/{task_id}/login-handoff/screen")
+async def login_handoff_screen(task_id: str,
+                              request: LoginHandoffScreenRequest) -> dict[str, Any]:
+    """在有头浏览器里打开真实页面（noVNC 看得到的那个窗口）。"""
+    try:
+        async with httpx.AsyncClient(timeout=120, trust_env=False) as client:
+            resp = await client.post(
+                f"{captcha_helper.HELPER_URL}/screen/show", json={"url": request.url})
+            data = resp.json()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
+    try:
+        await TaskRuntimeClient().append_event(task_id, "screen_opened", {
+            "url": request.url, "ok": bool(data.get("ok")),
+            "title": data.get("title"), "reason": str(data.get("reason") or "")[:200],
+        })
+    except Exception:  # noqa: BLE001
+        pass
+    return {"code": 200, "message": "ok", "data": data}
+
+
+@router.post("/tasks/{task_id}/login-handoff/screen/cookies")
+async def login_handoff_screen_cookies(task_id: str,
+                                       request: dict[str, Any] | None = None) -> dict[str, Any]:
+    """抓真实画面里的 cookie（人已在画面里登录完成）。"""
+    body = {"full": bool((request or {}).get("full"))}
+    try:
+        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+            resp = await client.post(
+                f"{captcha_helper.HELPER_URL}/screen/cookies", json=body)
+            data = resp.json()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail=f"helper unreachable: {exc}") from exc
+    return {"code": 200, "message": "ok", "data": data}
 
 
 class LoginHandoffCaptchaRequest(BaseModel):

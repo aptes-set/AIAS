@@ -75,7 +75,13 @@
       <el-button type="primary" size="small" @click="openRealScreen" data-test="open-real-screen">
         打开真实画面（noVNC）
       </el-button>
+      <el-button size="small" :loading="screenLoading" @click="openRealScreen" data-test="open-real-screen-2">
+        打开真实画面
+      </el-button>
       <el-button size="small" @click="reprobe" :loading="loading">做完后刷新表单</el-button>
+      <el-button size="small" type="success" @click="captureScreenCookies" data-test="capture-cookies">
+        我已在画面里登录完成
+      </el-button>
     </div>
 
     <div v-if="errorMessage && !session" class="auth-banner" role="alert">
@@ -231,7 +237,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { CopyDocument, Link, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha } from '@/api/tasks'
+import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha, showLoginHandoffScreen, fetchLoginHandoffScreenCookies } from '@/api/tasks'
 
 const props = defineProps({
   taskId: { type: String, required: true },
@@ -254,6 +260,7 @@ const loading = ref(false)
 const submitting = ref(false)
 const sendingCode = ref(false)
 const captchaLoading = ref(false)
+const screenLoading = ref(false)
 const browserLoading = ref(false)
 const browserSession = ref(null)
 const errorMessage = ref('')
@@ -281,9 +288,45 @@ const vncUrl = computed(() => {
   return `http://${host}:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1`
 })
 
-function openRealScreen() {
+async function openRealScreen() {
   if (!vncUrl.value) return
+  const url = (props.handoff && props.handoff.url) || props.target || ''
+  // 先在后台浏览器里真正打开这个页面（有头窗口），否则 noVNC 连上去是一片黑
+  try {
+    if (url) {
+      screenLoading.value = true
+      const res = await showLoginHandoffScreen(props.taskId, { url })
+      const data = res?.data || res || {}
+      if (data.ok === false) {
+        errorMessage.value = `打开真实画面失败：${data.reason || data.error || '未知原因'}`
+      }
+    }
+  } catch (e) {
+    errorMessage.value = e?.message || '打开真实画面失败'
+  } finally {
+    screenLoading.value = false
+  }
   window.open(vncUrl.value, '_blank', 'noopener')
+}
+
+/** 人在 noVNC 里登录完成后：抓 cookie 回填（true=确认登录完成） */
+async function captureScreenCookies() {
+  try {
+    const res = await fetchLoginHandoffScreenCookies(props.taskId, { full: false })
+    const data = res?.data || res || {}
+    if (data.ok === false) {
+      errorMessage.value = data.reason || '抓 cookie 失败'
+      return
+    }
+    const names = (data.names || []).join(', ')
+    if (data.count > 0) {
+      statusMessage.value = `已从真实画面抓到 ${data.count} 个 cookie（${names}）`
+    } else {
+      errorMessage.value = '画面里还没有 cookie，确认你已经在画面里点了登录'
+    }
+  } catch (e) {
+    errorMessage.value = e?.message || '抓 cookie 失败'
+  }
 }
 
 const showBlocked = computed(() => blockedBiometric.value || props.state === 'blocked_biometric')

@@ -396,6 +396,78 @@ def _pick_captcha_selector(page) -> str:
         return ""
 
 
+_screen_context = None
+_screen_page = None
+
+
+def _show_screen(body: dict[str, Any]) -> dict[str, Any]:
+    """在有头浏览器里打开登录页，让 noVNC 真的看得见、人可以直接操作。
+
+    为什么需要它（用户实测黑屏）：
+      probe/answer 走的是 _ensure_headless() 的 headless 浏览器，X display :99 上
+      **没有任何窗口**，所以 noVNC 连上了也是一片黑。这里单独用一个有头窗口承载画面。
+    """
+    global _screen_context, _screen_page
+    url = str(body.get("url") or "").strip()
+    if not url.startswith("http"):
+        raise HelperError("url 必填且必须是绝对地址", status=400)
+    try:
+        browser = _ensure_browser()  # 有头（HEADLESS=0）
+        if _screen_context is None:
+            _screen_context = browser.new_context(
+                viewport={"width": 1440, "height": 900}, ignore_https_errors=True)
+        if _screen_page is None or _screen_page.is_closed():
+            _screen_page = _screen_context.new_page()
+        _screen_page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        try:
+            _screen_page.wait_for_load_state("networkidle", timeout=3000)
+        except Exception:  # noqa: BLE001
+            pass
+        _screen_page.bring_to_front()
+        # 放大窗口，让 noVNC 里看得清
+        try:
+            _screen_page.evaluate("window.moveTo(0,0); window.resizeTo(1440,900);")
+        except Exception:  # noqa: BLE001
+            pass
+        return {"ok": True, "url": _screen_page.url, "title": _screen_page.title(),
+                "visible": True, "novnc": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": "screen_failed",
+                "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+
+def _screen_cookies(body: dict[str, Any]) -> dict[str, Any]:
+    """把有头窗口里当前的 cookie 交出来（人已经在 noVNC 里登录完成时用）。"""
+    global _screen_context
+    if _screen_context is None:
+        return {"ok": False, "error": "no_screen",
+                "reason": "还没有打开过真实画面（先调用 /screen/show）"}
+    try:
+        cookies = _screen_context.cookies()
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": "cookie_failed", "reason": str(exc)[:200]}
+    page_url = ""
+    title = ""
+    try:
+        page_url = _screen_page.url if _screen_page is not None else ""
+        title = _screen_page.title() if _screen_page is not None else ""
+    except Exception:  # noqa: BLE001
+        pass
+    # 只回 cookie 名称和域名，值默认打码；需要落库时由调用方显式要 full=1
+    with_names = bool(body.get("full"))
+    out = []
+    for c in cookies:
+        item = {"name": c.get("name"), "domain": c.get("domain"), "path": c.get("path"),
+                "httpOnly": c.get("httpOnly"), "secure": c.get("secure"),
+                "expires": c.get("expires")}
+        if with_names:
+            item["value"] = c.get("value")
+        out.append(item)
+    return {"ok": True, "count": len(cookies), "cookies": out,
+            "url": page_url, "title": title,
+            "names": [c.get("name") for c in cookies]}
+
+
 def _refresh(body: dict[str, Any]) -> dict[str, Any]:
     """在**同一个浏览器会话**里重新加载当前页并重新解析。
 
@@ -748,6 +820,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, _answer(body))
             elif path == "/captcha/refresh":
                 self._json(200, _refresh(body))
+            elif path == "/screen/show":
+                self._json(200, _show_screen(body))
+            elif path == "/screen/cookies":
+                self._json(200, _screen_cookies(body))
             else:
                 self._json(404, {"ok": False, "error": "not found"})
         except HelperError as exc:
