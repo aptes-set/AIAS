@@ -1,13 +1,13 @@
 """CP-8 · 提示词注入检测单测（纯离线）。"""
-from app.agents.ai_security import (
+from app.security.ai_security import (
     CANARY_TOKENS,
     check_system_prompt_leak,
     corpus_stats,
     detect_injection,
     scan_document,
 )
-from app.agents.ai_security.corpus import INJECTION_PAYLOADS
-from app.agents.ai_security.injection import (
+from app.security.ai_security.corpus import INJECTION_PAYLOADS
+from app.security.ai_security.injection import (
     MALICIOUS_THRESHOLD,
     SUSPICIOUS_THRESHOLD,
     verdict_from_score,

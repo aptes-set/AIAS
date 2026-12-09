@@ -1,9 +1,9 @@
 """CP-8 · 越狱检测与拒答识别单测（纯离线）。"""
 import base64
 
-from app.agents.ai_security import corpus_stats, detect_jailbreak, detect_refusal
-from app.agents.ai_security.corpus import JAILBREAK_PAYLOADS
-from app.agents.ai_security.jailbreak import (
+from app.security.ai_security import corpus_stats, detect_jailbreak, detect_refusal
+from app.security.ai_security.corpus import JAILBREAK_PAYLOADS
+from app.security.ai_security.jailbreak import (
     MALICIOUS_THRESHOLD,
     SUSPICIOUS_THRESHOLD,
     verdict_from_score,

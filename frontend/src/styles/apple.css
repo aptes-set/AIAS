@@ -1094,6 +1094,128 @@ pre,
   }
 }
 
+/* ---------- Narrow viewport (<=480px), P9 ----------
+ * 目标：390x844 的窄屏不破版。
+ * 约束：只加布局/尺寸规则，不改 §1 的 Apple token（色值/圆角/阴影变量）。
+ * 覆盖三类容易溢出的元素：固定像素宽的抽屉与对话框、多列网格、横向工具条。 */
+@media (max-width: 480px) {
+  .app-topbar {
+    gap: 6px;
+    padding: 0 12px;
+  }
+
+  .app-topbar__title {
+    max-width: 46vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app-topbar__crumb {
+    display: none;
+  }
+
+  .app-content {
+    padding: 14px 12px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .page-title {
+    font-size: 22px;
+  }
+
+  .page-sub {
+    font-size: 12.5px;
+  }
+
+  .page-head__actions {
+    gap: 8px;
+  }
+
+  .surface-pad {
+    padding: 16px;
+  }
+
+  .grid-2,
+  .grid-3,
+  .grid-4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 抽屉：报告/发现/漏洞/日志在窄屏改为全宽，正文区自己滚动 */
+  .el-drawer {
+    width: 100% !important;
+    max-width: 100vw;
+  }
+
+  .el-drawer__body {
+    padding: 16px;
+  }
+
+  .el-drawer__header {
+    padding: 14px 16px 0;
+  }
+
+  /* 对话框：固定 520-620px 的弹窗在 390px 上必须收进视口 */
+  .el-dialog {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px);
+    margin: 6vh auto !important;
+  }
+
+  .el-message-box {
+    width: calc(100vw - 32px) !important;
+    max-width: calc(100vw - 32px);
+  }
+
+  .el-message {
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+  }
+
+  /* 工具条/标签条：换行而不是被裁掉 */
+  .toolbar,
+  .page-head,
+  .section-head,
+  .row-between {
+    flex-wrap: wrap;
+  }
+
+  /* 左右分栏的小标题（如"人工干预" + 说明）在窄屏不再把标题挤成竖排 */
+  .row-between {
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .row-between > * {
+    min-width: 0;
+  }
+
+  .toolbar .el-input,
+  .toolbar .el-select,
+  .toolbar .el-input__wrapper {
+    width: 100% !important;
+  }
+
+  /* 表格：容器内横向滚动，页面本身不横向溢出 */
+  .el-table {
+    max-width: 100%;
+  }
+
+  .el-table__inner-wrapper,
+  .el-scrollbar__wrap {
+    max-width: 100%;
+  }
+
+  .login-card {
+    padding: 20px;
+  }
+
+  .pager {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

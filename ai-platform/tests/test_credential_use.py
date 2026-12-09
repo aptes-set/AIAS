@@ -17,7 +17,7 @@ async def test_credential_use_logs_in_without_leaking_secret(monkeypatch):
         assert user_id == 7 and label == "alice" and kind == "basic"
         return {"username": "alice", "password": "alice123"}
 
-    async def session_create(args, user_id):
+    async def session_create(args, user_id, task_id=""):
         calls.update(args)
         return {"sessionId": args["sessionId"], "roleTag": "user", "cookiesCount": 1}
 

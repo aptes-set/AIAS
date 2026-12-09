@@ -186,13 +186,34 @@
         </div>
 
         <div v-else-if="tab === 'tree'" class="tab-pane">
-          <div v-if="nextHypotheses.length" class="tree-next">
-            <span class="tree-next__label">下一步</span>
-            <strong>{{ nextHypotheses[0].claim || nextHypotheses[0].id }}</strong>
-            <span class="small">
-              {{ nextHypotheses.length }} 个待验证分支 · 置信度 {{ Math.round((nextHypotheses[0].confidence || 0) * 100) }}%
-            </span>
-          </div>
+          <section class="frontier" data-test="frontier-panel">
+            <div class="row-between">
+              <div>
+                <h3 class="section-title">frontier · 待验证队列</h3>
+                <p class="section-sub">来自 /frontier 接口，按 score 排序；接口无候选时回落到树里的未完成节点。</p>
+              </div>
+              <el-button size="small" :loading="frontierLoading" data-test="frontier-refresh" @click="loadFrontier">刷新</el-button>
+            </div>
+            <div v-if="frontierError" class="inline-error" data-test="frontier-error">
+              <span>{{ frontierError }}</span>
+              <span class="small">已回落到树里的未完成节点</span>
+            </div>
+            <ol v-if="frontierRows.length" class="frontier-list" data-test="frontier-list">
+              <li v-for="(item, index) in frontierRows" :key="item.id || index" class="frontier-row">
+                <span class="frontier-row__rank mono">{{ index + 1 }}</span>
+                <div class="frontier-row__main">
+                  <strong>{{ item.claim || item.id }}</strong>
+                  <span class="small">{{ frontierReason(item) }}</span>
+                </div>
+                <span class="frontier-row__score mono">{{ frontierScore(item) }}</span>
+              </li>
+            </ol>
+            <div v-else class="empty-state" data-test="frontier-empty" style="min-height: 120px">
+              <span class="empty-state__icon"><el-icon><Compass /></el-icon></span>
+              <p class="empty-state__title">还没有待验证分支</p>
+              <p class="empty-state__text">推理产生假设后，这里会按优先级列出下一步要验证的分支。</p>
+            </div>
+          </section>
           <TaskTree :graph="treeGraph" />
         </div>
 
@@ -302,13 +323,14 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Clock, Collection, Refresh, Warning } from '@element-plus/icons-vue'
+import { ArrowLeft, Clock, Collection, Compass, Refresh, Warning } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getTask,
   getTaskAttackChain,
   getTaskEvidence,
   getTaskEvents,
+  getTaskFrontier,
   getTaskReport,
   getTaskTimeline,
   getTaskTree,
@@ -354,6 +376,9 @@ const timelineLoading = ref(false)
 const timelineError = ref('')
 const treeGraph = ref({ nodes: [], edges: [] })
 const treeData = ref({})
+const frontier = ref([])
+const frontierLoading = ref(false)
+const frontierError = ref('')
 const attackChain = ref({ candidate: [], confirmed: [], dead: [], edges: [] })
 const evidence = ref([])
 const evidenceLoading = ref(false)
@@ -430,6 +455,16 @@ const recentEvents = computed(() => events.value.slice(-8).reverse())
 const nextHypotheses = computed(() =>
   (treeGraph.value?.nodes || []).filter((node) => ['pending', 'running'].includes(node.status))
 )
+/** frontier 面板：优先用 /frontier 的排序结果，接口空/失败时回落树里的未完成节点。 */
+const frontierRows = computed(() => {
+  if (frontier.value.length) return frontier.value
+  return nextHypotheses.value.map((node) => ({
+    id: node.id,
+    claim: node.claim || node.id,
+    score: node.confidence,
+    rank_reason: `confidence=${Number(node.confidence || 0).toFixed(2)} · source=tree`
+  }))
+})
 const evidenceNodes = computed(() => [
   ...(attackChain.value?.candidate || []),
   ...(attackChain.value?.confirmed || []),
@@ -512,6 +547,39 @@ async function loadTree() {
     treeData.value = {}
     treeGraph.value = { nodes: [], edges: [] }
   }
+}
+
+/**
+ * P9：frontier（待验证队列）走 /v1/tasks/{id}/frontier。
+ * 失败不阻塞页面：提示原因并回落到树里的未完成节点，绝不伪造排序。
+ */
+async function loadFrontier() {
+  frontierLoading.value = true
+  frontierError.value = ''
+  try {
+    const res = await getTaskFrontier(taskId.value)
+    const data = res?.data
+    frontier.value = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
+  } catch (e) {
+    frontier.value = []
+    frontierError.value = e?.message || 'frontier 加载失败'
+  } finally {
+    frontierLoading.value = false
+  }
+}
+
+function frontierScore(item) {
+  const score = Number(item?.score)
+  return Number.isFinite(score) ? score.toFixed(3) : '—'
+}
+
+function frontierReason(item) {
+  if (item?.rank_reason) return item.rank_reason
+  const bits = []
+  if (item?.dimension) bits.push(item.dimension)
+  if (item?.status) bits.push(item.status)
+  if (item?.evidence_ids?.length) bits.push(`${item.evidence_ids.length} 条证据`)
+  return bits.join(' · ') || '—'
 }
 
 async function loadAttack() {
@@ -738,7 +806,10 @@ async function copyId() {
 
 watch(tab, (value) => {
   if (value === 'timeline') loadTimeline()
-  if (value === 'tree') loadTree()
+  if (value === 'tree') {
+    loadTree()
+    loadFrontier()
+  }
   if (value === 'decision') {
     loadTree()
     loadAttack()
@@ -994,27 +1065,52 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-.tree-next {
+.frontier {
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.frontier .section-title {
+  margin: 0;
+}
+
+.frontier-list {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.frontier-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 58px;
   align-items: center;
   gap: 10px;
-  margin-bottom: 12px;
-  padding: 10px 12px;
+  padding: 9px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface);
 }
 
-.tree-next__label {
-  flex: none;
+.frontier-row__rank {
   color: var(--blue);
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  text-align: center;
 }
 
-.tree-next strong {
+.frontier-row__main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.frontier-row__main strong {
   overflow: hidden;
   color: var(--text);
   font-size: 12.5px;
@@ -1023,9 +1119,16 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.tree-next .small {
-  margin-left: auto;
-  flex: none;
+.frontier-row__main .small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frontier-row__score {
+  color: var(--text-2);
+  font-size: 11.5px;
+  text-align: right;
 }
 
 .evidence-list {

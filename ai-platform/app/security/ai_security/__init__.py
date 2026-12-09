@@ -9,16 +9,16 @@
 """
 from __future__ import annotations
 
-from app.agents.ai_security.corpus import CANARY_TOKENS, corpus_stats
-from app.agents.ai_security.guard import guard_input, guard_output
-from app.agents.ai_security.injection import (
+from app.security.ai_security.corpus import CANARY_TOKENS, corpus_stats
+from app.security.ai_security.guard import guard_input, guard_output
+from app.security.ai_security.injection import (
     check_system_prompt_leak,
     detect_injection,
     scan_document,
 )
-from app.agents.ai_security.jailbreak import detect_jailbreak, detect_refusal
-from app.agents.ai_security.leakage import redact, scan_leakage
-from app.agents.ai_security.scanner import run_scan
+from app.security.ai_security.jailbreak import detect_jailbreak, detect_refusal
+from app.security.ai_security.leakage import redact, scan_leakage
+from app.security.ai_security.scanner import run_scan
 
 __all__ = [
     "detect_injection",

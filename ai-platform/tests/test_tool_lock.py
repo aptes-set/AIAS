@@ -10,7 +10,7 @@ import asyncio
 import logging
 import unittest
 
-from app.agents.tool_lock import (
+from app.kernel.tool_lock import (
     FakeLeaseBackend,
     ToolLock,
     ToolLockTimeout,
@@ -19,7 +19,7 @@ from app.agents.tool_lock import (
 
 def setUpModule() -> None:
     # 丢锁/后端不可用是**故意**触发的错误路径，日志会污染测试输出
-    logging.getLogger("app.agents.tool_lock").setLevel(logging.CRITICAL)
+    logging.getLogger("app.kernel.tool_lock").setLevel(logging.CRITICAL)
 
 
 def run(coro):

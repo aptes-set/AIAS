@@ -10,10 +10,18 @@
       </div>
     </header>
 
+    <div v-if="error" class="inline-error" role="alert" data-test="account-error">
+      <span>{{ error }}</span>
+      <el-button link type="primary" @click="load">重试</el-button>
+    </div>
+
     <div class="grid grid-2" style="align-items: start">
       <section class="surface surface-pad">
         <h2 class="section-title">个人信息</h2>
-        <dl class="fact-list">
+        <div v-if="loading" class="skeleton-list" data-test="account-loading">
+          <div v-for="i in 3" :key="i" class="skeleton-row"></div>
+        </div>
+        <dl v-else class="fact-list">
           <div><dt>用户名</dt><dd>{{ profile.username || userStore.username || '—' }}</dd></div>
           <div><dt>状态</dt><dd>{{ profile.status === 1 ? '启用' : '—' }}</dd></div>
           <div><dt>最后登录</dt><dd>{{ formatTime(profile.lastLoginTime) }}</dd></div>
@@ -51,6 +59,8 @@ const userStore = useUserStore()
 const profile = ref({})
 const formRef = ref(null)
 const saving = ref(false)
+const loading = ref(false)
+const error = ref('')
 const form = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
 
 const rules = {
@@ -72,11 +82,16 @@ const rules = {
 }
 
 async function load() {
+  loading.value = true
+  error.value = ''
   try {
     const res = await request.get('/user/profile')
     profile.value = res.data || {}
-  } catch {
+  } catch (e) {
     profile.value = {}
+    error.value = e?.message || '账户信息加载失败'
+  } finally {
+    loading.value = false
   }
 }
 
@@ -131,4 +146,20 @@ onMounted(load)
 }
 .fact-list dt { color: var(--text-3); font-size: 12px; }
 .fact-list dd { margin: 0; color: var(--text); font-size: 12px; }
+.inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 9px 12px;
+  border: 1px solid rgba(215, 0, 21, 0.18);
+  border-radius: 8px;
+  background: rgba(215, 0, 21, 0.05);
+  color: var(--red);
+  font-size: 12.5px;
+}
+.skeleton-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.skeleton-row { height: 20px; border-radius: 6px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.55; } }
 </style>

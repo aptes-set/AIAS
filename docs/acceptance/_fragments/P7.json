@@ -1,0 +1,110 @@
+{
+  "stage": "P7",
+  "title": "认证态 / 内网 pivot / 资产图 / 越界拒绝",
+  "min_level": "L3",
+  "items": [
+    {
+      "id": "P7-01",
+      "title": "auth_session：V29 迁移可重复（真库重放）+ 加密落库（DB 无明文）+ 负向 跨 task 404",
+      "level": "L1",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-01",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P7-01",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P7-02",
+      "title": "auth_session 真建真读（走 backend API）；负向 TTL 到期后内部端点 404",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-02",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P7-02",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P7-03",
+      "title": "pivot_open → pivot_exec 打到 lab-l2-app 内网接口 → 拿到 flag（产品路径）",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-03",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P7-03",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P7-04",
+      "title": "内网资产图：主机→服务→凭据引用写入 task_tree 后可查询（公开+内部端点一致）",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-04",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P7-04",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P7-05",
+      "title": "负向：越界目标必须 out_of_scope 且没有发出请求（金丝雀 hit=0）；云元数据走 egress 拒绝",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_p7_verify.ps1 -Only P7-05",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P7-05",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P7-06",
+      "title": "V29 迁移幂等 + 加密落库 + 负向 跨 task 404（mvn 单测一条）",
+      "level": "L1",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p7_backend_tests.ps1",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "BUILD SUCCESS"
+        ]
+      }
+    },
+    {
+      "id": "P7-07",
+      "title": "pivot 工具注册 + 负向 越界/跨 task 通道/过期通道被拒（pytest 一条）",
+      "level": "L1",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python -m pytest tests/test_pivot_tools.py -q",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "passed"
+        ]
+      }
+    }
+  ]
+}

@@ -31,6 +31,15 @@ from typing import Any
 
 
 from app.config import settings
+from app.kb.governance import (
+    Candidate,
+    GovernanceDecision,
+    KnowledgeMeta,
+    RetrievalActor,
+    actor_key,
+    apply_policy,
+    get_actor,
+)
 
 
 # =====================================================
@@ -40,7 +49,13 @@ from app.config import settings
 
 @dataclass
 class Hit:
-    """统一检索命中结果：五字段全部存在，metadata 为 dict。"""
+    """统一检索命中结果：五字段全部存在，metadata 为 dict。
+
+    P8 追加的治理字段（全部有默认值，老调用方不受影响）：
+    ``trust_level`` / ``doc_id`` / ``tenant`` / ``version`` /
+    ``conflict``（R-d 显式冲突）/ ``conflict_group`` / ``alternatives``（同组其它版本）/
+    ``governance``（本次检索的剔除统计）。
+    """
 
     text: str
 
@@ -51,6 +66,22 @@ class Hit:
     bm25_score: float
 
     metadata: dict = field(default_factory=dict)
+
+    trust_level: int = 0
+
+    doc_id: str = ""
+
+    tenant: str = ""
+
+    version: int = 0
+
+    conflict: bool = False
+
+    conflict_group: str = ""
+
+    alternatives: list[dict] = field(default_factory=list)
+
+    governance: dict = field(default_factory=dict)
 
 
 # =====================================================
@@ -315,7 +346,8 @@ class HybridRetriever:
             self,
             provider=None,
             store=None,
-            corpus=None
+            corpus=None,
+            auto_load:bool=True
     ):
 
         self.provider = provider
@@ -323,6 +355,10 @@ class HybridRetriever:
         self.store = store
 
         self.corpus = corpus or []
+
+        # auto_load=False：语料/存储完全由调用方给定（单测与 e2e 用独立集合，
+        # 不能被"顺手加载主知识库"污染）
+        self.auto_load = bool(auto_load)
 
 
         self._cache: dict = {}
@@ -354,6 +390,7 @@ class HybridRetriever:
 
 
         if isinstance(document, dict):
+            meta = KnowledgeMeta.from_payload(document)
             return {
                 "source":
                     document.get("source", ""),
@@ -371,6 +408,8 @@ class HybridRetriever:
                     document.get("cwe_refs", []) or [],
                 "severity":
                     document.get("severity", ""),
+                # 治理字段：dict/payload 形态也要能判定
+                **meta.as_payload(),
             }
 
 
@@ -484,6 +523,91 @@ class HybridRetriever:
             vuln_type:str|None=None,
             top_k:int=5
     ) -> list[Hit]:
+
+        """兼容入口：只返回命中；治理结论丢弃（内部走 _search_core_governed）。"""
+
+        hits, _decision = self._search_core_governed(
+            query,
+            embedding=embedding,
+            vuln_type=vuln_type,
+            top_k=top_k,
+        )
+
+        return hits
+
+
+    def _apply_governance(
+            self,
+            hits:list[Hit],
+            actor:RetrievalActor|None=None
+    ) -> tuple[list[Hit], GovernanceDecision]:
+
+        """P8 四规则落地点：R-b 过期 → R-c ACL → R-a trust → R-d 冲突标记。
+
+        返回（保留的 Hit 列表，治理结论）。Hit 上同时写好
+        trust_level/doc_id/tenant/version/conflict/alternatives，调用方不必再查一次。
+        """
+
+        who = actor or get_actor()
+
+        entries: list[Candidate] = []
+
+        for index, hit in enumerate(hits):
+
+            meta = KnowledgeMeta.from_payload(
+                hit.metadata or {}
+            )
+
+            entries.append(
+                Candidate(
+                    key=f"i{index}",
+                    meta=meta,
+                    score=float(hit.score),
+                    title=str((hit.metadata or {}).get("title") or ""),
+                    snippet=(hit.text or "")[:160],
+                )
+            )
+
+        decision = apply_policy(entries, actor=who)
+
+        kept: set[str] = set(decision.kept)
+
+        out: list[Hit] = []
+
+        for entry in entries:
+
+            if entry.key not in kept:
+                continue
+
+            hit = hits[int(entry.key[1:])]
+
+            hit.trust_level = entry.meta.trust_level
+            hit.doc_id = entry.meta.doc_id
+            hit.tenant = entry.meta.tenant
+            hit.version = entry.meta.version
+            hit.conflict_group = entry.meta.conflict_group
+            alternatives = decision.alternatives.get(entry.key) or []
+            hit.alternatives = alternatives
+            hit.conflict = bool(alternatives)
+            hit.governance = {
+                "dropped_reasons": decision.dropped_reasons(),
+                "conflict": decision.conflict,
+                "actor": who.as_dict(),
+            }
+
+            out.append(hit)
+
+        return out, decision
+
+
+    def _search_core_governed(
+            self,
+            query:str,
+            embedding:list[float]|None=None,
+            vuln_type:str|None=None,
+            top_k:int=5,
+            actor:RetrievalActor|None=None
+    ) -> tuple[list[Hit], GovernanceDecision]:
 
 
         vector_results=[]
@@ -659,8 +783,12 @@ class HybridRetriever:
             reverse=True
         )
 
+        # P8：治理四规则必须在截断 top_k 之前执行——
+        # 先截断会让"低 trust 内容挤掉高 trust 内容"变成看不见的静默错误。
+        governed, decision = self._apply_governance(results, actor=actor)
 
-        return results[:top_k]
+
+        return governed[:top_k], decision
 
 
 
@@ -680,7 +808,8 @@ class HybridRetriever:
         self._ensure_ready()
 
 
-        cache_key=(query, top_k, vuln_type)
+        # 缓存键必须带请求方身份：同 query 不同 tenant 的可见集不同
+        cache_key=(query, top_k, vuln_type, actor_key())
 
 
         if cache_key in self._cache:
@@ -702,6 +831,30 @@ class HybridRetriever:
 
 
 
+    async def search_governed(
+            self,
+            query:str,
+            embedding:list[float]|None=None,
+            vuln_type:str|None=None,
+            top_k:int=5,
+            actor:RetrievalActor|None=None
+    ) -> tuple[list[Hit], GovernanceDecision]:
+
+        """检索 + 治理结论（不走缓存：证据类调用要看到真实的剔除原因）。"""
+
+        self._ensure_ready()
+
+
+        return self._search_core_governed(
+            query,
+            embedding=embedding,
+            vuln_type=vuln_type,
+            top_k=top_k,
+            actor=actor,
+        )
+
+
+
     def search_sync(
             self,
             query:str,
@@ -718,7 +871,7 @@ class HybridRetriever:
         self._ensure_ready()
 
 
-        cache_key=(query, top_k, vuln_type)
+        cache_key=(query, top_k, vuln_type, actor_key())
 
 
         if cache_key in self._cache:
@@ -749,6 +902,14 @@ class HybridRetriever:
 
 
         if self._ready:
+            return
+
+
+        if not self.auto_load:
+
+            # 调用方自备 corpus（=[]）/provider/store：不碰主知识库
+            self._ready = True
+
             return
 
 
@@ -807,4 +968,19 @@ async def hybrid_search(
     return await retriever.search(
         query,
         top_k=top_k
+    )
+
+
+async def hybrid_search_governed(
+        query:str,
+        top_k:int=5,
+        actor:RetrievalActor|None=None
+) -> tuple[list[Hit], GovernanceDecision]:
+
+    """模块级入口：检索 + 治理结论（四规则剔除明细 + 冲突候选清单）。"""
+
+    return await retriever.search_governed(
+        query,
+        top_k=top_k,
+        actor=actor,
     )

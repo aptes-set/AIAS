@@ -57,6 +57,21 @@ N-19 引擎沙箱修复通过"镜像重建 + 容器重启"落地；运行态由 
      （修复前是无沙箱回退的进程内执行，扫描仍能出结果，所以没有"红"，属隐性缺陷）
 ```
 
+## 3.5 P 系列收口新增限制（2026-12-09）
+
+```text
+N-20  trivy / kube-bench 二进制不在当前镜像内（trivy release 资产在本网络 404，且本机没有可检查的 K8s 节点）。
+      P12D-05/06 验的是“接线 + 归一化 + 显式降级”，不是“真扫到了 CVE/CIS”。
+      engine/Dockerfile 已留出安装位；镜像内补二进制后同一工具无需改码即可产出 findings。
+N-21  MCP 只能连 MCP_CONFIG 里显式列出的 server（fail-closed）；仓库不带默认 server 配置，
+      验收用 scripts/e2e/mcp_fixture_server.py 夹具证明握手/列工具/调用/拒绝链路。
+N-22  app/agents/** 其余 60 个文件与旧表（crawl_* / ai_session / http_exchange / scan_task）仍在：
+      它们全部被现行代码引用，RENAME 会直接打断产品功能；P10 只做了可逆部分（见报告）。
+N-23  auth_session 的 tenant/actor 来源仍由调用方给出（与 P8 的 actor 问题同源），
+      多租户上线前需要产品定 tenant 来源（JWT claim / header / 后端下发）。
+N-24  P9-05（视觉人眼签字）与 P11-04（发布签字）为 PENDING-HUMAN：截图与自动门禁已就绪，签字未做。
+```
+
 ## 4. 已知风险与缓解
 
 ```text

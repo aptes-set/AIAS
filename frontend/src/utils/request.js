@@ -107,6 +107,7 @@ request.interceptors.response.use(
         // 其他错误处理
         if (error.response) {
             const status = error.response.status
+            const serverMsg = error.response.data?.message
             if (status === 401) {
                 // 刷新接口本身返回 401，直接跳转登录
                 redirectToLogin()
@@ -117,15 +118,21 @@ request.interceptors.response.use(
                     lastRateToastAt = now
                     ElMessage.warning('AI 请求过于频繁，已自动放慢；请稍后再试')
                 }
+                error.message = '请求过于频繁，请稍后再试'
             } else if (status === 403) {
                 ElMessage.error('没有权限访问')
+                error.message = '没有权限访问该资源'
             } else if (status >= 500) {
                 ElMessage.error('服务器内部错误')
+                // 页面内 inline-error 直接展示这句话，不把 axios 的英文原文漏给用户
+                error.message = `服务暂时不可用（HTTP ${status}），请稍后重试`
             } else {
-                ElMessage.error(error.response.data?.message || '请求失败')
+                ElMessage.error(serverMsg || '请求失败')
+                error.message = serverMsg || `请求失败（HTTP ${status}）`
             }
         } else {
             ElMessage.error('网络连接异常，请检查网络')
+            error.message = '网络连接异常，请检查网络'
         }
         return Promise.reject(error)
     }

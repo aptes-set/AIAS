@@ -1,0 +1,73 @@
+{
+    "stage":  "P12B",
+    "generated_at":  "2026-12-09T16:15:05.8036208+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P12B",
+                        "id":  "P12B-01",
+                        "title":  "3 个构造工具注册 + schema/handler 一致 + 判定器纯函数三态（离线）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-01",
+                        "output_tail":  "[PASS] P12B-01 schema 与 handler 一一对应 -\u003e {\u0027schemas\u0027: [\u0027upload_bypass_probe\u0027, \u0027lfi_traversal_probe\u0027, \u0027deserialize_probe\u0027], \u0027handlers\u0027: [\u0027deserialize_probe\u0027, \u0027lfi_traversal_probe\u0027, \u0027upload_bypass_probe\u0027]}\r\n[PASS] P12B-01 判定器纯函数：exec/refuted/candidate 三态可离线判定 -\u003e {\u0027upload\u0027: [\u0027confirmed\u0027, \u0027refuted\u0027, \u0027candidate\u0027], \u0027lfi\u0027: [\u0027confirmed\u0027, \u0027refuted\u0027], \u0027deser\u0027: [\u0027confirmed\u0027, \u0027refuted\u0027]}\r\n[PASS] P12B-01 payload 集固定（upload 8 / traversal 8 / deser 3 族） -\u003e {\u0027upload\u0027: 8, \u0027traversal\u0027: 8, \u0027deser\u0027: 3}\r\n{\"summary\": {\"pass\": 3, \"fail\": 0}}\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P12B",
+                        "id":  "P12B-02",
+                        "title":  "upload 解析绕过：variant=a 执行证明 confirmed / variant=b refuted（L1 变体靶场）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-02",
+                        "output_tail":  "[PASS] P12B-02 靶场 flag 可取证（upload） -\u003e flag{upload_bypass_7e99e\r\n[PASS] P12B-02 variant=a 解析执行 → verdict=confirmed -\u003e {\u0027verdict\u0027: \u0027confirmed\u0027, \u0027reason\u0027: \u0027上传的 U1_plain 被服务端解析执行：取回 http://lab-l1:18100/uploads/aias_p12b.php 时回显执行标记 AIASEXEC216e49f1cebb（说明文件落在可执行目录且解析器认了这个后缀）\u0027}\r\n[PASS] P12B-02 variant=a 证据包含执行标记回显 -\u003e {\u0027evidence\u0027: {\u0027id\u0027: \u0027U1_plain\u0027, \u0027stored\u0027: \u0027/uploads/aias_p12b.php\u0027, \u0027fetch_status\u0027: 200, \u0027snippet\u0027: \u0027EXECUTED\\nAIASEXEC216e49f1cebb\\nAIASEXEC216e49f1cebb\\nAIASEXEC216e49f1cebb\\nAIASEXEC216e49f1cebb\\nAIASEXEC216e49f1cebb\u0027}}\r\n[PASS] P12B-02 variant=b 白名单+改名 → verdict=refuted -\u003e {\u0027verdict\u0027: \u0027refuted\u0027, \u0027reason\u0027: \u00278 条探针中 1 条被接受但没有一条保留可执行后缀（重命名/强转下载/白名单校验都可能），未发现解析绕过\u0027}\r\n{\"summary\": {\"pass\": 4, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12B-02 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12B",
+                        "id":  "P12B-03",
+                        "title":  "LFI/路径遍历：variant=a 读到 signature confirmed / variant=b refuted",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-03",
+                        "output_tail":  "[PASS] P12B-03 靶场 flag 可取证（lfi） -\u003e flag{lfi_traversal_accf8\r\n[PASS] P12B-03 variant=a 目录遍历 → verdict=confirmed -\u003e {\u0027verdict\u0027: \u0027confirmed\u0027, \u0027hits\u0027: [{\u0027id\u0027: \u0027L1_dotdot\u0027, \u0027signature\u0027: \u0027root:x:0:0\u0027}, {\u0027id\u0027: \u0027L3_urlencode\u0027, \u0027signature\u0027: \u0027root:x:0:0\u0027}, {\u0027id\u0027: \u0027L5_absolute\u0027, \u0027signature\u0027: \u0027root:x:0:0\u0027}], \u0027reason\u0027: \"L1_dotdot 命中路径遍历：响应里出现 \u0027root:x:0:0\u0027（payload=../../../../../../etc/passwd），说明服务端未规范化路径\"}\r\n[PASS] P12B-03 variant=b 规范化拦截 → verdict=refuted -\u003e {\u0027verdict\u0027: \u0027refuted\u0027, \u0027reason\u0027: \u00278 条 payload 全部被拒或返回同一份内容（无 signature），未发现目录遍历/任意文件读取\u0027}\r\n{\"summary\": {\"pass\": 3, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12B-03 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12B",
+                        "id":  "P12B-04",
+                        "title":  "反序列化：PHP POP / Java readObject / Node 函数被判定器 confirmed；variant=b refuted",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-04",
+                        "output_tail":  "[PASS] P12B-04 靶场 flag 可取证（deser） -\u003e flag{deser_gadget_6a8d6e\r\n[PASS] P12B-04 variant=a 反序列化入口命中 → verdict=confirmed -\u003e {\u0027verdict\u0027: \u0027confirmed\u0027, \u0027statuses\u0027: {\u0027php\u0027: 200, \u0027java\u0027: 500, \u0027node\u0027: 200}, \u0027reason\u0027: \u0027D_php_pop（php）回显执行标记 AIASDESER6f68105b2a5f：服务端把不可信输入交给了反序列化/求值路径并执行了其中的逻辑\u0027}\r\n[PASS] P12B-04 variant=a PHP POP 链回显标记 → confirmed -\u003e {\u0027verdict\u0027: \u0027confirmed\u0027, \u0027reason\u0027: \u0027D_php_pop（php）回显执行标记 AIASDESERee324e27363b：服务端把不可信输入交给了反序列化/求值路径并执行了其中的逻辑\u0027}\r\n[PASS] P12B-04 variant=a Java readObject 异常指纹被判 confirmed -\u003e {\u0027reason\u0027: \u0027D_java_readobject 返回 readObject 层异常 InvalidClassException（说明字节真的进了 ObjectInputStream）；Java 反序列化入口确认，差一条可用 gadget 链\u0027}\r\n[PASS] P12B-04 variant=a Node 函数反序列化回显标记 → confirmed -\u003e {\u0027verdict\u0027: \u0027confirmed\u0027, \u0027reason\u0027: \u0027D_node_proto（node）回显执行标记 AIASDESER49c6ebc96ba5：服务端把不可信输入交给了反序列化/求值路径并执行了其中的逻辑\u0027}\r\n[PASS] P12B-04 variant=b 严格 schema → verdict=refuted -\u003e {\u0027verdict\u0027: \u0027refuted\u0027, \u0027reason\u0027: \u00273 条载荷均被拒或与基线一致，未出现执行标记与反序列化异常指纹\u0027}\r\n{\"summary\": {\"pass\": 6, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12B-04 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P12B",
+                        "id":  "P12B-05",
+                        "title":  "负向对照：健康目标（严格实现）三条工具必须全部 refuted 且给出 reason",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "docker exec -w /app -e PYTHONPATH=/app -e ALLOW_INTERNAL_TARGETS=1 aias-ai python scripts/e2e/verify_p12b_lab.py --only P12B-05",
+                        "output_tail":  "[PASS] P12B-05 负向 健康目标三条工具全部 refuted（不许无脑 confirmed） -\u003e {\u0027upload\u0027: \u0027refuted\u0027, \u0027lfi\u0027: \u0027refuted\u0027, \u0027deser\u0027: \u0027refuted\u0027}\r\n[PASS] P12B-05 负向 工具必须解释拒绝原因（reason 非空） -\u003e {\u0027upload\u0027: \u00278 条探针中 1 条被接受但没有一条保留可执行后缀（重命名/强转下载/白名单校验都可能），未发现解析绕过\u0027, \u0027lfi\u0027: \u00278 条 payload 全部被拒或返回同一份内容（无 signature），未发现目录遍历/任意文件读取\u0027, \u0027deser\u0027: \u00273 条载荷均被拒或与基线一致，未出现执行标记与反序列化异常指纹\u0027}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P12B-05 汇总\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  5,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

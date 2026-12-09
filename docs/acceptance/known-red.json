@@ -1,15 +1,12 @@
 {
   "updated_at": "2026-12-09",
-  "reason": "旧控制面路由已删除，相关旧测试断言旧 API；归 P10 改成 404 契约或归档",
-  "baseline": {"passed": 1566, "failed": 27, "skipped": 33},
-  "allowed_modules": [
-    "tests/test_cp4_api.py",
-    "tests/test_cp5_api.py",
-    "tests/test_cp6_api.py",
-    "tests/test_pentest_api.py",
-    "tests/test_ai_strategy.py",
-    "tests/test_cve_planner.py"
-  ],
-  "expected_failed_count": 27,
-  "note": "只允许这些模块失败，且失败总数不得超过 expected_failed_count；出现其它失败即门禁失败"
+  "reason": "P10 清债：旧控制面测试（27 条）已归档到 ai-platform/tests/archive/（旧的 pentest/orchestrator/branches API 已下线），全量 AI 测试预期 0 失败",
+  "baseline": {
+    "passed": 1776,
+    "failed": 0,
+    "skipped": 36
+  },
+  "allowed_modules": [],
+  "expected_failed_count": 0,
+  "note": "只允许 allowed_modules 里的模块失败，且失败数不得超过 expected_failed_count；出现新增失败或收集阶段 ERROR 即门禁失败（acceptance.ps1 的 knownred 判定已含 ERROR/Interrupted）"
 }

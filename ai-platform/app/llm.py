@@ -52,7 +52,7 @@ def _looks_like_api_key(value: str | None) -> bool:
 
 
 
-from app.agents.rate_limiter import get_llm_bucket
+from app.services.rate_limiter import get_llm_bucket
 
 def _fit_messages(messages: list[dict], max_chars: int = 180000) -> list[dict]:
     """Bound request size while preserving system + recent tool-call pairs."""

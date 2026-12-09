@@ -82,13 +82,23 @@ async def test_cve_tools_are_queryable():
 
 @pytest.mark.asyncio
 async def test_attack_chain_tool_returns_steps():
+    # P12-D：攻击链只接受 confirmed + evidence_ids 的发现（旧实现无条件建链）
     r = await dispatch("attack_chain_build", {
         "target": "http://example/",
-        "findings": [{"vuln_type": "idor", "location": "/api/a",
-                      "title": "IDOR", "confidence": 0.9}],
+        "findings": [{"id": "f1", "vuln_type": "idor", "location": "/api/a",
+                      "title": "IDOR", "severity": "high",
+                      "status": "confirmed", "evidence_ids": ["e1"]}],
     })
     assert r["ok"] is True
     assert r["chain"]["steps"]
+    assert r["chain"]["steps"][0]["evidence_ids"] == ["e1"]
+
+    refused = await dispatch("attack_chain_build", {
+        "target": "http://example/",
+        "findings": [{"id": "f2", "title": "IDOR", "confidence": 0.9}],
+    })
+    assert refused["ok"] is False
+    assert "confirmed" in refused["reason"]
 
 
 def test_three_failures_mark_hypothesis_dead_and_pick_next():

@@ -1,5 +1,5 @@
 """CP-8 · 敏感数据泄露检测与脱敏单测（纯离线）。"""
-from app.agents.ai_security import redact, scan_leakage
+from app.security.ai_security import redact, scan_leakage
 
 PRIVATE_KEY = (
     "-----BEGIN RSA PRIVATE KEY-----\n"

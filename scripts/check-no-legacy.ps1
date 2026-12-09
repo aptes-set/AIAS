@@ -36,15 +36,30 @@ if ($hits) {
 }
 
 # 2) frontend 旧调用
+#    P9 的唯一例外：frontend/src/router/legacy-redirects.js —— 显式退役映射，
+#    只允许 path -> 新路由的 redirect，不允许接口调用/组件引用。
+#    其余任何 js/ts/vue 出现 orchestrator 或 /api/v1/agent 仍然 FAIL。
+$legacyRedirect = Join-Path $root 'frontend\src\router\legacy-redirects.js'
 $frontend = Join-Path $root 'frontend\src'
 $hits = Get-ChildItem $frontend -Recurse -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Extension -in '.js', '.ts', '.vue' } |
+    Where-Object { $_.FullName -ne $legacyRedirect } |
     Select-String -Pattern 'orchestrator|/api/v1/agent'
 if ($hits) {
     Fail "frontend 仍引用旧控制面：$($hits.Count) 处"
     $hits | Select-Object -First 5 | ForEach-Object { Write-Host "       $($_.Filename):$($_.LineNumber)" }
 } else {
     Ok 'frontend 无 orchestrator / /api/v1/agent 引用'
+}
+
+if (Test-Path $legacyRedirect) {
+    $bad = Select-String -Path $legacyRedirect -Pattern 'axios|fetch\s*\(|/api/|import .*View'
+    if ($bad) {
+        Fail "legacy-redirects.js 只许 redirect 映射，发现接口/组件引用：$($bad.Count) 处"
+        $bad | Select-Object -First 5 | ForEach-Object { Write-Host "       $($_.LineNumber): $($_.Line.Trim())" }
+    } else {
+        Ok 'legacy-redirects.js 仅含 redirect 映射（无接口/组件引用）'
+    }
 }
 
 # 3) 新链路 import 旧 agents

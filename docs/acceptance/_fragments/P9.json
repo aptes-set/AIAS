@@ -1,0 +1,62 @@
+{
+  "stage": "P9",
+  "title": "前端收口（页面/状态/旧路由/乱码/截图）",
+  "min_level": "L5",
+  "items": [
+    {
+      "id": "P9-01",
+      "title": "全页面视觉走查：21 条路由桌面 1440x900 + 窄屏 390x844 截图，含空/错/载态断言、waiting_user 可 resume、报告抽屉阅读器、窄屏零横向溢出",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p9_ui.py --only P9-01",
+      "expect": {
+        "exit": 0,
+        "contains": ["[PASS] P9-01", "FAIL=0"]
+      }
+    },
+    {
+      "id": "P9-02",
+      "title": "旧路由 redirect：/orchestrator /dag /queue /pentest /agent/* /scan-tasks /crawler /vulnerability 落到新页面且旧组件不渲染",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p9_ui.py --only P9-02",
+      "expect": {
+        "exit": 0,
+        "contains": ["[PASS] P9-02", "redirect_cases=8", "FAIL=0"]
+      }
+    },
+    {
+      "id": "P9-03",
+      "title": "乱码文案清零：源码扫描脚本自检 + 真实源码 0 命中（注入乱码必须被拒）",
+      "level": "L2",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p9_ui.py --only P9-03",
+      "expect": {
+        "exit": 0,
+        "contains": ["[PASS] P9-03", "mojibake_hits=0", "FAIL=0"]
+      }
+    },
+    {
+      "id": "P9-04",
+      "title": "负向：旧页面源码/旧 API 调用不存在（检测器先在植入的旧控制面样例上必须报违规，再对真实 frontend/src 断言 0 违规）",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p9_ui.py --only P9-04",
+      "expect": {
+        "exit": 0,
+        "contains": ["[PASS] P9-04", "negative_control=rejected", "FAIL=0"]
+      }
+    },
+    {
+      "id": "P9-05",
+      "title": "人眼视觉签字：桌面/窄屏截图对照 Apple 基线（层级、留白、圆角、无渐变发光、下拉展开与触发一致）",
+      "level": "L5",
+      "kind": "manual",
+      "reason": "视觉气质与留白需人眼确认；截图见 docs/evidence/p9/<timestamp>/*.png"
+    }
+  ]
+}

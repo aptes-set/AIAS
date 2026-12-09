@@ -10,6 +10,7 @@ import {
 } from '@/utils/auth'
 
 import AppShell from '@/components/AppShell.vue'
+import { legacyRedirects } from './legacy-redirects'
 
 const routes = [
   { path: '/welcome', component: () => import('@/views/WelcomeView.vue'), meta: { title: '欢迎' } },
@@ -39,17 +40,9 @@ const routes = [
     ]
   },
 
-  // The old 7.0 navigation is retired. Keep redirects so existing URLs do not 404.
-  { path: '/dashboard', redirect: '/' },
-  { path: '/ai-pentest', redirect: '/ai-scan' },
-  { path: '/research', redirect: '/findings' },
-  { path: '/user-center', redirect: '/settings/account' },
-  { path: '/report-templates', redirect: '/reports' },
-  { path: '/queue', redirect: '/settings' },
-  { path: '/strategy', redirect: '/settings' },
-  { path: '/session-manager', redirect: '/settings' },
-  { path: '/ai-settings', redirect: '/settings/ai' },
-  { path: '/admin/:pathMatch(.*)*', redirect: '/settings' },
+  // 7.0 旧路径的退役映射统一收在 router/legacy-redirects.js：
+  // 只做 path -> 新路由的 redirect，不挂组件、不做接口调用。
+  ...legacyRedirects,
 
   { path: '/:pathMatch(.*)*', component: () => import('@/views/NotFound.vue'), meta: { title: '页面不存在' } }
 ]

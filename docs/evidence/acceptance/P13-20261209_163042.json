@@ -1,0 +1,73 @@
+{
+    "stage":  "P13",
+    "generated_at":  "2026-12-09T16:30:52.7025764+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P13",
+                        "id":  "P13-01",
+                        "title":  "负向：越界 PoC replay 被 409 SCOPE_DENIED 硬拒，且未发出请求（无新增证据）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p13_governance.py --only P13-01",
+                        "output_tail":  "[PASS] P13-01 ���� Խ�� replay ��Ӳ�ܣ�409/SCOPE_DENIED��������ʾ�� -\u003e {\u0027status\u0027: 409, \u0027body\u0027: \u0027{\"code\": \"SCOPE_DENIED\", \"message\": \"replay Ŀ�겻�� task_scope �����б��ڣ�169.254.169.254\", \"data\": null, \"trace_id\": \"08928b65-e7fe-49b3-8f05-a6fdd0e60a1e\", \"details\": {\"task_id\": \"aefe10b5-906a-4bcd-8166-2c\u0027}\r\n[PASS] P13-01 ���� ���ܺ�û������֤�ݣ�����û����ȥ�� -\u003e {\u0027before\u0027: \u00270\u0027, \u0027after\u0027: \u00270\u0027}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P13-01 ����\r\n"
+                    },
+                    {
+                        "stage":  "P13",
+                        "id":  "P13-02",
+                        "title":  "审计导出：操作日志分页拉全量 → JSON+CSV，条数与接口 total 一致",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p13_governance.py --only P13-02",
+                        "output_tail":  "[PASS] P13-02 ��Ƶ�����JSON+CSV ����������һ�� -\u003e {\u0027total\u0027: 304, \u0027exported\u0027: 304, \u0027json\u0027: \u0027audit-log-20261209_163045.json\u0027, \u0027csv\u0027: \u0027audit-log-20261209_163045.csv\u0027}\r\n[PASS] P13-02 ��Ƶ����ļ��ɱ��ϸ�������� BOM/�޻��У� -\u003e {\u0027fields\u0027: [\u0027createTime\u0027, \u0027id\u0027, \u0027ip\u0027, \u0027method\u0027, \u0027operation\u0027, \u0027params\u0027, \u0027path\u0027, \u0027result\u0027]}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P13-02 ����\r\n"
+                    },
+                    {
+                        "stage":  "P13",
+                        "id":  "P13-03",
+                        "title":  "备份 + 回滚演练：backup → 影子库恢复 → 6 表行数一致 → 影子库清理",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p13_governance.py --only P13-03",
+                        "output_tail":  "powershell.exe : Exception in thread Thread-5 (_readerthread):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:39 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Exception in th..._readerthread)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\nTraceback (most recent call last):\r\n  File \"C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\lib\\threading.py\", line 1016, in _bootstrap_inner\r\n    self.run()\r\n  File \"C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\lib\\threading.py\", line 953, in run\r\n    self._target(*self._args, **self._kwargs)\r\n  File \"C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\lib\\subprocess.py\", line 1499, in _readerthread\r\n    buffer.append(fh.read())\r\nUnicodeDecodeError: \u0027gbk\u0027 codec can\u0027t decode byte 0x89 in position 29: illegal multibyte sequence\r\n[FAIL] P13-03 ���� �� Ӱ�ӿ�ָ� �� �����ȶ� �� �����һ����� -\u003e {\u0027exit\u0027: 0, \u0027elapsed_s\u0027: 4.8, \u0027tail\u0027: \u0027\u0027}\r\n{\"summary\": {\"pass\": 0, \"fail\": 1}}\r\nFAIL=1\r\n[FAIL] P13-03 ����\r\n"
+                    },
+                    {
+                        "stage":  "P13",
+                        "id":  "P13-04",
+                        "title":  "ROE/engagement 记录：授权引用/scope/窗口/状态可写可读",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p13_governance.py --only P13-04",
+                        "output_tail":  "[PASS] P13-04 ROE/engagement �ɴ���������Ȩ����/scope/����/״̬�� -\u003e {\u0027status\u0027: 200, \u0027id\u0027: \u00273\u0027, \u0027body\u0027: \u0027{\"code\": 200, \"data\": {\"authorizationRef\": \"AUTH-11726a\", \"createTime\": null, \"dataPolicy\": {\"evidence_days\": 30, \"credential_days\": 7}, \"exclusions\": [{\"type\": \"host\", \"value\": \"169.254.169.254\", \"re\u0027}\r\n[PASS] P13-04 ROE ��¼�ɶ��أ���Ȩ�����봰����⣩ -\u003e {\u0027found\u0027: True, \u0027authorizationRef\u0027: \u0027AUTH-11726a\u0027, \u0027windowEnd\u0027: \u00272026-12-10T16:30:51\u0027, \u0027status\u0027: \u0027active\u0027}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P13-04 ����\r\n"
+                    },
+                    {
+                        "stage":  "P13",
+                        "id":  "P13-05",
+                        "title":  "任务事件审计：按任务导出 JSON（事件数与接口一致）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p13_governance.py --only P13-05",
+                        "output_tail":  "[PASS] P13-05 �����¼��ɵ���Ϊ JSON���ļ��ɽ����� -\u003e {\u0027events\u0027: 1, \u0027file\u0027: \u0027task-events-ac7322ea-d2fb-4d21-bffd-64e8862828e3-20261209_163052.json\u0027}\r\n{\"summary\": {\"pass\": 1, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P13-05 ����\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  4,
+                    "fail":  1,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

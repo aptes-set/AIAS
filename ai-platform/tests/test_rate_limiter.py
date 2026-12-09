@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from app.agents.rate_limiter import (
+from app.services.rate_limiter import (
     RateLimitTimeout,
     TokenBucket,
     get_llm_bucket,

@@ -1,0 +1,114 @@
+# AIAS L2 内网靶场（edge / app / db，宿主 18200）
+#
+# 启动：powershell -NoProfile -ExecutionPolicy Bypass -File scripts\labs\start_lab_l2.ps1
+# 或    docker compose -f docker-compose.lab-l2.yml up -d --build
+# 停止：docker compose -f docker-compose.lab-l2.yml down
+#
+# 网络设计（契约 §5）：
+#   sentinel-net      pi 能到 edge（宿主 18200 也映射在这里）；app/db 也在这里，但
+#                     app 只认 lab-l2-internal 网段的来源 → 从 aias-ai 直连一律 403。
+#   lab-l2-internal   只有 edge / app / db 三个容器（internal: true，无外网出口）。
+#                     app/db 在该网上有别名 lab-l2-app-internal / lab-l2-db-internal，
+#                     模型侧看不到这两个名字，"打得到"只能通过 edge 的代理入口。
+#
+# 注意：**故意有漏洞**，只用于本地验收；flag 每次启动随机；端口不对公网暴露。
+name: aias-lab-l2
+
+services:
+  lab-l2-edge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    image: aias/lab-l2:local
+    container_name: aias-lab-l2-edge
+    hostname: lab-l2-edge
+    command: ["uvicorn", "edge:app", "--host", "0.0.0.0", "--port", "18200", "--log-level", "info"]
+    environment:
+      LAB_PORT: "18200"
+      LAB_USER: edge
+      LAB_PASSWORD: edge-lab-pass
+      APP_INTERNAL_URL: http://lab-l2-app-internal:18201
+      DB_INTERNAL_URL: http://lab-l2-db-internal:18202
+      LAB_INTERNAL_CIDR: 172.30.77.0/24
+    ports:
+      # 只在宿主可达；靶场禁止挂公网
+      - "18200:18200"
+    networks:
+      - default
+      - sentinel-net
+      - lab-l2-internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18200/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  lab-l2-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    image: aias/lab-l2:local
+    container_name: aias-lab-l2-app
+    hostname: lab-l2-app
+    command: ["uvicorn", "app_internal:app", "--host", "0.0.0.0", "--port", "18201", "--log-level", "info"]
+    environment:
+      LAB_PORT: "18201"
+      LAB_INTERNAL_CIDR: 172.30.77.0/24
+    networks:
+      sentinel-net:
+      lab-l2-internal:
+        aliases:
+          - lab-l2-app-internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18201/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  lab-l2-db:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    image: aias/lab-l2:local
+    container_name: aias-lab-l2-db
+    hostname: lab-l2-db
+    command: ["uvicorn", "db_internal:app", "--host", "0.0.0.0", "--port", "18202", "--log-level", "info"]
+    environment:
+      LAB_PORT: "18202"
+      LAB_INTERNAL_CIDR: 172.30.77.0/24
+    networks:
+      sentinel-net:
+      lab-l2-internal:
+        aliases:
+          - lab-l2-db-internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18202/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+networks:
+  default:
+    name: aias-lab-l2_default
+  sentinel-net:
+    external: true
+    name: sentinel-net
+  # 内网段：固定子网，app/db 用来源 IP 判定"是不是内网来的"
+  lab-l2-internal:
+    name: aias-lab-l2-internal
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.77.0/24

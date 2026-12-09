@@ -31,6 +31,12 @@ SCAN_DIRS = [
 ]
 SCAN_FILES = [
     "app/agent/authz_tools.py",
+    "app/agent/construct_tools.py",
+    "app/agent/logic_tools.py",
+    "app/agent/mechanism_tools.py",
+    "app/agent/platform_tools.py",
+    "app/mechanisms/catalog.py",
+    "app/mechanisms/chain.py",
     "app/agent/oob_tools.py",
     "app/agent/report_tools.py",
     "app/agent/observation.py",
@@ -127,18 +133,26 @@ def audit_registry() -> None:
     unknown = sorted(names - set(TOOL_NAMES))
     check("A4 注册表与 TOOL_NAMES 一致（不允许注册了但模型看不见的工具）",
           not unknown, unknown[:10])
-    check("A5 工具总数 >= 106（P3 基线 97 + P6/P12-A/P5 增量）",
+    check("A5 工具总数 >= 118（P3 基线 97 + P6/P12-A/P5 增量）",
           len(names) >= 106, len(names))
 
 
 def audit_tool_modules() -> None:
     from app.agent.authz_tools import AUTHZ_HANDLERS, AUTHZ_TOOL_SCHEMAS
+    from app.agent.construct_tools import CONSTRUCT_HANDLERS, CONSTRUCT_TOOL_SCHEMAS
+    from app.agent.logic_tools import LOGIC_HANDLERS, LOGIC_TOOL_SCHEMAS
+    from app.agent.mechanism_tools import MECHANISM_HANDLERS, MECHANISM_TOOL_SCHEMAS
     from app.agent.oob_tools import OOB_HANDLERS, OOB_TOOL_SCHEMAS
+    from app.agent.platform_tools import PLATFORM_HANDLERS, PLATFORM_TOOL_SCHEMAS
     from app.agent.report_tools import REPORT_HANDLERS, REPORT_TOOL_SCHEMAS
 
     problems = []
     for label, schemas, handlers in (
         ("authz", AUTHZ_TOOL_SCHEMAS, AUTHZ_HANDLERS),
+        ("construct", CONSTRUCT_TOOL_SCHEMAS, CONSTRUCT_HANDLERS),
+        ("logic", LOGIC_TOOL_SCHEMAS, LOGIC_HANDLERS),
+        ("mechanism", MECHANISM_TOOL_SCHEMAS, MECHANISM_HANDLERS),
+        ("platform", PLATFORM_TOOL_SCHEMAS, PLATFORM_HANDLERS),
         ("oob", OOB_TOOL_SCHEMAS, OOB_HANDLERS),
         ("report", REPORT_TOOL_SCHEMAS, REPORT_HANDLERS),
     ):

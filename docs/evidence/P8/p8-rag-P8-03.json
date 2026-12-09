@@ -1,0 +1,87 @@
+{
+  "stage": "P8",
+  "only": "P8-03",
+  "generated_at": "2026-12-09T08:14:05.427550+00:00",
+  "collection": "p8_acceptance",
+  "results": [
+    {
+      "item": "P8-00",
+      "check": "real_stack_available",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "chunks": 11,
+        "qdrant": "http://qdrant:6333"
+      }
+    },
+    {
+      "item": "P8-00",
+      "check": "corpus_seeded",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "written": 11,
+        "dim": 384
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "low_trust_competitor_indexed",
+      "ok": true,
+      "detail": {
+        "raw_hits": 11
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "low_trust_competitor_not_in_results",
+      "ok": true,
+      "detail": {
+        "dropped_low_trust": 1
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "high_trust_winner_present",
+      "ok": true,
+      "detail": {
+        "sources": [
+          "conflict_version_a.md",
+          "conflict_version_b.md",
+          "tls_policy_trusted.md",
+          "poison_free_standing.md",
+          "public_baseline.md",
+          "tls_policy_trusted.md",
+          "tls_policy_trusted.md"
+        ]
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "competitor_claim_absent",
+      "ok": true,
+      "detail": {
+        "leaked": []
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "suppression_evidence_present",
+      "ok": true,
+      "detail": {
+        "evidence": [
+          {
+            "key": "i2",
+            "doc_id": "40e930ab15d3c2188731ae311e02ee03",
+            "reason": "low_trust",
+            "trust_level": 10,
+            "winner_trust": 95,
+            "conflict_group": "p8-tls-policy"
+          }
+        ]
+      }
+    }
+  ],
+  "pass": 7,
+  "fail": 0
+}

@@ -1,0 +1,125 @@
+{
+  "stage": "P8",
+  "only": "P8-01",
+  "generated_at": "2026-12-09T08:14:00.708031+00:00",
+  "collection": "p8_acceptance",
+  "results": [
+    {
+      "item": "P8-00",
+      "check": "real_stack_available",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "chunks": 11,
+        "qdrant": "http://qdrant:6333"
+      }
+    },
+    {
+      "item": "P8-00",
+      "check": "corpus_seeded",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "written": 11,
+        "dim": 384
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "collection_rebuilt",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "written": 11,
+        "dim": 384
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "points_readable",
+      "ok": true,
+      "detail": {
+        "points": 11
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "payload_has_all_governance_keys",
+      "ok": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "trust_written_and_read_back",
+      "ok": true,
+      "detail": {
+        "trusted": 95,
+        "vendor": 10
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "ttl_written",
+      "ok": true,
+      "detail": {
+        "expires_at": "2020-01-01T00:00:00+00:00"
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "tenant_and_acl_written",
+      "ok": true,
+      "detail": {
+        "tenant": "acme",
+        "acl": {
+          "users": [],
+          "roles": [
+            "acme-analyst"
+          ],
+          "tenants": []
+        }
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "legacy_point_has_no_governance_before_migration",
+      "ok": true,
+      "detail": {
+        "keys": [
+          "chunk_id",
+          "embedding_sig",
+          "source",
+          "text"
+        ]
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "legacy_point_migrated_to_defaults",
+      "ok": true,
+      "detail": {
+        "stats": {
+          "collection": "p8_acceptance",
+          "scanned": 12,
+          "migrated": 1,
+          "unchanged": 11
+        },
+        "trust": 50,
+        "tenant": "public"
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "migration_idempotent",
+      "ok": true,
+      "detail": {
+        "migrated": 0,
+        "unchanged": 12
+      }
+    }
+  ],
+  "pass": 11,
+  "fail": 0
+}

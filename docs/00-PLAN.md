@@ -65,14 +65,14 @@ R5 不做“阉割版”：P7（内网）、P8（RAG）、P12（检测深度）�
 | **P4.5 循环与预算** | ✅ **完成（2026-12-09 夜跑收口）** | `acceptance.ps1 -Stage P4.5` **9/9 PASS**（L3 + 2 条 L4 负向）：沙箱 JDK17/PHP/Node + `/v1/capabilities`、停滞检测、critic、上下文投影 |
 | P5 报告/PoC/Claim/RunPolicy/上下文投影 | ✅ **完成（2026-12-09 夜跑收口）** | `acceptance.ps1 -Stage P5 -AllowManual` **10/10 PASS** + P5-11 PENDING-HUMAN：V27 claim/experiment/poc、ReportFinalizer 九段+five_lens、手动/stop 出报告、PoC 回放与越界拒绝、PDF（WeasyPrint+CJK，pypdf 抽检）、断点续跑 |
 | **P6 OOB** | ✅ **完成（2026-12-09 夜跑）** | `acceptance.ps1 -Stage P6` **4/4 PASS**：Redis token/callback + DNS 5353 + 盲 SSRF 回连 → task_evidence（L4） |
-| P7 认证/内网/pivot/资产图 | ⬜ 未开始（AUTH 部分已完成） | — |
-| P8 RAG/经验库可信 | ⬜ 未开始 | — |
-| P9 前端收口 | 🟡 **扫描/漏洞/报告/监控/AI 设置六页已补（2026-12-09 下午）**；视觉走查与旧文案清理未做 | `acceptance.ps1 -Stage RESTORE` 中 S4-01/S4-02 页面接口 + 前端 53 tests/build |
-| P10 清债与品牌 | ⬜ 未开始（旧 finding 链路已在 2026-12-09 下午提前清掉） | — |
-| P11 全量验收 | ⬜ 未开始 | — |
-| P12 检测深度（A 感知 / B 构造 / C 验证 / D 机制库） | 🟡 **A 完成（2026-12-09 夜跑）**；B/C/D 未开始 | `acceptance.ps1 -Stage P12A` **5/5 PASS**：graphql_schema_dump / jwt_inspect / jwt_forge / oauth_flow_map / js_api_extract + L1 变体靶场首杀 4/4 |
+| P7 认证/内网/pivot/资产图 | ✅ **完成（2026-12-09 P 系列收口）** | `acceptance.ps1 -Stage P7` **7/7 PASS**（含 P7-05 L4 负向）：V29 auth_session（AES-GCM 落库、TTL、仅本任务）+ pivot_open/exec/close + 内网资产图（task_tree.asset_graph）+ 越界 out_of_scope 硬拒（金丝雀 hit=0）+ labs/L2 三容器 |
+| P8 RAG/经验库可信 | ✅ **完成（2026-12-09 P 系列收口）** | `acceptance.ps1 -Stage P8` **5/5 PASS**（含 2 条 L4 负向）：trust/ttl/acl/conflict 四规则 + 投毒文档只进 data 段（system 段为常量）+ p8_poison_corpus |
+| P9 前端收口 | ✅ **完成（视觉签字 PENDING-HUMAN）** | `acceptance.ps1 -Stage P9 -AllowManual` **4/4 PASS + P9-05 PENDING-HUMAN**：21 路由桌面/窄屏 55 张截图、旧路由 redirect、乱码门禁、`/assets` 403 真 bug 修复 |
+| P10 清债与品牌 | 🟡 **部分完成（可交付部分已做，删除面待独立窗口）** | 已做：4 个在用模块迁出 `app/agents`、删 `app/routers/agent.py`、27 条旧测试归档（known-red=0）、V30 修 `device_code` 列宽漂移；未做：`app/agents/**` 其余 60 文件、旧表 RENAME（全部仍被现行代码引用）、品牌统一 |
+| P11 全量验收 | 🟡 **自动部分完成；签字项 PENDING-HUMAN** | 三层测试 + 三靶场 + 发布检查单见 P11 明细；人签字未做 |
+| P12 检测深度（A 感知 / B 构造 / C 验证 / D 机制库） | ✅ **完成（A/B/C/D 全部收口）** | A `5/5`；B `5/5`、C `6/6`、D `7/7`（各含负向）：工具注册 122、机制库 14 条、攻击链 confirmed-only、trivy/kube-bench 接线（显式降级）、MCP fail-closed |
 | **RESTORE 扫描/漏洞/报告 + 监控日志 + AI BYOK（2026-12-09 下午）** | ✅ **完成** | `acceptance.ps1 -Stage RESTORE` **15/15 PASS**（3 条负向）：旧 finding 链路删除 + V28 改名 + 报告改读 vulnerability；扫描 UI 主链（建/列/详情/爬虫 tab）+ 信息类入库 + 一键入库幂等；报告生成/PDF；引擎心跳/队列/操作日志；BYOK 内部端点 + worker 真调模型（tokens 记账 1272）+ pause 开关 |
-| P13 治理/合规/实战准备 | ⬜ 未开始 | — |
+| P13 治理/合规/实战准备 | ✅ **完成** | `acceptance.ps1 -Stage P13` **5/5 PASS**（含 P13-01 L4 负向）：越界 replay 409 SCOPE_DENIED 且无证据、审计导出 JSON+CSV（289 条）、备份+影子库回滚演练（6 表一致）、ROE 记录、任务事件导出 |
 
 P4.5 明细：
 

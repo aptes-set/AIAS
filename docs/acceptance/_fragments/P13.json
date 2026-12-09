@@ -1,0 +1,82 @@
+{
+  "stage": "P13",
+  "title": "治理 / 合规 / 实战准备（scope·ROE·审计导出·备份回滚）",
+  "min_level": "L3",
+  "items": [
+    {
+      "id": "P13-01",
+      "title": "负向：越界 PoC replay 被 409 SCOPE_DENIED 硬拒，且未发出请求（无新增证据）",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p13_governance.py --only P13-01",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P13-01",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P13-02",
+      "title": "审计导出：操作日志分页拉全量 → JSON+CSV，条数与接口 total 一致",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p13_governance.py --only P13-02",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P13-02",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P13-03",
+      "title": "备份 + 回滚演练：backup → 影子库恢复 → 6 表行数一致 → 影子库清理",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p13_governance.py --only P13-03",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P13-03",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P13-04",
+      "title": "ROE/engagement 记录：授权引用/scope/窗口/状态可写可读",
+      "level": "L2",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p13_governance.py --only P13-04",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P13-04",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P13-05",
+      "title": "任务事件审计：按任务导出 JSON（事件数与接口一致）",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p13_governance.py --only P13-05",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P13-05",
+          "FAIL=0"
+        ]
+      }
+    }
+  ]
+}

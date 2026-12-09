@@ -30,9 +30,42 @@ describe('v8 路由表（扫描/系统六页）', () => {
   })
 
   it('keeps the remaining 7.0 redirects', () => {
-    expect(router.resolve('/queue').matched[0].redirect).toBe('/settings')
     expect(router.resolve('/ai-settings').matched[0].redirect).toBe('/settings/ai')
     expect(router.resolve('/admin/users').matched[0].redirect).toBe('/settings')
     expect(router.resolve('/dashboard').matched[0].redirect).toBe('/')
+    expect(router.resolve('/research').matched[0].redirect).toBe('/findings')
+    expect(router.resolve('/ai-pentest').matched[0].redirect).toBe('/ai-scan')
+  })
+
+  it('P9: retires the queue / DAG / orchestrator / pentest / agent surfaces', () => {
+    const cases = [
+      ['/orchestrator', '/tasks'],
+      ['/orchestrator/session/1', '/tasks'],
+      ['/dag', '/tasks'],
+      ['/dag/edge/2', '/tasks'],
+      ['/queue', '/tasks'],
+      ['/pentest', '/scans'],
+      ['/pentest/run/9', '/scans'],
+      ['/agent', '/tasks'],
+      ['/agent/1', '/tasks'],
+      ['/agents', '/settings/ai'],
+      ['/scan-tasks', '/scans'],
+      ['/crawler', '/scans'],
+      ['/vulnerability', '/vulns'],
+      ['/vulnerabilities', '/vulns']
+    ]
+
+    for (const [path, target] of cases) {
+      const record = router.resolve(path).matched[0]
+      expect(record?.redirect, `redirect for ${path}`).toBe(target)
+      // 旧路径只做 redirect，不挂任何页面组件
+      expect(record?.components?.default ?? null, `component for ${path}`).toBeNull()
+    }
+  })
+
+  it('P9: /admin/logs still wins over the /admin/** fallback and unknown paths hit NotFound', () => {
+    expect(componentSource('/admin/logs')).toContain('LogsView.vue')
+    expect(componentSource('/orchestrator-legacy-missing-page')).toContain('NotFound.vue')
+    expect(router.resolve('/orchestrator-legacy-missing-page').matched.length).toBe(1)
   })
 })

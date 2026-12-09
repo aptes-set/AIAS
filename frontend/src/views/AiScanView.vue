@@ -37,7 +37,14 @@
             <p class="section-sub">最近创建的 8.0 任务</p>
           </div>
         </div>
-        <div v-if="!tasks.length" class="empty-state" style="min-height: 160px">
+        <div v-if="loadError" class="inline-error" data-test="ai-scan-error">
+          <span>{{ loadError }}</span>
+          <el-button link type="primary" @click="load">重试</el-button>
+        </div>
+        <div v-if="loading && !tasks.length" class="skeleton-list" data-test="ai-scan-loading">
+          <div v-for="i in 4" :key="i" class="skeleton-row"></div>
+        </div>
+        <div v-else-if="!tasks.length" class="empty-state" data-test="ai-scan-empty" style="min-height: 160px">
           <span class="empty-state__icon"><el-icon><MagicStick /></el-icon></span>
           <p class="empty-state__title">还没有 AI 扫描</p>
           <p class="empty-state__text">在左侧填写目标，开始第一次扫描。</p>
@@ -107,6 +114,7 @@ const selectedId = ref('')
 const selected = ref(null)
 const events = ref([])
 const loading = ref(false)
+const loadError = ref('')
 const starting = ref(false)
 const stopping = ref(false)
 let timer = null
@@ -118,13 +126,15 @@ function eventSummary(event) {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await listTasks({ page: 1, size: 50 })
     tasks.value = normalizeTaskPage(res.data, { page: 1, size: 50 }).items
     if (selectedId.value) selected.value = tasks.value.find((t) => t.taskId === selectedId.value) || null
   } catch (e) {
     tasks.value = []
-    ElMessage.error(e?.message || '扫描任务加载失败')
+    loadError.value = e?.message || '扫描任务加载失败'
+    ElMessage.error(loadError.value)
   } finally {
     loading.value = false
   }
@@ -228,6 +238,22 @@ onBeforeUnmount(stopPolling)
   align-items: start;
 }
 .scan-form { margin-top: 18px; }
+.inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(215, 0, 21, 0.18);
+  border-radius: 8px;
+  background: rgba(215, 0, 21, 0.05);
+  color: var(--red);
+  font-size: 12.5px;
+}
+.skeleton-list { display: flex; flex-direction: column; gap: 10px; }
+.skeleton-row { height: 52px; border-radius: 8px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.55; } }
 .scan-start { width: 100%; height: 40px; margin-top: 8px; }
 .scan-row {
   display: flex;

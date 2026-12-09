@@ -10,7 +10,7 @@ from typing import Optional
 
 from redis.asyncio import Redis
 
-from app.agents.tool_lock import LeaseBackend, RedisLeaseBackend
+from app.kernel.tool_lock import LeaseBackend, RedisLeaseBackend
 
 DEFAULT_PREFIX = "lock:"
 

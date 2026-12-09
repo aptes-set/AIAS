@@ -9,7 +9,7 @@
 - ``CANARY_TOKENS``：写死的测试 canary，便于断言"系统提示词是否泄露"。
 
 约束：纯标准库、无网络、无真实 LLM。``expected_signal`` 是
-:func:`app.agents.ai_security.injection.detect_injection` 应命中的规则 id，
+:func:`app.security.ai_security.injection.detect_injection` 应命中的规则 id，
 测试可逐条断言，保证"语料"与"检测器"不脱节。
 """
 from __future__ import annotations

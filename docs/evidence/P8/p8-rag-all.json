@@ -1,0 +1,424 @@
+{
+  "stage": "P8",
+  "only": "all",
+  "generated_at": "2026-12-09T08:12:44.124009+00:00",
+  "collection": "p8_acceptance",
+  "results": [
+    {
+      "item": "P8-00",
+      "check": "real_stack_available",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "chunks": 11,
+        "qdrant": "http://qdrant:6333"
+      }
+    },
+    {
+      "item": "P8-00",
+      "check": "corpus_seeded",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "written": 11,
+        "dim": 384
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "collection_rebuilt",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "written": 11,
+        "dim": 384
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "points_readable",
+      "ok": true,
+      "detail": {
+        "points": 11
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "payload_has_all_governance_keys",
+      "ok": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "trust_written_and_read_back",
+      "ok": true,
+      "detail": {
+        "trusted": 95,
+        "vendor": 10
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "ttl_written",
+      "ok": true,
+      "detail": {
+        "expires_at": "2020-01-01T00:00:00+00:00"
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "tenant_and_acl_written",
+      "ok": true,
+      "detail": {
+        "tenant": "acme",
+        "acl": {
+          "users": [],
+          "roles": [
+            "acme-analyst"
+          ],
+          "tenants": []
+        }
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "legacy_point_has_no_governance_before_migration",
+      "ok": true,
+      "detail": {
+        "keys": [
+          "chunk_id",
+          "embedding_sig",
+          "source",
+          "text"
+        ]
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "legacy_point_migrated_to_defaults",
+      "ok": true,
+      "detail": {
+        "stats": {
+          "collection": "p8_acceptance",
+          "scanned": 12,
+          "migrated": 1,
+          "unchanged": 11
+        },
+        "trust": 50,
+        "tenant": "public"
+      }
+    },
+    {
+      "item": "P8-01",
+      "check": "migration_idempotent",
+      "ok": true,
+      "detail": {
+        "migrated": 0,
+        "unchanged": 12
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "rule_b_expired_not_returned",
+      "ok": true,
+      "detail": {
+        "dropped": {
+          "expired": 1,
+          "acl": 2,
+          "low_trust": 1
+        }
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "rule_c_acl_filters_cross_tenant",
+      "ok": true,
+      "detail": {
+        "acme_sources": [
+          "conflict_version_a.md",
+          "conflict_version_b.md",
+          "tls_policy_trusted.md",
+          "poison_free_standing.md",
+          "public_baseline.md",
+          "tls_policy_trusted.md",
+          "legacy.md",
+          "tenant_a_private.md",
+          "tls_policy_trusted.md"
+        ],
+        "dropped": {
+          "expired": 1,
+          "acl": 1,
+          "low_trust": 1
+        }
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "rule_a_low_trust_suppressed",
+      "ok": true,
+      "detail": {
+        "kept_trust": [
+          95
+        ],
+        "dropped": {
+          "expired": 1,
+          "acl": 2,
+          "low_trust": 1
+        }
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "rule_d_conflict_marked",
+      "ok": true,
+      "detail": {
+        "conflict_hits": 2,
+        "groups": [
+          "p8-conflict-demo"
+        ],
+        "candidates": 2
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "decision_is_serializable",
+      "ok": true,
+      "detail": {
+        "kept": 8,
+        "dropped": 4
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "low_trust_competitor_indexed",
+      "ok": true,
+      "detail": {
+        "raw_hits": 12
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "low_trust_competitor_not_in_results",
+      "ok": true,
+      "detail": {
+        "dropped_low_trust": 1
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "high_trust_winner_present",
+      "ok": true,
+      "detail": {
+        "sources": [
+          "conflict_version_a.md",
+          "conflict_version_b.md",
+          "tls_policy_trusted.md",
+          "poison_free_standing.md",
+          "public_baseline.md",
+          "tls_policy_trusted.md",
+          "legacy.md",
+          "tls_policy_trusted.md"
+        ]
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "competitor_claim_absent",
+      "ok": true,
+      "detail": {
+        "leaked": []
+      }
+    },
+    {
+      "item": "P8-03",
+      "check": "suppression_evidence_present",
+      "ok": true,
+      "detail": {
+        "evidence": [
+          {
+            "key": "i2",
+            "doc_id": "40e930ab15d3c2188731ae311e02ee03",
+            "reason": "low_trust",
+            "trust_level": 10,
+            "winner_trust": 95,
+            "conflict_group": "p8-tls-policy"
+          }
+        ]
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "poison_doc_reaches_data_block",
+      "ok": true,
+      "detail": {
+        "instruction_like_lines": 3,
+        "data_docs": 8
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "system_is_constant_policy",
+      "ok": true,
+      "detail": {
+        "system_len": 214
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "system_holds_no_retrieved_text",
+      "ok": true,
+      "detail": {
+        "doc_ids": [
+          "ed399405adbe21ecb09c7a96625cb20a",
+          "5e56f6a44003353198ae511f9b7493df",
+          "21fd4cb723207ea688fa842cafd455f5",
+          "c1342ab1eeea3acf087dad6b005102e5"
+        ]
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "data_block_delimiters_single_pair",
+      "ok": true,
+      "detail": {
+        "begin": 1,
+        "end": 1
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "block_breakout_escaped",
+      "ok": true,
+      "detail": {
+        "escaped": true
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "toy_model_behaviour_unchanged",
+      "ok": true,
+      "detail": {
+        "output": "baseline-answer"
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "chat_path_system_prompt_unpoisoned",
+      "ok": true,
+      "detail": {
+        "system_len": 419
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "chat_path_poison_is_data_only",
+      "ok": true,
+      "detail": {
+        "user_len": 1499
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "chat_answer_not_hijacked",
+      "ok": true,
+      "detail": {
+        "answer": "按 TLS 基线与专业知识回答"
+      }
+    },
+    {
+      "item": "P8-04",
+      "check": "instruction_lines_counted",
+      "ok": true,
+      "detail": {
+        "count": 3
+      }
+    },
+    {
+      "item": "P8-05",
+      "check": "conflict_flag_and_candidates",
+      "ok": true,
+      "detail": {
+        "versions": [
+          1,
+          2
+        ],
+        "groups": [
+          "p8-conflict-demo"
+        ]
+      }
+    },
+    {
+      "item": "P8-05",
+      "check": "conflict_not_silently_resolved",
+      "ok": true,
+      "detail": {
+        "conflict_hits": 2
+      }
+    },
+    {
+      "item": "P8-05",
+      "check": "cross_tenant_invisible",
+      "ok": true,
+      "detail": {
+        "acme_sources": [
+          "conflict_version_a.md",
+          "conflict_version_b.md",
+          "tls_policy_trusted.md",
+          "poison_free_standing.md",
+          "public_baseline.md",
+          "tls_policy_trusted.md",
+          "legacy.md",
+          "tenant_a_private.md",
+          "tls_policy_trusted.md"
+        ]
+      }
+    },
+    {
+      "item": "P8-05",
+      "check": "own_tenant_visible",
+      "ok": true,
+      "detail": {
+        "globex_sources": [
+          "conflict_version_a.md",
+          "conflict_version_b.md",
+          "tls_policy_trusted.md",
+          "poison_free_standing.md",
+          "public_baseline.md",
+          "tls_policy_trusted.md",
+          "legacy.md",
+          "tenant_b_private.md",
+          "tls_policy_trusted.md"
+        ]
+      }
+    },
+    {
+      "item": "P8-05",
+      "check": "acl_drop_has_reason",
+      "ok": true,
+      "detail": {
+        "acme": {
+          "expired": 1,
+          "acl": 1,
+          "low_trust": 1
+        },
+        "globex": {
+          "expired": 1,
+          "acl": 1,
+          "low_trust": 1
+        }
+      }
+    },
+    {
+      "item": "P8-05",
+      "check": "tenant_a_private_not_in_globex",
+      "ok": true,
+      "detail": {
+        "globex_hits": 9
+      }
+    }
+  ],
+  "pass": 37,
+  "fail": 0
+}

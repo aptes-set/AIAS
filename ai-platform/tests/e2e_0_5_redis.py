@@ -6,8 +6,8 @@ import sys
 import time
 import uuid
 
-from app.agents.redis_factory import make_lease_backend
-from app.agents.tool_lock import ToolLock, ToolLockTimeout
+from app.kernel.redis_factory import make_lease_backend
+from app.kernel.tool_lock import ToolLock, ToolLockTimeout
 
 RESOURCE = f"e2e:{uuid.uuid4().hex[:8]}:global"
 

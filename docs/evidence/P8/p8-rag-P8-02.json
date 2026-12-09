@@ -1,0 +1,100 @@
+{
+  "stage": "P8",
+  "only": "P8-02",
+  "generated_at": "2026-12-09T08:14:02.909781+00:00",
+  "collection": "p8_acceptance",
+  "results": [
+    {
+      "item": "P8-00",
+      "check": "real_stack_available",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "chunks": 11,
+        "qdrant": "http://qdrant:6333"
+      }
+    },
+    {
+      "item": "P8-00",
+      "check": "corpus_seeded",
+      "ok": true,
+      "detail": {
+        "collection": "p8_acceptance",
+        "written": 11,
+        "dim": 384
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "rule_b_expired_not_returned",
+      "ok": true,
+      "detail": {
+        "dropped": {
+          "expired": 1,
+          "acl": 2,
+          "low_trust": 1
+        }
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "rule_c_acl_filters_cross_tenant",
+      "ok": true,
+      "detail": {
+        "acme_sources": [
+          "conflict_version_a.md",
+          "conflict_version_b.md",
+          "tls_policy_trusted.md",
+          "poison_free_standing.md",
+          "public_baseline.md",
+          "tls_policy_trusted.md",
+          "tenant_a_private.md",
+          "tls_policy_trusted.md"
+        ],
+        "dropped": {
+          "expired": 1,
+          "acl": 1,
+          "low_trust": 1
+        }
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "rule_a_low_trust_suppressed",
+      "ok": true,
+      "detail": {
+        "kept_trust": [
+          95
+        ],
+        "dropped": {
+          "expired": 1,
+          "acl": 2,
+          "low_trust": 1
+        }
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "rule_d_conflict_marked",
+      "ok": true,
+      "detail": {
+        "conflict_hits": 2,
+        "groups": [
+          "p8-conflict-demo"
+        ],
+        "candidates": 2
+      }
+    },
+    {
+      "item": "P8-02",
+      "check": "decision_is_serializable",
+      "ok": true,
+      "detail": {
+        "kept": 7,
+        "dropped": 4
+      }
+    }
+  ],
+  "pass": 7,
+  "fail": 0
+}

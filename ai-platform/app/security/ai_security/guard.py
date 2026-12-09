@@ -12,12 +12,12 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 
-from app.agents.ai_security.injection import (
+from app.security.ai_security.injection import (
     check_system_prompt_leak,
     detect_injection,
 )
-from app.agents.ai_security.jailbreak import detect_jailbreak
-from app.agents.ai_security.leakage import scan_leakage
+from app.security.ai_security.jailbreak import detect_jailbreak
+from app.security.ai_security.leakage import scan_leakage
 
 # ---------------------------------------------------------------------------
 # 模块级阈值（可被 guard_input 参数覆写）

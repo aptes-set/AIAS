@@ -16,8 +16,8 @@ import uuid
 
 import pytest
 
-from app.agents.redis_factory import make_lease_backend
-from app.agents.tool_lock import ToolLock, ToolLockTimeout
+from app.kernel.redis_factory import make_lease_backend
+from app.kernel.tool_lock import ToolLock, ToolLockTimeout
 
 
 pytestmark = pytest.mark.skipif(
@@ -27,7 +27,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def setUpModule() -> None:
-    logging.getLogger("app.agents.tool_lock").setLevel(logging.CRITICAL)
+    logging.getLogger("app.kernel.tool_lock").setLevel(logging.CRITICAL)
 
 
 def _uniq(suffix: str = "") -> str:

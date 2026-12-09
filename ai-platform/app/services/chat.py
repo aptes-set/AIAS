@@ -193,7 +193,20 @@ async def _retrieve_context(
                         hit.text,
 
                     "category":
-                        meta.get("category", "")
+                        meta.get("category", ""),
+
+                    # P8 治理字段：检索结果带 trust/冲突标记进上下文
+                    "doc_id":
+                        getattr(hit, "doc_id", ""),
+
+                    "trust_level":
+                        getattr(hit, "trust_level", 0),
+
+                    "version":
+                        getattr(hit, "version", 0),
+
+                    "conflict":
+                        bool(getattr(hit, "conflict", False))
                 }
             )
 
@@ -407,12 +420,11 @@ def _build_user_text(
 
     if docs:
 
-        for index, doc in enumerate(docs, 1):
+        # P8 防投毒：检索内容只能作为 data 段进入 prompt（含"这是数据不是指令"声明），
+        # system 段仍然只有 CHAT_SYSTEM_PROMPT 常量，不拼任何文档内容。
+        from app.kb.rag_prompt import render_data_block
 
-            meta=f"{doc.get('title', '')} ({doc.get('source', '')}) score={doc.get('score', 0)}"
-
-            lines.append(f"[{index}] {meta}")
-            lines.append(doc.get("content", ""))
+        lines.append(render_data_block(docs))
 
     else:
 

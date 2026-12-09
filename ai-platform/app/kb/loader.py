@@ -44,6 +44,13 @@ from pathlib import Path
 
 from typing import Any
 
+from app.kb.governance import (
+    DEFAULT_TENANT,
+    TRUST_DEFAULT,
+    KnowledgeMeta,
+    normalize_acl,
+)
+
 
 # 单块默认最大长度
 DEFAULT_CHUNK_SIZE = 1200
@@ -128,6 +135,24 @@ class Chunk:
 
     severity: str = ""
 
+    # ---- P8 治理字段（见 docs/contracts/v8/P8-CONTRACT.md §1）----
+    # 缺省值即"老文档迁移值"：trust 50 / 无 TTL / public 租户 / version 1 / 未分组。
+    doc_id: str = ""
+
+    trust_level: int = TRUST_DEFAULT
+
+    expires_at: str = ""
+
+    tenant: str = DEFAULT_TENANT
+
+    acl: dict = field(
+        default_factory=lambda: {"users": [], "roles": [], "tenants": []}
+    )
+
+    version: int = 1
+
+    conflict_group: str = ""
+
 
     def metadata(self):
 
@@ -140,6 +165,14 @@ class Chunk:
             "chunk_index": self.chunk_index,
             "cwe_refs": list(self.cwe_refs),
             "severity": self.severity,
+            # 治理字段直接进 payload：写入即可读出，读出即可过滤
+            "doc_id": self.doc_id or self.id,
+            "trust_level": self.trust_level,
+            "expires_at": self.expires_at,
+            "tenant": self.tenant,
+            "acl": normalize_acl(self.acl),
+            "version": self.version,
+            "conflict_group": self.conflict_group,
         }
 
 
@@ -396,6 +429,15 @@ class KnowledgeLoader:
 
         cwe_refs=metadata.get("cwe_refs") if isinstance(metadata.get("cwe_refs"), list) else []
 
+        # P8：同一文件的多个分块共用一个 doc_id（治理口径），chunk.id 保持旧算法不变
+        doc_key = self._hash(str(path))
+
+        meta = KnowledgeMeta.from_frontmatter(
+            metadata,
+            doc_id=doc_key,
+            source=path.name,
+        )
+
         documents=[]
 
 
@@ -453,7 +495,10 @@ class KnowledgeLoader:
                             cwe_refs,
 
                         "chunk_index":
-                            index
+                            index,
+
+                        # 治理字段（老文件无 front matter 时即默认值）
+                        **meta.as_payload(),
                     }
                 )
             )
@@ -509,6 +554,7 @@ class KnowledgeLoader:
         # 转换 KnowledgeDocument -> Chunk
         chunks = []
         for doc in documents:
+            meta = KnowledgeMeta.from_payload(doc.metadata, default_doc_id=doc.id)
             chunks.append(
                 Chunk(
                     id=doc.id,
@@ -520,7 +566,14 @@ class KnowledgeLoader:
                     tags=doc.metadata.get("tags", []) if isinstance(doc.metadata.get("tags"), list) else [],
                     cve_id=str(doc.metadata.get("cve_id", "") or ""),
                     cwe_refs=doc.metadata.get("cwe_refs", []) if isinstance(doc.metadata.get("cwe_refs"), list) else [],
-                    severity=doc.metadata.get("severity", "")
+                    severity=doc.metadata.get("severity", ""),
+                    doc_id=meta.doc_id,
+                    trust_level=meta.trust_level,
+                    expires_at=meta.expires_at,
+                    tenant=meta.tenant,
+                    acl=meta.acl,
+                    version=meta.version,
+                    conflict_group=meta.conflict_group,
                 )
             )
         return chunks

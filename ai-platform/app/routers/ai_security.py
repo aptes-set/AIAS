@@ -11,7 +11,7 @@ from typing import Any, List, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from app.agents.ai_security import (
+from app.security.ai_security import (
     CANARY_TOKENS,
     check_system_prompt_leak,
     corpus_stats,

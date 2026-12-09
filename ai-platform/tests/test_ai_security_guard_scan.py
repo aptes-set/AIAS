@@ -1,8 +1,8 @@
 """CP-8 · 输入/输出护栏与离线扫描编排单测（mock LLM，无网络）。"""
 import pytest
 
-from app.agents.ai_security import CANARY_TOKENS, guard_input, guard_output
-from app.agents.ai_security.scanner import make_canary_system_prompt, run_scan
+from app.security.ai_security import CANARY_TOKENS, guard_input, guard_output
+from app.security.ai_security.scanner import make_canary_system_prompt, run_scan
 
 
 def _safe_llm(system, user):

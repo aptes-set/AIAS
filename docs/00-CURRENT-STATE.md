@@ -6,6 +6,21 @@
 - 依据：当前代码、测试结果、部署编排、`docs/audit/` 审计证据
 - 本文替代 README、开发总结、CP 报告、旧升级文档中的“完成度/测试数/路线图”表述
 
+> **2026-12-09 P 系列收口（P12B/C/D + P7 + P8 + P9 + P13 + P10 部分）**：
+> - 阶段验收：`P12B 5/5`、`P12C 6/6`、`P12D 7/7`、`P7 7/7`、`P8 5/5`、`P9 4/4 + 1 PENDING-HUMAN`、`P13 5/5`，`GLOBAL 8/8`（证据 `docs/evidence/acceptance/`）。
+> - 新能力：构造类 3 工具（upload 绕过 / LFI·traversal / 反序列化：PHP POP + Java readObject + Node）、
+>   验证类 4 工具（状态空间 / 竞态 / 金额数量篡改 / 幂等）、机制库 14 条 + 攻击链（confirmed-only）、
+>   trivy / kube-bench 工具化（经 engine-tools，缺二进制时显式降级）、MCP stdio 接线（fail-closed 策略）、
+>   auth_session（V29，AES-GCM 落库 + TTL + 仅本任务）+ pivot 通道 + 内网资产图 + 越界硬拒。
+> - 当前基线：后端 **279** tests、AI **1777 passed / 0 failed / 36 skipped**、Frontend **65** tests + build、
+>   空 volume **16/16**、主库 `task=0 / scan_task=0`、工具注册 **122** 个。
+> - RAG 治理：trust/ttl/acl/conflict 四规则在检索路径强制执行 + 投毒文档只进 data 段（P8）。
+> - 前端：21 条路由桌面+窄屏截图、旧路由统一 redirect（`router/legacy-redirects.js` 唯一例外）、
+>   乱码门禁（`frontend/scripts/scan-mojibake.mjs`）、`/assets` 与静态目录撞名导致的 403 真 bug 已修。
+> - P10 部分完成：4 个仍在用的模块迁出 `app/agents`（redis_factory/tool_lock/rate_limiter/ai_security）、
+>   删除未挂载的 `app/routers/agent.py`、27 条旧控制面测试归档到 `ai-platform/tests/archive/`（known-red 归零）；
+>   `app/agents/**` 其余 60 文件与旧表 RENAME 仍未做（见 00-PLAN P10 与报告 §遗留）。
+
 > **2026-12-09 下午 RESTORE（扫描/漏洞/报告 + 监控日志 + AI BYOK）**：
 > - `acceptance.ps1 -Stage RESTORE` **15/15 PASS**（含 S1-02/S5-03 两条负向），`-Stage GLOBAL` **8/8 PASS**。
 > - 旧 finding 链路已删（`FindingController`/`InternalFindingController`/`FindingService`/`FindingMapper`/`Finding` + 3 个 DTO），

@@ -81,6 +81,10 @@
           <el-button size="small" text :icon="Close" aria-label="关闭" @click="drawerOpen = false" />
         </div>
       </div>
+      <div v-if="reportError" class="report-error" data-test="report-drawer-error">
+        <span>{{ reportError }}</span>
+        <el-button link type="primary" @click="reloadCurrent">重试</el-button>
+      </div>
       <div class="report-viewport" data-test="report-paper">
         <iframe
           v-if="reportHtml"
@@ -90,10 +94,14 @@
           title="报告内容"
           data-test="report-frame"
         ></iframe>
-        <div v-else class="report-skeleton" data-test="report-loading">
+        <div v-else-if="reportLoading" class="report-skeleton" data-test="report-loading">
           <div class="skeleton-line" style="width: 46%"></div>
           <div class="skeleton-line" style="width: 88%"></div>
           <div class="skeleton-line" style="width: 76%"></div>
+        </div>
+        <div v-else class="report-empty" data-test="report-empty-paper">
+          <p class="empty-state__title">报告内容为空</p>
+          <p class="empty-state__text">后端返回了空正文；可以下载 HTML 或导出 PDF 再确认。</p>
         </div>
       </div>
     </el-drawer>
@@ -151,6 +159,8 @@ const error = ref('')
 const drawerOpen = ref(false)
 const reportHtml = ref('')
 const reportTitle = ref('')
+const reportLoading = ref(false)
+const reportError = ref('')
 const currentReport = ref(null)
 
 const reportMeta = computed(() => {
@@ -255,13 +265,27 @@ async function openReport(row) {
   currentReport.value = row || null
   reportTitle.value = row?.reportName || row?.title || '报告'
   reportHtml.value = ''
+  reportError.value = ''
   drawerOpen.value = true
+  if (!row?.id) {
+    reportError.value = '报告 ID 缺失，无法加载正文'
+    return
+  }
+  reportLoading.value = true
   try {
     const res = await request.get(`/reports/${row.id}/content`, { responseType: 'text' })
     reportHtml.value = typeof res === 'string' ? res : res?.data || ''
   } catch (e) {
-    ElMessage.error(e?.message || '报告内容加载失败')
+    reportHtml.value = ''
+    reportError.value = e?.message || '报告内容加载失败'
+    ElMessage.error(reportError.value)
+  } finally {
+    reportLoading.value = false
   }
+}
+
+function reloadCurrent() {
+  if (currentReport.value?.id) openReport(currentReport.value)
 }
 
 async function saveBlob(path, filename) {
@@ -337,8 +361,59 @@ onMounted(async () => {
 }
 .report-frame { width: 100%; height: 100%; border: 0; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); }
 .report-skeleton { height: 100%; border-radius: 12px; background: #fff; padding: 32px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); }
+.report-empty {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+.report-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(215, 0, 21, 0.18);
+  border-radius: 8px;
+  background: rgba(215, 0, 21, 0.05);
+  color: var(--red);
+  font-size: 12.5px;
+}
 .skeleton-line { height: 12px; border-radius: 6px; background: var(--fill); margin-bottom: 14px; animation: pulse 1.4s ease-in-out infinite; }
 :deep(.report-drawer .el-drawer__body) { padding: 22px 26px; }
 .field-help { margin-top: 5px; color: var(--text-3); font-size: 11.5px; }
 :deep(.el-table__row) { cursor: pointer; }
+
+/* 窄屏：抽屉全宽后，头部（标题 + 工具条）必须上下堆叠，否则标题会被挤成一列 */
+@media (max-width: 480px) {
+  .report-head {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .report-head__main {
+    width: 100%;
+  }
+  .report-title {
+    white-space: normal;
+    word-break: break-word;
+  }
+  .report-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .report-viewport {
+    height: calc(100vh - 240px);
+    padding: 8px;
+  }
+  :deep(.report-drawer .el-drawer__body) {
+    padding: 16px 14px;
+  }
+}
 </style>

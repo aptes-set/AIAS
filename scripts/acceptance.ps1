@@ -62,9 +62,15 @@ function Test-KnownRed([string]$command, [string]$cwd, [string]$allowlist) {
         $module = ($line -replace "^FAILED\s+", "") -replace "::.*$", ""
         if ($allow.allowed_modules -notcontains $module) { $unexpected += $line.Trim() }
     }
+    # P10 加严：收集阶段 ERROR / Interrupted 也算失败。
+    # 之前只数 "^FAILED "，一个 ModuleNotFoundError 会让整轮只输出 "1 error"，
+    # 于是 failed=0 → 门禁"绿"，其实是根本没跑（2026-12-09 真实踩到）。
+    $errorLines = ($run.output -split "`n") |
+        Where-Object { $_ -match "^ERROR " -or $_ -match "^!!!!+" -or $_ -match "Interrupted: .* during collection" }
+    foreach ($line in $errorLines) { $unexpected += $line.Trim() }
     $countOk = ($failedLines.Count -le [int]$allow.expected_failed_count)
     $ok = ($unexpected.Count -eq 0) -and $countOk
-    $detail = "failed=$($failedLines.Count) allowed_max=$($allow.expected_failed_count) unexpected=$($unexpected.Count)"
+    $detail = "failed=$($failedLines.Count) allowed_max=$($allow.expected_failed_count) unexpected=$($unexpected.Count) collect_errors=$($errorLines.Count)"
     if ($unexpected.Count -gt 0) { $detail += " | " + ($unexpected -join "; ") }
     return @{ ok = $ok; detail = $detail; output = $run.output; exit = $run.exit }
 }

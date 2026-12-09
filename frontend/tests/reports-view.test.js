@@ -106,6 +106,61 @@ describe('ReportsView 报告', () => {
     expect(wrapper.find('[data-test="report-frame"]').attributes('srcdoc')).toContain('<h2>')
   })
 
+  it('shows an in-drawer error with retry when the report body fails to load', async () => {
+    requestMock.get.mockImplementation((path) => {
+      if (path === '/reports') {
+        return Promise.resolve({
+          code: 200,
+          data: { records: [{ id: 8, reportName: '失败报告', taskId: 11, createTime: '2026-12-09T10:00:00' }], total: 1 }
+        })
+      }
+      if (path === '/reports/8/content') return Promise.reject(new Error('报告内容不可用'))
+      return Promise.resolve({ code: 200, data: null })
+    })
+
+    const wrapper = mountReports()
+    await flushPromises()
+
+    await wrapper.find('tbody tr').trigger('click')
+    await flushPromises()
+
+    const drawerError = wrapper.find('[data-test="report-drawer-error"]')
+    expect(drawerError.exists()).toBe(true)
+    expect(drawerError.text()).toContain('报告内容不可用')
+    expect(wrapper.find('[data-test="report-frame"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="report-loading"]').exists()).toBe(false)
+
+    await drawerError.find('button').trigger('click')
+    await flushPromises()
+    expect(requestMock.get.mock.calls.filter(([path]) => path === '/reports/8/content').length).toBe(2)
+
+    wrapper.unmount()
+  })
+
+  it('shows the empty-paper state when the backend returns an empty body', async () => {
+    requestMock.get.mockImplementation((path) => {
+      if (path === '/reports') {
+        return Promise.resolve({
+          code: 200,
+          data: { records: [{ id: 9, reportName: '空报告', taskId: 12, createTime: '2026-12-09T10:00:00' }], total: 1 }
+        })
+      }
+      if (path === '/reports/9/content') return Promise.resolve({ code: 200, data: '' })
+      return Promise.resolve({ code: 200, data: null })
+    })
+
+    const wrapper = mountReports()
+    await flushPromises()
+
+    await wrapper.find('tbody tr').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="report-empty-paper"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="report-paper"]').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
   it('generates a report for the selected scan task', async () => {
     scanApi.list.mockResolvedValue({
       code: 200,

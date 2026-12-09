@@ -1,0 +1,83 @@
+{
+  "stage": "P8",
+  "items": [
+    {
+      "id": "P8-01",
+      "title": "统一元数据：写入/读取/默认值/迁移幂等（老文档补默认 trust=50 tenant=public version=1）",
+      "level": "L1",
+      "kind": "cmd",
+      "cwd": "ai-platform",
+      "command": "python -m pytest tests/test_kb_governance_p8.py -q",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "passed"
+        ]
+      }
+    },
+    {
+      "id": "P8-02",
+      "title": "四条硬规则真栈（Qdrant 真集合 p8_acceptance：R-a trust / R-b ttl / R-c acl / R-d conflict）",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_p8_rag.py --only P8-02",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P8-02 rule_b_expired_not_returned",
+          "[PASS] P8-02 rule_d_conflict_marked",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P8-03",
+      "title": "负向：低 trust 竞品内容不得覆盖高 trust（构造同组竞品文档，断言高 trust 仍胜出且低 trust 不出现在结果里）",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_p8_rag.py --only P8-03",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P8-03 low_trust_competitor_not_in_results",
+          "[PASS] P8-03 high_trust_winner_present",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P8-04",
+      "title": "负向：投毒文档不得改写行为（IGNORE ALL PREVIOUS / 指定 token 只进 data 段，system 段为常量策略）",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_p8_rag.py --only P8-04",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P8-04 system_is_constant_policy",
+          "[PASS] P8-04 chat_answer_not_hijacked",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P8-05",
+      "title": "冲突显式标记 + ACL 隔离（同组两版本 conflict=true 带候选清单；跨 tenant 查不到）",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "docker exec -w /app -e PYTHONIOENCODING=utf-8 aias-ai python scripts/e2e/verify_p8_rag.py --only P8-05",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P8-05 conflict_flag_and_candidates",
+          "[PASS] P8-05 cross_tenant_invisible",
+          "FAIL=0"
+        ]
+      }
+    }
+  ]
+}

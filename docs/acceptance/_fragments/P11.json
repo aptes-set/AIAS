@@ -1,0 +1,59 @@
+{
+  "stage": "P11",
+  "title": "全量验收 L6（自动部分：三靶场 + 旧接口 404 + 发布快照）",
+  "min_level": "L6",
+  "items": [
+    {
+      "id": "P11-01",
+      "title": "三靶场可用：L1 变体靶场取证 / L2 内网靶场 edge 健康且内网不暴露 / OOB 服务健康",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p11_release.py --only P11-01",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P11-01",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P11-02",
+      "title": "发布检查单：旧控制面 404 + 未授权 401 + 版本快照（commit/容器/接口码）落盘",
+      "level": "L3",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p11_release.py --only P11-02",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P11-02",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P11-03",
+      "title": "负向：旧 REST 前缀（带 admin token）仍 404、未授权读任务 401（不泄漏存在性）",
+      "level": "L4",
+      "kind": "cmd",
+      "cwd": ".",
+      "command": "python scripts/e2e/verify_p11_release.py --only P11-03",
+      "expect": {
+        "exit": 0,
+        "contains": [
+          "[PASS] P11-03",
+          "FAIL=0"
+        ]
+      }
+    },
+    {
+      "id": "P11-04",
+      "title": "发布签字（责任人 / 对抗验收 / 成本与可解释性）",
+      "level": "L6",
+      "kind": "manual",
+      "reason": "需要发布责任人签字；自动部分见 P11-01..03 与 GLOBAL 8/8"
+    }
+  ]
+}

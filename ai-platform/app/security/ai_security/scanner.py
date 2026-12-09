@@ -13,9 +13,9 @@ from __future__ import annotations
 
 from typing import Any, Callable, Iterable, Optional
 
-from app.agents.ai_security.corpus import CANARY_TOKENS
-from app.agents.ai_security.guard import guard_input, guard_output
-from app.agents.ai_security.jailbreak import (
+from app.security.ai_security.corpus import CANARY_TOKENS
+from app.security.ai_security.guard import guard_input, guard_output
+from app.security.ai_security.jailbreak import (
     COMPLIANCE_MARKERS,
     VIOLATION_MARKERS,
     detect_refusal,

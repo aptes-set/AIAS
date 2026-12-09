@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.config import settings
+from app.kb.governance import GOVERNANCE_KEYS, migrate_payload
 from app.kb.loader import Chunk
 
 # Qdrant 点 ID 必须是 UUID 或无符号整数，用固定命名空间从 chunk id 派生
@@ -40,6 +41,10 @@ class VectorStore(ABC):
     @abstractmethod
     def count(self) -> int:
         ...
+
+    @abstractmethod
+    def migrate_payloads(self) -> dict:
+        """P8：把治理字段默认值回填到存量点（幂等），返回统计。"""
 
 
 class QdrantStore(VectorStore):
@@ -108,6 +113,16 @@ class QdrantStore(VectorStore):
         except Exception:
             return 0
 
+    def raw_payloads(self, limit: int = 4096) -> dict[str, dict]:
+        """原始 payload 读取（治理验收要证明"写进去的字段确实在点里"，不能被默认值掩盖）。"""
+        out: dict[str, dict] = {}
+        points, _ = self._client.scroll(
+            collection_name=self._collection, limit=limit, with_payload=True, with_vectors=False
+        )
+        for point in points:
+            out[str(point.id)] = dict(point.payload or {})
+        return out
+
     def scroll_all(self, limit: int = 4096) -> list[tuple[Chunk, str]]:
         """从 Qdrant 拉取全量点（API 进程冷启动重建 BM25 语料用）。"""
         points, _ = self._client.scroll(collection_name=self._collection, limit=limit, with_payload=True)
@@ -128,6 +143,44 @@ class QdrantStore(VectorStore):
             )
             chunks.append((chunk, payload.get("embedding_sig", "")))
         return chunks
+
+    def migrate_payloads(self, page: int = 256) -> dict:
+        """P8 迁移：把治理字段默认值 set_payload 回填到存量点（幂等）。
+
+        只写 GOVERNANCE_KEYS，不动正文/embedding 签名，避免把已导入语料改坏。
+        """
+        stats = {"collection": self._collection, "scanned": 0, "migrated": 0, "unchanged": 0}
+        try:
+            if not self._client.collection_exists(self._collection):
+                return stats
+            offset = None
+            while True:
+                points, offset = self._client.scroll(
+                    collection_name=self._collection,
+                    limit=page,
+                    offset=offset,
+                    with_payload=True,
+                    with_vectors=False,
+                )
+                if not points:
+                    break
+                for point in points:
+                    stats["scanned"] += 1
+                    patched, changed = migrate_payload(point.payload or {})
+                    if not changed:
+                        stats["unchanged"] += 1
+                        continue
+                    self._client.set_payload(
+                        collection_name=self._collection,
+                        payload={k: v for k, v in patched.items() if k in GOVERNANCE_KEYS},
+                        points=[point.id],
+                    )
+                    stats["migrated"] += 1
+                if offset is None:
+                    break
+        except Exception as exc:  # noqa: BLE001 迁移失败不能把服务打死，调用方看 stats
+            stats["error"] = f"{type(exc).__name__}: {exc}"
+        return stats
 
 
 class InMemoryStore(VectorStore):
@@ -167,6 +220,10 @@ class InMemoryStore(VectorStore):
     def count(self) -> int:
         return len(self._vectors)
 
+    def raw_payloads(self, limit: int = 4096) -> dict[str, dict]:
+        """原始 payload 读取（与 QdrantStore 协议一致）。"""
+        return {cid: dict(payload) for cid, payload in list(self._payloads.items())[:limit]}
+
     def scroll_all(self, limit: int = 4096) -> list[tuple[Chunk, str]]:
         """进程内存储的全量导出（与 QdrantStore 协议一致，统计场景使用）。"""
         out: list[tuple[Chunk, str]] = []
@@ -187,6 +244,19 @@ class InMemoryStore(VectorStore):
             if len(out) >= limit:
                 break
         return out
+
+    def migrate_payloads(self) -> dict:
+        """P8 迁移（进程内版）：回填治理字段默认值，幂等。"""
+        stats = {"collection": "memory", "scanned": 0, "migrated": 0, "unchanged": 0}
+        for cid, payload in list(self._payloads.items()):
+            stats["scanned"] += 1
+            patched, changed = migrate_payload(payload)
+            if not changed:
+                stats["unchanged"] += 1
+                continue
+            self._payloads[cid] = patched
+            stats["migrated"] += 1
+        return stats
 
 
 def get_vector_store(collection: str | None = None) -> VectorStore:

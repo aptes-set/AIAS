@@ -11,6 +11,7 @@ const { api, streamOptions, streamStart, streamStop } = vi.hoisted(() => {
       getTaskEvents: fn(),
       getTaskTimeline: fn(),
       getTaskTree: fn(),
+      getTaskFrontier: fn(),
       getTaskAttackChain: fn(),
       getTaskEvidence: fn(),
       getTaskReport: fn(),
@@ -41,6 +42,7 @@ vi.mock('@/api/tasks', () => ({
   getTaskEvents: (...args) => api.getTaskEvents(...args),
   getTaskTimeline: (...args) => api.getTaskTimeline(...args),
   getTaskTree: (...args) => api.getTaskTree(...args),
+  getTaskFrontier: (...args) => api.getTaskFrontier(...args),
   getTaskAttackChain: (...args) => api.getTaskAttackChain(...args),
   getTaskEvidence: (...args) => api.getTaskEvidence(...args),
   getTaskReport: (...args) => api.getTaskReport(...args),
@@ -99,6 +101,7 @@ beforeEach(() => {
   })
   api.getTaskTimeline.mockResolvedValue({ code: 200, data: [] })
   api.getTaskTree.mockResolvedValue({ code: 200, data: { hypotheses: [], edges: [] } })
+  api.getTaskFrontier.mockResolvedValue({ code: 200, data: [] })
   api.getTaskAttackChain.mockResolvedValue({
     code: 200,
     data: { candidate: [], confirmed: [], dead: [], edges: [] }
@@ -165,5 +168,54 @@ describe('TaskDetailView 任务闭环', () => {
     expect(api.getTaskReport).toHaveBeenCalledWith('t1')
     expect(wrapper.find('[data-test="report-body"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="report-body"]').text()).toContain('测试报告正文')
+  })
+
+  it('renders the frontier queue from /frontier on the tree tab', async () => {
+    api.getTaskFrontier.mockResolvedValue({
+      code: 200,
+      data: [
+        { id: 'h1', claim: '普通用户可越权读取订单', score: 0.732, rank_reason: 'confidence=0.72 impact=0.85 cost=0.20 freshness=1.00' },
+        { id: 'h2', claim: '下单接口缺少幂等', score: 0.51, rank_reason: 'confidence=0.50 impact=0.70 cost=0.40 freshness=1.00' }
+      ]
+    })
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    const treeTab = wrapper.findAll('.detail-tab').find((tab) => tab.text() === '树')
+    await treeTab.trigger('click')
+    await flushPromises()
+
+    expect(api.getTaskFrontier).toHaveBeenCalledWith('t1')
+    const panel = wrapper.find('[data-test="frontier-panel"]')
+    expect(panel.exists()).toBe(true)
+    const rows = wrapper.findAll('[data-test="frontier-list"] .frontier-row')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('普通用户可越权读取订单')
+    expect(rows[0].text()).toContain('0.732')
+    expect(wrapper.find('[data-test="frontier-empty"]').exists()).toBe(false)
+  })
+
+  it('keeps the tree usable when /frontier fails (error shown, no fake ranking)', async () => {
+    api.getTaskFrontier.mockRejectedValue(new Error('frontier 不可用'))
+    api.getTaskTree.mockResolvedValue({
+      code: 200,
+      data: {
+        hypotheses: [
+          { id: 'h1', claim: '待验证分支', status: 'open', confidence: 0.4, evidence_ids: [] }
+        ],
+        edges: []
+      }
+    })
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    const treeTab = wrapper.findAll('.detail-tab').find((tab) => tab.text() === '树')
+    await treeTab.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="frontier-error"]').exists()).toBe(true)
+    // 回落：仍用树里的 open 节点，只是不带任何 fabricate 的 score 排序
+    expect(wrapper.find('[data-test="frontier-list"]').exists()).toBe(true)
+    expect(api.getTaskFrontier).toHaveBeenCalledWith('t1')
   })
 })

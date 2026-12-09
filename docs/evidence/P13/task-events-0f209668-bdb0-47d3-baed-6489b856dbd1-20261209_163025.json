@@ -1,0 +1,16 @@
+{
+  "task_id": "0f209668-bdb0-47d3-baed-6489b856dbd1",
+  "events": {
+    "events": [
+      {
+        "createdAt": "2026-12-09T16:30:25.208",
+        "payload": "{\"to\": \"planning\", \"from\": \"created\", \"actor\": \"system\", \"reason\": \"task accepted\"}",
+        "seq": "1",
+        "type": "state_changed"
+      }
+    ],
+    "nextSince": "2",
+    "state": "planning",
+    "total": "1"
+  }
+}
