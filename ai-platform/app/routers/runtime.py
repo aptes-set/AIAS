@@ -204,14 +204,70 @@ def _site_message(text: str) -> dict[str, str]:
 
 
 def _looks_like_login_page(url_after: str, text: str, captcha_kind: str | None) -> bool:
-    """是否仍然停在登录页：URL 命中登录关键词，或页面里仍有密码框/登录文案。"""
+    """是否仍然停在登录页。
+
+    这里的取向是**保守**：宁可多留一次 waiting，也不要把面板卸掉。
+    实测教训：连续失败后站点会切到"验证码/账号锁定/二次验证"页，URL 仍是 /login 但文本里
+    没有"密码"两个字；旧判定会认为"已离开登录页"→ 任务回 running → 前端面板被卸载。
+    """
     low_url = str(url_after or "").lower()
     if any(hint in low_url for hint in _LOGIN_PAGE_HINTS):
         return True
     low_text = str(text or "").lower()
-    if 'type="password"' in low_text or "密码" in low_text:
+    # 页面文本里出现这些，说明还在登录流程（失败提示、验证码、锁定、二次验证都算）
+    if any(hint in low_text for hint in
+           ("密码", "password", "验证码", "captcha", "账号", "锁定", "locked",
+            "尝试", "attempt", "二次验证", "verify", "统一认证", "登录")):
+        return True
+    if str(captcha_kind or "none") != "none":
         return True
     return False
+
+
+class LoginHandoffRefreshRequest(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+    url: str = Field(default="", max_length=2048)
+    settle_ms: int = Field(default=1500, ge=0, le=15000)
+
+
+@router.post("/tasks/{task_id}/login-handoff/refresh")
+async def login_handoff_refresh(task_id: str,
+                                request: LoginHandoffRefreshRequest) -> dict[str, Any]:
+    """同一会话重新加载：失败后站点才下发验证码/多步字段，靠它才能看到新表单。"""
+    try:
+        probed = await captcha_helper.refresh(request.session_id, task_id,
+                                              request.url, request.settle_ms)
+    except captcha_helper.SessionExpired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except captcha_helper.HelperUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"captcha helper unavailable: {exc}") from exc
+    if not probed.get("ok", True):
+        raise HTTPException(status_code=422, detail=str(probed.get("reason") or "refresh failed"))
+
+    from app.captcha import builder as captcha_builder
+
+    enriched = await captcha_builder.enrich(probed)
+    kind = enriched["captcha_kind"]
+    payload = {
+        "source": "url_probe", "refreshed": True,
+        "url": probed.get("requested_url") or request.url,
+        "final_url": probed.get("final_url"), "title": probed.get("title"),
+        "tier": probed.get("tier"), "reasons": probed.get("reasons"),
+        "roles": enriched["roles"], "fields": enriched["fields"],
+        "analysis": enriched["analysis"], "submit": enriched["submit"],
+        "csrf": probed.get("csrf"),
+        "captcha": {**enriched["captcha"], "kind": kind},
+        "session_id": request.session_id,
+        "body_text_head": probed.get("body_text_head"),
+    }
+    client = TaskRuntimeClient()
+    try:
+        await client.transition(task_id, "waiting_captcha" if kind != "none" else "waiting_login",
+                                actor="runtime", reason="login handoff refreshed")
+    except Exception:  # noqa: BLE001
+        pass
+    await client.append_event(task_id, "auth_step", payload)
+    return {"code": 200, "message": "ok", "data": payload}
 
 
 @router.post("/tasks/{task_id}/login-handoff/answer")

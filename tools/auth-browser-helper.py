@@ -396,6 +396,50 @@ def _pick_captcha_selector(page) -> str:
         return ""
 
 
+def _refresh(body: dict[str, Any]) -> dict[str, Any]:
+    """在**同一个浏览器会话**里重新加载当前页并重新解析。
+
+    为什么必须复用 session（实测教训）：
+      用户连续登录失败后，站点才下发图形验证码。而 /probe 每次 new_context()，
+      不带 cookie、也没有失败计数 —— 站点认为"这是全新访客"，验证码不会出现。
+      所以"重置本步"用 probe 永远探测不到验证码，必须 reload 同一个 page。
+
+    返回结构与 /probe 一致（session_id 不变），调用方可以直接刷新表单。
+    """
+    task_id = _require_task(body)
+    session_id = str(body.get("session_id") or "")
+    if not session_id:
+        raise HelperError("missing session_id", status=400)
+    session = _session(session_id, task_id)
+    page = session["page"]
+    url = str(body.get("url") or "") or page.url
+    settle_ms = int(body.get("settle_ms") or 1500)
+    try:
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        try:
+            page.wait_for_load_state("networkidle", timeout=settle_ms)
+        except Exception:  # noqa: BLE001
+            pass
+        info = page.evaluate(PROBE_JS)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": "refresh_failed", "session_id": session_id,
+                "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+    tier, reasons = _tier_of(info)
+    kind = (info.get("captcha") or {}).get("kind") or "none"
+    with _lock:
+        if session_id in _sessions:
+            _sessions[session_id]["captcha_kind"] = kind
+            _sessions[session_id]["url"] = page.url
+    payload = {"ok": True, "session_id": session_id, "task_id": task_id,
+               "requested_url": url, "final_url": page.url, "tier": tier, "reasons": reasons,
+               "has_password": info.get("has_password"), "refreshed": True}
+    payload.update({k: info.get(k) for k in
+                    ("title", "forms", "inputs", "hidden", "captcha", "hints",
+                     "body_text_head", "roles", "submit", "csrf", "buttons")})
+    return payload
+
+
 def _grab(body: dict[str, Any]) -> dict[str, Any]:
     """取验证码图。
 
@@ -678,6 +722,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, _grab(body))
             elif path == "/captcha/answer":
                 self._json(200, _answer(body))
+            elif path == "/captcha/refresh":
+                self._json(200, _refresh(body))
             else:
                 self._json(404, {"ok": False, "error": "not found"})
         except HelperError as exc:

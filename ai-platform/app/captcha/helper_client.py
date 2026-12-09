@@ -64,6 +64,12 @@ async def grab(session_id: str, task_id: str, selector: str = "") -> dict[str, A
                                          "selector": selector})
 
 
+async def refresh(session_id: str, task_id: str, url: str = "", settle_ms: int = 1500) -> dict[str, Any]:
+    """在同一会话里重新加载并重新解析（验证码/多步字段变化后必须用它，不能新开会话）。"""
+    return await _post("/captcha/refresh", {"session_id": session_id, "task_id": task_id,
+                                            "url": url, "settle_ms": settle_ms})
+
+
 async def answer(session_id: str, task_id: str, *,
                  value: str = "", selector: str = "",
                  fields: dict[str, Any] | None = None,

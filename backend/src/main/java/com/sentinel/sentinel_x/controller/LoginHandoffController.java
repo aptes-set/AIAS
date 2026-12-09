@@ -62,6 +62,27 @@ public class LoginHandoffController {
         return Result.success(data);
     }
 
+    /** 同一会话重新加载（失败后站点才下发验证码/多步字段，必须靠它看到新表单）。 */
+    @PostMapping("/refresh")
+    public Result<Map<String, Object>> refresh(@PathVariable String taskId,
+                                               @RequestBody(required = false) Map<String, Object> body) {
+        taskRuntimeService.get(uid(), taskId);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        String sessionId = text(safe.get("session_id"));
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new com.sentinel.sentinel_x.common.BusinessException(
+                    com.sentinel.sentinel_x.common.ErrorCode.PARAM_ERROR, "session_id 必填");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("session_id", sessionId);
+        payload.put("url", text(safe.get("url")) == null ? "" : text(safe.get("url")));
+        Object settle = safe.get("settle_ms");
+        payload.put("settle_ms", settle instanceof Number n ? n.intValue() : 1500);
+        JsonNode node = aiServiceClient.postForJson(
+                "/api/v1/runtime/tasks/" + taskId + "/login-handoff/refresh", payload);
+        return Result.success(dataMap(node));
+    }
+
     /** 人填完后回填：验证码值 + 账号密码等角色字段，可选提交。 */
     @PostMapping("/answer")
     public Result<Map<String, Object>> answer(@PathVariable String taskId,

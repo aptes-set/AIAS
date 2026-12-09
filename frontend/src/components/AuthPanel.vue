@@ -218,7 +218,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { CopyDocument, Link, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff } from '@/api/tasks'
+import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff } from '@/api/tasks'
 
 const props = defineProps({
   taskId: { type: String, required: true },
@@ -303,11 +303,13 @@ async function reprobe() {
   if (!props.handoff || !props.handoff.url) return
   loading.value = true
   errorMessage.value = ''
-  statusMessage.value = '正在重新探测登录页…'
+  statusMessage.value = '正在重新加载登录页（同一会话，站点才会下发验证码）…'
   try {
-    const res = await startLoginHandoff(props.taskId, {
+    // 必须走 refresh：/probe 会新开浏览器上下文，没有失败计数，验证码不会出现
+    const res = await refreshLoginHandoff(props.taskId, {
+      session_id: props.handoff.session_id,
       url: props.handoff.url,
-      settle_ms: 2500
+      settle_ms: 1500
     })
     const info = res?.data || res || {}
     if (info && info.session_id) {
@@ -515,6 +517,16 @@ async function submit() {
       if (data.ok === false) {
         errorMessage.value = data.error || data.reason || '提交失败'
       } else if (data.outcome === 'still_login') {
+        // 失败后站点可能刚下发验证码/多步字段：自动在同一会话里刷新表单
+        try {
+          const rf = await refreshLoginHandoff(props.taskId, {
+            session_id: handoff.session_id,
+            url: props.handoff.url,
+            settle_ms: 1200
+          })
+          const info = rf?.data || rf || {}
+          if (info && info.session_id) await applyHandoff(info)
+        } catch (e) { /* 刷新失败不影响显示错误 */ }
         // 提交了但还在登录页：把站点原话显示出来，别让人对着"等待响应"干等
         statusMessage.value = ''
         errorMessage.value = siteText
