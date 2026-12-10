@@ -1,0 +1,17 @@
+{
+  "case": "PH-02",
+  "ok": true,
+  "expect": "error=placeholder_undefined 且 available 非空",
+  "got": "ok=False,error=placeholder_undefined,available=10",
+  "extra": {
+    "available_head": [
+      "step1.status",
+      "step1.url",
+      "step1.body_preview",
+      "step1.body.token",
+      "step1.body.next",
+      "last.url"
+    ],
+    "summary": "{{step3.token}} 未定义：当前只有 1 步历史（step3 不存在）"
+  }
+}

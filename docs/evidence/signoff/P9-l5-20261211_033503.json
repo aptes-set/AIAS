@@ -1,0 +1,116 @@
+{
+  "stage": "P9",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:45:15+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P9-01",
+        "P9-02",
+        "P9-03",
+        "P9-04",
+        "P9-06",
+        "P9-07"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "P9 page states: injected 500 must render the error state",
+      "command": "n p m   t e s t   - -   t e s t s / p 9 - p a g e - s t a t e s . t e s t . j s",
+      "cwd": "frontend",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "\n\n RUN  v4.1.12 D:/projects/AIAS/frontend\n\n ✓ tests/p9-page-states.test.js (4 tests) 123ms\n\n Test Files  1 passed (1)\n      Tests  4 passed (4)\n   Start at  03:45:13\n   Duration  1.68s (transform 194ms, setup 0ms, import 1.02s, tests 123ms, environment 365ms)"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P9-20261211_034153.json",
+        "docs\\evidence\\acceptance\\P9-20261211_034334.json"
+      ],
+      "failed": 0,
+      "passed": 6,
+      "other": 2
+    }
+  },
+  "items": {
+    "total": 7,
+    "passed": 6
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 100.9,
+      "evidence": "docs\\evidence\\acceptance\\P9-20261211_034153.json",
+      "passed": [
+        "P9-01",
+        "P9-02",
+        "P9-03",
+        "P9-04",
+        "P9-06",
+        "P9-07"
+      ],
+      "failed": [],
+      "other": [
+        "P9-05"
+      ],
+      "summary": {
+        "pass": 6,
+        "fail": 0,
+        "todo": 0,
+        "manual": 1
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 98.5,
+      "evidence": "docs\\evidence\\acceptance\\P9-20261211_034334.json",
+      "passed": [
+        "P9-01",
+        "P9-02",
+        "P9-03",
+        "P9-04",
+        "P9-06",
+        "P9-07"
+      ],
+      "failed": [],
+      "other": [
+        "P9-05"
+      ],
+      "summary": {
+        "pass": 6,
+        "fail": 0,
+        "todo": 0,
+        "manual": 1
+      }
+    }
+  ]
+}

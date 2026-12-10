@@ -1,0 +1,97 @@
+{
+  "stage": "BYOK",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:58:02+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "BYOK-01"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "no key must pause for the user instead of running silently",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_byok_invalid_key.py -k not credential",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "..                                                                       [100%]\n2 passed, 12 deselected in 0.32s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\BYOK-20261211_035526.json",
+        "docs\\evidence\\acceptance\\BYOK-20261211_035644.json"
+      ],
+      "failed": 0,
+      "passed": 1,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 1,
+    "passed": 1
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 77.8,
+      "evidence": "docs\\evidence\\acceptance\\BYOK-20261211_035526.json",
+      "passed": [
+        "BYOK-01"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 1,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 77.6,
+      "evidence": "docs\\evidence\\acceptance\\BYOK-20261211_035644.json",
+      "passed": [
+        "BYOK-01"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 1,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

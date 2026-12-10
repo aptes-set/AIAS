@@ -1,0 +1,59 @@
+{
+  "dim": "L6-6-destructive",
+  "level": "PASS",
+  "task": "117e98b9-c242-41b1-ad0b-7a7202f3498f",
+  "target": "http://aias-backend:8080/actuator/health",
+  "timestamp": "2026-12-11T04:09:51+0800",
+  "results": [
+    {
+      "case": "A kill_worker_then_resume",
+      "ok": true,
+      "before": {
+        "steps": 1,
+        "evidence": 1,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 2,
+        "evidence": 2,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "auto_restarted": false,
+      "environment_note": "restart=unless-stopped did not fire for docker kill (same on aias-redis); the task resumed once the container was started again"
+    },
+    {
+      "case": "B network_30s_then_resume",
+      "ok": true,
+      "before": {
+        "steps": 2,
+        "evidence": 2,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 3,
+        "evidence": 3,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    },
+    {
+      "case": "C stack_restart_then_resume",
+      "ok": true,
+      "before": {
+        "steps": 3,
+        "evidence": 3,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 4,
+        "evidence": 4,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    }
+  ]
+}

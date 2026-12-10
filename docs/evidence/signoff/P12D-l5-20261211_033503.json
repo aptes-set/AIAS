@@ -1,0 +1,115 @@
+{
+  "stage": "P12D",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:49:29+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P12D-01",
+        "P12D-02",
+        "P12D-03",
+        "P12D-04",
+        "P12D-05",
+        "P12D-06",
+        "P12D-07"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "mechanism chain must refuse unconfirmed findings",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_p12d_mechanisms_platform.py::test_chain_refuses_unconfirmed",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": ".                                                                        [100%]\n1 passed in 0.23s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P12D-20261211_034853.json",
+        "docs\\evidence\\acceptance\\P12D-20261211_034911.json"
+      ],
+      "failed": 0,
+      "passed": 7,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 7,
+    "passed": 7
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 17.9,
+      "evidence": "docs\\evidence\\acceptance\\P12D-20261211_034853.json",
+      "passed": [
+        "P12D-01",
+        "P12D-02",
+        "P12D-03",
+        "P12D-04",
+        "P12D-05",
+        "P12D-06",
+        "P12D-07"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 7,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 17.7,
+      "evidence": "docs\\evidence\\acceptance\\P12D-20261211_034911.json",
+      "passed": [
+        "P12D-01",
+        "P12D-02",
+        "P12D-03",
+        "P12D-04",
+        "P12D-05",
+        "P12D-06",
+        "P12D-07"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 7,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

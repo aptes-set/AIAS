@@ -1,0 +1,9 @@
+{
+  "case": "TREE-02",
+  "ok": true,
+  "expect": "无 evidence 的结论被拒（edge_without_evidence）且树不变",
+  "got": "rejected=True,reason=edge_without_evidence,edge=None",
+  "extra": {
+    "tree_unchanged": true
+  }
+}

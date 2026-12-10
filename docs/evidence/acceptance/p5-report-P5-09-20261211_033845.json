@@ -1,0 +1,22 @@
+{
+  "stage": "P5",
+  "only": "P5-09",
+  "generated_at": "2026-12-10T19:38:45.138278+00:00",
+  "base": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "item": "P5-09",
+      "check": "无 token 取 PDF → 401",
+      "ok": true,
+      "detail": 401
+    },
+    {
+      "item": "P5-09",
+      "check": "他人任务取 PDF → 404",
+      "ok": true,
+      "detail": 404
+    }
+  ],
+  "pass": 2,
+  "fail": 0
+}

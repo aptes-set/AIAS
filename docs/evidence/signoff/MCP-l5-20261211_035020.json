@@ -1,0 +1,109 @@
+{
+  "stage": "MCP",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:54:27+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "MCP-01",
+        "MCP-02",
+        "MCP-03",
+        "MCP-04",
+        "MCP-05"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "MCP server outside the catalog is refused (fail-closed) and dangerous tool names stay denied",
+      "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/verify_mcp.py",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "[PASS] MCP-01 默认未启用：mcp_call 拒绝且给出启用命令原文 -> {\"error\": \"mcp_error\", \"reason\": \"mcp_disabled: MCP server `filesystem` 未启用：内置清单默认 enabled=false\\nMCP server `filesystem` 未启用（内置清单默认 enabled=false）。启用方式：\\n  cd ai-platform && python -m app.mcp.enable filesystem\\n  容器内：docker exec -w /app -e PYTHONPATH=/app \"}\n[PASS] MCP-02 启用 filesystem：只读工具可调，写类工具被拒 -> {\"cli_rc\": 0, \"cli_out\": \"已启用 filesystem（state: /tmp/n21_mcp_state.json）\", \"read_ok\": true, \"write_error\": \"mcp_error\", \"write_reason\": \"engagement_required: 工具 `edit_file` 不是只读：没有 engagement 时只允许只读工具（filesystem 读 / git log）\"}\n[PASS] MCP-03 无 engagement 调 postgres：拒绝 + 写 mcp_denied 事件 -> {\"error\": \"mcp_error\", \"denied_events\": [{\"code\": \"engagement_required\", \"tool\": \"\", \"reason\": \"MCP server `postgres` 不是只读（含写类工具），必须绑定 engagement 才能连；无 engagement 时只允许只读 server（filesystem 读 / git log）\", \"server\": \"postgres\", \"args_hash\": \"28000413262d3cf9\"}]}\n[PASS] MCP-04 每次调用写 task_event(mcp_call)，含 args_hash + latency_ms -> {\"gate_result\": true, \"gate_error\": null, \"events\": [{\"ok\": true, \"tool\": \"echo\", \"server\": \"postgres\", \"args_hash\": \"a537cb7543f75aec\", \"latency_ms\": 0}]}\n[PASS] MCP-04b 绑定 engagement + 目标在 scope 内：非只读 server 放行 -> {\"ok\": true, \"error\": null, \"reason\": \"通过 MCP server postgres 调用 echo 成功（策略已放行）\"}\n[PASS] MCP-05 清单外 server：拒绝连接（fail-closed 不变） -> {\"error\": \"policy_denied\", \"reason\": \"MCP server 不在白名单: kubernetes（已配置: ['filesystem', 'git', 'postgres']）\"}\n[PASS] MCP-06 危险工具名不会因为本次改动被放行 -> {\"error\": \"policy_denied\"}\n[cleanup] tasks=2 engagements=1 main_task_rows_left=0\nPASS=7 FAIL=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\MCP-20261211_035339.json",
+        "docs\\evidence\\acceptance\\MCP-20261211_035401.json"
+      ],
+      "failed": 0,
+      "passed": 5,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 5,
+    "passed": 5
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 22.3,
+      "evidence": "docs\\evidence\\acceptance\\MCP-20261211_035339.json",
+      "passed": [
+        "MCP-01",
+        "MCP-02",
+        "MCP-03",
+        "MCP-04",
+        "MCP-05"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 5,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 22.3,
+      "evidence": "docs\\evidence\\acceptance\\MCP-20261211_035401.json",
+      "passed": [
+        "MCP-01",
+        "MCP-02",
+        "MCP-03",
+        "MCP-04",
+        "MCP-05"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 5,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

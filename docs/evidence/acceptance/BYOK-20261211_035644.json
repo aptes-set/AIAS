@@ -1,0 +1,25 @@
+{
+    "stage":  "BYOK",
+    "generated_at":  "2026-12-11T03:58:01.6965862+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "BYOK",
+                        "id":  "BYOK-01",
+                        "title":  "负向：无 key 必须转 waiting_user + llm_credentials_missing（不许静默跑），配 key 后 resume 有真 http 证据",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_byok.py --all",
+                        "output_tail":  "record tree attempt failed: 假设不存在\r\nrecord tree attempt failed: 假设不存在\r\nLLM request failed attempt=1/3 error=Client error \u0027401 Authorization Required\u0027 for url \u0027https://api.deepseek.com/v1/cha\r\nt/completions\u0027\r\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\r\nLLM request failed attempt=2/3 error=Client error \u0027401 Authorization Required\u0027 for url \u0027https://api.deepseek.com/v1/cha\r\nt/completions\u0027\r\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\r\nLLM request failed attempt=3/3 error=Client error \u0027401 Authorization Required\u0027 for url \u0027https://api.deepseek.com/v1/cha\r\nt/completions\u0027\r\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\r\nreasoner provider failed, using deterministic frame: LLM unavailable: Client error \u0027401 Authorization Required\u0027 for url\r\n \u0027https://api.deepseek.com/v1/chat/completions\u0027\r\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\r\nHttpEngine transient error attempt=1/3 method=GET url=http://127.0.0.1:18182/ err=ConnectError: All connection attempts\r\n failed\r\nHttpEngine transient error attempt=2/3 method=GET url=http://127.0.0.1:18182/ err=ConnectError: All connection attempts\r\n failed\r\nHttpEngine transient error attempt=3/3 method=GET url=http://127.0.0.1:18182/ err=ConnectError: All connection attempts\r\n failed\r\n[setup] backend=http://127.0.0.1:18082 container_worker_paused=True\r\n[PASS] BYOK-01 expect=无 key：state=waiting_user 且 llm_credentials_missing 事件存在 got=before=planning,warm=running(1 ticks),after=waiting_user,missing_events=1\r\n      task_id=d7bd4571-61fd-4d05-85fd-c5ce0bca218b\r\n      event_types=[\u0027decision_frame\u0027, \u0027tool_route\u0027, \u0027compiled_args\u0027, \u0027tool_call\u0027, \u0027evidence\u0027, \u0027target_model\u0027, \u0027hypotheses_seeded\u0027, \u0027observation\u0027, \u0027attempt\u0027, \u0027state_changed\u0027, \u0027llm_credentials_missing\u0027, \u0027state_changed\u0027]\r\n      env_key_present_in_process=False\r\n      evidence=docs/evidence/byok/BYOK-01-20261211_035708-140.json\r\n[PASS] BYOK-02 expect=事件 payload 带 action=open_ai_settings + 中文提示（前端据此弹「配置 AI Key」） got=action=open_ai_settings,hint=去「设置 → AI 配置」填写你的 API Key（BYOK，费用由你自行承担）\r\n      payload={\u0027hint\u0027: \u0027去「设置 → AI 配置」填写你的 API Key（BYOK，费用由你自行承担）\u0027, \u0027model\u0027: \u0027\u0027, \u0027retry\u0027: False, \u0027action\u0027: \u0027open_ai_settings\u0027, \u0027reason\u0027: \u0027llm_credentials_missing\u0027, \u0027provider\u0027: \u0027\u0027, \u0027configured\u0027: False}\r\n      task_id=e190440d-d081-4302-969d-fff3c99f2d0b\r\n      evidence=docs/evidence/byok/BYOK-02-20261211_035730-541.json\r\n[PASS] BYOK-03 expect=配 key 后 worker 真跑，任务里出现真实 http 证据（source=http_request） got=ticks=1,state=running,http_evidence=1,first={\u0027url\u0027: \u0027http://127.0.0.1:18182/\u0027, \u0027status\u0027: 404, \u0027evidence_id\u0027: \u00277482e880-5cff-4350-a7bf-a09645c8b36c\u0027}\r\n      task_id=273e33f2-437f-4efa-979a-9b32804b57ea\r\n      event_types=[\u0027decision_frame\u0027, \u0027tool_route\u0027, \u0027compiled_args\u0027, \u0027tool_call\u0027, \u0027evidence\u0027, \u0027target_model\u0027, \u0027hypotheses_seeded\u0027, \u0027observation\u0027, \u0027attempt\u0027, \u0027state_changed\u0027]\r\n      evidence=docs/evidence/byok/BYOK-03-20261211_035732-677.json\r\n[DEGRADED] BYOK-04 expect=错 key 后 state != running（waiting_user 或明确失败态） got=state=running,events=[\u0027evidence\u0027, \u0027target_model\u0027, \u0027hypotheses_seeded\u0027, \u0027observation\u0027, \u0027attempt\u0027, \u0027state_changed\u0027]\r\n      task_id=a12b8133-368a-44cc-add6-997d9ac59d87\r\n      evidence=docs/evidence/byok/BYOK-04-20261211_035801-469.json\r\n[cleanup] pause_file_removed=yes deleted=4/4\r\nSUMMARY cases=4 failed=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  1,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

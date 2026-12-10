@@ -1,0 +1,100 @@
+{
+  "stage": "PH",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:52:43+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "PH-01",
+        "PH-02"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "undefined placeholder must be an explicit error (never silently empty)",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_placeholder.py -k undefined or cycle",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "......                                                                   [100%]\n6 passed, 9 deselected in 0.29s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\PH-20261211_035146.json",
+        "docs\\evidence\\acceptance\\PH-20261211_035215.json"
+      ],
+      "failed": 0,
+      "passed": 2,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 2,
+    "passed": 2
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 28.5,
+      "evidence": "docs\\evidence\\acceptance\\PH-20261211_035146.json",
+      "passed": [
+        "PH-01",
+        "PH-02"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 28.2,
+      "evidence": "docs\\evidence\\acceptance\\PH-20261211_035215.json",
+      "passed": [
+        "PH-01",
+        "PH-02"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

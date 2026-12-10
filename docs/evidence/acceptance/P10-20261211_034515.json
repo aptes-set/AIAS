@@ -1,0 +1,49 @@
+{
+    "stage":  "P10",
+    "generated_at":  "2026-12-11T03:45:45.9758357+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P10",
+                        "id":  "P10-01",
+                        "title":  "旧栈 import = 0（AST 扫 app/）+ app/agents 目录已删",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p10_cleanup.py --only P10-01",
+                        "output_tail":  "[PASS] P10-01 ai-platform/app（不含 app/agents）无 app.agents import（AST） -\u003e {\u0027exit\u0027: 0, \u0027tail\u0027: [\"[ OK ] no legacy imports (scanned=301, excludes=[\u0027agents\u0027])\", \u0027FAIL=0\u0027]}\r\n[PASS] P10-01 旧栈目录 app/agents 已删除（0 个 .py） -\u003e {\u0027dir_exists\u0027: False, \u0027py_files\u0027: 0}\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\P10-20261211_034516.json\r\nsummary: PASS=2 FAIL=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P10",
+                        "id":  "P10-02",
+                        "title":  "归档不参与收集（tests/archive 0 条）+ 归档模块 \u003e= 46",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p10_cleanup.py --only P10-02",
+                        "output_tail":  "[PASS] P10-02 归档目录存在且模块数 \u003e= 46 -\u003e {\u0027count\u0027: 49}\r\n[PASS] P10-02 pytest 收集不含 tests/archive/**（collect_ignore 生效） -\u003e {\u0027exit\u0027: 0, \u0027archive_hits\u0027: 0, \u0027collected\u0027: \u00271810\u0027}\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\P10-20261211_034545.json\r\nsummary: PASS=2 FAIL=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P10",
+                        "id":  "P10-03",
+                        "title":  "负向：植入真 import 必须 FAIL、只在注释里出现必须 OK（扫描器不是恒绿）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p10_cleanup.py --only P10-03",
+                        "output_tail":  "[PASS] P10-03 负向 植入真 import → 扫描器必须 FAIL（不是恒绿） -\u003e {\u0027exit\u0027: 1, \u0027tail\u0027: [\u0027[FAIL] C:\\\\Users\\\\gmj0x\\\\AppData\\\\Local\\\\Temp\\\\tmpoja95mew\\\\bad.py:1 from app.agents.orchestrator\u0027, \u0027FAIL=1 scanned=1\u0027]}\r\n[PASS] P10-03 负向 只有注释/字符串提到 app.agents → 扫描器必须 OK（不误伤） -\u003e {\u0027exit\u0027: 0, \u0027tail\u0027: [\u0027[ OK ] no legacy imports (scanned=1, excludes=[])\u0027, \u0027FAIL=0\u0027]}\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\P10-20261211_034545.json\r\nsummary: PASS=2 FAIL=0\r\nFAIL=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  3,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

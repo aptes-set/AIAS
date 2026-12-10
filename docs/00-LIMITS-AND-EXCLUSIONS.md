@@ -190,6 +190,24 @@ N-42  探索偏置（EXP-01..03）是**离线回放**：把 observation 序列�
       LLM 预算与长跑，见 Phase 7 的 BLOCKED 说明）。
 N-43  Phase 5 的 24h 观察窗口（sentinel 用户降只读、http_exchange 双写、读切 v2）在单会话内
       不可能完成，一律登记 BLOCKED-BY-TIME，不写成 PASS（DECISIONS D-010）。
+      **2026-12-11 B5 关闭**：改成"主动流量法"（真写 28 行 + 3 次采样 delta=0 + 切读 GLOBAL 9/9
+      + 旧表 REVOKE 写权限实测 1142），不再依赖 24h 观察窗口。
+```
+
+## 3.7 P 系列收口新增：N-44 / N-45（2026-12-11 B1–B6 实测登记）
+
+```text
+N-44  L6 ⑦ 的方差主要来自"模型工具族漂移"：同一配置下模型可能连续多步选 js_api_extract
+      这类**不产 http_exchange 证据**的工具，于是"有效步占比"掉到 0.1（B4 的 5 次里出现 1 次）。
+      B2 基线里也有同类现象（0.4 那次 4/10 是 js_api_extract），所以不是这两处改动引入的。
+      当前按任务书 C 支处理（判据 = 3 次里≥2 次达到中位数），根因归"长程规划/采样"，未做第四次改动。
+N-45  应用用户 aias 在**新库**上跑 Flyway 需要 schema 级 DDL；而"旧表只读"是 table 级 DML 约束。
+      两者并存的做法是：schema 级只给 CREATE/ALTER/DROP/INDEX/REFERENCES + SELECT，
+      DML 逐表授（http_exchange 只 SELECT）。代价 = 应用用户拥有 DDL 权限（能建/改表）。
+      另外：MySQL 只在**空 datadir** 上按 MYSQL_USER 建用户，老卷不会补建 —— 换环境时必须
+      显式跑 scripts/migrate/phase5_grants.ps1（B1/B2 两个变体都踩过这条）。
+N-39  **部分缓解**：改动 1 的 tried_actions 把"失败过的动作"持久化进 task_context.context，
+      不再只依赖进程内最近 20 步；但 observation 本身（含响应体）仍是最近 20 步，上限未变。
 ```
 
 ## 4. 已知风险与缓解

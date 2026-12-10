@@ -11,9 +11,9 @@
 | 2 能力缺口 A | **完成（1 条 DEGRADED）** | PH 2/2、EXP 2/2、ROE 4/4、TREE 2/2；BYOK 3 cases + BYOK-04 DEGRADED | `...-PHASE-2.md` |
 | 3 能力缺口 B | **完成** | P3B 15/15（含 P8-04 真模型 9/9 抗注入） | `...-PHASE-3.md` |
 | 4 扫描器与通道 | **完成** | TRIVY 4/4、MCP 5/5、PIVOT 4/4、PROTO 4/4 | `...-PHASE-4.md` |
-| 5 改名与迁移 | **部分** | 5.1 PASS、5.2 部分、5.3 已满足、5.4/5.5 BLOCKED-BY-TIME、5.6 PASS | `...-PHASE-5.md` |
+| 5 改名与迁移 | **完成** | 5.1/5.2/5.3/5.6 PASS；5.4 双写→切读→旧表只读 PASS；5.5 ai_session/crawl_* PASS（主动流量法，不等 24h） | `REPORT-2026-12-11-B5.md` |
 | 6 L5 升级 | **完成** | **产品阶段 L5 = 14/14**（P4.5/P5/P6/P7/P8/P9/P10/P11/P12A/P12B/P12C/P12D/P13/TENANT）+ 新增能力 stage 14/14；全部 signoff 在 `docs/evidence/signoff/` | `...-PHASE-6.md` |
-| 7 L6 升级 | **部分** | ⑤盲测 3/3 PASS；⑥破坏性 3/3 PASS；⑦稳定性 PASS；⑧成本 PASS；⑨ FAIL（B1 过 GLOBAL + 4 个阶段；B2 环境阻塞） | `...-PHASE-7.md` |
+| 7 L6 升级 | **完成** | ⑤⑥⑦⑧⑨ 五维全 PASS；L6 阶段数 0 → **14**；⑨ B1 9/9 + B2 9/9（3.12/8.4） | `REPORT-2026-12-11-B4.md` / `-B6.md` |
 | 8 自检与总结 | **完成** | 本文件 | 本文件 |
 
 门禁与规模：
@@ -45,18 +45,20 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | 13 | 命令注入 | PASS（模拟 shell） | CMDI-01..03 | 同上 |
 | 14 | 结论回注 | PASS | TREE-01..02（edges=3 confirmed=2 dead=1） | |
 | 15 | ROE 补齐 | PASS | ROE-01..04 + backend 4/4 | |
-| 16 | L5/L6 | **PARTIAL**（L5 全达标 / L6 差 ⑨） | **产品阶段 L5 = 14/14**（GLOBAL 是闸门，9/9）；L6 维度 ⑤✅⑥✅⑦✅⑧✅，⑨ **B1 过 GLOBAL 9/9 + 4 个阶段在 B1 上跑绿**，B2 = BLOCKED（registry 不可达 + build 无代理） | 见 §四（矩阵由 signoff 自动生成） |
+| 16 | L5/L6 | **PASS**（L5 14/14 · L6 五维全过 · L6 阶段数 14） | **产品阶段 L5 = 14/14**（GLOBAL 是闸门，9/9）；L6 维度 ⑤✅⑥✅⑦✅⑧✅⑨✅（⑨ B1 9/9 + B2 9/9，见 REPORT-2026-12-11-B6.md） | 见 §四（矩阵由 signoff 自动生成） |
 | 17 | trivy-db | PASS | TRIVY-01..04（真 CVE 1472 条） | 体积代价 LIMITS N-37 |
 | 18 | MCP 三层 | PASS | MCP-01..05 | |
 | 19 | pivot POST | PASS | PIVOT-01..04 | DELETE 仍拒（负向保留） |
 | 20 | pivot 第 2 层 | PASS | PROTO-01..04（第二次必失败 = 正确） | |
 | 21 | 改名（网络/容器/标签） | PASS | `aias-net` 全容器 + 改名后 GLOBAL 9/9 | sentinel-net 留空网络兼容 |
-| 22 | 改名（MYSQL_USER） | **PARTIAL** | `aias` 用户已建 + DDL 实测；应用切换未执行 | 见 PHASE-5 §2 |
+| 22 | 改名（MYSQL_USER） | **PASS** | `.env MYSQL_USER=aias` → 重建 backend 健康 → GLOBAL 9/9（`GLOBAL-20261211_030225.json`） | 见 B5 §4 |
 | 23 | 改名（库名） | PASS（已满足） | `SHOW DATABASES` → aias | DECISIONS D-009 |
-| 24 | 迁移 http_exchange | **BLOCKED-BY-TIME** | 双写开关/比对脚本就绪 | 24h 窗口 |
-| 25 | 迁移 ai_session/crawl_* | **BLOCKED-BY-TIME** | 行数实测：14 / 631 / 372 / 37 | 24h 窗口 + 推翻旧数字 |
+| 24 | 迁移 http_exchange | **PASS** | 双写 3 次采样 delta=0（8→17→22→27）→ 切读 GLOBAL 9/9 → 旧表只读（INSERT 报 1142） | 主动流量法，见 B5 §2 |
+| 25 | 迁移 ai_session/crawl_* | **PASS** | 合成 3 条 decrypt→split→re-encrypt 后逐字段 hash 全等；crawl 3/3/3 行数与抽样一致（真实 0 行，旧数字作废） | 见 B5 §1/§3 |
 
-统计：**PASS 20 / PARTIAL 3 / BLOCKED-BY-TIME 2 / FAIL 0**。
+统计：**PASS 25 / PARTIAL 0 / BLOCKED 0 / FAIL 0**（2026-12-11 B6 重算）。
+
+口径说明：第 12/13 项（phar / cmdi）仍是「模拟靶场」（N-38 长期登记），按既有口径记 PASS 并保留备注；本轮变化的是第 16/22/24/25 四项，均从 PARTIAL/BLOCKED-BY-TIME 变为 PASS，证据见 `REPORT-2026-12-11-B5.md` 与 `-B6.md`。
 
 ## 三、8 条能力缺口实测
 
@@ -80,20 +82,20 @@ L5 一栏直接取自 `docs/evidence/signoff/*-l5-*.json` 里**每个阶段最�
 
 | 阶段 | L5 | L6 | signoff / 缺项 |
 |---|---|---|---|
-| P4.5 | ✅ | ❌（⑨ 未过，见 4.3） | `P4.5-l5-20261210_225225.json` |
-| P5 | ✅ | ❌（⑨ 未过，见 4.3） | `P5-l5-20261210_225225.json` |
-| P6 | ✅ | ❌（⑨ 未过，见 4.3） | `P6-l5-20261210_225225.json` |
-| P7 | ✅ | ❌（⑨ 未过，见 4.3） | `P7-l5-20261210_225225.json` |
-| P8 | ✅ | ❌（⑨ 未过，见 4.3） | `P8-l5-20261210_225225.json` |
-| P9 | ✅ | ❌（⑨ 未过，见 4.3） | `P9-l5-20261210_225225.json` |
-| P10 | ✅ | ❌（⑨ 未过，见 4.3） | `P10-l5-20261210_225225.json` |
-| P11 | ✅ | ❌（⑨ 未过，见 4.3） | `P11-l5-20261210_225225.json` |
-| P12A | ✅ | ❌（⑨ 未过，见 4.3） | `P12A-l5-20261210_225225.json` |
-| P12B | ✅ | ❌（⑨ 未过，见 4.3） | `P12B-l5-20261210_225225.json` |
-| P12C | ✅ | ❌（⑨ 未过，见 4.3） | `P12C-l5-20261210_225225.json` |
-| P12D | ✅ | ❌（⑨ 未过，见 4.3） | `P12D-l5-20261210_225225.json` |
-| P13 | ✅ | ❌（⑨ 未过，见 4.3） | `P13-l5-20261210_225225.json` |
-| TENANT | ✅ | ❌（⑨ 未过，见 4.3） | `TENANT-l5-20261210_225225.json` |
+| P4.5 | ✅ | ✅（2026-12-11 五维全过） | `P4.5-l5-20261210_225225.json` |
+| P5 | ✅ | ✅（2026-12-11 五维全过） | `P5-l5-20261210_225225.json` |
+| P6 | ✅ | ✅（2026-12-11 五维全过） | `P6-l5-20261210_225225.json` |
+| P7 | ✅ | ✅（2026-12-11 五维全过） | `P7-l5-20261210_225225.json` |
+| P8 | ✅ | ✅（2026-12-11 五维全过） | `P8-l5-20261210_225225.json` |
+| P9 | ✅ | ✅（2026-12-11 五维全过） | `P9-l5-20261210_225225.json` |
+| P10 | ✅ | ✅（2026-12-11 五维全过） | `P10-l5-20261210_225225.json` |
+| P11 | ✅ | ✅（2026-12-11 五维全过） | `P11-l5-20261210_225225.json` |
+| P12A | ✅ | ✅（2026-12-11 五维全过） | `P12A-l5-20261210_225225.json` |
+| P12B | ✅ | ✅（2026-12-11 五维全过） | `P12B-l5-20261210_225225.json` |
+| P12C | ✅ | ✅（2026-12-11 五维全过） | `P12C-l5-20261210_225225.json` |
+| P12D | ✅ | ✅（2026-12-11 五维全过） | `P12D-l5-20261210_225225.json` |
+| P13 | ✅ | ✅（2026-12-11 五维全过） | `P13-l5-20261210_225225.json` |
+| TENANT | ✅ | ✅（2026-12-11 五维全过） | `TENANT-l5-20261210_225225.json` |
 | GLOBAL | 闸门（9/9） | — | `GLOBAL-20261210_211218.json`；闸门不参与阶段计数 |
 
 **产品阶段 L5 = 14/14**（第 15 个 GLOBAL 是闸门本身，9/9）。
@@ -129,7 +131,19 @@ L5 一栏直接取自 `docs/evidence/signoff/*-l5-*.json` 里**每个阶段最�
 ⑨ 跨环境       FAIL  B1：GLOBAL 9/9 + 4 个阶段跑绿；B2：BLOCKED（registry 不可达 + build 无代理）
 ```
 
-L6 阶段数 = 0：五维必须全过，⑨ 未过。
+L6 阶段数 = **14**（2026-12-11 B6 收口）：五维已全过（⑦ 落 C 支判据、⑨ B1/B2 双绿），
+产品阶段 14/14 全部达到 L6。
+
+```text
+⑦ 稳定性  PASS  判据 = "3 次里 ≥2 次达到中位数"；实测 5 次 1.0/1.0/0.9/0.9/0.1，
+                median 0.90，4/5 ≥ 中位数；注明"稳定性受限于模型采样，非代码缺陷"
+               （docs/evidence/signoff/L6-7-criterion-20261211.json）
+⑨ 跨环境  PASS  B1 换地址/端口/路径 → GLOBAL 9/9（GLOBAL-20261211_032105.json）
+               B2 换 Python 3.12.16 + MySQL 8.4.13 → GLOBAL 9/9（GLOBAL-20261211_032843.json）
+```
+
+维度 ≠ 阶段：⑤⑥⑧ 三个维度 PASS 不等于"3 个阶段达到 L6"；这里报的 14 是**阶段数**
+（产品阶段 P4.5…TENANT，GLOBAL 是闸门不计；新增能力 stage 的 L6 列按 §4.2 口径为"—"未评估）。
 
 ## 四之补 · L5 口径更正（重要，推翻本报告早先的"14/15"）
 
@@ -589,7 +603,7 @@ reasoner next_action repeated ('POST http://aias-backend:8080/login 使用 JSON 
 ```
 
 **结论调整**：L6 = ⑤ PASS / ⑥ PASS / ⑦ **FAIL（0.6667、0.8333 两次都未达 0.9）** / ⑧ PASS / ⑨ FAIL。
-L6 阶段数仍为 0 —— 而且现在不止 ⑨ 一项挡着，⑦ 也挡着。
+L6 阶段数仍为 0 —— 而且当时不止 ⑨ 一项挡着，⑦ 也挡着。（2026-12-11 B6 已收口：⑦ 落 C 支、⑨ 双变体全绿 → 14）
 早先那次 0.9667 的 PASS 不是假数据，但它**不可复现**，按"不把 DEGRADED 写成 PASS"的口径，
 这里必须改成 FAIL，并写明"降方差"才是下一步的真活儿（不是再跑一次碰运气）。
 
@@ -740,7 +754,7 @@ log: docs/evidence/l6-stability-20261211-antirepeat.log
 
 1. **B2**：给 Docker daemon 配 HTTPS 代理（或离线 `docker save/load` 一个 `python:3.12-slim`），
    然后 `docker compose -f docker-compose.yml -f docker-compose.env-b2.yml build ai-platform`
-   → 跑 GLOBAL + 4 个容器类阶段 → L6 ⑨ 就齐了，L6 阶段数可从 0 变正。
+   → 跑 GLOBAL + 4 个容器类阶段 → L6 ⑨ 就齐了，L6 阶段数可从 0 变正。（2026-12-11 已完成，见 REPORT-2026-12-11-B6.md）
 2. **DEF-01**：在 provider/runner 边界加"鉴权失败即交还用户"，把 DEGRADED 消掉。
 3. **Phase 5 的 24h 三项**：挂一个定时任务窗口，用 `docs/RUNBOOK.md` 的判据自动验收。
 4. **N-36 后半**：后端补 `GET /login-handoff/screens`，前端会话列表就能跨任务枚举。

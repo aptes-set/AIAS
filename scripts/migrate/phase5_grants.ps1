@@ -35,6 +35,11 @@ Write-Output "== tables in ${Database}: $($tables.Count)"
 $writable = $tables | Where-Object { $_ -ne $LegacyTable }
 $grants = @("CREATE USER IF NOT EXISTS '$AppUser'@'%' IDENTIFIED BY '$AppPassword';")
 $grants += "REVOKE ALL PRIVILEGES, GRANT OPTION FROM '$AppUser'@'%';"
+# Schema-level DDL but NOT schema-level DML: Flyway must be able to create/alter
+# tables on a fresh database, while INSERT/UPDATE/DELETE stay per-table so the
+# legacy http_exchange table can be SELECT-only. (MySQL privileges are additive -
+# a database-level INSERT would make the table-level restriction pointless.)
+$grants += "GRANT CREATE, ALTER, DROP, INDEX, REFERENCES, SELECT ON ``$Database``.* TO '$AppUser'@'%';"
 foreach ($t in $writable) {
     $grants += "GRANT SELECT, INSERT, UPDATE, DELETE ON ``$Database``.``$t`` TO '$AppUser'@'%';"
 }

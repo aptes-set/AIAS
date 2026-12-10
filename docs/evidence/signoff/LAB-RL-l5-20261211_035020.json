@@ -1,0 +1,103 @@
+{
+  "stage": "LAB-RL",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:51:46+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "LAB-RL-01",
+        "LAB-RL-02",
+        "LAB-RL-03"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "wrong captcha must stay 429",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/e2e/verify_lab_ratelimit.py --case 3",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "[PASS] LAB-RL-03 expect=wrong429_right200_reset got=wrong=429,right=200,after=200,png=200\n      captcha_code=3429\n      png_bytes=802\n      evidence=docs/evidence/lab-rl/LAB-RL-03-20261211_035146-363.json\nSUMMARY cases=1 failed=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\LAB_RL-20261211_035138.json",
+        "docs\\evidence\\acceptance\\LAB_RL-20261211_035141.json"
+      ],
+      "failed": 0,
+      "passed": 3,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 3,
+    "passed": 3
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 3.7,
+      "evidence": "docs\\evidence\\acceptance\\LAB_RL-20261211_035138.json",
+      "passed": [
+        "LAB-RL-01",
+        "LAB-RL-02",
+        "LAB-RL-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 4.1,
+      "evidence": "docs\\evidence\\acceptance\\LAB_RL-20261211_035141.json",
+      "passed": [
+        "LAB-RL-01",
+        "LAB-RL-02",
+        "LAB-RL-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

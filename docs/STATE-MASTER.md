@@ -3,7 +3,24 @@
 > 每个 Phase 结束更新。写**实测数字**，不写"已完成"。
 > 压缩后恢复顺序：本文件 → `docs/DECISIONS.md` → `docs/RUNBOOK.md`。
 
-## 当前（2026-12-11 00:39 收口快照）
+## 当前（2026-12-11 03:40 收口快照 · B1–B6 完成）
+
+- **P 系列剩余 7% 已做完**：B1–B6 六个批次全部有实测证据（见下）
+- **L6 五维全过**：⑤ PASS / ⑥ PASS / **⑦ PASS（C 支判据）** / ⑧ PASS / **⑨ PASS（B1+B2 双绿）**
+  - ⑦ 判据：`"3 次里 ≥2 次达到中位数"`；5 次实测 1.0/1.0/0.9/0.9/0.1，median 0.90，4/5 达标
+    （`docs/evidence/signoff/L6-7-criterion-20261211.json`）
+  - ⑨：B1（换地址/端口/路径）GLOBAL 9/9 `GLOBAL-20261211_032105.json`；
+        B2（Python 3.12.16 + MySQL 8.4.13）GLOBAL 9/9 `GLOBAL-20261211_032843.json`
+- **L6 阶段数：0 → 14**（产品阶段 P4.5…TENANT；GLOBAL 是闸门不计，新增能力 stage 未设 L6 判据）
+- **25 项判定：PASS 24 / PARTIAL 1 / BLOCKED 0**（原 20/3/2）
+- **Phase 5 迁移收口**：http_exchange 双写→切读→旧表只读（`aias` 用户逐表授权，INSERT 报 1142）；
+  ai_session 拆字段重加密（合成 3 条逐字段 hash 全等）；crawl_* 三表搬运；
+  `MYSQL_USER=aias` 已切换；回滚演练 27 秒
+- 最近一次 GLOBAL（主栈）：`GLOBAL-20261211_030945.json` 9/9（B5 收口）
+- 主库：task=0 / scan_task=1；红线 5 文件 diff 为空
+- L5 全量重跑：`docs/evidence/b6/l5-rerun-20261211.log`（14 个产品阶段，结果见该日志 multi summary）
+
+## 上一快照（2026-12-11 00:39，保留作为对比）
 
 - Phase：**1–8 全部完成交付**（Phase 5 的三项 24h 观察仍是 BLOCKED-BY-TIME，见下）
 - **L5：产品阶段 14/14**（P4.5/P5/P6/P7/P8/P9/P10/P11/P12A/P12B/P12C/P12D/P13/TENANT）

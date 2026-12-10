@@ -1,0 +1,10 @@
+# db-safe-delete
+time       : 2026-12-11T04:20:24.0188755+08:00
+database   : aias
+table      : task
+where      : id IN ('117e98b9-c242-41b1-ad0b-7a7202f3498f','273e33f2-437f-4efa-979a-9b32804b57ea','2df7644c-9c3f-48b7-bef7-25c458cc2dff','42ce8f83-9630-4ae8-979d-d0babe002a27','7dafe65a-3027-46cb-b3bf-a4f5a8481478','a12b8133-368a-44cc-add6-997d9ac59d87','cea336f9-9434-4579-9768-979bd8cc64e0','d7bd4571-61fd-4d05-85fd-c5ce0bca218b','ddc2a9f9-05d7-44a7-b350-474578882f6a','e190440d-d081-4302-969d-fff3c99f2d0b','e2ef8740-dad9-49f5-8e1a-170f1bbfc45d','fe3cdab7-fac5-4048-967f-d869c6015642')
+precheck   : 12
+expect     : 12
+execute    : True
+deleted    : 12
+remaining  : 0

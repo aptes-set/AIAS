@@ -1,0 +1,18 @@
+{
+  "case": "EXP-01",
+  "ok": true,
+  "expect": "无提示 ≤2 个端点；有提示 3 次里 ≥2 次 ≥3 个端点",
+  "got": "with_hint=[5, 5, 5],without=[2, 2, 2]",
+  "extra": {
+    "with_hint": [
+      5,
+      5,
+      5
+    ],
+    "without_hint": [
+      2,
+      2,
+      2
+    ]
+  }
+}

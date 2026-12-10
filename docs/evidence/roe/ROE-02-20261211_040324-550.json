@@ -1,0 +1,12 @@
+{
+  "case": "ROE-02",
+  "ok": true,
+  "expect": "合法交战：闸门放行 且 真连上目标",
+  "got": "blocked=None,connections=1,checked=['42:http://127.0.0.1:46429/never']",
+  "extra": {
+    "checked": [
+      "42:http://127.0.0.1:46429/never"
+    ],
+    "tool": null
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "stage": "P11",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:47:55+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P11-01",
+        "P11-02",
+        "P11-03",
+        "P11-05"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "matrix rules: every L3+ stage must carry a negative case",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/check-matrix-rules.py",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "[PASS] R0 ����ɽ����Һ��׶� -> 31\n[PASS] R1 L3/L4 ��Ŀ�����ǲ�Ʒ·�������ǿ�����/���ļ��� -> []\n[PASS] R2 ÿ�� L3+ �׶�����һ���������� -> []\n[PASS] R3 cmd ��Ŀ�������� expect -> []\n[PASS] R6 expect.contains ������ ASCII �Ӵ� -> []\n[PASS] R7 cmd ��������������˳���ֻ�����һ���� -> []\n[PASS] R4 GLOBAL �������Լ� G-07 �������� G-08 -> ['G-01', 'G-02', 'G-03', 'G-04', 'G-05a', 'G-05b', 'G-06', 'G-07', 'G-08']\n{\"summary\": {\"pass\": 7, \"fail\": 0}}\nsummary: PASS=7 FAIL=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P11-20261211_034617.json",
+        "docs\\evidence\\acceptance\\P11-20261211_034708.json"
+      ],
+      "failed": 0,
+      "passed": 4,
+      "other": 2
+    }
+  },
+  "items": {
+    "total": 5,
+    "passed": 4
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 50.9,
+      "evidence": "docs\\evidence\\acceptance\\P11-20261211_034617.json",
+      "passed": [
+        "P11-01",
+        "P11-02",
+        "P11-03",
+        "P11-05"
+      ],
+      "failed": [],
+      "other": [
+        "P11-04"
+      ],
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "todo": 0,
+        "manual": 1
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 47.6,
+      "evidence": "docs\\evidence\\acceptance\\P11-20261211_034708.json",
+      "passed": [
+        "P11-01",
+        "P11-02",
+        "P11-03",
+        "P11-05"
+      ],
+      "failed": [],
+      "other": [
+        "P11-04"
+      ],
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "todo": 0,
+        "manual": 1
+      }
+    }
+  ]
+}

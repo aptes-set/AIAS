@@ -1,0 +1,44 @@
+{
+  "dim": "L6-8-cost",
+  "level": "PASS",
+  "tokens_per_step": 3237.3,
+  "baseline": 3070.0,
+  "threshold": 3684.0,
+  "runs": [
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 8,
+      "effective_steps": 8,
+      "effective_ratio": 0.8,
+      "tokens": 32373,
+      "tokens_per_step": 3237.3,
+      "task_id": "7dafe65a-3027-46cb-b3bf-a4f5a8481478",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 5,
+      "effective_steps": 5,
+      "effective_ratio": 0.5,
+      "tokens": 31389,
+      "tokens_per_step": 3138.9,
+      "task_id": "42ce8f83-9630-4ae8-979d-d0babe002a27",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 4,
+      "effective_steps": 4,
+      "effective_ratio": 0.4,
+      "tokens": 33033,
+      "tokens_per_step": 3303.3,
+      "task_id": "cea336f9-9434-4579-9768-979bd8cc64e0",
+      "state": "running"
+    }
+  ],
+  "note": "",
+  "timestamp": "2026-12-11T04:20:10+0800"
+}

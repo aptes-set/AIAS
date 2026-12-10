@@ -1,0 +1,37 @@
+{
+    "stage":  "PH",
+    "generated_at":  "2026-12-11T03:52:43.0150070+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "PH",
+                        "id":  "PH-01",
+                        "title":  "占位符单测：三种语法 + 未定义显式报错 + 循环不崩 + executor 注入",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_placeholder.py -q",
+                        "output_tail":  "...............                                                          [100%]\r\n15 passed in 0.29s\r\n"
+                    },
+                    {
+                        "stage":  "PH",
+                        "id":  "PH-02",
+                        "title":  "负向：未定义占位符必须 placeholder_undefined（不静默替换空串）；三步靶场自动带 token/session 拿到 flag",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_ph.py --all",
+                        "output_tail":  "[PASS] PH-01 expect=三步走通 且 第2/3步参数均由占位符解析 got=step1=200,step2=200,step3=200,flag=FLAG{placeholder_chain_0k}\r\n      step1_status=200\r\n      step1_has_token=True\r\n      step2_status=200\r\n      step2_has_session=True\r\n      step2_resolved=[\u0027step1.body.token\u0027]\r\n      step3_status=200\r\n      step3_resolved=[\u0027step2.body.session\u0027]\r\n      flag=FLAG{placeholder_chain_0k}\r\n      evidence=docs/evidence/ph/PH-01-20261211_035242-294.json\r\n[PASS] PH-02 expect=error=placeholder_undefined 且 available 非空 got=ok=False,error=placeholder_undefined,available=10\r\n      available_head=[\u0027step1.status\u0027, \u0027step1.url\u0027, \u0027step1.body_preview\u0027, \u0027step1.body.token\u0027, \u0027step1.body.next\u0027, \u0027last.url\u0027]\r\n      summary={{step3.token}} 未定义：当前只有 1 步历史（step3 不存在）\r\n      evidence=docs/evidence/ph/PH-02-20261211_035242-524.json\r\n[PASS] PH-03 expect=error=placeholder_cycle（不抛递归栈） got=ok=False,error=placeholder_cycle\r\n      summary=占位符循环引用：last.body.x -\u003e last.body.x\r\n      evidence=docs/evidence/ph/PH-03-20261211_035242-742.json\r\nSUMMARY cases=3 failed=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  2,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

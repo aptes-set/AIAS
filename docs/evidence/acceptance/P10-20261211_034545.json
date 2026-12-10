@@ -1,0 +1,33 @@
+{
+  "generated_at": "2026-12-11T03:45:45.957801",
+  "checks": [
+    {
+      "item": "P10-03",
+      "check": "负向 植入真 import → 扫描器必须 FAIL（不是恒绿）",
+      "ok": true,
+      "detail": {
+        "exit": 1,
+        "tail": [
+          "[FAIL] C:\\Users\\gmj0x\\AppData\\Local\\Temp\\tmpoja95mew\\bad.py:1 from app.agents.orchestrator",
+          "FAIL=1 scanned=1"
+        ]
+      }
+    },
+    {
+      "item": "P10-03",
+      "check": "负向 只有注释/字符串提到 app.agents → 扫描器必须 OK（不误伤）",
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "tail": [
+          "[ OK ] no legacy imports (scanned=1, excludes=[])",
+          "FAIL=0"
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "pass": 2,
+    "fail": 0
+  }
+}

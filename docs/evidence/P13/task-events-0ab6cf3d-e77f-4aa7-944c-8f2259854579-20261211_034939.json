@@ -1,0 +1,11 @@
+{
+  "task_id": "0ab6cf3d-e77f-4aa7-944c-8f2259854579",
+  "events": [
+    {
+      "createdAt": "2026-12-11T03:49:39.915",
+      "payload": "{\"to\": \"planning\", \"from\": \"created\", \"actor\": \"system\", \"reason\": \"task accepted\"}",
+      "seq": "1",
+      "type": "state_changed"
+    }
+  ]
+}

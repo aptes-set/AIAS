@@ -1,0 +1,106 @@
+{
+  "stage": "ROE",
+  "level": "L5",
+  "timestamp": "2026-12-11T04:04:48+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "ROE-01",
+        "ROE-02",
+        "ROE-03",
+        "ROE-04"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "replay outside the engagement window is denied with layer=poe_replay",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/e2e/verify_roe.py --all",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "      exp_code=ROE_DENIED\n      out_of_scope_event=[{'code': 'target_out_of_scope', 'host': 'aias-backend', 'layer': 'poe_replay', 'action': 'poc_replay', 'active': False, 'reason': 'target aias-backend is not in engagement targets (in_scope)', 'status': 'active', 'task_id': '07ea3252-56fe-4e45-8167-a37c0ea8084c', 'window_end': '2026-12-11T06:04:43', 'window_start': '2026-12-11T03:04:43', 'engagement_id': 35, 'authorization_ref': 'E2E-ROE-040443'}]\n      expired_event=[{'code': 'engagement_out_of_window', 'host': 'aias-backend', 'layer': 'poe_replay', 'action': 'poc_replay', 'active': False, 'reason': 'now=2026-12-11T04:04:43.444711952 outside window [2026-12-10T20:04:43, 2026-12-11T00:04:43]', 'status': 'active', 'task_id': '195741c3-554d-4d78-9716-b5f127dc0ce0', 'window_end': '2026-12-11T00:04:43', 'window_start': '2026-12-10T20:04:43', 'engagement_id': 36, 'authorization_ref': 'E2E-ROE-1796933083'}]\n      evidence=docs/evidence/roe/ROE-03-20261211_040443-540.json\n[PASS] ROE-04 expect=active+������+��Χ�� �� replay �淢�� 200 got=http=200,upstream=200,matched=True,elapsed=10\n      url=http://aias-backend:8080/actuator/health\n      events=0\n      evidence=docs/evidence/roe/ROE-04-20261211_040443-817.json\n[cleanup] tasks=3 engagements=3\nSUMMARY cases=4 failed=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\ROE-20261211_035802.json",
+        "docs\\evidence\\acceptance\\ROE-20261211_040055.json"
+      ],
+      "failed": 0,
+      "passed": 4,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 4,
+    "passed": 4
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 172.8,
+      "evidence": "docs\\evidence\\acceptance\\ROE-20261211_035802.json",
+      "passed": [
+        "ROE-01",
+        "ROE-02",
+        "ROE-03",
+        "ROE-04"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 169.8,
+      "evidence": "docs\\evidence\\acceptance\\ROE-20261211_040055.json",
+      "passed": [
+        "ROE-01",
+        "ROE-02",
+        "ROE-03",
+        "ROE-04"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

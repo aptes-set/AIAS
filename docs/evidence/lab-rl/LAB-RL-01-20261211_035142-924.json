@@ -1,0 +1,7 @@
+{
+  "case": "LAB-RL-01",
+  "ok": true,
+  "expect": "5x200_then429+Retry-After",
+  "got": "codes=[200, 200, 200, 200, 200, 429] retry_after=60",
+  "extra": {}
+}

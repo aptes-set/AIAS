@@ -1,0 +1,100 @@
+{
+  "stage": "TREE",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:52:57+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "TREE-01",
+        "TREE-02"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "a conclusion without evidence must not create a tree edge",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_tree_feedback.py -k evidence or refuted",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "....                                                                     [100%]\n4 passed, 7 deselected in 0.27s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\TREE-20261211_035250.json",
+        "docs\\evidence\\acceptance\\TREE-20261211_035253.json"
+      ],
+      "failed": 0,
+      "passed": 2,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 2,
+    "passed": 2
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 3.5,
+      "evidence": "docs\\evidence\\acceptance\\TREE-20261211_035250.json",
+      "passed": [
+        "TREE-01",
+        "TREE-02"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 3.4,
+      "evidence": "docs\\evidence\\acceptance\\TREE-20261211_035253.json",
+      "passed": [
+        "TREE-01",
+        "TREE-02"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

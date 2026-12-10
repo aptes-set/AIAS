@@ -1,0 +1,61 @@
+{
+    "stage":  "PIVOT",
+    "generated_at":  "2026-12-11T03:54:50.9490325+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "PIVOT",
+                        "id":  "PIVOT-01",
+                        "title":  "POST 通过通道打到回显靶场并回显 body",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_pivot.py\u0027 -Env \u0027ALLOW_INTERNAL_TARGETS=1\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_pivot.py\r\n[PASS] PIVOT-01 POST 到回显入口 → 200 且 body 原样回显 -\u003e {\"status\": 200, \"method\": \"POST\", \"encoding\": \"raw\", \"preview\": \"marker=n25-post-c13c356d\u0026role=admin\"}\r\n[PASS] PIVOT-02 PUT（json body）→ 200 且回显 json -\u003e {\"status\": 200, \"encoding\": \"json\", \"preview\": \"{\\\"marker\\\": \\\"n25-post-c13c356d\\\", \\\"role\\\": \\\"admin\\\"}\"}\r\n[PASS] PIVOT-03 DELETE 仍被拒（destructive=true，未发出请求） -\u003e {\"error\": \"method_not_supported_by_channel\", \"reason\": \"通道只代理 [\u0027GET\u0027, \u0027HEAD\u0027, \u0027POST\u0027, \u0027PUT\u0027, \u0027PATCH\u0027]；DELETE 是破坏性方法，默认拒绝\"}\r\n[PASS] PIVOT-04 无 channel 调 pivot_exec → 仍报 channel_id_required -\u003e {\"error\": \"channel_id_required\", \"reason\": \"pivot_exec needs a channel_id from pivot_open\"}\r\n[PASS] PIVOT-05 PATCH（form body）→ 200 且编码为 form -\u003e {\"encoding\": \"form\", \"preview\": \"marker=n25-post-c13c356d\u0026op=patch\"}\r\n[cleanup] tasks=1 engagements=1 main_task_rows_left=0\r\nPASS=5 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "PIVOT",
+                        "id":  "PIVOT-02",
+                        "title":  "PUT + json body 同样通",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_pivot.py\u0027 -Env \u0027ALLOW_INTERNAL_TARGETS=1\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_pivot.py\r\n[PASS] PIVOT-01 POST 到回显入口 → 200 且 body 原样回显 -\u003e {\"status\": 200, \"method\": \"POST\", \"encoding\": \"raw\", \"preview\": \"marker=n25-post-b1dcd5a9\u0026role=admin\"}\r\n[PASS] PIVOT-02 PUT（json body）→ 200 且回显 json -\u003e {\"status\": 200, \"encoding\": \"json\", \"preview\": \"{\\\"marker\\\": \\\"n25-post-b1dcd5a9\\\", \\\"role\\\": \\\"admin\\\"}\"}\r\n[PASS] PIVOT-03 DELETE 仍被拒（destructive=true，未发出请求） -\u003e {\"error\": \"method_not_supported_by_channel\", \"reason\": \"通道只代理 [\u0027GET\u0027, \u0027HEAD\u0027, \u0027POST\u0027, \u0027PUT\u0027, \u0027PATCH\u0027]；DELETE 是破坏性方法，默认拒绝\"}\r\n[PASS] PIVOT-04 无 channel 调 pivot_exec → 仍报 channel_id_required -\u003e {\"error\": \"channel_id_required\", \"reason\": \"pivot_exec needs a channel_id from pivot_open\"}\r\n[PASS] PIVOT-05 PATCH（form body）→ 200 且编码为 form -\u003e {\"encoding\": \"form\", \"preview\": \"marker=n25-post-b1dcd5a9\u0026op=patch\"}\r\n[cleanup] tasks=1 engagements=1 main_task_rows_left=0\r\nPASS=5 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "PIVOT",
+                        "id":  "PIVOT-03",
+                        "title":  "负向：DELETE 仍被拒（destructive=true，请求一个都不许发出去）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_pivot.py\u0027 -Env \u0027ALLOW_INTERNAL_TARGETS=1\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_pivot.py\r\n[PASS] PIVOT-01 POST 到回显入口 → 200 且 body 原样回显 -\u003e {\"status\": 200, \"method\": \"POST\", \"encoding\": \"raw\", \"preview\": \"marker=n25-post-34fbcd29\u0026role=admin\"}\r\n[PASS] PIVOT-02 PUT（json body）→ 200 且回显 json -\u003e {\"status\": 200, \"encoding\": \"json\", \"preview\": \"{\\\"marker\\\": \\\"n25-post-34fbcd29\\\", \\\"role\\\": \\\"admin\\\"}\"}\r\n[PASS] PIVOT-03 DELETE 仍被拒（destructive=true，未发出请求） -\u003e {\"error\": \"method_not_supported_by_channel\", \"reason\": \"通道只代理 [\u0027GET\u0027, \u0027HEAD\u0027, \u0027POST\u0027, \u0027PUT\u0027, \u0027PATCH\u0027]；DELETE 是破坏性方法，默认拒绝\"}\r\n[PASS] PIVOT-04 无 channel 调 pivot_exec → 仍报 channel_id_required -\u003e {\"error\": \"channel_id_required\", \"reason\": \"pivot_exec needs a channel_id from pivot_open\"}\r\n[PASS] PIVOT-05 PATCH（form body）→ 200 且编码为 form -\u003e {\"encoding\": \"form\", \"preview\": \"marker=n25-post-34fbcd29\u0026op=patch\"}\r\n[cleanup] tasks=1 engagements=1 main_task_rows_left=0\r\nPASS=5 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "PIVOT",
+                        "id":  "PIVOT-04",
+                        "title":  "负向：无 channel 调 pivot_exec 仍报 channel_id_required",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_pivot.py\u0027 -Env \u0027ALLOW_INTERNAL_TARGETS=1\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_pivot.py\r\n[PASS] PIVOT-01 POST 到回显入口 → 200 且 body 原样回显 -\u003e {\"status\": 200, \"method\": \"POST\", \"encoding\": \"raw\", \"preview\": \"marker=n25-post-8f43e07c\u0026role=admin\"}\r\n[PASS] PIVOT-02 PUT（json body）→ 200 且回显 json -\u003e {\"status\": 200, \"encoding\": \"json\", \"preview\": \"{\\\"marker\\\": \\\"n25-post-8f43e07c\\\", \\\"role\\\": \\\"admin\\\"}\"}\r\n[PASS] PIVOT-03 DELETE 仍被拒（destructive=true，未发出请求） -\u003e {\"error\": \"method_not_supported_by_channel\", \"reason\": \"通道只代理 [\u0027GET\u0027, \u0027HEAD\u0027, \u0027POST\u0027, \u0027PUT\u0027, \u0027PATCH\u0027]；DELETE 是破坏性方法，默认拒绝\"}\r\n[PASS] PIVOT-04 无 channel 调 pivot_exec → 仍报 channel_id_required -\u003e {\"error\": \"channel_id_required\", \"reason\": \"pivot_exec needs a channel_id from pivot_open\"}\r\n[PASS] PIVOT-05 PATCH（form body）→ 200 且编码为 form -\u003e {\"encoding\": \"form\", \"preview\": \"marker=n25-post-8f43e07c\u0026op=patch\"}\r\n[cleanup] tasks=1 engagements=1 main_task_rows_left=0\r\nPASS=5 FAIL=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  4,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

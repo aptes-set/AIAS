@@ -1,0 +1,106 @@
+{
+  "stage": "TRIVY",
+  "level": "L5",
+  "timestamp": "2026-12-11T04:07:00+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "TRIVY-01",
+        "TRIVY-02",
+        "TRIVY-03",
+        "TRIVY-04"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "trivy must degrade instead of reporting zero vulns when the DB is missing",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/e2e/verify_trivy_db.py",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "INNER phase=present PASS=2 FAIL=0\n[PASS] TRIVY-02c db Ŀ¼�ѻ�ԭ��present ������ -> {\"inner_rc\": 0}\n[inner] phase=stale present=True age_days=10 stale=True path=/opt/trivy-db-override/db/trivy.db\n[PASS] TRIVY-03 db mtime 10 ��ǰ �� �ճ������ + db_age_days>=9 + warning -> {\"age_days\": 10, \"stale\": true, \"count\": 1472, \"warning\": \"trivy ©�����ѹ��� 10 �죨��ֵ 7 �죬mtime=2026-12-01T04:06:56����������õ�����©���� CVE������� db��trivy image --download-db-only��\"}\nINNER phase=stale PASS=1 FAIL=0\n[inner stderr] trivy db �Լ죺present path=/opt/trivy-db-override/db/trivy.db age=10d stale=True\n[PASS] TRIVY-03/sum �����ڹ����ж���ȷ��db_age_days>=9 + warning�� -> {\"inner_rc\": 0}\n[restore] db_present=True size=1978114048 mtime=2026-12-09T21:45:28\n[PASS] TRIVY-04 �ָ��ֳ���ɨ�� ��1 �� CVE��finally ��ԭ��Ч�� -> {\"rc\": 0, \"count\": 1472, \"sample\": [{\"id\": \"CVE-2021-37600\", \"severity\": \"MEDIUM\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2024-28085\", \"severity\": \"LOW\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}]}\nPASS=7 FAIL=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\TRIVY-20261211_040448.json",
+        "docs\\evidence\\acceptance\\TRIVY-20261211_040558.json"
+      ],
+      "failed": 0,
+      "passed": 4,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 4,
+    "passed": 4
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 69.6,
+      "evidence": "docs\\evidence\\acceptance\\TRIVY-20261211_040448.json",
+      "passed": [
+        "TRIVY-01",
+        "TRIVY-02",
+        "TRIVY-03",
+        "TRIVY-04"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 50.4,
+      "evidence": "docs\\evidence\\acceptance\\TRIVY-20261211_040558.json",
+      "passed": [
+        "TRIVY-01",
+        "TRIVY-02",
+        "TRIVY-03",
+        "TRIVY-04"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

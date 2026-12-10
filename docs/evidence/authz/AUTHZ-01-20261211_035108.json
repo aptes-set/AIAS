@@ -1,0 +1,12 @@
+{
+  "case": "AUTHZ-01",
+  "ok": true,
+  "expect": "refuted",
+  "got": "refuted",
+  "generated_at": "2026-12-11T03:51:08+0800",
+  "extra": {
+    "reason": "both_directions_refuted",
+    "status_a": 403,
+    "status_b": 200
+  }
+}

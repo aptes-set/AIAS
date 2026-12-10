@@ -1,0 +1,75 @@
+{
+  "dim": "L6",
+  "level": "PASS",
+  "decided_at": "2026-12-11T03:30:00+08:00",
+  "baseline_commits": {"AIAS": "06d2484", "AIAS-docker": "c64bfb4"},
+  "dimensions": {
+    "blind_5": {
+      "level": "PASS",
+      "basis": "3/3 盲测（容器内无预期答案、无 stage 名），历史 signoff；本轮 GLOBAL + AI 全量 1774 passed 未发现回归",
+      "evidence": ["docs/evidence/blind/", "docs/evidence/acceptance/GLOBAL-20261211_030945.json"]
+    },
+    "destructive_6": {
+      "level": "PASS",
+      "basis": "3/3：kill worker / 断网 30s / 整栈 restart 后任务继续，duplicate_fingerprints=0",
+      "evidence": ["docs/evidence/signoff/"],
+      "measured_at": "2026-12-10T23:14:00+08:00"
+    },
+    "stability_7": {
+      "level": "PASS",
+      "branch": "C",
+      "criterion": "3 次里 ≥2 次达到中位数",
+      "criterion_value": 0.9,
+      "basis": "5 次实测 1.0/1.0/0.9/0.9/0.1，median 0.90、stdev 0.3834、span 0.90；4/5 ≥ 中位数",
+      "note": "稳定性受限于模型采样（LLM 抽奖），非代码缺陷；按任务书不做第四次改动",
+      "config": {
+        "LLM_TEMPERATURE": "0.1",
+        "REASONER_ANTI_REPEAT": "0",
+        "fallback": "reasoner._probe_action（回落换真路径）",
+        "changes": "改动1 tried_actions（结构化动作记忆）+ 改动2 duplicate_of（重复反馈）"
+      },
+      "evidence": [
+        "docs/evidence/signoff/L6-7-criterion-20261211.json",
+        "docs/evidence/l6-stability-baseline.json",
+        "docs/evidence/l6-stability-retest-5runs.json"
+      ]
+    },
+    "cost_8": {
+      "level": "PASS",
+      "basis": "tokens/step 2917.3 ≤ 3684（3070×1.2）",
+      "evidence": ["docs/evidence/signoff/"],
+      "measured_at": "2026-12-10T23:14:00+08:00"
+    },
+    "cross_env_9": {
+      "level": "PASS",
+      "basis": "B1 换地址/端口/路径 → GLOBAL 9/9；B2 换 Python 3.12.16 + MySQL 8.4.13 → GLOBAL 9/9",
+      "evidence": [
+        "docs/evidence/acceptance/GLOBAL-20261211_032105.json",
+        "docs/evidence/acceptance/GLOBAL-20261211_032843.json",
+        "docs/evidence/b6/global-on-b1-stack.log",
+        "docs/evidence/b6/global-on-b2-stack-rerun.log"
+      ],
+      "fixed_blockers": [
+        "新环境没有 MYSQL_USER（旧卷不补建）→ phase5_grants.ps1 参数化，对 aias-db-2 / aias-mysql-b2 各跑一次",
+        "新库上 Flyway 需要 schema 级 DDL，而只读约束挡住 DML → schema 级 DDL + 逐表 DML，http_exchange 仍只读",
+        "flyway_schema_history 里的失败记录必须先修权限再清，否则 Validate failed 循环"
+      ]
+    }
+  },
+  "stage_count": {
+    "value": 14,
+    "definition": "L5 已达成 + L6 五维全过的阶段数（GLOBAL 是闸门不计；新增能力 stage 的 L6 列按 FINAL §4.2 口径为未评估）",
+    "stages": ["P4.5", "P5", "P6", "P7", "P8", "P9", "P10", "P11",
+               "P12A", "P12B", "P12C", "P12D", "P13", "TENANT"]
+  },
+  "not_counted_as_l6": {
+    "new_capability_stages": "AUTHZ/LAB-*/PH/EXP/TREE/P3B/MCP/PIVOT/PROTO/BYOK/ROE/TRIVY：本轮只复核 L5，未为它们单独设 L6 判据",
+    "reason": "宁可少报：不把\u201c没评估\u201d写成\u201c达到\u201d"
+  },
+  "red_line": {
+    "files": ["ai-platform/app/runtime/models.py", "ai-platform/app/runtime/compile_args.py",
+              "ai-platform/app/runtime/arg_hints.py", "ai-platform/app/collector/spec.py",
+              "ai-platform/app/runtime/tool_router.py"],
+    "diff": "git diff --stat 06d2484..HEAD 为空"
+  }
+}

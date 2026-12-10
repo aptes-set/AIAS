@@ -1,0 +1,106 @@
+{
+  "stage": "TENANT",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:50:18+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "T-01",
+        "T-02",
+        "T-03",
+        "T-04"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "cross-task session/token reuse must be rejected",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_auth_flow.py::test_cross_task_token_forbidden",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": ".                                                                        [100%]\n1 passed in 1.32s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\TENANT-20261211_034958.json",
+        "docs\\evidence\\acceptance\\TENANT-20261211_035008.json"
+      ],
+      "failed": 0,
+      "passed": 4,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 4,
+    "passed": 4
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 9.3,
+      "evidence": "docs\\evidence\\acceptance\\TENANT-20261211_034958.json",
+      "passed": [
+        "T-01",
+        "T-02",
+        "T-03",
+        "T-04"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 8.4,
+      "evidence": "docs\\evidence\\acceptance\\TENANT-20261211_035008.json",
+      "passed": [
+        "T-01",
+        "T-02",
+        "T-03",
+        "T-04"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

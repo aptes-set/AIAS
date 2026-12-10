@@ -1,0 +1,103 @@
+{
+  "stage": "LAB-IDOR",
+  "level": "L5",
+  "timestamp": "2026-12-11T03:51:31+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "LAB-IDOR-01",
+        "LAB-IDOR-02",
+        "LAB-IDOR-03"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "safe lab must deny alice->bob with 403",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/e2e/verify_lab_idor.py --case 1",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "[PASS] LAB-IDOR-01 expect=403 got=403\n      body={\"error\":\"forbidden\",\"reason\":\"object_owner_check\"}\n      evidence=docs/evidence/lab-idor/LAB-IDOR-01-20261211_035131-226.json\nSUMMARY cases=1 failed=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\LAB_IDOR-20261211_035122.json",
+        "docs\\evidence\\acceptance\\LAB_IDOR-20261211_035126.json"
+      ],
+      "failed": 0,
+      "passed": 3,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 3,
+    "passed": 3
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 4.1,
+      "evidence": "docs\\evidence\\acceptance\\LAB_IDOR-20261211_035122.json",
+      "passed": [
+        "LAB-IDOR-01",
+        "LAB-IDOR-02",
+        "LAB-IDOR-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 4.2,
+      "evidence": "docs\\evidence\\acceptance\\LAB_IDOR-20261211_035126.json",
+      "passed": [
+        "LAB-IDOR-01",
+        "LAB-IDOR-02",
+        "LAB-IDOR-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}
