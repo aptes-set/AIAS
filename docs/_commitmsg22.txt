@@ -1,0 +1,27 @@
+feat(L5): P9 到 L5 —— 产品阶段 13 个，只剩 P11
+
+根因：我给 /reports 找错了数据源（两次试错都白改，细节写进 PHASE-6 补记）
+- 错法 1：建 task + POST /api/v1/tasks/{id}/report
+  -> 抽屉检查没生效，任务行反而污染 /tasks 空态断言（49 -> 48 PASS）
+- 错法 2：把 seed 收窄到抽屉窗口内（建 task + /report 再删）
+  -> 空态干净了，抽屉仍超时：/reports 没行
+- 正确：/reports 读的是 **scan_report**（GET /api/reports），
+  由 POST /api/reports/generate/{scanTaskId} 生成，与 task 表无关
+  -> 用已有 scan_task 生成一条真报告（不碰 task 表，G-06 的 task=0 不受影响）
+
+实测
+- verify_p9_ui.py --only P9-01 -> PASS=52 FAIL=0
+  （empty state table_row_count=0；drawer srcdoc_len=2538）
+- l5_gate --stages P9 -> run1 6 passed / run2 6 passed，negative PASS
+  level=L5  signoff P9-l5-20261210_205150.json
+
+环境陷阱（记一笔）
+- 探针留下的 2 条 task 行会让空态断言直接红（table_row_count: 2），必须按 R6 三步法清掉再跑
+
+产品阶段 L5 = 13
+  P4.5 / P5 / P6 / P7 / P8 / P9 / P10 / P12A / P12B / P12C / P12D / P13 / TENANT
+只剩 P11（P11-05 的 L6-C：token 耗尽后停在 running，未转 waiting_user）
+P11-05 单独跑已 15/15 PASS，但干净栈上可复现该失败 —— 说明它依赖预热状态，属真 L6 问题
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_205543.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

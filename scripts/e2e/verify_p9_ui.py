@@ -337,6 +337,42 @@ AUTH_PAGES: list[tuple[str, str, str]] = [
 ]
 
 
+def seed_report() -> str:
+    """确保 /reports 至少有一条真报告（报告阅读器检查需要真数据）。
+
+    2026-12-10 摸清的事实：`/reports` 页面读的是 **scan_report**（`GET /api/reports`），
+    由 `POST /api/reports/generate/{scanTaskId}` 生成，和 `task` 表无关 —— 所以这条种子
+    不违反 G-06（task=0），也不需要跑完删掉。
+    之前的两次错误尝试（建 task + POST /tasks/{id}/report）在这里都不适用。
+    """
+    try:
+        import httpx  # noqa: PLC0415
+
+        from _lab_auth import login_with_bootstrap  # noqa: PLC0415
+
+        with httpx.Client(base_url=BACKEND, timeout=90, trust_env=False) as client:
+            token, _pw = login_with_bootstrap(client)
+            if not token:
+                return ""
+            headers = {"Authorization": f"Bearer {token}"}
+            existing = client.get("/api/reports", headers=headers,
+                                  params={"pageNum": 1, "pageSize": 1}).json()
+            total = int(((existing.get("data") or {}).get("total")) or 0)
+            if total:
+                return ""
+            listing = client.get("/api/scan-tasks", headers=headers).json()
+            records = (listing.get("data") or {}).get("records") or []
+            if not records:
+                return ""
+            scan_id = str(records[0].get("id") or "")
+            if not scan_id:
+                return ""
+            client.post(f"/api/reports/generate/{scan_id}", headers=headers)
+            return scan_id
+    except Exception:  # noqa: BLE001 造数据失败就按原样跑（抽屉检查会如实 FAIL）
+        return ""
+
+
 def walk_pages(page, specs, no_shots: bool, silent_missing: bool = False) -> bool:
     """逐页走查：桌面 1440x900 + 窄屏 390x844，断言可见锚点 + 无横向溢出 + 截图。"""
     ok = True
@@ -713,7 +749,8 @@ def p9_01(browser, no_shots: bool) -> bool:
     ok &= real_three_states(browser, page, no_shots)
 
     # --- 真实报告阅读器（真实数据，非 shim）---------------------------------
-    # 干净栈上没有报告行 -> 先按产品路径造一条（任务 + /report），跑完删掉（G-06）。
+    # 干净栈上 /reports 没有行 -> 用产品接口给已有的 scan_task 生成一条真报告（不碰 task 表）
+    seeded_scan = seed_report()
     try:
         page.set_viewport_size(DESKTOP)
         page.goto(f"{FRONTEND}/reports", wait_until="domcontentloaded", timeout=30000)
@@ -727,7 +764,7 @@ def p9_01(browser, no_shots: bool) -> bool:
         if not no_shots:
             shot(page, "report-drawer-desktop")
         ok &= record("P9-01", "report drawer renders paper reader", srcdoc_len > 200,
-                     {"srcdoc_len": srcdoc_len, "shim": False})
+                     {"srcdoc_len": srcdoc_len, "shim": False, "seeded_scan": bool(seeded_scan)})
 
         page.set_viewport_size(NARROW)
         settle(page, 400)

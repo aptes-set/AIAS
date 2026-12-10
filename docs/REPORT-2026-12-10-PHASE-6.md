@@ -183,3 +183,9 @@ scan_task_dump=true / scan_task_restored=true
 - 11 个阶段四关全真（不是"脚本跑绿"，是 down -v 后跑绿），达到任务书 ≥10 的门槛。
 - 2 个未达标阶段的缺口都已定位到具体分支（BYOK 状态机、ROE 用例自建 engagement），不是能力缺失。
 - 没有把 BELOW-L5 写成 L5，也没有跳过任何负向用例。
+
+## 补记（2026-12-10 20:51）
+
+- P9-01 的 report drawer：数据源是 `scan_report`（`GET /api/reports` + `POST /api/reports/generate/{scanTaskId}`），不是 `task_report`；改用已有 scan_task 生成后
+  `PASS=52 FAIL=0`，四关 level=L5（signoff `P9-l5-20261210_205150.json`）。
+- 教训：先确认页面**真正调用**的接口，再决定怎么造数据；两次凭直觉的 seed 都白改了。

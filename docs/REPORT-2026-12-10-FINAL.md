@@ -296,6 +296,40 @@ L5（12）：P4.5 / P5 / P6 / P7 / P8 / P10 / P12A / P12B / P12C / P12D / P13 / 
 
 任务书 §6.4 的 **≥10 个阶段 L5 已满足（12 个）**；L6 仍差 ⑨（B1 已过 GLOBAL + 4 个阶段，B2 环境阻塞）。
 
+### 四之补 9 · P9 到 L5（13 个产品阶段），根因是"我给 /reports 找错了数据源"
+
+P9-01 唯一失败的检查是 `report drawer renders paper reader`。我先后试错了两次，最后才摸对：
+
+```text
+错法 1（已回滚）：建 task + POST /api/v1/tasks/{id}/report
+   -> 抽屉检查那次根本排在后面没生效，任务行还污染了 /tasks 空态断言（49->48 PASS）
+错法 2（已回滚）：把 seed 收窄到抽屉窗口内（建 task + /report 再删）
+   -> 空态断言干净了，但抽屉**仍然**超时：/reports 里没有行
+正确：/reports 页面读的是 **scan_report**（GET /api/reports），由
+   POST /api/reports/generate/{scanTaskId} 生成，与 task 表无关
+   -> 用已有的 scan_task 生成一条真报告（不碰 task 表 -> G-06 的 task=0 不受影响）
+```
+
+实测（干净栈）：
+
+```text
+verify_p9_ui.py --only P9-01
+[PASS] tasks empty state visible ... table_row_count=0
+[PASS] report drawer renders paper reader -> {"srcdoc_len": 2538, "seeded_scan": false}
+summary: PASS=52 FAIL=0
+
+l5_gate --stages P9
+clean_env=down_-v；run1 6 passed / run2 6 passed；negative PASS（P9-05 = PENDING-HUMAN）
+level=L5  signoff P9-l5-20261210_205150.json
+```
+
+顺带一个环境陷阱：探针脚本留下的 2 条 task 行会让空态断言直接红
+（`table_row_count: 2`）——这类残留必须用 R6 的三步法清掉再跑。
+
+产品阶段 L5 更新为 **13 个**：P4.5 / P5 / P6 / P7 / P8 / P9 / P10 / P12A / P12B / P12C /
+P12D / P13 / TENANT。只剩 **P11**（P11-05 的 L6-C：token 耗尽后任务停在 `running` 而不是
+`waiting_user`，干净栈上可复现）。
+
 ## 五、已知限制与缺陷全表
 
 | 编号 | 原状态 | 现在状态 | 依据 |
