@@ -188,7 +188,7 @@ frontend/nginx.conf       location /assets/ -> /static/（镜像内配置同步�
 
 | ID | Level | kind | 内容 | 命令 | 期望 |
 |---|---|---|---|---|---|
-| P9-01 | L4 | cmd | 全页面视觉走查：21 条路由桌面 1440×900 + 窄屏 390×844，截图落 `docs/evidence/p9/<ts>/`；含空态/错态/载态断言（空/错用 Playwright route 拦截造，载态用延迟响应抓骨架），waiting_user 面板 + 继续任务按钮存在，报告抽屉可打开且纸张阅读器渲染，窄屏横向溢出 = 0 | `python scripts/e2e/verify_p9_ui.py --only P9-01` | `[PASS] P9-01`、`FAIL=0` |
+| P9-01 | L4 | cmd | 全页面视觉走查：18 条路由（2026-12-11 移除 `/auth-lab` 后；旧文案写 21 是历史数字）桌面 1440×900 + 窄屏 390×844，截图落 `docs/evidence/p9/<ts>/`；含空态/错态/载态断言（空/错用 Playwright route 拦截造，载态用延迟响应抓骨架），waiting_user 面板 + 继续任务按钮存在，报告抽屉可打开且纸张阅读器渲染，窄屏横向溢出 = 0 | `python scripts/e2e/verify_p9_ui.py --only P9-01` | `[PASS] P9-01`、`FAIL=0` |
 | P9-02 | L3 | cmd | 旧路由 redirect：逐个访问 `/orchestrator /dag /queue /pentest /agent/1 /scan-tasks /crawler /vulnerability`，最终 URL 落在 §4 指定新路由；且 `/orchestrator` 页面不含任何旧编排组件锚点；未知路径落 NotFound | 同脚本 `--only P9-02` | `[PASS] P9-02`、`redirect_cases=8`、`FAIL=0` |
 | P9-03 | L2 | cmd | 乱码清零：`node frontend/scripts/scan-mojibake.mjs`（自检 + 源码扫描）＋端到端探针（植入乱码文件必须被拒、删除后恢复通过），范围 `frontend/src` + `frontend/tests` + `index.html` | 同脚本 `--only P9-03` | `[PASS] P9-03`、`mojibake_hits=0`、`FAIL=0` |
 | P9-04 | L4 | cmd | **负向**：旧页面源码/旧 API 调用不存在。检查器先在**植入的旧面样例**上必须报违规（证明检测器真的会拒），再对真实 `frontend/src` 断言 0 违规；口径：旧组件 import/符号、旧控制面 API 端点、旧页面路径（只允许出现在 redirect 行；`src/api/**` 的 API base 不参与该条）；白名单只允许两个与旧控制面无关的新域枚举/接口（`authorized_pentest` 扫描类型值、`/admin/users` 访问管理接口） | 同脚本 `--only P9-04` | `[PASS] P9-04`、`negative_control=rejected`、`old_surface_hits=0`、`FAIL=0` |

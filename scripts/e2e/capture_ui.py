@@ -320,10 +320,6 @@ def capture() -> int:
         page.wait_for_timeout(1200)
         page.screenshot(path=str(SHOTS / "15-blocked-biometric.png"), full_page=True)
 
-        page.goto(f"{FRONTEND}/auth-lab", wait_until="domcontentloaded")
-        page.wait_for_timeout(800)
-        page.screenshot(path=str(SHOTS / "16-auth-lab.png"), full_page=True)
-
         browser.close()
 
     ids = ",".join(f"'{item}'" for item in (task_id, auth_task, blocked_task))

@@ -321,7 +321,6 @@ AUTH_PAGES: list[tuple[str, str, str]] = [
     ("03-overview", "/", ".page-head"),
     ("04-tasks", "/tasks", ".page-head"),
     ("05-ai-scan", "/ai-scan", ".page-head"),
-    ("06-auth-lab", "/auth-lab", ".page-head"),
     ("07-assets", "/assets", ".page-head"),
     ("08-findings", "/findings", ".page-head"),
     ("09-scans", "/scans", ".page-head"),
