@@ -1,7 +1,11 @@
-"""trivy 集成（CP-7.4）：镜像/文件系统/配置扫描 + 结果归一化。
+"""trivy 集成（CP-7.4 / N-37）：镜像/文件系统/配置扫描 + 结果归一化。
 
 设计：
-- 只做离线扫描（镜像内自带 DB，运行时强制 ``--skip-db-update``）
+- 离线扫描：镜像扫描需要离线漏洞库（--skip-db-update）。库默认**不在镜像里**
+  （N-37：engine/Dockerfile 的 WITH_TRIVY_DB=0），由 compose 把宿主 volume
+  `${TRIVY_DB_HOST_DIR:-./volumes/trivy-cache}` 挂到 ``/app/.trivy-cache``。
+- 缺库时**显式降级**：``ok=false`` + ``degraded=true`` + ``error=tool_degraded``，
+  findings/count 强制清空 —— 绝不把"没有库"扫出来的空列表当成 "0 漏洞"（N-20）。
 - 结果归一化成统一 finding：{id, severity, title, target, package, installed, fixed, url}
 - 工具缺失/超时/非零退出都返回结构化错误，不抛异常（由 tool_server 统一封装）
 """
@@ -14,11 +18,50 @@ import subprocess
 from typing import Any
 
 DEFAULT_CACHE = "/app/.trivy-cache"
+DB_FILENAME = "trivy.db"
 SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]
+
+DB_HINT = (
+    "trivy 漏洞库缺失：镜像扫描需要离线 db（<cache-dir>/db/trivy.db）。"
+    "修复方式二选一 —— (a) 在 engine-tools 里跑 `trivy image --download-db-only "
+    "--cache-dir /app/.trivy-cache`；(b) 把宿主上已下好的目录挂到 "
+    "`${TRIVY_DB_HOST_DIR:-./volumes/trivy-cache}:/app/.trivy-cache`。"
+    "库未就绪前镜像扫描一律 tool_degraded，不计通过，也不会返回 `0 漏洞`（N-20）。"
+)
 
 
 def _binary() -> str | None:
     return shutil.which("trivy")
+
+
+def _db_ready(cache_dir: str = DEFAULT_CACHE) -> bool:
+    """库是否存在：只认真实文件 ``<cache-dir>/db/trivy.db`` 且大小 > 0。
+
+    0 字节的 trivy.db（下到一半被杀 / 挂了空目录）等于没库 —— 和
+    ai-platform 的 ``trivy_db.db_state`` 同一口径。
+    """
+    root = str(cache_dir or "").strip()
+    if not root:
+        return False
+    try:
+        return os.path.getsize(os.path.join(root, "db", DB_FILENAME)) > 0
+    except OSError:
+        return False
+
+
+def _degraded(target: str, reason: str) -> dict[str, Any]:
+    """缺库/无法确认时的统一结构：ok=false，绝不带 count 让调用方误读。"""
+    return {
+        "tool": "trivy",
+        "target": target,
+        "ok": False,
+        "degraded": True,
+        "error": "tool_degraded",
+        "reason": reason,
+        "findings": [],
+        "count": 0,
+        "by_severity": {},
+    }
 
 
 def _run(args: list[str], timeout: int = 300) -> dict[str, Any]:
@@ -115,10 +158,17 @@ def scan_image(image_ref: str, *, cache_dir: str = DEFAULT_CACHE, timeout: int =
       * 已存在的 tar 文件 → `trivy image --input <tar>`（离线可用，调用方先 docker save）
       * `.tar` 但文件不存在 → 明确报错（不静默退化成 registry 拉取）
       * 其他字符串 → 仍是镜像引用（有 registry 或已加载到 trivy 的 image store 时可用）
+
+    2026-12-11 N-37：镜像默认不带库（WITH_TRIVY_DB=0），所以先做库自检。
+    缺库 -> 显式 ``[DEGRADED]``（ok=false / error=tool_degraded / count=0），
+    不发注定无意义的 trivy 调用，也不把空结果当结论。有这个判定点，
+    "缺库"只能表现为 degraded，不会退化成"0 漏洞"。
     """
     if not _binary():
         return {"error": "trivy not installed", "tool": "trivy"}
     target = str(image_ref or "").strip()
+    if not _db_ready(cache_dir):
+        return _degraded(target, DB_HINT + f"（cache_dir={cache_dir or DEFAULT_CACHE}）")
     is_tar_ref = target.endswith((".tar", ".tar.gz", ".oci")) or target.startswith("docker-archive:")
     if is_tar_ref:
         path = target.split(":", 1)[1] if target.startswith("docker-archive:") else target
@@ -140,6 +190,7 @@ def scan_image(image_ref: str, *, cache_dir: str = DEFAULT_CACHE, timeout: int =
     try:
         report = json.loads(out["stdout"] or "{}")
     except ValueError as exc:
+        # 有库却拿不到 JSON：按工具失败处理（不是"0 漏洞"）
         return {"tool": "trivy", "target": image_ref, "error": f"invalid json: {exc}"}
     data = normalize_report(report)
     return {"tool": "trivy", "target": image_ref, "exit_code": out["exit_code"], **data}

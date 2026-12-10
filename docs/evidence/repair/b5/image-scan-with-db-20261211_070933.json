@@ -1,0 +1,128 @@
+{
+  "tool": "trivy",
+  "target": "/data/node_14.tar",
+  "exit_code": 0,
+  "findings": [
+    {
+      "id": "CVE-2021-37600",
+      "severity": "MEDIUM",
+      "title": "util-linux: integer overflow can lead to buffer overflow in get_sem_elements() in sys-utils/ipcutils.c",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "bsdutils",
+      "installed": "1:2.33.1-0.1",
+      "fixed": "2.33.1-0.1+deb10u1",
+      "url": "https://avd.aquasec.com/nvd/cve-2021-37600"
+    },
+    {
+      "id": "CVE-2024-28085",
+      "severity": "LOW",
+      "title": "util-linux: CVE-2024-28085: wall: escape sequence injection",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "bsdutils",
+      "installed": "1:2.33.1-0.1",
+      "fixed": "2.33.1-0.1+deb10u1",
+      "url": "https://avd.aquasec.com/nvd/cve-2024-28085"
+    },
+    {
+      "id": "CVE-2022-1304",
+      "severity": "HIGH",
+      "title": "e2fsprogs: out-of-bounds read/write via crafted filesystem",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "comerr-dev",
+      "installed": "2.1-1.44.5-1+deb10u3",
+      "fixed": "",
+      "url": "https://avd.aquasec.com/nvd/cve-2022-1304"
+    },
+    {
+      "id": "CVE-2016-2781",
+      "severity": "LOW",
+      "title": "coreutils: Non-privileged session can escape to the parent session in chroot",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "coreutils",
+      "installed": "8.30-3",
+      "fixed": "",
+      "url": "https://avd.aquasec.com/nvd/cve-2016-2781"
+    },
+    {
+      "id": "CVE-2018-12886",
+      "severity": "HIGH",
+      "title": "gcc: spilling of stack protection address in cfgexpand.c and function.c leads to stack-overflow protection bypass",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "cpp-8",
+      "installed": "8.3.0-6",
+      "fixed": "",
+      "url": "https://avd.aquasec.com/nvd/cve-2018-12886"
+    },
+    {
+      "id": "CVE-2019-15847",
+      "severity": "HIGH",
+      "title": "gcc: POWER9 \"DARN\" RNG intrinsic produces repeated output",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "cpp-8",
+      "installed": "8.3.0-6",
+      "fixed": "",
+      "url": "https://avd.aquasec.com/nvd/cve-2019-15847"
+    },
+    {
+      "id": "CVE-2023-27533",
+      "severity": "HIGH",
+      "title": "curl: TELNET option IAC injection",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "curl",
+      "installed": "7.64.0-4+deb10u5",
+      "fixed": "7.64.0-4+deb10u6",
+      "url": "https://avd.aquasec.com/nvd/cve-2023-27533"
+    },
+    {
+      "id": "CVE-2023-27534",
+      "severity": "HIGH",
+      "title": "curl: SFTP path ~ resolving discrepancy",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "curl",
+      "installed": "7.64.0-4+deb10u5",
+      "fixed": "7.64.0-4+deb10u9",
+      "url": "https://avd.aquasec.com/nvd/cve-2023-27534"
+    },
+    {
+      "id": "CVE-2023-27535",
+      "severity": "MEDIUM",
+      "title": "curl: FTP too eager connection reuse",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "curl",
+      "installed": "7.64.0-4+deb10u5",
+      "fixed": "7.64.0-4+deb10u6",
+      "url": "https://avd.aquasec.com/nvd/cve-2023-27535"
+    },
+    {
+      "id": "CVE-2023-27536",
+      "severity": "MEDIUM",
+      "title": "curl: GSS delegation too eager connection re-use",
+      "target": "/data/node_14.tar (debian 10.13)",
+      "type": "debian",
+      "package": "curl",
+      "installed": "7.64.0-4+deb10u5",
+      "fixed": "7.64.0-4+deb10u6",
+      "url": "https://avd.aquasec.com/nvd/cve-2023-27536"
+    }
+  ],
+  "count": 1472,
+  "by_severity": {
+    "MEDIUM": 736,
+    "LOW": 122,
+    "HIGH": 586,
+    "UNKNOWN": 4,
+    "CRITICAL": 24
+  },
+  "container_rc": 0,
+  "findings_total": 1472,
+  "_trimmed_for_evidence": "findings truncated to 10 (full list reproducible by scripts/e2e/verify_image_scan_gate.py)"
+}

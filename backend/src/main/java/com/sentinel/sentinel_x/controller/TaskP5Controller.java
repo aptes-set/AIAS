@@ -6,9 +6,9 @@ import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.entity.TaskReportRecord;
 import com.sentinel.sentinel_x.service.UserAccountService;
 import com.sentinel.sentinel_x.task.ReportFinalizerService;
-import com.sentinel.sentinel_x.task.ReportPdfClient;
 import com.sentinel.sentinel_x.task.TaskPocService;
 import com.sentinel.sentinel_x.task.TaskRuntimeService;
+import com.sentinel.sentinel_x.service.ReportPdfRenderer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -38,7 +38,7 @@ public class TaskP5Controller {
     private final TaskRuntimeService taskRuntimeService;
     private final ReportFinalizerService reportFinalizerService;
     private final TaskPocService taskPocService;
-    private final ReportPdfClient reportPdfClient;
+    private final ReportPdfRenderer reportPdfRenderer;
     private final UserAccountService userAccountService;
 
     // ------------------------------------------------------------------ report
@@ -58,8 +58,10 @@ public class TaskP5Controller {
     }
 
     /**
-     * PDF：鉴权 + 归属 → 取报告 markdown → 调 AI 渲染 → 透传字节。
-     * AI 不可用返回 503 {@code PDF_UNAVAILABLE}，不返回空文件。
+     * PDF：鉴权 + 归属 → 取报告 markdown → AI 渲染；AI 不可用时降级本地渲染（N-14）。
+     *
+     * <p>响应头 {@code X-Aias-Pdf-Mode: native|degraded} 标明走了哪条路；
+     * 两条路都拿不到 PDF 时才 503 {@code PDF_UNAVAILABLE}，不返回空文件。</p>
      */
     @GetMapping("/{taskId}/report/pdf")
     public ResponseEntity<byte[]> pdf(@PathVariable String taskId) {
@@ -70,13 +72,15 @@ public class TaskP5Controller {
                     "报告尚未生成，先 POST /api/v1/tasks/{id}/report", Map.of("task_id", taskId));
         }
         String title = "渗透测试报告";
-        byte[] bytes = reportPdfClient.render(taskId, title, report.getContent());
+        ReportPdfRenderer.RenderedPdf rendered =
+                reportPdfRenderer.render(taskId, title, report.getContent());
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"report-" + taskId + ".pdf\"")
-                .contentLength(bytes.length)
-                .body(bytes);
+                .header("X-Aias-Pdf-Mode", rendered.degraded() ? "degraded" : "native")
+                .contentLength(rendered.bytes().length)
+                .body(rendered.bytes());
     }
 
     // ------------------------------------------------------------------ claims

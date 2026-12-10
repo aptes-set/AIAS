@@ -9,6 +9,21 @@ import pytest
 
 from core.vuln_engine import trivy_scanner
 
+
+@pytest.fixture(autouse=True)
+def _db_present(monkeypatch):
+    """N-37：镜像默认不带 trivy 库，单测默认"库已挂好"。
+
+    否则 scan_image 会在库自检处直接返回 tool_degraded，所有解析类用例都不成立
+    （缺库那条路径由 test_missing_db_degrades_instead_of_zero_vulns 单独覆盖）。
+    真实实现留在 ``_db_ready_real`` 上，供 _db_ready 自身的用例使用。
+    """
+    real = trivy_scanner._db_ready
+    monkeypatch.setattr(trivy_scanner, "_db_ready",
+                        lambda cache_dir=trivy_scanner.DEFAULT_CACHE: True)
+    monkeypatch.setattr(trivy_scanner, "_db_ready_real", real, raising=False)
+
+
 REPORT = {
     "SchemaVersion": 2,
     "Results": [
@@ -99,6 +114,42 @@ def test_scan_invalid_json(monkeypatch):
     monkeypatch.setattr(trivy_scanner, "_run", lambda args, timeout=300: {"exit_code": 0, "stdout": "oops"})
     out = trivy_scanner.scan_image("x")
     assert "invalid json" in out["error"]
+
+
+def test_missing_db_degrades_instead_of_zero_vulns(monkeypatch):
+    """N-37/N-20：镜像默认不带库 -> 必须显式 [DEGRADED]，不能返回 0 漏洞。
+
+    判定点是 scan_image 的库自检：缺库时连 trivy 都不调用（调用必然只得到
+    "db not found" 或空列表），直接 ok=false + error=tool_degraded + count=0。
+    """
+    monkeypatch.setattr(trivy_scanner, "_binary", lambda: "/usr/local/bin/trivy")
+    monkeypatch.setattr(trivy_scanner, "_db_ready", lambda cache_dir=None: False)
+    calls = {"n": 0}
+
+    def fake_run(args, timeout=300):
+        calls["n"] += 1
+        return {"exit_code": 0, "stdout": "{}"}
+
+    monkeypatch.setattr(trivy_scanner, "_run", fake_run)
+    out = trivy_scanner.scan_image("nginx:1.25", cache_dir="/tmp/no-db")
+    assert out["ok"] is False
+    assert out["degraded"] is True
+    assert out["error"] == "tool_degraded"
+    assert out["count"] == 0 and out["findings"] == []
+    assert calls["n"] == 0
+    assert "db" in out["reason"].lower()
+
+
+def test_db_ready_rejects_empty_or_missing_file(tmp_path):
+    """0 字节 trivy.db 等于没库（下到一半被杀 / 挂空目录）。"""
+    real = trivy_scanner._db_ready_real
+    assert real(str(tmp_path)) is False
+    db_dir = tmp_path / "db"
+    db_dir.mkdir()
+    (db_dir / "trivy.db").write_bytes(b"")
+    assert real(str(tmp_path)) is False
+    (db_dir / "trivy.db").write_bytes(b"x" * 16)
+    assert real(str(tmp_path)) is True
 
 
 def test_scan_args_force_offline(monkeypatch):

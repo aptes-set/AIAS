@@ -1,0 +1,29 @@
+{
+  "timestamp": "2026-12-11T07:23:43+0800",
+  "task_id": "2a804203-b29b-445e-9a34-2c37988afab8",
+  "markdown_len": 1341,
+  "db_content_len": "2079",
+  "events_appended": 259,
+  "native": {
+    "status": 200,
+    "bytes": 450030,
+    "pdf_mode": "native",
+    "content_type": "application/pdf",
+    "magic": "%PDF-"
+  },
+  "degraded": {
+    "status": 200,
+    "bytes": 2731,
+    "pdf_mode": "degraded",
+    "content_type": "application/pdf",
+    "magic": "%PDF-"
+  },
+  "restored": {
+    "status": 200,
+    "bytes": 450029,
+    "pdf_mode": "native",
+    "content_type": "application/pdf",
+    "magic": "%PDF-"
+  },
+  "ai_health_after_restore": "healthy"
+}

@@ -1,0 +1,49 @@
+{
+  "case": "BYOK-N18",
+  "tag": "DEGRADED",
+  "ok": false,
+  "expect": "容器内无 key tick → state=waiting_user 且事件 llm_credentials_missing；容器 env 不变",
+  "got": "warm=running(1 ticks),container_state=None,api_state=running,missing_events=0,exec_rc=137,env_restored=False",
+  "degraded": "容器 env 指纹前后不一致（还原失败），先排查 docker exec -e 是否泄漏",
+  "extra": {
+    "task_id": "99cea1ff-5295-4e46-b1d1-24598fcdff11",
+    "state_before": "planning",
+    "state_warm": "running",
+    "tick": {
+      "ok": false,
+      "state_before": null,
+      "state_after": null,
+      "missing_events": null,
+      "env_keys_present": null,
+      "error": "no JSON from container tick",
+      "elapsed_s": null,
+      "exec_rc": 137,
+      "pause_file": null
+    },
+    "env_before": {
+      "present": true,
+      "sha16": "ee5c0cce22e23be2",
+      "len": 35
+    },
+    "env_after": {
+      "present": true,
+      "sha16": "39c8d81912608ffe",
+      "len": 72
+    },
+    "event_types_tail": [
+      "target_model",
+      "hypotheses_seeded",
+      "observation",
+      "attempt",
+      "state_changed",
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "observation"
+    ]
+  },
+  "at": "2026-12-11T07:05:18+0800"
+}

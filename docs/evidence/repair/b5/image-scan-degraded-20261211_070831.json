@@ -1,0 +1,12 @@
+{
+  "tool": "trivy",
+  "target": "/data/node_14.tar",
+  "ok": false,
+  "degraded": true,
+  "error": "tool_degraded",
+  "reason": "trivy 漏洞库缺失：镜像扫描需要离线 db（<cache-dir>/db/trivy.db）。修复方式二选一 —— (a) 在 engine-tools 里跑 `trivy image --download-db-only --cache-dir /app/.trivy-cache`；(b) 把宿主上已下好的目录挂到 `${TRIVY_DB_HOST_DIR:-./volumes/trivy-cache}:/app/.trivy-cache`。库未就绪前镜像扫描一律 tool_degraded，不计通过，也不会返回 `0 漏洞`（N-20）。（cache_dir=/tmp/no-db-cache）",
+  "findings": [],
+  "count": 0,
+  "by_severity": {},
+  "container_rc": 0
+}

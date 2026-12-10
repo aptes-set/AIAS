@@ -1,0 +1,67 @@
+{
+  "at": "2026-12-11T07:09:28+0800",
+  "engine_image": "aias/engine:7.0-slim-b5",
+  "scanned_image": "node:14",
+  "results": [
+    {
+      "item": "N37-01 有库 image scan -> 真 CVE（PASS）",
+      "ok": true,
+      "detail": {
+        "db_present": true,
+        "count": 1472,
+        "cve_count": 1468,
+        "exit_code": 0,
+        "sample": [
+          {
+            "id": "CVE-2021-37600",
+            "severity": "MEDIUM",
+            "title": "util-linux: integer overflow can lead to buffer overflow in get_sem_elements() in sys-utils/ipcutils.c",
+            "target": "/data/node_14.tar (debian 10.13)",
+            "type": "debian",
+            "package": "bsdutils",
+            "installed": "1:2.33.1-0.1",
+            "fixed": "2.33.1-0.1+deb10u1",
+            "url": "https://avd.aquasec.com/nvd/cve-2021-37600"
+          },
+          {
+            "id": "CVE-2024-28085",
+            "severity": "LOW",
+            "title": "util-linux: CVE-2024-28085: wall: escape sequence injection",
+            "target": "/data/node_14.tar (debian 10.13)",
+            "type": "debian",
+            "package": "bsdutils",
+            "installed": "1:2.33.1-0.1",
+            "fixed": "2.33.1-0.1+deb10u1",
+            "url": "https://avd.aquasec.com/nvd/cve-2024-28085"
+          },
+          {
+            "id": "CVE-2022-1304",
+            "severity": "HIGH",
+            "title": "e2fsprogs: out-of-bounds read/write via crafted filesystem",
+            "target": "/data/node_14.tar (debian 10.13)",
+            "type": "debian",
+            "package": "comerr-dev",
+            "installed": "2.1-1.44.5-1+deb10u3",
+            "fixed": "",
+            "url": "https://avd.aquasec.com/nvd/cve-2022-1304"
+          }
+        ],
+        "skipped": null
+      }
+    },
+    {
+      "item": "N37-02 无库 image scan -> [DEGRADED] ok=false 不计通过",
+      "ok": true,
+      "detail": {
+        "ok": false,
+        "degraded": true,
+        "error": "tool_degraded",
+        "count": 0,
+        "reason": "trivy 漏洞库缺失：镜像扫描需要离线 db（<cache-dir>/db/trivy.db）。修复方式二选一 —— (a) 在 engine-tools 里跑 `trivy image --download-db-only --cache-dir /app/.trivy-cache`；(b) 把宿主上已下好的目录挂到 `${TRIVY_DB_HOST_DIR:-./volumes/trivy-cache}:/app/.trivy-cache`。库未就绪前镜像扫描一律 to",
+        "container_rc": 0
+      }
+    }
+  ],
+  "PASS": 2,
+  "FAIL": 0
+}

@@ -1,0 +1,49 @@
+{
+  "case": "BYOK-N18",
+  "tag": "PASS",
+  "ok": true,
+  "expect": "容器内无 key tick → state=waiting_user 且事件 llm_credentials_missing；容器 env 不变",
+  "got": "warm=running(1 ticks),container_state=waiting_user,api_state=waiting_user,missing_events=1,exec_rc=0,env_restored=True",
+  "degraded": "",
+  "extra": {
+    "task_id": "14860c95-a183-44df-82b2-7ce3a6ffc776",
+    "state_before": "planning",
+    "state_warm": "running",
+    "tick": {
+      "ok": true,
+      "state_before": "running",
+      "state_after": "waiting_user",
+      "missing_events": 0,
+      "env_keys_present": [],
+      "error": "",
+      "elapsed_s": 0.3,
+      "exec_rc": 0,
+      "pause_file": "/tmp/runtime.pause.byok-n18-case"
+    },
+    "env_before": {
+      "present": true,
+      "sha16": "ee5c0cce22e23be2",
+      "len": 35
+    },
+    "env_after": {
+      "present": true,
+      "sha16": "ee5c0cce22e23be2",
+      "len": 35
+    },
+    "event_types_tail": [
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "invalid_args",
+      "evidence",
+      "target_model",
+      "hypotheses_seeded",
+      "observation",
+      "attempt",
+      "state_changed",
+      "llm_credentials_missing",
+      "state_changed"
+    ]
+  },
+  "at": "2026-12-11T07:04:21+0800"
+}

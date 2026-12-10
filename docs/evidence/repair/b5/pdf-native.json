@@ -1,0 +1,31 @@
+{
+  "timestamp": "2026-12-11T07:15:29+0800",
+  "mode": "native",
+  "task_id": "9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8",
+  "task_report_id": "8066dfde-76ad-4d90-b8ef-a9223497f0e8",
+  "scan_report_id": "5",
+  "ai_report_pdf": {
+    "status": 200,
+    "bytes": 449883,
+    "content_type": "application/pdf",
+    "pdf_mode": "native",
+    "content_disposition": "attachment; filename=\"ai-report-9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8-2026-12-11.pdf\"",
+    "magic": "%PDF-"
+  },
+  "task_report_pdf": {
+    "status": 200,
+    "bytes": 449884,
+    "content_type": "application/pdf",
+    "pdf_mode": "native",
+    "content_disposition": "attachment; filename=\"report-9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8.pdf\"",
+    "magic": "%PDF-"
+  },
+  "scan_report_pdf": {
+    "status": 200,
+    "bytes": 4234,
+    "content_type": "application/pdf",
+    "pdf_mode": null,
+    "content_disposition": "attachment; filename=\"report_5.pdf\"; filename*=UTF-8''report_5.pdf",
+    "magic": "%PDF-"
+  }
+}

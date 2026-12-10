@@ -1,0 +1,21 @@
+{
+  "timestamp": "2026-12-11T07:26:36+0800",
+  "task_id": "35b0d86d-6026-44e6-b5f7-02c3713af08e",
+  "findings": 60,
+  "report_content_len": "116289",
+  "degraded": {
+    "status": 200,
+    "bytes": 30377,
+    "pdf_mode": "degraded",
+    "content_type": "application/pdf",
+    "magic": "%PDF-"
+  },
+  "native": {
+    "status": 200,
+    "bytes": 579504,
+    "pdf_mode": "native",
+    "content_type": "application/pdf",
+    "magic": "%PDF-"
+  },
+  "ai_health_after_restore": "healthy"
+}

@@ -1,0 +1,13 @@
+{
+  "timestamp": "2026-12-11T07:16:34+0800",
+  "scan_task_id": "85",
+  "report_id": "7",
+  "html_len": "20649",
+  "vuln_count": "10",
+  "pdf": {
+    "status": 200,
+    "bytes": 12513,
+    "path": "D:\\projects\\AIAS\\docs\\evidence\\repair\\b5\\scan-report-multi.pdf",
+    "magic": "%PDF-"
+  }
+}

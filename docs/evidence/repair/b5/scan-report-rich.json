@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-11T07:16:16+0800",
+  "scan_task_id": "84",
+  "scan_report_id": "6",
+  "html_len": "2678",
+  "pdf": {
+    "status": 200,
+    "bytes": 1764,
+    "magic": "%PDF-"
+  },
+  "pdf_path": "D:\\projects\\AIAS\\docs\\evidence\\repair\\b5\\scan-report-input.pdf"
+}

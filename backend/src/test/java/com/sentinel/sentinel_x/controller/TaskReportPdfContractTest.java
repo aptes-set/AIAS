@@ -6,6 +6,7 @@ import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.common.GlobalExceptionHandler;
 import com.sentinel.sentinel_x.dto.TaskView;
 import com.sentinel.sentinel_x.entity.TaskReportRecord;
+import com.sentinel.sentinel_x.service.ReportPdfRenderer;
 import com.sentinel.sentinel_x.service.UserAccountService;
 import com.sentinel.sentinel_x.task.ReportFinalizerService;
 import com.sentinel.sentinel_x.task.ReportPdfClient;
@@ -65,7 +66,8 @@ class TaskReportPdfContractTest {
         when(userAccountService.getUserIdByUsername("admin")).thenReturn(1L);
 
         mockMvc = MockMvcBuilders.standaloneSetup(new TaskP5Controller(
-                        runtimeService, reportFinalizerService, taskPocService, pdfClient, userAccountService))
+                        runtimeService, reportFinalizerService, taskPocService,
+                        new ReportPdfRenderer(pdfClient), userAccountService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -126,12 +128,18 @@ class TaskReportPdfContractTest {
         mockMvc.perform(get("/api/v1/tasks/t1/report/pdf"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/pdf"))
+                .andExpect(header().string("X-Aias-Pdf-Mode", "native"))
                 .andExpect(header().string("Content-Disposition", containsString("report-t1.pdf")))
                 .andExpect(content().bytes("%PDF-1.4 fake".getBytes(StandardCharsets.UTF_8)));
     }
 
+    /**
+     * B5 / N-14：AI 不可用时不再 503，而是降级为后端本地渲染，并标注 degraded。
+     * （原断言是 503 PDF_UNAVAILABLE；N-14 明确要求"停掉 aias-ai 仍能导出、并标注 degraded"，
+     * 这是行为升级，不是把断言改宽松：降级产物必须真的是 PDF 且带 degraded 头。）
+     */
     @Test
-    void pdfUnavailableIs503Not200() throws Exception {
+    void pdfUnavailableFallsBackToDegradedPdf() throws Exception {
         login();
         when(runtimeService.get(1L, "t1")).thenReturn(new TaskView());
         when(reportFinalizerService.findReport("t1")).thenReturn(report("t1"));
@@ -139,8 +147,10 @@ class TaskReportPdfContractTest {
                 .thenThrow(ContractException.pdfUnavailable("ai down"));
 
         mockMvc.perform(get("/api/v1/tasks/t1/report/pdf"))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("PDF_UNAVAILABLE"));
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/pdf"))
+                .andExpect(header().string("X-Aias-Pdf-Mode", "degraded"))
+                .andExpect(content().string(containsString("%PDF")));
     }
 
     @Test
