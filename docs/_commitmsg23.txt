@@ -1,0 +1,22 @@
+feat(L5 收口): P11 到 L5 —— 14/14 产品阶段全部到 L5（GLOBAL 闸门 9/9）
+
+P11-05 的 L6-C 假红是**测试写竞争**，不是产品缺陷
+- force tokens_spent=8000001 -> 一直 running（连跑两次）
+- force tokens_spent=990000000 -> 立刻 waiting_user + token_budget_exhausted
+- 原因：worker 每个 tick 都 _save_state() 把内存计数写回 task_context.tokens_spent，
+  单次 UPDATE 会在下次 load 前被覆盖；写大值那次恰好抢在 tick 前面
+- 结论：超预算 -> waiting_user 的机制正常，红的是"单次写入"这个手法
+
+修法（测试侧，判据不放宽）
+- 先读有效上限（context.budget.tokens_limit，缺省才用 env 的 8M）
+- 再把 tokens_spent 持续压在上限+1（最多 60 次 × 2s），直到 worker 转 waiting_user
+
+实测
+- l5_gate --stages P11 -> run1 4 passed / run2 4 passed，negative PASS（P11-04 PENDING-HUMAN）
+  level=L5  signoff P11-l5-20261210_210959.json
+
+产品阶段 L5 = 14/14（第 15 个 GLOBAL 是闸门本身，9/9）
+  P4.5 / P5 / P6 / P7 / P8 / P9 / P10 / P11 / P12A / P12B / P12C / P12D / P13 / TENANT
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_211218.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

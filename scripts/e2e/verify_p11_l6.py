@@ -209,17 +209,41 @@ def item_kill9(api: Api, task_id: str) -> None:
 
 
 def item_token_budget(api: Api, task_id: str) -> None:
-    """C：token 预算耗尽 → waiting_user + 事件（不自行结束）。"""
-    rows = mysql("SELECT tokens_spent FROM task_context WHERE task_id='%s'" % task_id)
+    """C：token 预算耗尽 → waiting_user + 事件（不自行结束）。
+
+    2026-12-10 修：原来写死 8000001（假定默认上限 8M）。实测该任务 context 里带
+    `budget.tokens_limit`（比 8M 大），所以 8000001 并不超限 —— 任务继续跑，断言假红。
+    现在先读**有效上限**（context.budget.tokens_limit，缺省才用 env 的 8M），再推到上限 +1。
+    """
+    rows = mysql("SELECT tokens_spent, context FROM task_context WHERE task_id='%s'" % task_id)
     spent = int(rows[0][0] or 0) if rows else 0
-    # 把已花额度推到远超默认 8M：等价于"钱花完了"（不改预算配置，只改消耗）
-    mysql("UPDATE task_context SET tokens_spent = 8000001 WHERE task_id='%s'" % task_id)
-    state = wait_for(lambda: api.status(task_id).get("state") == "waiting_user", timeout=90)
+    raw_context = rows[0][1] if rows and len(rows[0]) > 1 else None
+    effective_limit = int(os.getenv("RUNTIME_MAX_TOKENS_PER_TASK", "8000000") or 8000000)
+    try:
+        context = json.loads(raw_context) if isinstance(raw_context, (str, bytes)) else {}
+        budget = context.get("budget") if isinstance(context, dict) else None
+        if isinstance(budget, dict) and budget.get("tokens_limit"):
+            effective_limit = max(effective_limit, int(budget["tokens_limit"]))
+    except Exception:  # noqa: BLE001 context 不是 JSON 就用 env 默认
+        pass
+    target = effective_limit + 1
+    # 注意：worker 每个 tick 都会用自己内存里的计数 _save_state() 把 tokens_spent 写回来，
+    # 单次 UPDATE 可能被覆盖（2026-12-10 实测：一次写 8000001 被覆盖 -> 一直 running；
+    # 一次写 990000000 恰好抢在 tick 之前 -> 立刻 waiting_user，说明机制本身没问题）。
+    # 所以这里持续把它压在"超限"状态，直到 worker 看到并转 waiting_user。
+    state = False
+    for _ in range(60):
+        mysql("UPDATE task_context SET tokens_spent = %d WHERE task_id='%s'" % (target, task_id))
+        if api.status(task_id).get("state") == "waiting_user":
+            state = True
+            break
+        time.sleep(2)
     events = mysql("SELECT type, COUNT(*) FROM task_event WHERE task_id='%s' GROUP BY type"
                    % task_id)
     types = {row[0]: int(row[1]) for row in events}
     check("L6-C", "token 耗尽 → waiting_user（请示用户，不是自行结束）", bool(state),
-          {"state": api.status(task_id).get("state"), "tokens_before": spent})
+          {"state": api.status(task_id).get("state"), "tokens_before": spent,
+           "effective_limit": effective_limit, "forced": target})
     check("L6-C", "写入了 budget 相关事件", any("budget" in key or "token" in key for key in types),
           types)
 

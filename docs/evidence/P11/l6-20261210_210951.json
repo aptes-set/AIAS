@@ -1,0 +1,228 @@
+{
+  "generated_at": "2026-12-10T21:09:51.638703",
+  "checks": [
+    {
+      "item": "L6",
+      "check": "建任务（挂 active engagement）",
+      "ok": true,
+      "detail": {
+        "engagement": 2,
+        "task": true,
+        "target": "http://lab-l1:18100/"
+      }
+    },
+    {
+      "item": "L6-A",
+      "check": "docker restart aias-ai 成功",
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "tail": "aias-ai\n"
+      }
+    },
+    {
+      "item": "L6-A",
+      "check": "重启后任务继续推进（steps 增长）",
+      "ok": true,
+      "detail": {
+        "steps_before": null,
+        "steps_after": 1
+      }
+    },
+    {
+      "item": "L6-A",
+      "check": "重启后 steps 不回退（断点续跑而非重来）",
+      "ok": true,
+      "detail": {
+        "before": null,
+        "after": 1
+      }
+    },
+    {
+      "item": "L6-A",
+      "check": "重启后没有重复 attempt（已完成动作不重放）",
+      "ok": true,
+      "detail": {
+        "attempts_before": 0,
+        "attempts_after": 0
+      }
+    },
+    {
+      "item": "L6-B",
+      "check": "docker kill -9 aias-ai 成功（非优雅退出）",
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "tail": "aias-ai\n"
+      }
+    },
+    {
+      "item": "L6-B",
+      "check": "容器重新启动",
+      "ok": true,
+      "detail": {
+        "exit": 0
+      }
+    },
+    {
+      "item": "L6-B",
+      "check": "kill -9 后 steps/tokens 不重置（从落库状态续跑）",
+      "ok": true,
+      "detail": {
+        "before": {
+          "steps": 1,
+          "seconds": 0.0,
+          "tokens": 1563
+        },
+        "after": {
+          "steps": 5,
+          "seconds": 10.0,
+          "tokens": 12763
+        }
+      }
+    },
+    {
+      "item": "L6-C",
+      "check": "token 耗尽 → waiting_user（请示用户，不是自行结束）",
+      "ok": false,
+      "detail": {
+        "state": "running",
+        "tokens_before": 12763,
+        "effective_limit": 8000000,
+        "forced": 8000001
+      }
+    },
+    {
+      "item": "L6-C",
+      "check": "写入了 budget 相关事件",
+      "ok": false,
+      "detail": {
+        "attempt": 34,
+        "authz_need_detected": 12,
+        "compiled_args": 34,
+        "decision_frame": 34,
+        "evidence": 34,
+        "hypotheses_seeded": 1,
+        "invalid_args": 5,
+        "observation": 34,
+        "stagnation": 11,
+        "state_changed": 2,
+        "target_model": 34,
+        "tool_call": 34,
+        "tool_disabled_for_task": 1,
+        "tool_route": 34
+      }
+    },
+    {
+      "item": "L6-E",
+      "check": "task_context 记录了 steps/seconds/tokens",
+      "ok": true,
+      "detail": {
+        "steps": 34,
+        "seconds": 68.0,
+        "tokens": 128035
+      }
+    },
+    {
+      "item": "L6-E",
+      "check": "task_event 有时间戳可算时延",
+      "ok": true,
+      "detail": {
+        "events": 304
+      }
+    },
+    {
+      "item": "L6-D",
+      "check": "P12B 连跑 3 次 item 集合一致（≥90%，且不能是空集合）",
+      "ok": true,
+      "detail": {
+        "consistency_pct": 100.0,
+        "items_per_run": [
+          5,
+          5,
+          5
+        ],
+        "runs": [
+          [
+            "P12B-01",
+            "P12B-02",
+            "P12B-03",
+            "P12B-04",
+            "P12B-05"
+          ],
+          [
+            "P12B-01",
+            "P12B-02",
+            "P12B-03",
+            "P12B-04",
+            "P12B-05"
+          ],
+          [
+            "P12B-01",
+            "P12B-02",
+            "P12B-03",
+            "P12B-04",
+            "P12B-05"
+          ]
+        ]
+      }
+    },
+    {
+      "item": "L6-D",
+      "check": "三次退出码全 0",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "item": "L6-D",
+      "check": "runs",
+      "ok": true,
+      "detail": [
+        {
+          "run": 1,
+          "exit": 0,
+          "elapsed_s": 2.4,
+          "items": [
+            "P12B-01",
+            "P12B-02",
+            "P12B-03",
+            "P12B-04",
+            "P12B-05"
+          ]
+        },
+        {
+          "run": 2,
+          "exit": 0,
+          "elapsed_s": 2.4,
+          "items": [
+            "P12B-01",
+            "P12B-02",
+            "P12B-03",
+            "P12B-04",
+            "P12B-05"
+          ]
+        },
+        {
+          "run": 3,
+          "exit": 0,
+          "elapsed_s": 2.4,
+          "items": [
+            "P12B-01",
+            "P12B-02",
+            "P12B-03",
+            "P12B-04",
+            "P12B-05"
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "pass": 13,
+    "fail": 2
+  }
+}

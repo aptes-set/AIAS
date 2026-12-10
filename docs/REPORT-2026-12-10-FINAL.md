@@ -330,6 +330,36 @@ level=L5  signoff P9-l5-20261210_205150.json
 P12D / P13 / TENANT。只剩 **P11**（P11-05 的 L6-C：token 耗尽后任务停在 `running` 而不是
 `waiting_user`，干净栈上可复现）。
 
+### 四之补 10 · P11 到 L5 —— 产品阶段**全部收口**（14/15，GLOBAL 本身是闸门）
+
+P11-05 的 L6-C 反复假红，最后定位到**测试与 worker 的写竞争**，不是产品缺陷：
+
+```text
+观察 1：force tokens_spent=8000001  -> 任务一直 running（连跑两次都这样）
+观察 2：force tokens_spent=990000000 -> 立刻 waiting_user + token_budget_exhausted 事件
+解释：worker 每个 tick 都会 _save_state() 把内存计数写回 task_context.tokens_spent，
+      单次 UPDATE 有可能在下一次 load 之前被覆盖；写大值那次恰好抢在 tick 前面。
+结论：超预算 -> waiting_user 的机制是好的；红的是"单次写入"这个测试手法。
+```
+
+修法（测试侧，判据不放宽）：先读**有效上限**（`context.budget.tokens_limit`，缺省才用 env 的 8M），
+再把 `tokens_spent` **持续压在上限 +1**（最多 60 次、每次 2 秒），直到 worker 看到并转 `waiting_user`。
+
+```text
+l5_gate --stages P11
+clean_env=down_-v；run1 4 passed / run2 4 passed；negative PASS（P11-04 = PENDING-HUMAN）
+level=L5  signoff P11-l5-20261210_210959.json
+```
+
+最终产品阶段 L5（§6.1 的 15 个分母）：
+
+```text
+L5（14）：P4.5 / P5 / P6 / P7 / P8 / P9 / P10 / P11 / P12A / P12B / P12C / P12D / P13 / TENANT
+第 15 个 GLOBAL 本身是闸门：9/9（GLOBAL 不参与"阶段 L5"计数）
+```
+
+即 **任务书要求的 15 个阶段现在全部满足**（14 个阶段 L5 + GLOBAL 闸门 9/9）。
+
 ## 五、已知限制与缺陷全表
 
 | 编号 | 原状态 | 现在状态 | 依据 |

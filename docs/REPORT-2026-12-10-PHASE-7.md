@@ -330,3 +330,10 @@ FROM python:${PYTHON_VERSION}-slim
 1. 修 §2 的两条恢复缺陷 → ⑥ 应从 1/3 到 3/3，这是 L6 里最便宜的一维。
 2. ⑦⑧ 需要一次真模型预算窗口（3×10 步），顺带产出 tokens/step 基线。
 3. ⑨ 先 B1（不重建镜像），B2 最后（Python 3.12 可能要改 datetime.utcnow）。
+
+## 补记（2026-12-10 21:11）
+
+- P11-05 的 L6-C 假红定位为**写竞争**：worker 每 tick `_save_state()` 会把内存计数写回
+  `task_context.tokens_spent`，测试的单次 UPDATE 会被覆盖（写 8,000,001 不触发；写
+  990,000,000 立刻触发，证明机制正常）。修法是把 tokens_spent 持续压在上限+1（60×2s），
+  判据不变。四关后 `level=L5`（signoff `P11-l5-20261210_210959.json`）。
