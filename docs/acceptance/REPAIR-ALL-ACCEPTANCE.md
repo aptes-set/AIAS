@@ -1,0 +1,198 @@
+# 验收文档 · 2026-12-11 全量修复（B0–B6）
+
+> 配套任务书：`docs/PROMPT-2026-12-11-REPAIR-ALL.md`
+> 用法：每批做完，按本表逐条跑命令、贴证据；**表里没有的"我觉得修好了"一律不算**
+> 判定只有三种：`PASS` / `BLOCKED`（附卡点与已试方案） / `FAIL`（不许出现，出现即返工）
+
+---
+
+## 0. 判定规则
+
+```text
+PASS     命令退出码 0 + 实际输出包含"期望输出"里的关键串 + 证据文件存在且非空
+BLOCKED  同一检查连续失败 3 次，已写清卡点/已试方案/需要什么才能继续；不阻塞其它批次
+FAIL     以上都不是；或证据与结论对不上；或改了口径让检查变简单
+```
+
+**三条铁律**
+
+1. 每条检查必须能**被别人用同一命令复现**，不接受"我本地跑过了"。
+2. 证据文件里必须有**时间戳 + 命令原文 + 原始输出**，不能只贴结论。
+3. 结论只减不增：修复过程中不允许把已有断言改宽松、不允许把 known-red 扩大。
+
+---
+
+## 1. 全局前置（每批开始前跑一次）
+
+| ID | 检查 | 命令 | 期望 |
+|---|---|---|---|
+| G-00 | 两仓干净且基线正确 | `git -C D:\projects\AIAS status --short` / `git -C D:\projects\AIAS-docker status --short` | 两条都为空 |
+| G-01 | 基线提交 | `git -C D:\projects\AIAS log --oneline -1` | 含 `e065170`（或本任务书之后的新提交） |
+| G-02 | 主栈健康 | `docker ps --filter health=healthy --format "{{.Names}}"` | 含 `aias-backend` `aias-ai` `aias-mysql` |
+| G-03 | 矩阵闸门 | `cd D:\projects\AIAS; python scripts/check-matrix-rules.py` | 末行 `PASS=7 FAIL=0`，退出码 0 |
+
+---
+
+## 2. A0 · 错态互斥 + 补建用户
+
+| ID | 检查 | 命令 / 操作 | 期望 |
+|---|---|---|---|
+| A0-1 | 前端全绿 | `cd D:\projects\AIAS\frontend; npm test` | `Test Files` 全部 passed，`Tests` 无 failed |
+| A0-2 | 错态不再配空态 | 新增用例 `tasks-view-states.test.js` 存在且 pass | 该文件出现在 vitest 输出里 |
+| A0-3 | 真故障注入 | `RENAME TABLE task TO task_b0fault` → 打开 `/tasks` → 还原 | 页面只有错误横幅 + 重试；`[data-test=empty-state]` 不存在（截图） |
+| A0-4 | 空卷起栈自动补用户 | `cd D:\projects\AIAS-docker; docker compose down -v; .\deploy.ps1` | 输出含 `ensure_app_user` 成功行；`aias-backend` 变 healthy |
+| A0-5 | 老卷幂等 | 再次 `.\deploy.ps1` | 输出 `ensure_app_user: already ok`，且未重复授权 |
+| A0-6 | 补建后仍全绿 | `check-matrix-rules.py` | `PASS=7 FAIL=0` |
+
+证据：`docs/evidence/repair/b0/`（两段 deploy 输出、故障注入截图、DB `SHOW GRANTS` 摘录）
+
+---
+
+## 3. A1 · 报告面 A + 下拉 C
+
+| ID | 检查 | 命令 / 操作 | 期望 |
+|---|---|---|---|
+| A1-1 | 新接口存在且分页 | `curl -s "http://127.0.0.1:18082/api/v1/task-reports?page=1&size=5" -H "Authorization: Bearer <token>"` | `code=200`，`data.items` 为数组，`data.total` 为数字 |
+| A1-2 | 跨用户隔离 | 用另一个账号 token 调同一接口 | `items=[]`（不返回 403、不泄露他人报告） |
+| A1-3 | 后端单测 | `cd D:\projects\AIAS\backend; .\mvnw.cmd -B test -Dtest=TaskReportListControllerTest` | `BUILD SUCCESS`，2 tests passed |
+| A1-4 | 前端单测 | `cd D:\projects\AIAS\frontend; npm test` | 新增 4 条 pass，总数不减 |
+| A1-5 | 两 tab 三态 | 手工：切 tab、断网/改错接口 | 两个 tab 各自出载/错/空，互不串（4 张截图） |
+| A1-6 | 扫描报告可预览 | 扫描 tab 打开一份报告 | iframe 出纸，`[data-test=report-frame]` 存在 |
+| A1-7 | AI 报告可预览 | AI tab 打开一份报告 | markdown 正文渲染，`[data-test=report-body]` 存在 |
+| A1-8 | PDF 两条路都通 | 各点一次 PDF | 两个 PDF 均非空（>10KB） |
+| A1-9 | 下拉出错有提示 | 断开 `/api/scan-tasks`（改错 token）后打开生成对话框 | 出现 inline-error + 重试；**不再**是空下拉 |
+| A1-10 | 下拉分页 | 任务 >20 条时滚动 | 能加载第 2 页；选项带中文状态 |
+| A1-11 | 生成按钮只在扫描 tab | 切到 AI tab | 「生成报告」按钮不可见 |
+
+证据：`docs/evidence/repair/b1/`（接口 JSON、4 张 tab 截图、2 份 PDF、vitest 输出尾部）
+
+---
+
+## 4. A2 · 停止的扫描任务出报告
+
+| ID | 检查 | 命令 / 操作 | 期望 |
+|---|---|---|---|
+| A2-1 | 单测 | `.mvnw.cmd -B test -Dtest=ScanTaskConsumerTest` | 含"停止后补结果"与"连投两次只入库一次"两条，全 pass |
+| A2-2 | 停止保留结果 | 起一次扫描 → 中途 stop → `SELECT status,result_json IS NULL FROM scan_task WHERE id=<id>` | `status=STOPPED`，`result_json IS NULL = 0` |
+| A2-3 | 自动出未完成报告 | 同上任务 `SELECT report_name FROM scan_report WHERE task_id=<id>` | 恰好 1 行，名字含「（未完成）」 |
+| A2-4 | 幂等 | 再让引擎投一次终态消息 | `scan_report` 仍 1 行，`vulnerability` 计数不变 |
+| A2-5 | 状态不被改回 | `SELECT status FROM scan_task WHERE id=<id>` | 仍为 `STOPPED`（不是 FINISHED） |
+| A2-6 | 负向文案 | 0 结果停止的任务点生成 | 返回/展示「任务已停止且没有产生任何结果，无法生成报告」 |
+
+证据：`docs/evidence/repair/b2/`（SQL 结果、两次投递前后计数、负向截图）
+
+---
+
+## 5. A3 · N-39 占位符可续
+
+| ID | 检查 | 操作 | 期望 |
+|---|---|---|---|
+| A3-1 | 单测 | `cd D:\projects\AIAS\ai-platform; python -m pytest -q tests/test_step_history.py` | 3 passed |
+| A3-2 | 落盘可见 | 任务跑 5 步后 `SELECT context FROM task_context WHERE task_id=<id>` | `context.step_history` 存在，条数 ≤20，每条 ≤2KB |
+| A3-3 | 重启续跑 | 重启 `aias-ai` → 触发第 6 步 | 该步 payload 里 `{{step4.url}}` 被解析成真实 URL；无 `placeholder_undefined` |
+| A3-4 | 越界负向 | 引用 `{{step18.x}}`（超出 20 窗口） | 显式报错而不是给错值 |
+| A3-5 | AI 全量不回归 | `python -m pytest -q` | failed=0（skip 数不比基线多） |
+
+证据：`docs/evidence/repair/b3/restart-resume.json`（重启前后 context 与解析结果对照）
+
+---
+
+## 6. A4 · N-33 revoke
+
+| ID | 检查 | 命令 / 操作 | 期望 |
+|---|---|---|---|
+| A4-1 | 默认行为不变 | `close` 不带 `revoke` | 返回成功；该 label 的 `auth_session` 仍有效（原 TTL） |
+| A4-2 | revoke 生效 | `close?revoke=true` | 该 label 之后立刻 401 |
+| A4-3 | 有事件 | `SELECT type FROM task_event ORDER BY seq DESC LIMIT 1` | `session_revoked`，payload 含 label 与 actor |
+| A4-4 | 无新增列 | `SHOW COLUMNS FROM auth_session` | 与基线一致（列数不变） |
+| A4-5 | AUTHZ 不回归 | `python scripts/e2e/verify_authz.py --case 3` | `[PASS]` |
+
+证据：`docs/evidence/repair/b4/`（两次 close 的响应、401 实测、列结构 dump）
+
+---
+
+## 7. A5 · 可用性四项
+
+| ID | 检查 | 操作 | 期望 |
+|---|---|---|---|
+| A5-1 | PDF 降级可用 | `docker stop aias-ai` → 导出任务报告 PDF | HTTP 200，PDF >10KB，响应头/页面标注 `degraded` |
+| A5-2 | 恢复走原路径 | `docker start aias-ai` → 再导出 | 无 degraded 标注 |
+| A5-3 | OOB 文档 | 读 `AIAS-docker/docs/DEPLOY.md` | 有 DNAT 53→5353 一节 + 可复制 `dig` 自检命令 |
+| A5-4 | BYOK 真栈用例 | 跑新增用例（清 env → tick → 断言 → 还原） | `state=waiting_user`；还原后 `verify_byok.py --all` 仍 `failed=0` |
+| A5-5 | 镜像瘦身 | `docker images --format "{{.Repository}}:{{.Tag}} {{.Size}}" | findstr engine` | ≤1.5GB（基线 3.35GB） |
+| A5-6 | 有库能扫 / 无库降级 | 分别带库与不带库跑一次 image scan | 有库 `[PASS]`；无库 `[DEGRADED]` 且 `ok=false`、不计通过 |
+| A5-7 | 措辞同步 | 读 `00-LIMITS` N-20/N-37 | 两条不互相矛盾 |
+
+证据：`docs/evidence/repair/b5/`（PDF 文件 + 请求头、镜像体积、两次 scan 结果 JSON）
+
+---
+
+## 8. A6 · 文档口径 + 收尾
+
+| ID | 检查 | 命令 | 期望 |
+|---|---|---|---|
+| A6-1 | 9 条过期条目已更正 | 读 `docs/00-LIMITS-AND-EXCLUSIONS.md` | N-40/N-29/N-20/N-22/N-26/N-1..7/N-12/N-13 均标注 `2026-12-11 复核` 与新事实 |
+| A6-2 | D-012 存在 | 读 `docs/DECISIONS.md` | 有 D-012；D-010 顶部有"部分被 D-012 取代" |
+| A6-3 | 矛盾消除 | 对照 `REPORT-2026-12-10-FINAL.md` 25 项第 24/25 行 | 不再与任何决议冲突 |
+| A6-4 | CI 已决断 | 读 `.github/workflows/ci.yml` 或 `docs/00-RULES.md` | 要么路径已修对，要么文件已删且写明验证入口（不允许两边都还在） |
+| A6-5 | B5 可重放 | `powershell -File scripts/migrate/phase5_replay.ps1 -Rows 28` | 输出 3 次采样 `delta=0` 后清理干净；`B5` 报告 §2 有该命令 |
+| A6-6 | 矩阵仍绿 | `python scripts/check-matrix-rules.py` | `PASS=7 FAIL=0` |
+| A6-7 | 收尾报告存在 | 读 `docs/REPORT-2026-12-11-REPAIR.md` | §1 七批结果表、§2 每条 N 终态、§3 修复前后对比、§4 剩余风险 |
+
+证据：`docs/evidence/repair/b6/`（文档 diff、重放输出）
+
+---
+
+## 9. 一票否决（出现任一，整批不通过）
+
+```text
+① 新增表 / 新增列（本任务书全部要求无 DDL）
+② 改了 models.py / compile_args / arg_hints / tool_router 评分 / spec
+③ 改了 L6 ⑦ 判据、25 项口径、B1–B6 既有证据
+④ 把 FAIL 改写成 PASS、把断言改宽松、把 known-red 扩大
+⑤ 证据与命令对不上（贴了结论但命令跑不出该结论）
+⑥ 删了 AuthLabController（T3 靶站）
+⑦ 报告面写第二套 markdown 渲染（应复用 TaskReportPanel）
+⑧ 停止任务靠"人点两下"才出报告（必须由 ingest 路径自动完成）
+```
+
+---
+
+## 10. 允许的 known-red（只有这些）
+
+```text
+- ai-platform 容器内 21 条 skip（需 labs/ 靶场树，N-41）
+- G-04 的传输层抖动重试一次（N-31，必须留痕 g04_retries_total）
+- Windows 控制台 check-matrix-rules 的乱码输出（只看 summary 行与退出码）
+```
+
+超出以上范围的失败，一律记 `BLOCKED` 并写清原因，**不许塞进 known-red**。
+
+---
+
+## 11. 最终判定表（照抄成 `docs/acceptance/REPAIR-ALL-SIGNOFF.md` 并填）
+
+| 批次 | 结论 | 关键数字 | 证据目录 | commit |
+|---|---|---|---|---|
+| A0 | | 前端 tests=__, deploy 两次 | `repair/b0/` | |
+| A1 | | 新增单测 __ 条, 两 tab 截图 __ 张 | `repair/b1/` | |
+| A2 | | 停止任务报告 __ 份, 幂等投递 __ 次 | `repair/b2/` | |
+| A3 | | step_history __ 条, 重启后续跑 | `repair/b3/` | |
+| A4 | | revoke 401 实测, 列数 __ | `repair/b4/` | |
+| A5 | | 镜像 __GB, PDF degraded 实测 | `repair/b5/` | |
+| A6 | | 更正 __ 条, 重放 delta=__ | `repair/b6/` | |
+
+统计口径：`PASS __ / BLOCKED __ / FAIL 0`，并写一句"剩余风险"。
+
+---
+
+## 12. 反例（这样写就是造假，直接返工）
+
+```text
+✗ "接口返回正常" —— 没有 JSON、没有状态码、没有时间戳
+✗ "前端已修复" —— 没有截图、没有失败用例
+✗ "停止任务可出报告" —— 靠人工点"生成"按钮补齐，而不是 ingest 自动完成
+✗ "镜像瘦身完成" —— 没有 docker images 的体积输出
+✗ "N 条已更正" —— 没有 diff
+✗ "BLOCKED：环境问题" —— 没写具体报错、已试方案、需要什么
+```
