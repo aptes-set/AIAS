@@ -1,0 +1,42 @@
+{
+  "dim": "L6-7-stability",
+  "level": "FAIL",
+  "avg_effective_ratio": 0.8,
+  "threshold": 0.9,
+  "runs": [
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 5,
+      "effective_steps": 5,
+      "effective_ratio": 0.5,
+      "tokens": 29508,
+      "tokens_per_step": 2950.8,
+      "task_id": "ef722622-6220-43a3-8a60-b03af34ded47",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 10,
+      "effective_steps": 10,
+      "effective_ratio": 1.0,
+      "tokens": 28673,
+      "tokens_per_step": 2867.3,
+      "task_id": "dab965fe-3b6b-4f3b-9b22-192c43eda6c7",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 9,
+      "effective_steps": 9,
+      "effective_ratio": 0.9,
+      "tokens": 33473,
+      "tokens_per_step": 3347.3,
+      "task_id": "99f70e55-cf07-4d87-9e00-cc81e805ec2f",
+      "state": "running"
+    }
+  ],
+  "timestamp": "2026-12-11T00:08:31+0800"
+}

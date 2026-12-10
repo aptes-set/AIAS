@@ -455,6 +455,23 @@ class Reasoner:
             previous = next((item for item in recent if item), "")
         return bool(previous) and normalize_action(frame.next_action) == previous
 
+    # L6 ⑦ 降方差：回落时不要"同一句话换个变体后缀"，那等于同一个请求再来一次 ——
+    # 探测不到新证据（有效步占比就是这么掉到 0.3~0.5 的）。
+    # 改成按 recent_decisions 的条数轮流探一个**不同路径**，每一步都打到新 URL。
+    _PROBE_PATHS = (
+        "/", "/healthz", "/login", "/robots.txt", "/api", "/admin",
+        "/sitemap.xml", "/.well-known/security.txt", "/favicon.ico",
+    )
+
+    def _probe_action(self, context: TaskContext) -> str:
+        base = str(context.target or "").rstrip("/")
+        if not base:
+            return ""
+        index = len(context.recent_decisions or []) % len(self._PROBE_PATHS)
+        path = self._PROBE_PATHS[index]
+        # 既要"换个路径"（真能探到新证据），又要守住 P3 合同：回落动作必须带"变体"标记。
+        return f"采集 {base}{path} 的响应（变体 {index + 1}）"
+
     def _fallback(self, context: TaskContext, *, avoid: str = "") -> DecisionFrame:
         steps = int(context.budget.get("steps", 0) or 0)
         max_steps = int(context.budget.get("max_steps", 0) or 0)
@@ -471,7 +488,9 @@ class Reasoner:
         frontier = context.frontier[0] if context.frontier else None
         hypothesis = str((frontier or {}).get("id") or "H1")
         claim = str((frontier or {}).get("claim") or f"{context.target} 存在可验证的授权边界问题")
-        action = self._distinct_action(self._next_action(capability, context.target), forbidden)
+        probe = self._probe_action(context)
+        action = self._distinct_action(probe or self._next_action(capability, context.target),
+                                       forbidden)
 
         return DecisionFrame(
             task_id=context.task_id,

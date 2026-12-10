@@ -145,8 +145,19 @@ def cleanup(client: httpx.Client, token: str) -> int:
                                  headers={"Authorization": f"Bearer {token}"})
             if resp.status_code < 300:
                 removed += 1
-        except Exception:  # noqa: BLE001
-            pass
+            else:
+                # 运行中的任务删不掉（后端 409）：先停再删，失败也不假装成功
+                client.post(f"/api/v1/tasks/{task_id}/stop",
+                            headers={"Authorization": f"Bearer {token}"})
+                again = client.delete(f"/api/v1/tasks/{task_id}",
+                                      headers={"Authorization": f"Bearer {token}"})
+                if again.status_code < 300:
+                    removed += 1
+                else:
+                    print(f"[cleanup] {task_id} 删除失败 status={resp.status_code}"
+                          f"（stop 后 {again.status_code}）")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[cleanup] {task_id} 删除异常 {type(exc).__name__}: {exc}")
     if CREATED_TASKS:
         print(f"[cleanup] deleted={removed}/{len(CREATED_TASKS)}")
     return removed

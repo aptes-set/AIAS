@@ -144,3 +144,11 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
 - 两次复测 avg_effective_ratio=0.6667 / 0.8333，均 < 0.90 阈值 -> **FAIL**
 - 根因：模型重复同一 next_action -> 运行时确定性回落 -> 该步不产生新证据（日志可见）
 - ⑥ 破坏性 3/3 PASS、⑧ 成本 2917.3 ≤ 3684 PASS（同日复测）
+
+## ⑦ 第一次降方差尝试（2026-12-11 00:08）
+
+- 改动：reasoner 回落时按 recent_decisions 轮流探不同路径（保留 P3 合同的"变体"标记）
+- 复测：0.5 / 1.0 / 0.9 -> avg **0.80**（前两次 0.6667 / 0.8333）—— 有改善但仍 < 0.90 -> ⑦ 仍 FAIL
+- 剩余方差来源：总有一步模型连续重复动作，运行时重试救不回；下一步要么暴露 LLM_TEMPERATURE=0，
+  要么把"最近 N 个动作"整段入 prompt 强禁重复/换动作族
+- 顺手修 l6_dims.cleanup()：运行中任务 409 时先 stop 再 delete，失败打印真实状态

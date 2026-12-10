@@ -1,0 +1,31 @@
+fix(L6 ⑦): 回落动作改为"轮流探不同路径" —— 0.6667/0.8333 -> 0.80（仍 FAIL，方差来源已定位）
+
+背景（上一轮结论）
+- ⑦ 稳定性 FAIL：两次复测 0.6667 / 0.8333，均 < 0.90
+- 根因：模型重复同一 next_action -> reasoner 回落确定性帧 -> 那一步没有新证据
+- 而回落帧的动作本身也不换 URL，等于同一个请求再来一次
+
+这次的改动（ai-platform/app/runtime/reasoner.py）
+- 新增 _PROBE_PATHS（/、/healthz、/login、/robots.txt、/api、/admin、/sitemap.xml、
+  /.well-known/security.txt、/favicon.ico）+ _probe_action()
+- _fallback() 优先用"按 recent_decisions 条数轮流取一个路径"的探测动作，再交 _distinct_action 兜底
+- **保留"（变体 N）"字样**：P3 合同 test_fallback_frame_never_repeats_recent_action 要求回落动作
+  必须带"变体"标记 —— 这条不许放宽，所以是"换真路径 + 保留合同标记"，不是改测试
+
+实测
+- 全量 AI 单测：1762 passed, 36 skipped（含 P3 合同 34 条、BYOK 14 条）
+- 重新构建镜像后复测：0.5 / 1.0 / 0.9 -> avg 0.80，仍 < 0.90 -> ⑦ 仍 FAIL
+  log docs/evidence/l6-stability-20261210-r4.log
+- 三次趋势：0.6667 -> 0.8333 -> 0.80（有改善，没到阈值）
+
+方差来源与下一步（写进 FINAL §四之补 16 / STATE）
+- 三次里总有一次掉到 0.5：模型连续重复动作，运行时的"重试一次"救不回
+- 可动的两件（都要改产品行为，需拍板）：①暴露 LLM_TEMPERATURE 并在验收时给 0；
+  ②把"最近 N 个动作"整段入 prompt 强禁重复，或换动作族而非换 URL
+
+测量卫生
+- l6_dims.cleanup() 现在对运行中删不掉（409）的任务先 stop 再 delete，失败打印真实状态；
+  上一版 printed deleted=0/3 就是在"假装清理成功"
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261211_000858.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空
