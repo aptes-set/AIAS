@@ -98,16 +98,13 @@ class Api:
         self.token = ""
 
     def login(self, username: str, password: str) -> None:
-        captcha = self.client.get("/api/captcha").json()
-        captcha_id = captcha.get("captchaId")
-        code = redis_get(f"captcha:{captcha_id}")
-        body = self.client.post("/api/auth/login", json={
-            "username": username, "password": password,
-            "captchaId": captcha_id, "captchaCode": code,
-        }).json()
-        if body.get("code") != 200:
-            raise RuntimeError(f"login failed: {body}")
-        self.token = body["data"]["accessToken"]
+        # 2026-12-10：同 verify_stack —— admin 走 bootstrap，其它账号缺失自动注册
+        from _lab_auth import login_any  # noqa: PLC0415
+
+        token = login_any(self.client, username, password)
+        if not token:
+            raise RuntimeError(f"login failed: user={username}")
+        self.token = token
 
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"}

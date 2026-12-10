@@ -96,15 +96,19 @@ class Api:
         return captcha_id, redis_get(f"captcha:{captcha_id}")
 
     def login(self, username: str, password: str) -> dict[str, Any]:
-        captcha_id, code = self.captcha()
-        body = self.client.post("/api/auth/login", json={
-            "username": username, "password": password,
-            "captchaId": captcha_id, "captchaCode": code,
-        }).json()
-        if body.get("code") != 200:
+        # 2026-12-10：新库上 admin 带 must_change_password、e2e_runner 可能不存在 ->
+        # 统一走 _lab_auth.login_any（admin 改密再登录；其它账号缺失则自动注册）。
+        from _lab_auth import login_any  # noqa: PLC0415
+
+        token = login_any(self.client, username, password)
+        if not token:
+            body = self.client.post("/api/auth/login", json={
+                "username": username, "password": password,
+                "captchaId": "", "captchaCode": "",
+            }).json()
             raise RuntimeError(f"login failed: {body}")
-        self.token = body["data"]["accessToken"]
-        return body["data"]
+        self.token = token
+        return {"accessToken": token}
 
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"}

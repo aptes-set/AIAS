@@ -1,0 +1,121 @@
+{
+  "stage": "P4.5",
+  "level": "L5",
+  "timestamp": "2026-12-10T19:44:13+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P45-01",
+        "P45-02",
+        "P45-03",
+        "P45-04",
+        "P45-05",
+        "P45-06",
+        "P45-07",
+        "P45-08",
+        "P45-09"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "budget overrun must pause for the user, not continue silently",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_runtime_p45_budget.py::test_budget_overrun_pauses_for_user_instead_of_finalizing",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": ".                                                                        [100%]\n1 passed in 0.30s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P4.5-20261210_194258.json",
+        "docs\\evidence\\acceptance\\P4.5-20261210_194339.json"
+      ],
+      "failed": 0,
+      "passed": 9,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 9,
+    "passed": 9
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 40.2,
+      "evidence": "docs\\evidence\\acceptance\\P4.5-20261210_194258.json",
+      "passed": [
+        "P45-01",
+        "P45-02",
+        "P45-03",
+        "P45-04",
+        "P45-05",
+        "P45-06",
+        "P45-07",
+        "P45-08",
+        "P45-09"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 9,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 34.1,
+      "evidence": "docs\\evidence\\acceptance\\P4.5-20261210_194339.json",
+      "passed": [
+        "P45-01",
+        "P45-02",
+        "P45-03",
+        "P45-04",
+        "P45-05",
+        "P45-06",
+        "P45-07",
+        "P45-08",
+        "P45-09"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 9,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

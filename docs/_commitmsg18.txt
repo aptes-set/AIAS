@@ -1,0 +1,23 @@
+feat(L5): login_any 扩到 verify_stack/verify_p5_report → P4.5 到 L5（产品阶段 8 个）
+
+新增 _lab_auth.login_any(client, username, password)
+- admin -> login_with_bootstrap（清 must_change_password + 恢复默认口令）
+- 其它账号（e2e_runner 等）-> 先登录，20001/20002 时**带验证码自动注册**再登录
+- 接入 verify_stack.py（P45-06 的项目路径）与 verify_p5_report.py（P5-07/09）
+- 实测 python scripts/e2e/verify_stack.py -> 54/54 checks passed
+
+干净环境批跑（一次 down -v）
+- P4.5 run1 9 / run2 9，negative PASS -> L5（P4.5-l5-20261210_194227.json）
+- P5   run1 9 + P5-07 FAIL / run2 同（P5-11 PENDING-HUMAN）-> BELOW-L5
+- P9   run1 5 + P9-01 FAIL / run2 同（P9-05 PENDING-HUMAN）-> BELOW-L5
+
+剩余两条（下一轮继续）
+- P5-07：PoC 复跑没拿到响应 {'status': None, 'matchedExpected': None}；同 item 的负向
+  （越界 replay -> 409 SCOPE_DENIED）是 PASS
+- P9-01：verify_p9_ui.py 退出码 1，但可见子断言都是 PASS（not-found 真态/无 JS 错误/无 404 静态资源，
+  routes=19 screenshots=51），需看 docs/evidence/p9/<ts>/review.md
+
+产品阶段 L5：P4.5 / P6 / P7 / P8 / P12A / P12B / P12C / TENANT = 8 个（门槛 10，差 2）
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_194940.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

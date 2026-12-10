@@ -197,3 +197,47 @@ def describe_failure(body: dict) -> str:
         {"code": body.get("code"), "message": (body.get("message") or "")[:120]},
         ensure_ascii=False,
     )
+
+def login_any(client, username: str, password: str) -> str:
+    """给"任意账号"的登录入口：admin 走 bootstrap，其它账号缺失则先自动注册。
+
+    2026-12-10：verify_stack / verify_p5_report 这类脚本用 e2e_runner 登录，新库上没这个号
+    -> 20001 用户名或密码错误；admin 则可能撞 must_change_password。两种都在这里兜住。
+    返回 accessToken（失败返回空串，调用方仍按原样报错）。
+    """
+    if username == ADMIN_USERNAME:
+        token, _password = login_with_bootstrap(client)
+        return token
+    body = _post_login_as(client, username, password)
+    data = body.get("data") or {}
+    if data.get("accessToken"):
+        return str(data["accessToken"])
+    if int(body.get("code") or 0) in (20001, 20002):
+        # 账号不存在 / 密码不符：尝试注册（后端会做 BCrypt），再登录一次
+        try:
+            register_captcha = _captcha_id(client)
+            client.post("/api/auth/register", json={
+                "username": username, "password": password,
+                "captchaId": register_captcha,
+                "captchaCode": _redis_code(register_captcha),
+            })
+        except Exception:  # noqa: BLE001
+            pass
+        body = _post_login_as(client, username, password)
+        data = body.get("data") or {}
+    return str(data.get("accessToken") or "")
+
+
+def _captcha_id(client) -> str:
+    try:
+        return str((client.get("/api/captcha").json() or {}).get("captchaId") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _post_login_as(client, username: str, password: str) -> dict:
+    captcha_id = _captcha_id(client)
+    return client.post("/api/auth/login", json={
+        "username": username, "password": password,
+        "captchaId": captcha_id, "captchaCode": _redis_code(captcha_id),
+    }).json() or {}

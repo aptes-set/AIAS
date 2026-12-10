@@ -1,0 +1,74 @@
+{
+  "stage": "P9",
+  "generated_at": "2026-12-10T11:47:31.195163+00:00",
+  "frontend": "https://localhost",
+  "backend": "http://127.0.0.1:18082",
+  "timestamp": "20261210_194730",
+  "only": [
+    "P9-03"
+  ],
+  "checks": [
+    {
+      "id": "P9-03",
+      "check": "scanner exists",
+      "ok": true,
+      "detail": {
+        "path": "frontend\\scripts\\scan-mojibake.mjs"
+      }
+    },
+    {
+      "id": "P9-03",
+      "check": "scanner exit 0",
+      "ok": true,
+      "detail": {
+        "code": 0
+      }
+    },
+    {
+      "id": "P9-03",
+      "check": "scanner prints PASS line",
+      "ok": true,
+      "detail": {
+        "tail": "[PASS] P9-03 scanned_files=74 mojibake_hits=0 self_test=detected\nFAIL=0"
+      }
+    },
+    {
+      "id": "P9-03",
+      "check": "mojibake_hits=0",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "id": "P9-03",
+      "check": "self-test rejects planted mojibake",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "id": "P9-03",
+      "check": "planted mojibake file rejected end-to-end",
+      "ok": true,
+      "detail": {
+        "code": 1,
+        "tail": "[FAIL] P9-03 mojibake_hits=1 scanned_files=75 self_test=skipped\n  src\\__p9_mojibake_probe__.js:1 :: export const probe = '锛?鈥?'\nFAIL=1"
+      }
+    },
+    {
+      "id": "P9-03",
+      "check": "tree clean again after probe removal",
+      "ok": true,
+      "detail": {
+        "code": 0
+      }
+    }
+  ],
+  "observations": [],
+  "faults": [],
+  "fixtures": [],
+  "routes": [],
+  "screenshots": [],
+  "shim_false_checks": 0,
+  "shim_true_checks": 0,
+  "pass": 7,
+  "fail": 0
+}
