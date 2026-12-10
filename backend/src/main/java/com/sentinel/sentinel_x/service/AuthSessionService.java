@@ -60,6 +60,12 @@ public class AuthSessionService {
      */
     @Transactional
     public Map<String, Object> create(String taskId, Long userId, Map<String, Object> body) {
+        // B0-3：身份由服务端决定。没有可信用户 id（未登录/身份缺失）一律拒绝写入，
+        // 不能靠请求体里的 actor/user_id 自证身份。
+        if (userId == null || userId <= 0) {
+            throw new ContractException(401, "UNAUTHORIZED",
+                    "未登录或身份缺失，拒绝写入 auth_session", Map.of("task_id", taskId));
+        }
         Map<String, Object> payload = body == null ? Map.of() : body;
         String label = str(payload.get("label"));
         if (label.isBlank()) {
@@ -167,6 +173,35 @@ public class AuthSessionService {
         Map<String, Object> view = view(session, false);
         view.put("revoked", true);
         return view;
+    }
+
+    /**
+     * B4 / N-33：按 label 批量吊销（{@code login-handoff close?revoke=true} 用）。
+     *
+     * <p>同一 (task, user, label) 在表里理论上只有一行，但历史数据/并发插入可能留多行，
+     * 这里全部置 {@code revoked_at}，返回被吊销的视图列表（含 id），供上层落事件。
+     * 已吊销的行不重复写库（保持原 revoked_at，便于审计第一次吊销时间）。</p>
+     */
+    @Transactional
+    public List<Map<String, Object>> revokeByLabel(String taskId, Long userId, String label) {
+        if (label == null || label.isBlank()) {
+            throw new ContractException(400, ContractException.PARAM_ERROR, "label 必填",
+                    Map.of("task_id", taskId));
+        }
+        QueryWrapper<AuthSession> query = new QueryWrapper<>();
+        query.eq("task_id", taskId).eq("user_id", userId).eq("label", label);
+        List<Map<String, Object>> revoked = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+        for (AuthSession session : mapper.selectList(query)) {
+            if (session.getRevokedAt() == null) {
+                session.setRevokedAt(now);
+                mapper.updateById(session);
+            }
+            Map<String, Object> view = view(session, false);
+            view.put("revoked", true);
+            revoked.add(view);
+        }
+        return revoked;
     }
 
     /**

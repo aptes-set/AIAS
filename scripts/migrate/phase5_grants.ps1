@@ -5,6 +5,10 @@
 # narrow a database-level ALL with a table-level REVOKE. So the app user gets
 # explicit per-table grants: everything writable EXCEPT http_exchange (SELECT only).
 #
+# B0-2 (N-45②): the grant statements moved to scripts/migrate/AppUserGrants.ps1 and
+# are shared with ensure_app_user.ps1. This runner keeps its documented output
+# (--dry-run listing / "== grants to apply" / functional probe) and its exit code.
+#
 # ASCII only.
 #
 # Usage:
@@ -18,44 +22,41 @@ param(
     [string]$AppUser = "aias",
     [string]$AppPassword = "local_pass_123",
     [string]$LegacyTable = "http_exchange",
-    [switch]$Execute
+    [switch]$Execute,
+    # Documented usage says `-DryRun`; it was never declared, so that command line
+    # used to fail with NamedParameterNotFound. Dry-run is still the default (no
+    # -Execute); the switch exists only so the documented invocation works.
+    [switch]$DryRun
 )
 
 $ErrorActionPreference = "Continue"
 $fail = 0
 
+$grantsPath = Join-Path $PSScriptRoot "AppUserGrants.ps1"
+if (-not (Test-Path -LiteralPath $grantsPath)) {
+    Write-Output "[FAIL] missing shared grant logic: $grantsPath"
+    exit 2
+}
+. $grantsPath
+
 function MySql([string]$sql) {
     docker exec $MysqlContainer mysql -uroot "-p$RootPassword" -N -B -e $sql 2>$null
 }
 
-$tables = (MySql "SELECT table_name FROM information_schema.tables WHERE table_schema='$Database' AND table_type='BASE TABLE' ORDER BY table_name;") |
-    Where-Object { $_ -and $_.Trim() -ne "" } | ForEach-Object { $_.Trim() }
+$sqlRunner = { param([string]$sql) MySql $sql }
+
+$tables = Get-AppUserTables -InvokeSql $sqlRunner -Database $Database
 Write-Output "== tables in ${Database}: $($tables.Count)"
 
-$writable = $tables | Where-Object { $_ -ne $LegacyTable }
-$grants = @("CREATE USER IF NOT EXISTS '$AppUser'@'%' IDENTIFIED BY '$AppPassword';")
-$grants += "REVOKE ALL PRIVILEGES, GRANT OPTION FROM '$AppUser'@'%';"
-# Schema-level DDL but NOT schema-level DML: Flyway must be able to create/alter
-# tables on a fresh database, while INSERT/UPDATE/DELETE stay per-table so the
-# legacy http_exchange table can be SELECT-only. (MySQL privileges are additive -
-# a database-level INSERT would make the table-level restriction pointless.)
-$grants += "GRANT CREATE, ALTER, DROP, INDEX, REFERENCES, SELECT ON ``$Database``.* TO '$AppUser'@'%';"
-foreach ($t in $writable) {
-    $grants += "GRANT SELECT, INSERT, UPDATE, DELETE ON ``$Database``.``$t`` TO '$AppUser'@'%';"
-}
-$grants += "GRANT SELECT ON ``$Database``.``$LegacyTable`` TO '$AppUser'@'%';"
-$grants += "GRANT ALL PRIVILEGES ON ``${Database}_test``.* TO '$AppUser'@'%';"
-$grants += "FLUSH PRIVILEGES;"
+$result = Ensure-AppUser -Database $Database -AppUser $AppUser -AppPassword $AppPassword `
+    -LegacyTable $LegacyTable -InvokeSql $sqlRunner -Tables $tables -DryRun:(-not $Execute)
 
-Write-Output "== grants to apply: writable=$($writable.Count) readonly=$LegacyTable"
+Write-Output "== grants to apply: writable=$($result.Writable.Count) readonly=$LegacyTable"
 if ($Execute) {
-    $sql = $grants -join " "
-    MySql $sql | Out-Null
     Write-Output "== SHOW GRANTS FOR '$AppUser'@'%' -> (count only, full list in evidence)"
-    $applied = MySql "SHOW GRANTS FOR '$AppUser'@'%';"
-    Write-Output "   grant rows: $($applied.Count)"
+    Write-Output "   grant rows: $($result.GrantRows.Count)"
 } else {
-    $grants | ForEach-Object { Write-Output "   [dry-run] $_" }
+    $result.Statements | ForEach-Object { Write-Output "   [dry-run] $_" }
 }
 
 # ---- functional verification (as the app user) -------------------------------

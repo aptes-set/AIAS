@@ -1,0 +1,26 @@
+{
+  "timestamp": "2026-12-11T07:14:27+0800",
+  "request": {
+    "path": "/api/v1/tasks/9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8/sessions",
+    "body": {
+      "label": "forged-actor",
+      "actor": "admin",
+      "user_id": 1
+    }
+  },
+  "session_row_from_db": "2afcf52d-65a0-48bc-aa62-81b9306fd4e3\t4\tforged-actor",
+  "alice_user_id": "4",
+  "bob_user_id": "5",
+  "intervene_response": {
+    "code": 200,
+    "data": {
+      "createdAt": "2026-12-11T07:14:27.648428024",
+      "payload": "{\"action\":\"note\",\"message\":\"b0-actor-probe\",\"actor\":\"repair_alice\",\"state\":\"planning\",\"target_state\":\"planning\"}",
+      "seq": "2",
+      "type": "intervention_note"
+    },
+    "message": "success"
+  },
+  "task_event_payload": "{\"actor\": \"repair_alice\", \"state\": \"planning\", \"action\": \"note\", \"message\": \"b0-actor-probe\", \"target_state\": \"planning\"}",
+  "note": "auth_session 表无 actor 列（红线④禁止加列），身份字段是 user_id；伪造 actor=admin 与 user_id=1 均未被采信"
+}

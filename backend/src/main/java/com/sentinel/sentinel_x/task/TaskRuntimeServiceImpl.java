@@ -635,6 +635,10 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         }
         TaskStateMachine.assertTransition(from, to);
 
+        // B0-3：有登录用户时，actor 一律取服务端身份（请求体传值不采信）；
+        // 内部 runtime 调用没有登录用户，保留传入的 runtime/system 语义值。
+        actor = com.sentinel.sentinel_x.util.ActorResolver.currentActorOr(actor);
+
         int expectedVersion = task.getVersion() == null ? 0 : task.getVersion();
         LocalDateTime now = LocalDateTime.now();
         LambdaUpdateWrapper<TaskRecord> update = new LambdaUpdateWrapper<>();
@@ -696,12 +700,14 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
      * the DB unique key is the final guard.
      */
     private synchronized TaskEventView appendEvent(String taskId, String type, Object payload) {
+        // B0-3：事件 payload 里的 actor 由服务端认证身份覆盖，请求体伪造的 actor 不落库。
+        Object authoritativePayload = com.sentinel.sentinel_x.util.ActorResolver.overrideActor(payload);
         long seq = eventMapper.maxSeq(taskId) + 1;
         TaskEventRecord event = new TaskEventRecord();
         event.setTaskId(taskId);
         event.setSeq(seq);
         event.setType(type);
-        event.setPayload(writeJson(payload));
+        event.setPayload(writeJson(authoritativePayload));
         event.setCreatedAt(LocalDateTime.now());
         eventMapper.insert(event);
         TaskEventView view = new TaskEventView();

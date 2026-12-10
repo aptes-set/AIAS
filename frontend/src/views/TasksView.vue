@@ -41,13 +41,15 @@
         </div>
       </div>
 
-      <div v-if="error" class="inline-error" role="alert" data-test="task-error">
-        <span>{{ error }}</span>
-        <el-button link type="primary" data-test="retry" @click="reload">重试</el-button>
-      </div>
-
+      <!-- N-28②：载态 / 错态 / 空态 / 筛选空 / 列表 五选一（v-if / v-else-if 互斥，不靠 CSS 隐藏）。
+           错态下绝不能再渲染"还没有任务"，否则接口报错时用户会以为真的没数据。 -->
       <div v-if="loading" class="skeleton-list" data-test="task-skeleton">
         <div v-for="i in 5" :key="i" class="skeleton-row"></div>
+      </div>
+
+      <div v-else-if="error" class="inline-error" role="alert" data-test="task-error">
+        <span>{{ error }}</span>
+        <el-button link type="primary" data-test="retry" @click="reload">重试</el-button>
       </div>
 
       <div v-else-if="!total" class="empty-state" data-test="empty-state">

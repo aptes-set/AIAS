@@ -1,0 +1,24 @@
+﻿# 时间: 2026-12-11T07:03:59+08:00
+# 命令: cd D:\projects\AIAS\frontend; npx vitest run tests/tasks-view-states.test.js tests/task-flow.test.js
+# 退出码: 0
+# 口径: tasks-view-states.test.js 断言错态与空态互斥（A0-2）；task-flow.test.js 是既有任务页用例（A0-1 不回归）
+
+
+ RUN  v4.1.12 D:/projects/AIAS/frontend
+
+ ✓ tests/tasks-view-states.test.js (4 tests) 253ms
+node.exe : (node:37192) Warning: `--localstorage-file` was provided without a valid path
+所在位置 行:1 字符: 1
++ & "D:\Program Files (x86)\nodejs/node.exe" "D:\Program Files (x86)\no ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:37192) Wa...ut a valid path:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/task-flow.test.js (7 tests) 677ms
+
+ Test Files  2 passed (2)
+      Tests  11 passed (11)
+   Start at  07:03:57
+   Duration  2.79s (transform 328ms, setup 0ms, import 2.80s, tests 931ms, environment 959ms)
+
