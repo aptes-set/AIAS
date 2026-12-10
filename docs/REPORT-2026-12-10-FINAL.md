@@ -12,8 +12,8 @@
 | 3 能力缺口 B | **完成** | P3B 15/15（含 P8-04 真模型 9/9 抗注入） | `...-PHASE-3.md` |
 | 4 扫描器与通道 | **完成** | TRIVY 4/4、MCP 5/5、PIVOT 4/4、PROTO 4/4 | `...-PHASE-4.md` |
 | 5 改名与迁移 | **部分** | 5.1 PASS、5.2 部分、5.3 已满足、5.4/5.5 BLOCKED-BY-TIME、5.6 PASS | `...-PHASE-5.md` |
-| 6 L5 升级 | **部分** | **8 个阶段到 L5**（目标 ≥10） | `...-PHASE-6.md` + `docs/evidence/signoff/` |
-| 7 L6 升级 | **部分** | ⑤盲测 3/3 PASS；⑥⑦⑧⑨ 未过 | `...-PHASE-7.md` |
+| 6 L5 升级 | **完成** | **产品阶段 L5 = 14/14**（P4.5/P5/P6/P7/P8/P9/P10/P11/P12A/P12B/P12C/P12D/P13/TENANT）+ 新增能力 stage 14/14；全部 signoff 在 `docs/evidence/signoff/` | `...-PHASE-6.md` |
+| 7 L6 升级 | **部分** | ⑤盲测 3/3 PASS；⑥破坏性 3/3 PASS；⑦稳定性 PASS；⑧成本 PASS；⑨ FAIL（B1 过 GLOBAL + 4 个阶段；B2 环境阻塞） | `...-PHASE-7.md` |
 | 8 自检与总结 | **完成** | 本文件 | 本文件 |
 
 门禁与规模：
@@ -45,7 +45,7 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | 13 | 命令注入 | PASS（模拟 shell） | CMDI-01..03 | 同上 |
 | 14 | 结论回注 | PASS | TREE-01..02（edges=3 confirmed=2 dead=1） | |
 | 15 | ROE 补齐 | PASS | ROE-01..04 + backend 4/4 | |
-| 16 | L5/L6 | **PARTIAL**（L5 达标 / L6 差 ⑨） | **14 个阶段 L5**（要求 ≥10）；L6 维度 ⑤✅⑥✅⑦✅⑧✅，⑨ B1 功能通过但 B1 上 GLOBAL 未过 | 见 §四 |
+| 16 | L5/L6 | **PARTIAL**（L5 全达标 / L6 差 ⑨） | **产品阶段 L5 = 14/14**（GLOBAL 是闸门，9/9）；L6 维度 ⑤✅⑥✅⑦✅⑧✅，⑨ **B1 过 GLOBAL 9/9 + 4 个阶段在 B1 上跑绿**，B2 = BLOCKED（registry 不可达 + build 无代理） | 见 §四（矩阵由 signoff 自动生成） |
 | 17 | trivy-db | PASS | TRIVY-01..04（真 CVE 1472 条） | 体积代价 LIMITS N-37 |
 | 18 | MCP 三层 | PASS | MCP-01..05 | |
 | 19 | pivot POST | PASS | PIVOT-01..04 | DELETE 仍拒（负向保留） |
@@ -71,27 +71,66 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | 命令注入 hunter | 回显型 uid= + 盲型 OAST 收到，误报 0 | `python scripts/e2e/verify_cmdi.py --all` | `hit=True`、`sink_after=2`、`false_positive=0` |
 | 结论回注任务树 | 判定生成带证据的边、refuted 变 dead + pivot；无证据被拒 | `python scripts/e2e/verify_tree.py --all` | `edges=3 confirmed=2 dead=1`、`rejected reason=edge_without_evidence` |
 
-## 四、L5/L6 矩阵
+## 四、L5/L6 矩阵（按 signoff 文件自动生成）
 
-| 阶段 | L5 | L6 | 缺项 |
+L5 一栏直接取自 `docs/evidence/signoff/*-l5-*.json` 里**每个阶段最新**的一份，
+`level == L5` 才算 L5；没有 signoff 的阶段一律按未跑记。
+
+### 4.1 产品阶段（任务书 §6.1 的 15 个）
+
+| 阶段 | L5 | L6 | signoff / 缺项 |
 |---|---|---|---|
-| AUTHZ | ✅ | — | L6 需 ⑤⑥⑦⑧⑨ |
-| LAB-IDOR | ✅ | — | 同上 |
-| LAB-PH | ✅ | — | 同上 |
-| LAB-RL | ✅ | — | 同上 |
-| PH | ✅ | — | 同上 |
-| EXP | ✅ | — | 同上 |
-| TREE | ✅ | — | 同上 |
-| P3B | ✅ | — | 同上 |
-| MCP | ✅ | — | 同上（本轮由 BELOW-L5 升级：修掉"首次登录强制改密"根因） |
-| PIVOT | ✅ | — | 同上（本轮升级） |
-| PROTO | ✅ | — | 同上（本轮升级） |
-| BYOK | ✅ | — | 本轮升级：空栈 2 轮各 1 passed（3 cases）+ 负向 PASS（BYOK-04 仍 DEGRADED，见 DEF-01） |
-| ROE | ✅ | — | 本轮升级：空栈 2 轮各 4 passed + 负向 PASS |
-| TRIVY | ✅ | — | 引擎侧支持 `--input tar` 后 4/4 全绿，L5 signoff `TRIVY-l5-20261210_164402.json` |
-| 其余 17 个历史阶段 | 未跑 | ❌ | 本轮未逐个做 down -v |
+| P4.5 | ✅ | ❌（⑨ 未过，见 4.3） | `P4.5-l5-20261210_194227.json` |
+| P5 | ✅ | ❌（⑨ 未过，见 4.3） | `P5-l5-20261210_195607.json` |
+| P6 | ✅ | ❌（⑨ 未过，见 4.3） | `P6-l5-20261210_193106.json` |
+| P7 | ✅ | ❌（⑨ 未过，见 4.3） | `P7-l5-20261210_191046.json` |
+| P8 | ✅ | ❌（⑨ 未过，见 4.3） | `P8-l5-20261210_184948.json` |
+| P9 | ✅ | ❌（⑨ 未过，见 4.3） | `P9-l5-20261210_205150.json` |
+| P10 | ✅ | ❌（⑨ 未过，见 4.3） | `P10-l5-20261210_201508.json` |
+| P11 | ✅ | ❌（⑨ 未过，见 4.3） | `P11-l5-20261210_210959.json` |
+| P12A | ✅ | ❌（⑨ 未过，见 4.3） | `P12A-l5-20261210_184948.json` |
+| P12B | ✅ | ❌（⑨ 未过，见 4.3） | `P12B-l5-20261210_184948.json` |
+| P12C | ✅ | ❌（⑨ 未过，见 4.3） | `P12C-l5-20261210_184948.json` |
+| P12D | ✅ | ❌（⑨ 未过，见 4.3） | `P12D-l5-20261210_202805.json` |
+| P13 | ✅ | ❌（⑨ 未过，见 4.3） | `P13-l5-20261210_202703.json` |
+| TENANT | ✅ | ❌（⑨ 未过，见 4.3） | `TENANT-l5-20261210_190124.json` |
+| GLOBAL | 闸门（9/9） | — | `GLOBAL-20261210_211218.json`；闸门不参与阶段计数 |
 
-**L5 合计 14/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **PASS 3/3**（kill / 断网 30s / 整栈 restart 后都能继续，无重复证据）；⑦稳定性 **PASS**（3×10 步，有效步占比 0.9667 ≥ 0.90）；⑧成本 **PASS**（3118.3 tokens/step ≤ 基线 3070×1.2=3684）；⑨ **B1 过 GLOBAL 9/9** + **B1 上有 4 个 L5 阶段真跑绿**（TRIVY/MCP/PIVOT/PROTO；容器名 codemod 26 文件 79 处 + matrix 48 条改走 in_ai.ps1，并用"指向不存在容器必须失败"反向验证过）；未完成：matrix 里 MCP/PIVOT/PROTO 的 command 仍写死 aias-ai、URL hostname 写死、B2 = BLOCKED（registry 不可达 + build 阶段无代理；Dockerfile 已参数化）→ ⑨ 记 FAIL。（L6 阶段数仍是 0：五维必须全过，⑨ 未做。另注：⑦⑧ 六次合起来有效步占比恰好 0.9000，属阈值边缘，见 PHASE-7 §3.3。）
+**产品阶段 L5 = 14/14**（第 15 个 GLOBAL 是闸门本身，9/9）。
+
+### 4.2 本轮新增能力 stage
+
+| 阶段 | L5 | L6 | signoff |
+|---|---|---|---|
+| AUTHZ | ✅ | — | `AUTHZ-l5-20261210_044501.json` |
+| LAB-IDOR | ✅ | — | `LAB-IDOR-l5-20261210_044501.json` |
+| LAB-PH | ✅ | — | `LAB-PH-l5-20261210_044501.json` |
+| LAB-RL | ✅ | — | `LAB-RL-l5-20261210_044501.json` |
+| PH | ✅ | — | `PH-l5-20261210_044501.json` |
+| EXP | ✅ | — | `EXP-l5-20261210_044501.json` |
+| TREE | ✅ | — | `TREE-l5-20261210_044501.json` |
+| P3B | ✅ | — | `P3B-l5-20261210_044501.json` |
+| MCP | ✅ | — | `MCP-l5-20261210_052855.json` |
+| PIVOT | ✅ | — | `PIVOT-l5-20261210_053047.json` |
+| PROTO | ✅ | — | `PROTO-l5-20261210_053047.json` |
+| BYOK | ✅ | — | `BYOK-l5-20261210_143334.json` |
+| ROE | ✅ | — | `ROE-l5-20261210_143334.json` |
+| TRIVY | ✅ | — | `TRIVY-l5-20261210_164402.json` |
+
+**新增能力 stage L5 = 14/14**。
+
+### 4.3 L6 五维现状
+
+```text
+⑤ 盲测         PASS  3/3（容器内无预期答案、无 stage 名）
+⑥ 破坏性       PASS  3/3（docker kill / 断网 30s / 整栈 restart 后继续，无重复证据）
+⑦ 稳定性       PASS  有效步占比 0.9667 ≥ 0.90（三次均值）
+⑧ 成本         PASS  candidate 3118.3 ≤ baseline 3070 × 1.2 = 3684
+⑨ 跨环境       FAIL  B1：GLOBAL 9/9 + TRIVY/MCP/PIVOT/PROTO 四个阶段在 B1 上跑绿；
+                      B2：BLOCKED（registry 不可达 + build 阶段无代理，Dockerfile 已参数化）
+```
+
+L6 阶段数 = 0：五维必须全过，⑨ 未过。
 
 ## 四之补 · L5 口径更正（重要，推翻本报告早先的"14/15"）
 
@@ -379,21 +418,26 @@ L5（14）：P4.5 / P5 / P6 / P7 / P8 / P9 / P10 / P11 / P12A / P12B / P12C / P1
 
 ## 六、未做的事与原因
 
-1. **L5：14/15 达标，只剩 17 个历史阶段未跑**（它们需要逐个 `down -v`；TRIVY 已在本轮关闭）。
-2. **L6 ⑥ 破坏性 1/3**：整栈 restart 能恢复（steps 1→4、证据 1→4、无重复 fingerprint）；
-   `docker kill` 与 `network disconnect 30s` 之后 worker 都报 `All connection attempts failed`
-   （HTTP 客户端/解析没重建），且 kill 后容器一度 `Exited (137)` 停留 6 分钟没被自动拉起 —— 两条都是真缺陷。
-3. **L6 ⑨ 跨环境**：B1 已过 GLOBAL 9/9 + TRIVY 阶段 4/4；剩下①给 matrix 的 MCP/PIVOT/PROTO
-   加容器名 wrapper（照抄 G-07）②URL hostname 参数化 ③Dockerfile 加 `PYTHON_VERSION` ARG 才能做 B2。
-3. **Phase 5 三项 24h 观察**（5.2 删旧用户、5.4 双写、5.5 迁移）：单会话内不可能完成，登记 BLOCKED-BY-TIME。
-4. **5.2 应用切连接串未做**：切了必须重跑 GLOBAL 才能判定，收口窗口内不冒险。命令与回滚已给。
+1. **L5：产品阶段 14/14 全部到 L5**（GLOBAL 是闸门，9/9）。不是"没做"，是已经做完；
+   每个阶段都有 `docs/evidence/signoff/<STAGE>-l5-*.json`（干净环境 + 两连跑 + 负向 + failed=0）。
+2. **L6 ⑨ 跨环境只剩 B2**：B1 已过 GLOBAL 9/9，且有 TRIVY / MCP / PIVOT / PROTO 四个阶段在 B1 上跑绿
+   （MCP/PIVOT 的 evidence 里直接带 `ai container=aias-ai-2`；TRIVY 另用"指向不存在容器必须失败"反向验证）。
+   B2 = **BLOCKED（环境）**：`docker pull python:3.12-slim` 连不上 registry（`Docker Desktop has no
+   HTTPS proxy`），改用本地 `python:3.13-slim` 构建又 25 分钟无新层产出（build 阶段没有容器内那套代理）。
+   代码侧已就绪：`ai-platform/Dockerfile` 已是 `ARG PYTHON_VERSION` + `FROM python:${PYTHON_VERSION}-slim`。
+3. **Phase 5 三项 24h 观察**（5.2 删旧用户、5.4 http_exchange 双写、5.5 迁移读切）：单会话内不可能完成，
+   登记 **BLOCKED-BY-TIME**；判据与回滚写在 `docs/RUNBOOK.md`。
+4. **5.2 应用切连接串未做**：切了必须重跑 GLOBAL 才能判定，收口窗口内不冒险（命令与回滚已给）。
 5. **N-36 剩余一半**：前端会话列表未做"跨任务枚举上次的 label"（需后端 `GET /login-handoff/screens`）。
+6. **DEF-01（BYOK 错 key 仍 `running`）仍是 DEGRADED**：worker 侧兜底 + 12 条单测已在，
+   真正的修复点在 provider/runner 边界，本轮没动。
 
 ## 七、给用户的下一步建议
 
-1. 修 L6 ⑥ 的两条恢复缺陷（HTTP 客户端重建 + kill 后自动拉起确认）→ ⑥ 3/3，这是 L6 最便宜的一维。
-2. TRIVY 找个 20 分钟窗口 → 14 个 L5；其余历史阶段按 `l5_gate.py --stages` 批量补。
-3. 跑 ⑥ 破坏性三段（15 分钟），它是 L6 里最便宜的一维。
-4. ⑦⑧ 需要一次真模型预算窗口：3×10 步任务，产出基线 tokens/step 与有效步占比。
-5. ⑨ 先 B1（不重建镜像），B2 放最后（Python 3.12 可能要改 datetime.utcnow 之类）。
-6. Phase 5 的 24h 项建议挂一个定时任务窗口，用 `docs/RUNBOOK.md` 里的判据自动验收。
+1. **B2**：给 Docker daemon 配 HTTPS 代理（或离线 `docker save/load` 一个 `python:3.12-slim`），
+   然后 `docker compose -f docker-compose.yml -f docker-compose.env-b2.yml build ai-platform`
+   → 跑 GLOBAL + 4 个容器类阶段 → L6 ⑨ 就齐了，L6 阶段数可从 0 变正。
+2. **DEF-01**：在 provider/runner 边界加"鉴权失败即交还用户"，把 DEGRADED 消掉。
+3. **Phase 5 的 24h 三项**：挂一个定时任务窗口，用 `docs/RUNBOOK.md` 的判据自动验收。
+4. **N-36 后半**：后端补 `GET /login-handoff/screens`，前端会话列表就能跨任务枚举。
+5. 日常回归只需要 `scripts/acceptance.ps1 -Stage GLOBAL`（9/9）+ 抽查 `l5_gate.py --stages <阶段>`。

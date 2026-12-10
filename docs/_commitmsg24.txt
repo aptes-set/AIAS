@@ -1,0 +1,23 @@
+docs(FINAL): L5/L6 矩阵改为按 signoff 自动生成；25 项与 §六/§七 按实测重写
+
+矩阵（tools/docs_final_matrix.py）
+- 直接扫 docs/evidence/signoff/*-l5-*.json，每个阶段取最新一份，level==L5 才算 L5
+- 结果：产品阶段 L5 = 14/14（P4.5/P5/P6/P7/P8/P9/P10/P11/P12A/P12B/P12C/P12D/P13/TENANT）
+        第 15 个 GLOBAL 是闸门（9/9），不参与阶段计数
+- 新增能力 stage L5 = 14/14（AUTHZ/LAB-*/PH/EXP/TREE/P3B/MCP/PIVOT/PROTO/BYOK/ROE/TRIVY）
+- L6 4.3：⑤PASS ⑥PASS ⑦PASS ⑧PASS ⑨FAIL（B1 已过 GLOBAL + 4 个阶段；B2 环境阻塞）
+
+第 16 项（L5/L6）判定更新
+- 原：PARTIAL（14 个阶段 L5，⑨ B1 上 GLOBAL 未过）
+- 现：PARTIAL（产品阶段 L5 = 14/14；⑨ B1 过 GLOBAL 9/9 + 4 个阶段跑绿；B2 = BLOCKED）
+
+Phase 表 6/7 行同步
+- Phase 6：完成（14/14 产品阶段 + 14/14 新增能力 stage，signoff 全在 docs/evidence/signoff/）
+- Phase 7：部分（⑤⑥⑦⑧ PASS，⑨ FAIL：B1 半程过、B2 环境阻塞）
+
+§六/§七 重写（原文与今天的实测矛盾，必须改）
+- 删掉"17 个历史阶段未跑""⑥ 破坏性 1/3"这类已过期的说法
+- 保留真未做项：B2（附原始报错）、Phase 5 三项 24h（BLOCKED-BY-TIME）、5.2 切连接串、N-36 后半、DEF-01
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_211218 / _211824.json）；主库 task=0 / scan_task=1
