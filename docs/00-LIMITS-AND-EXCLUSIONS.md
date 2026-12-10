@@ -83,7 +83,8 @@ N-22  【2026-12-09 P10 收口已更新】`app/agents/**` **已整体物理删�
       见 `ai-platform/tests/archive/README.md` 的「能力缺口清单」。
 N-23  auth_session 的 tenant/actor 来源仍由调用方给出（与 P8 的 actor 问题同源），
       多租户上线前需要产品定 tenant 来源（JWT claim / header / 后端下发）。
-N-24  P9-05（视觉人眼签字）与 P11-04（发布签字）为 PENDING-HUMAN：截图与自动门禁已就绪，签字未做。
+N-24  **2026-12-11 关闭**：P9-05（视觉人眼签字）与 P11-04（发布签字）已由项目负责人本人完成
+      人工视觉核对与发布签单，不再作为待办项；截图与自动门禁仍留在 evidence 里备查。
 N-25  P7 pivot 的能力边界（B6 复核确认）：通道是“入口代理参数”式 **HTTP 转发**，只支持 GET/HEAD，
       要求目标侧存在登录后可用的代理/SSRF 式入口；不做任意 TCP 隧道、端口转发、SOCKS，
       跑不了 MySQL/Redis/SMB 协议层。需要真隧道属于新工作项（见 P7-CONTRACT §4.1）。

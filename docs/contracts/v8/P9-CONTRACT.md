@@ -62,7 +62,7 @@ git commit / git push（lead 统一提交）
 | 4 | `/tasks` | TasksView | `/v1/tasks` | ✓ | ✓ | ✓ skeleton | 筛选/搜索/新建 |
 | 5 | `/tasks/:taskId` | TaskDetailView | `/v1/tasks/{id}` + tree/evidence/report/timeline/events | ✓ 每 tab | ✓ inline-error | ✓ skeleton | 见 §3 |
 | 6 | `/ai-scan` | AiScanView | `/v1/tasks`、events | ✓ | ✓（本阶段补） | ✓（本阶段补 skeleton） | 创建任务入口 |
-| 7 | `/auth-lab` | AuthLabView | `/auth/adapters`、`/auth/challenge` | ✓（本阶段补） | ✓（本阶段补） | ✓（本阶段补） | 人工登录适配器 |
+| 7 | ~~`/auth-lab`~~ | ~~AuthLabView~~ | — | — | — | — | **2026-12-11 移除**：该页只是全局 Adapter 手工验证台，任务内人工登录已由 AuthPanel（`/v1/tasks/{id}/auth/*` + login-handoff）覆盖；页面、路由、菜单、`/api/v1/auth/*` 代理与对应测试一并删除。`AuthLabController`（`/auth-lab/login`、`/auth-lab/captcha`）是自建靶站，T3 验收链依赖，保留 |
 | 8 | `/assets` | AssetsView | `/assets`、`/asset-groups` | ✓ | ✓ | ✓ | **只读加固，不改行为** |
 | 9 | `/findings` | FindingsView | `/vulns` | ✓ | ✓ | ✓ | 详情抽屉 |
 | 10 | `/scans` | ScanTasksView | `/scan-tasks` | ✓ | ✓ | ✓ | 引擎扫描任务 |

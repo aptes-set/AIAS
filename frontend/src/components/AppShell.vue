@@ -130,7 +130,6 @@ import {
   Document,
   Flag,
   Grid,
-  Key,
   List,
   MagicStick,
   Monitor,
@@ -152,7 +151,6 @@ const nav = [
   { path: '/', label: '概览', icon: Grid },
   { path: '/tasks', label: '任务', icon: List },
   { path: '/ai-scan', label: 'AI 扫描', icon: MagicStick },
-  { path: '/auth-lab', label: '登录适配', icon: Key },
   { path: '/assets', label: '资产', icon: Box },
   { path: '/findings', label: '发现', icon: Warning },
   { path: '/reports', label: '报告', icon: Document }

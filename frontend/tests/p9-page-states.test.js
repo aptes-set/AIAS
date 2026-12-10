@@ -18,9 +18,8 @@ function memoryStorage() {
   }
 }
 
-const { tasksApi, authApi, requestMock, pushMock } = vi.hoisted(() => ({
+const { tasksApi, requestMock, pushMock } = vi.hoisted(() => ({
   tasksApi: { listTasks: vi.fn(), getTaskEvents: vi.fn() },
-  authApi: { listAuthAdapters: vi.fn(), createAuthChallenge: vi.fn(), sendAuthCode: vi.fn(), submitAuth: vi.fn() },
   requestMock: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
   pushMock: vi.fn()
 }))
@@ -41,18 +40,8 @@ vi.mock('@/api/tasks', async (importOriginal) => {
   }
 })
 
-vi.mock('@/api/auth', async (importOriginal) => {
-  const actual = await importOriginal()
-  return {
-    ...actual,
-    listAuthAdapters: (...args) => authApi.listAuthAdapters(...args),
-    createAuthChallenge: (...args) => authApi.createAuthChallenge(...args)
-  }
-})
-
 import AiScanView from '@/views/AiScanView.vue'
 import AccountView from '@/views/AccountView.vue'
-import AuthLabView from '@/views/AuthLabView.vue'
 
 function mountView(component) {
   return mount(component, {
@@ -68,7 +57,6 @@ function clickButton(wrapper, label) {
 
 beforeEach(() => {
   Object.values(tasksApi).forEach((mock) => mock.mockReset())
-  Object.values(authApi).forEach((mock) => mock.mockReset())
   Object.values(requestMock).forEach((mock) => mock.mockReset())
   pushMock.mockReset()
   vi.stubGlobal('localStorage', memoryStorage())
@@ -141,21 +129,6 @@ describe('P9 页面三态（空/错/载）', () => {
     expect(requestMock.get).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-test="account-error"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('e2e_runner')
-
-    wrapper.unmount()
-  })
-
-  it('登录适配：Adapter 接口失败时出错误态与空态，而不是空白页', async () => {
-    authApi.listAuthAdapters.mockRejectedValue(new Error('Adapter 服务不可用'))
-
-    const wrapper = mountView(AuthLabView)
-    await flushPromises()
-
-    const errorBox = wrapper.find('[data-test="auth-lab-error"]')
-    expect(errorBox.exists()).toBe(true)
-    expect(errorBox.text()).toContain('Adapter 服务不可用')
-    expect(wrapper.find('[data-test="auth-lab-empty"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="auth-lab-loading"]').exists()).toBe(false)
 
     wrapper.unmount()
   })
