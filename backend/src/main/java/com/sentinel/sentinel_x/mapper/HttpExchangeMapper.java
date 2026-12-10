@@ -8,6 +8,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sentinel.sentinel_x.entity.HttpExchange;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -38,8 +39,26 @@ public interface HttpExchangeMapper extends BaseMapper<HttpExchange> {
             + " #{e.responseHeaders}, #{e.responseBody}, #{e.bodyHash}, #{e.elapsedMs}, #{e.error}, "
             + " #{e.tlsInfo}, #{e.artifactPath}, #{e.consoleLog}, #{e.tags}, #{e.source}, "
             + " #{e.bodyTruncated}, #{e.bodyOmitted}, #{e.createTime})")
-    int insertV2(@Param("e") HttpExchange exchange);
+    int insertV2WithId(@Param("e") HttpExchange exchange);
 
+    /**
+     * 只写 v2（切读 + 旧表只读之后的唯一写目标）：主键由 v2 自增生成，并回填到实体上。
+     *
+     * <p>不能复用 {@link #insertV2WithId} —— 那时实体还没有 id，塞进去就是 NULL，
+     * 接口返回的 exchangeId 也会是空。</p>
+     */
+    @Insert("INSERT INTO http_exchange_v2 "
+            + "(task_id, user_id, session_id, label, method, url, request_headers, request_cookies, "
+            + " request_body, response_status, response_headers, response_body, body_hash, elapsed_ms, "
+            + " error, tls_info, artifact_path, console_log, tags, source, body_truncated, "
+            + " body_omitted, create_time) VALUES "
+            + "(#{e.taskId}, #{e.userId}, #{e.sessionId}, #{e.label}, #{e.method}, #{e.url}, "
+            + " #{e.requestHeaders}, #{e.requestCookies}, #{e.requestBody}, #{e.responseStatus}, "
+            + " #{e.responseHeaders}, #{e.responseBody}, #{e.bodyHash}, #{e.elapsedMs}, #{e.error}, "
+            + " #{e.tlsInfo}, #{e.artifactPath}, #{e.consoleLog}, #{e.tags}, #{e.source}, "
+            + " #{e.bodyTruncated}, #{e.bodyOmitted}, #{e.createTime})")
+    @Options(useGeneratedKeys = true, keyProperty = "e.id", keyColumn = "id")
+    int insertV2(@Param("e") HttpExchange exchange);
     /** 读路径切 v2：按主键取一条。 */
     @Select("SELECT * FROM http_exchange_v2 WHERE id = #{id}")
     HttpExchange selectV2ById(@Param("id") Long id);

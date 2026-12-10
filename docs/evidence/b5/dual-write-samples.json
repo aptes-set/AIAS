@@ -1,0 +1,189 @@
+{
+  "batch": "B5",
+  "what": "http_exchange 双写一致性（主动流量法，不等 24h）",
+  "before": {
+    "v1": 8,
+    "v2": 8,
+    "delta": 0
+  },
+  "samples": [
+    {
+      "v1": 17,
+      "v2": 17,
+      "delta": 0,
+      "after_tasks": 1,
+      "content": {
+        "sampled": 10,
+        "mismatched_ids": []
+      }
+    },
+    {
+      "v1": 22,
+      "v2": 22,
+      "delta": 0,
+      "after_tasks": 2,
+      "content": {
+        "sampled": 10,
+        "mismatched_ids": []
+      }
+    },
+    {
+      "v1": 27,
+      "v2": 27,
+      "delta": 0,
+      "after_tasks": 3,
+      "content": {
+        "sampled": 10,
+        "mismatched_ids": []
+      }
+    }
+  ],
+  "tasks": [
+    "c1f9e693-4ab9-430a-be1d-7922fe324cdc",
+    "e652def0-4b68-4887-aba6-73602d700aa7",
+    "cfe60d40-cdcd-4ee4-b885-70287898ce32",
+    "e1617944-28c7-4c6c-977c-6dc95316c3e0"
+  ],
+  "write_results": [
+    {
+      "ok": true,
+      "exchangeId": "9",
+      "raw": {
+        "exchangeId": "9"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "10",
+      "raw": {
+        "exchangeId": "10"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "11",
+      "raw": {
+        "exchangeId": "11"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "12",
+      "raw": {
+        "exchangeId": "12"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "13",
+      "raw": {
+        "exchangeId": "13"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "14",
+      "raw": {
+        "exchangeId": "14"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "15",
+      "raw": {
+        "exchangeId": "15"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "16",
+      "raw": {
+        "exchangeId": "16"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "17",
+      "raw": {
+        "exchangeId": "17"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "18",
+      "raw": {
+        "exchangeId": "18"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "19",
+      "raw": {
+        "exchangeId": "19"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "20",
+      "raw": {
+        "exchangeId": "20"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "21",
+      "raw": {
+        "exchangeId": "21"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "22",
+      "raw": {
+        "exchangeId": "22"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "23",
+      "raw": {
+        "exchangeId": "23"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "24",
+      "raw": {
+        "exchangeId": "24"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "25",
+      "raw": {
+        "exchangeId": "25"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "26",
+      "raw": {
+        "exchangeId": "26"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "27",
+      "raw": {
+        "exchangeId": "27"
+      }
+    }
+  ],
+  "writes": 4,
+  "all_deltas_zero": true,
+  "all_content_match": true,
+  "min_rows": 17,
+  "rows_written": 19,
+  "elapsed_seconds": 392,
+  "timestamp": "2026-12-11T02:44:06+0800"
+}

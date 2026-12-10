@@ -1,0 +1,31 @@
+{
+  "batch": "B5",
+  "what": "切读 v2 之后的冒烟（3 个真任务）",
+  "runs": [
+    {
+      "task": "d7619df2-bbd3-4772-a9ac-5d21990718b1",
+      "steps": 6,
+      "state": "running",
+      "evidence": 6
+    },
+    {
+      "task": "8db184c8-9eb7-45c1-af10-fddd2e69f721",
+      "steps": 6,
+      "state": "running",
+      "evidence": 6
+    },
+    {
+      "task": "394eb95d-c024-4455-86f8-5f0a73013d9a",
+      "steps": 6,
+      "state": "running",
+      "evidence": 6
+    }
+  ],
+  "http_exchange": {
+    "v1": 27,
+    "v2": 27,
+    "delta": 0
+  },
+  "ok": true,
+  "timestamp": "2026-12-11T02:50:52+0800"
+}

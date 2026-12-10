@@ -42,6 +42,7 @@ $envFile = Join-Path $DockerDir ".env"
 if (-not (Test-Path $envFile)) { Write-Output "[FAIL] missing $envFile"; exit 1 }
 
 Step "1/5 env flags back to product defaults"
+Set-EnvKey $envFile "HTTP_EXCHANGE_WRITE_TARGET" "v1"
 Set-EnvKey $envFile "HTTP_EXCHANGE_DUAL_WRITE" "0"
 Set-EnvKey $envFile "HTTP_EXCHANGE_READ_V2" "0"
 Set-EnvKey $envFile "MYSQL_USER" $OldUser
@@ -81,9 +82,11 @@ if ($Execute) {
 Step "5/5 verify the rolled-back state"
 $dual = docker exec aias-backend printenv HTTP_EXCHANGE_DUAL_WRITE 2>$null
 $read = docker exec aias-backend printenv HTTP_EXCHANGE_READ_V2 2>$null
+$target = docker exec aias-backend printenv HTTP_EXCHANGE_WRITE_TARGET 2>$null
 $user = docker exec aias-backend printenv SPRING_DATASOURCE_USERNAME 2>$null
-Write-Output "   HTTP_EXCHANGE_DUAL_WRITE=$dual HTTP_EXCHANGE_READ_V2=$read SPRING_DATASOURCE_USERNAME=$user"
+Write-Output "   WRITE_TARGET=$target DUAL_WRITE=$dual READ_V2=$read DB_USER=$user"
 if ($Execute) {
+    if ("$target".Trim() -ne "v1") { Write-Output "[FAIL] write target not rolled back"; $fail = 1 }
     if ("$dual".Trim() -ne "0" -or "$read".Trim() -ne "0") { Write-Output "[FAIL] flags not rolled back"; $fail = 1 }
     if ("$user".Trim() -ne $OldUser) { Write-Output "[FAIL] datasource user not rolled back"; $fail = 1 }
 }

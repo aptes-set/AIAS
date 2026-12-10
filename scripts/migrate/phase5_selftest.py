@@ -117,6 +117,8 @@ def main() -> int:
     for index, payload in enumerate(SESSIONS):
         plain = json.dumps(payload, ensure_ascii=False)
         _insert(ctx, "ai_session", {
+            # 显式给 id：清理时按 id 删，不给 id 就只能靠 user_id 猜，第一版就是因此没删干净
+            "id": 999001 + index,
             "user_id": USER_ID_BASE + index, "session_id": f"{LABEL}-{index}",
             "label": f"{LABEL}-{index}", "role_tag": "lab",
             "encrypted_data": p5.encrypt(key, plain), "status": "active",
@@ -142,23 +144,12 @@ def main() -> int:
             checks.append({"id": row["id"], "ok": False, "why": "missing in v2"})
             continue
         original = json.loads(p5.decrypt(key, row["encrypted_data"]))
-        rebuilt = {}
-        for field, column in p5.AI_SESSION_FIELDS:
-            text = p5.decrypt(key, dst[0].get(column))
-            if text is None:
-                continue
-            try:
-                rebuilt[field] = json.loads(text)
-            except (ValueError, TypeError):
-                rebuilt[field] = text
-        if bool(dst[0].get("auto_login")):
-            rebuilt["autoLogin"] = True
-        dropped = {k for k in original if k not in {f for f, _ in p5.AI_SESSION_FIELDS}
-                   and k != "autoLogin" and original.get(k) not in (None, "", [], {})}
-        same = p5.digest(p5.canon(rebuilt)) == p5.digest(
-            p5.canon({k: v for k, v in original.items() if k not in dropped}))
-        checks.append({"id": row["id"], "ok": same,
-                       "src_sha": p5.digest(p5.canon(original))[:16],
+        rebuilt = p5.rebuild_from_v2(key, dst[0])
+        source_text = {field: p5.normalize_field(original.get(field))
+                       for field, _ in p5.AI_SESSION_FIELDS}
+        diff_fields = [field for field in rebuilt if rebuilt[field] != source_text[field]]
+        checks.append({"id": row["id"], "ok": not diff_fields, "diff_fields": diff_fields,
+                       "src_sha": p5.digest(p5.canon(source_text))[:16],
                        "dst_sha": p5.digest(p5.canon(rebuilt))[:16]})
 
     crawl_counts = {t: {"v1": p5.scalar(ctx, f"SELECT COUNT(*) FROM {t} WHERE id >= 999001"),

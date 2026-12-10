@@ -1,0 +1,10 @@
+# db-safe-delete
+time       : 2026-12-11T02:51:03.6791417+08:00
+database   : aias
+table      : task
+where      : id IN ('1e772cbd-7872-4b01-b5bf-37dcd8227794','394eb95d-c024-4455-86f8-5f0a73013d9a','428f08e1-a7eb-424b-bae3-3d2fc58ce7e1','60102a47-ac38-4339-923e-411c981d37ac','71401bbc-1ba3-4237-a677-a9c78cca5e1b','8db184c8-9eb7-45c1-af10-fddd2e69f721','a5398d39-6242-44bb-8868-c12d941ee12e','a9a6931f-6a17-4256-bd35-8a56e0303876','adb7a129-7ae5-418f-87ee-63de83f8375d','bd3b98f6-c93a-48d2-a86f-a25ea799a1bb','c1f9e693-4ab9-430a-be1d-7922fe324cdc','cfe60d40-cdcd-4ee4-b885-70287898ce32','d36b7bcb-ce8b-4003-9f7c-6aa2ccc0b272','d5fd72d3-0b7c-4e8d-849e-90868aefad48','d7619df2-bbd3-4772-a9ac-5d21990718b1','e1617944-28c7-4c6c-977c-6dc95316c3e0','e34f9744-99fd-4ca9-a831-78fc46383d44','e652def0-4b68-4887-aba6-73602d700aa7','f343b202-23ed-4a2c-9132-5862e6f2a7d1')
+precheck   : 19
+expect     : 19
+execute    : True
+deleted    : 19
+remaining  : 0

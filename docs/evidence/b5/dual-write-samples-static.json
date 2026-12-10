@@ -1,0 +1,115 @@
+{
+  "batch": "B5",
+  "what": "http_exchange 双写一致性（主动流量法，不等 24h）",
+  "before": {
+    "v1": 0,
+    "v2": 0,
+    "delta": 0
+  },
+  "samples": [
+    {
+      "v1": 8,
+      "v2": 8,
+      "delta": 0,
+      "after_tasks": 2,
+      "content": {
+        "sampled": 8,
+        "mismatched_ids": []
+      }
+    },
+    {
+      "v1": 8,
+      "v2": 8,
+      "delta": 0,
+      "after_tasks": 4,
+      "content": {
+        "sampled": 8,
+        "mismatched_ids": []
+      }
+    },
+    {
+      "v1": 8,
+      "v2": 8,
+      "delta": 0,
+      "after_tasks": 6,
+      "content": {
+        "sampled": 8,
+        "mismatched_ids": []
+      }
+    }
+  ],
+  "tasks": [
+    "a9a6931f-6a17-4256-bd35-8a56e0303876",
+    "bd3b98f6-c93a-48d2-a86f-a25ea799a1bb",
+    "60102a47-ac38-4339-923e-411c981d37ac",
+    "f343b202-23ed-4a2c-9132-5862e6f2a7d1",
+    "d5fd72d3-0b7c-4e8d-849e-90868aefad48",
+    "d36b7bcb-ce8b-4003-9f7c-6aa2ccc0b272",
+    "adb7a129-7ae5-418f-87ee-63de83f8375d"
+  ],
+  "write_results": [
+    {
+      "ok": true,
+      "exchangeId": "1",
+      "raw": {
+        "exchangeId": "1"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "2",
+      "raw": {
+        "exchangeId": "2"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "3",
+      "raw": {
+        "exchangeId": "3"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "4",
+      "raw": {
+        "exchangeId": "4"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "5",
+      "raw": {
+        "exchangeId": "5"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "6",
+      "raw": {
+        "exchangeId": "6"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "7",
+      "raw": {
+        "exchangeId": "7"
+      }
+    },
+    {
+      "ok": true,
+      "exchangeId": "8",
+      "raw": {
+        "exchangeId": "8"
+      }
+    }
+  ],
+  "writes": 8,
+  "all_deltas_zero": true,
+  "all_content_match": true,
+  "min_rows": 8,
+  "rows_written": 8,
+  "elapsed_seconds": 739,
+  "timestamp": "2026-12-11T02:37:32+0800"
+}

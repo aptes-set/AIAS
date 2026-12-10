@@ -38,14 +38,30 @@ public class HttpExchangeServiceImpl implements HttpExchangeService {
 
     private final HttpExchangeMapper mapper;
 
+    @Value("${HTTP_EXCHANGE_WRITE_TARGET:v1}")
+    private String writeTarget;
+
     @Value("${HTTP_EXCHANGE_DUAL_WRITE:0}")
     private String dualWriteFlag;
 
     @Value("${HTTP_EXCHANGE_READ_V2:0}")
     private String readV2Flag;
 
+    /**
+     * 写目标：v1（默认）/ both（迁移窗口双写）/ v2（切读之后，旧表已只读）。
+     *
+     * `HTTP_EXCHANGE_DUAL_WRITE=1` 等价于 both（历史兼容）：上一轮只声明了双写开关，
+     * 切读之后还需要"只写 v2"，否则旧表置只读的那一刻产品就写不动了。
+     */
+    String writeMode() {
+        String mode = (writeTarget == null ? "" : writeTarget.trim().toLowerCase());
+        if ("v2".equals(mode) || "both".equals(mode) || "v1".equals(mode)) return mode;
+        return dualWrite() ? "both" : "v1";
+    }
+
     boolean dualWrite() {
-        return enabled(dualWriteFlag);
+        return enabled(dualWriteFlag) || "both".equals(
+                writeTarget == null ? "" : writeTarget.trim().toLowerCase());
     }
 
     boolean readV2() {
@@ -84,12 +100,20 @@ public class HttpExchangeServiceImpl implements HttpExchangeService {
         e.setBodyTruncated(dto.getBodyTruncated() != null ? dto.getBodyTruncated() : 0);
         e.setBodyOmitted(dto.getBodyOmitted() != null ? dto.getBodyOmitted() : 0);
         e.setCreateTime(LocalDateTime.now());
+        // 写目标由 writeMode() 决定：v1（默认）/ both（迁移窗口）/ v2（切读之后，旧表已只读）。
+        String mode = writeMode();
+        if ("v2".equals(mode)) {
+            // 只写 v2：此时旧表已 REVOKE 掉写权限，写 v1 会直接报错。
+            // v2 插入失败必须抛出去 —— 这是唯一写目标，吞掉就等于丢证据。
+            mapper.insertV2(e);
+            return e.getId();
+        }
         mapper.insert(e);
-        if (dualWrite()) {
+        if ("both".equals(mode)) {
             // 沿用 v1 的 id（见 mapper 注释）：v2 与 v1 逐行对齐，读切之后同一个 id 指向同一行。
-            // v2 写失败不影响本次写入结果 —— 双写是旁路观察，证据不能因为旁路而丢。
+            // 双写是旁路观察：v2 失败不影响本次写入结果，但必须留 warning。
             try {
-                mapper.insertV2(e);
+                mapper.insertV2WithId(e);
             } catch (RuntimeException ex) {
                 log.warn("http_exchange dual-write to v2 failed (v1 kept): {}", ex.toString());
             }

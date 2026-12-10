@@ -93,6 +93,9 @@ def encrypt(key: bytes, plain: str | None) -> str | None:
     return base64.b64encode(iv + ct).decode("ascii")
 
 
+# 拆分/校验里用的加密入口（保持单一实现，避免两处各写一份）
+
+
 def decrypt(key: bytes, cipher_b64: str | None) -> str | None:
     if cipher_b64 is None:
         return None
@@ -115,6 +118,40 @@ def canon(value) -> str:
 
 def digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def normalize_field(value) -> str | None:
+    """把 ai_session 原包里的一个字段归一成"要加密的那段文本"。
+
+    为什么需要它：`loginPayload` 本身就是**字符串**（里面才是 JSON），
+    `cookies/headers` 是对象。如果解密后统一 `json.loads()` 再比，字符串会被解析成 dict，
+    于是"原包 vs 拆字段"永远不相等 —— 第一版自检就是这么红的（3/3 mismatch）。
+    这里改成"原包按同一规则归一 → 与解密出的文本直接比"，不存在往返解析歧义。
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    return canon(value)
+
+
+def split_payload(payload: dict, key: bytes) -> tuple[dict, dict]:
+    """把整包 JSON 拆成 {列: 密文} + {字段: 归一文}。"""
+    encrypted: dict[str, str | None] = {}
+    normalized: dict[str, str | None] = {}
+    for field, column in AI_SESSION_FIELDS:
+        text = normalize_field(payload.get(field))
+        normalized[field] = text
+        encrypted[column] = encrypt(key, text) if text is not None else None
+    return encrypted, normalized
+
+
+def rebuild_from_v2(key: bytes, row: dict) -> dict:
+    """新表 → 归一后的字段文本（用于和原包逐字段比）。"""
+    out: dict[str, str | None] = {}
+    for field, column in AI_SESSION_FIELDS:
+        out[field] = decrypt(key, row.get(column))
+    return out
 
 
 def rows(ctx, sql: str, args=None) -> list[dict]:
@@ -151,11 +188,7 @@ def migrate_ai_session(db: str, dry_run: bool) -> int:
         except Exception as exc:  # noqa: BLE001
             mismatches.append({"id": row["id"], "stage": "decrypt", "error": str(exc)})
             continue
-        columns = {}
-        for field, column in AI_SESSION_FIELDS:
-            value = payload.get(field)
-            text = None if value is None else (value if isinstance(value, str) else canon(value))
-            columns[column] = encrypt(key, text)
+        columns, source_text = split_payload(payload, key)
         auto_login = 1 if payload.get("autoLogin") else 0
         if not dry_run:
             with ctx.cursor() as cur:
@@ -175,30 +208,19 @@ def migrate_ai_session(db: str, dry_run: bool) -> int:
                      row.get("create_time"), row.get("update_time"), row.get("expires_at")),
                 )
         migrated += 1
-        # 逐条比对：新表 7 个字段解密后重建的 JSON，必须与原加密包解密后的 JSON 同 hash。
-        rebuilt = {}
-        for field, column in AI_SESSION_FIELDS:
-            text = decrypt(key, columns[column])
-            if text is None:
-                continue
-            try:
-                rebuilt[field] = json.loads(text)
-            except (ValueError, TypeError):
-                rebuilt[field] = text
-        if bool(payload.get("autoLogin")):
-            rebuilt["autoLogin"] = True
-        elif payload.get("autoLogin") is not None:
-            rebuilt["autoLogin"] = payload["autoLogin"]
-        # 原包里有、但新表不存的字段（schema 未定义）不参与比对，但要列出来。
-        dropped = [k for k in payload if k not in {f for f, _ in AI_SESSION_FIELDS}
-                   and k != "autoLogin" and payload.get(k) not in (None, "", [], {})]
-        if digest(canon(rebuilt)) == digest(canon({k: v for k, v in payload.items()
-                                                  if k not in dropped})):
+        # 逐条比对：把 v2 的每个密文列解密出来，和"原包按同一规则归一后的文本"逐字段比。
+        # 比的是归一文本本身，不是 json.loads 之后再比 —— 否则 loginPayload（本身就是字符串）
+        # 会被解析成 dict，永远不等（第一版就是在这个坑里 3/3 mismatch）。
+        rebuilt = {field: decrypt(key, columns[column])
+                   for field, column in AI_SESSION_FIELDS}
+        diff_fields = [field for field in rebuilt if rebuilt[field] != source_text.get(field)]
+        if not diff_fields:
             matched += 1
         else:
-            mismatches.append({"id": row["id"], "stage": "hash",
-                               "src": digest(canon(payload)),
-                               "dst": digest(canon(rebuilt))})
+            mismatches.append({"id": row["id"], "stage": "field_compare",
+                               "fields": diff_fields,
+                               "src_sha": digest(canon(source_text))[:16],
+                               "dst_sha": digest(canon(rebuilt))[:16]})
     if not dry_run:
         ctx.commit()
     ctx.close()
@@ -275,11 +297,29 @@ def parity(db: str, samples: int) -> int:
 
 
 def verify(db: str, sample: int) -> int:
+    """总校验。判据分两段，因为迁移两个阶段的不变式不同：
+
+    * 迁移窗口（双写）：v1 与 v2 行数必须相等，且同 id 内容一致；
+    * 切读之后（只写 v2、旧表只读）：v1 **冻结**，v2 只增不减，变式为
+      「v1 ⊆ v2 且同 id 内容一致」（v1 是 v2 的旧前缀，不再要求等长）。
+    ai_session / crawl_* 是纯搬运，任何阶段都要求等长。
+    """
     ctx = connect(db)
     counts = {}
     for table in ("http_exchange", "ai_session") + CRAWL_TABLES:
         counts[table] = {"v1": scalar(ctx, f"SELECT COUNT(*) FROM {table}"),
                          "v2": scalar(ctx, f"SELECT COUNT(*) FROM {table}_v2")}
+    # http_exchange：v1 的每一行都必须在 v2 里且内容一致（含 meta 列逐列比）
+    exchange_missing, exchange_diff = [], []
+    v1_ids = [r["id"] for r in rows(ctx, "SELECT id FROM http_exchange ORDER BY id")]
+    for exchange_id in v1_ids:
+        src = rows(ctx, "SELECT * FROM http_exchange WHERE id=%s", (exchange_id,))
+        dst = rows(ctx, "SELECT * FROM http_exchange_v2 WHERE id=%s", (exchange_id,))
+        if not dst:
+            exchange_missing.append(exchange_id)
+            continue
+        if _content_hash(src[0]) != _content_hash(dst[0]):
+            exchange_diff.append(exchange_id)
     # 抽样内容：crawl_* 每表 sample 条，比 id 集合与行内容 hash
     sampled = {}
     for table in CRAWL_TABLES:
@@ -291,7 +331,7 @@ def verify(db: str, sample: int) -> int:
                     {k: str(v) for k, v in row.items()}):
                 diffs.append(row["id"])
         sampled[table] = {"sampled": len(src), "diff_ids": diffs}
-    # ai_session：逐条解密后 hash（复用 ai-session 的比对逻辑，dry-run 模式）
+    # ai_session：逐条比对归一后的字段文本
     key = master_key()
     session_mismatch = []
     src_sessions = rows(ctx, "SELECT * FROM ai_session ORDER BY id")
@@ -305,28 +345,33 @@ def verify(db: str, sample: int) -> int:
         except Exception as exc:  # noqa: BLE001
             session_mismatch.append({"id": row["id"], "error": f"decrypt: {exc}"})
             continue
-        rebuilt = {}
-        for field, column in AI_SESSION_FIELDS:
-            text = decrypt(key, dst[0].get(column))
-            if text is not None:
-                try:
-                    rebuilt[field] = json.loads(text)
-                except (ValueError, TypeError):
-                    rebuilt[field] = text
-        if bool(dst[0].get("auto_login")):
-            rebuilt["autoLogin"] = True
-        dropped = {k for k in payload if k not in {f for f, _ in AI_SESSION_FIELDS}
-                   and k != "autoLogin" and payload.get(k) not in (None, "", [], {})}
-        if digest(canon(rebuilt)) != digest(canon({k: v for k, v in payload.items()
-                                                   if k not in dropped})):
-            session_mismatch.append({"id": row["id"], "error": "hash differs"})
+        rebuilt = rebuild_from_v2(key, dst[0])
+        source_text = {field: normalize_field(payload.get(field))
+                       for field, _ in AI_SESSION_FIELDS}
+        diff_fields = [field for field in rebuilt if rebuilt[field] != source_text[field]]
+        if diff_fields:
+            session_mismatch.append({"id": row["id"], "error": "field differs",
+                                     "fields": diff_fields})
     ctx.close()
-    ok = (all(item["v1"] == item["v2"] for item in counts.values())
-          and not session_mismatch
-          and not any(v["diff_ids"] for v in sampled.values()))
-    payload = {"counts": counts, "sampled": sampled,
-               "ai_session_sampled": len(src_sessions),
-               "ai_session_mismatch": session_mismatch}
+
+    copied_tables_ok = all(counts[t]["v1"] == counts[t]["v2"]
+                           for t in ("ai_session",) + CRAWL_TABLES)
+    exchange_ok = (counts["http_exchange"]["v2"] >= counts["http_exchange"]["v1"]
+                   and not exchange_missing and not exchange_diff)
+    ok = copied_tables_ok and exchange_ok and not session_mismatch \
+        and not any(v["diff_ids"] for v in sampled.values())
+    payload = {
+        "counts": counts,
+        "http_exchange": {
+            "invariant": "v1 sub v2 (v1 frozen; v2 only grows), same id => same content hash",
+            "missing_in_v2": exchange_missing,
+            "content_diff_ids": exchange_diff,
+            "checked_v1_rows": len(v1_ids),
+        },
+        "sampled": sampled,
+        "ai_session_sampled": len(src_sessions),
+        "ai_session_mismatch": session_mismatch,
+    }
     return emit("Phase 5 迁移总校验", payload, ok)
 
 
