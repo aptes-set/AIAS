@@ -257,6 +257,34 @@ login_with_bootstrap -> token True password_now Sentinel@Test2026 is_default Tru
 下一轮要查 OOB 监听（容器重建后 `OOB_DNS_ENABLED` / 5353 端口）。
 
 
+### 4.8 B1 上现在有 3 个阶段真跑绿（都带"在 B1 上"的物证）
+
+B1 之前和主栈共用 aias-net，`backend` / `redis` 这些**服务别名会同时解析到两套容器**，
+容器内脚本可能随机打到主栈。这轮给 B1 建了独立网络 `aias-b1-net`（overlay 里
+`networks.sentinel-net.name: aias-b1-net`），实测：
+
+```text
+docker exec aias-ai-2 python -c "socket.gethostbyname_ex('backend')"
+-> ['172.26.0.8']    # 只有 B1 自己的 backend
+socket.gethostbyname_ex('redis') -> ['172.26.0.2']
+```
+
+B1 上重新跑三个已被 env 化的阶段（`AIAS_AI_CONTAINER=aias-ai-2` 等）：
+
+```text
+MCP    PASS=5 FAIL=0   evidence MCP-20261210_175701.json    tail: ai container=aias-ai-2 command=python scripts/e2e/verify_mcp.py
+PIVOT  PASS=4 FAIL=0   evidence PIVOT-20261210_175723.json  tail: ai container=aias-ai-2 command=python scripts/e2e/verify_pivot.py
+TRIVY  PASS=4 FAIL=0   evidence TRIVY-20261210_173808.json（上一轮 + 反向验证 TRIVY-...-173929 = 0/4）
+```
+
+MCP/PIVOT 的 evidence 里直接带 `ai container=aias-ai-2`，不是靠推断。
+
+**PROTO 还不能算**：它的 matrix command 是宿主脚本（不是 `in_ai.ps1`），脚本里 redis/engine-tools
+的容器名虽然已 env 化，但这次只导出了 AI/ENGINE_TOOLS/MYSQL 三个变量，没有
+`AIAS_REDIS_CONTAINER=aias-redis-2` —— 所以那次 PROTO 的 PASS **不能归到 B1**，下一轮补上再跑。
+
+汇总：B1 侧现在有 **3 个 L5 阶段真跑过**（TRIVY/MCP/PIVOT），⑨ 仍记 FAIL（还差 B2 与 PROTO 这类尾巴）。
+
 ## 5. 下一步（按性价比）
 
 1. 修 §2 的两条恢复缺陷 → ⑥ 应从 1/3 到 3/3，这是 L6 里最便宜的一维。

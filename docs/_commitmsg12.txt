@@ -1,0 +1,22 @@
+feat(⑨ B1): 独立网络 aias-b1-net + B1 上跑绿 MCP/PIVOT（共 3 个 L5 阶段带物证）
+
+B1 网络隔离（找到的坑）
+- 之前 B1 与主栈共用 aias-net：backend/redis/mysql 这些**服务别名同时解析到两套容器**，
+  容器内脚本会随机打到主栈
+- overlay 新增 networks.sentinel-net.name = aias-b1-net；实测容器内
+  gethostbyname_ex('backend') -> ['172.26.0.8']（只有 B1 的），redis -> ['172.26.0.2']
+
+B1 上重跑（AIAS_AI_CONTAINER=aias-ai-2 / AIAS_ENGINE_TOOLS_CONTAINER=aias-engine-tools-2）
+- MCP   PASS=5 FAIL=0  evidence 尾部带 "ai container=aias-ai-2"
+- PIVOT PASS=4 FAIL=0  同上
+- TRIVY PASS=4 FAIL=0（上一轮，且有反向验证：指向不存在容器 -> 0/4）
+=> B1 侧现在有 3 个 L5 阶段真跑过
+
+诚实边界
+- PROTO 那次 PASS 不能算 B1：它的 matrix command 是宿主脚本，而这次没导出
+  AIAS_REDIS_CONTAINER=aias-redis-2，脚本里的 redis 仍是主栈的 -> 下一轮补上再跑
+- ⑨ 仍记 FAIL（B2 未做 + PROTO 这类尾巴）
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_175804.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空
+- B1 栈已 down（0 残留）；aias-b1-net 保留（空网络，下次直接用）
