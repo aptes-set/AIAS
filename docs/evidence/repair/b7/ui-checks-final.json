@@ -1,0 +1,12 @@
+{
+  "menu_has_auth_lab": false,
+  "brand_has_80": true,
+  "reports_url": "https://127.0.0.1/reports",
+  "reports_body_head": "A\nAIAS\n8.0\n工作区\n概览\n任务\nAI 扫描\n资产\n发现\n报告\n扫描\n扫描任务\n漏洞\n系统\n运行状态\n操作日志\nAI 设置\n设置\nAIAS 8.0 · local\n报告\nA\nadmin\n\n工作区\n\n报告\n\n扫描任务的报告，按时间倒序排列。可以预览、下载 HTML 或导出 PDF。\n\n刷新\n生成报告\n扫描报告\nA",
+  "tabs": {
+    "scan": 2,
+    "ai": 1
+  },
+  "welcome_footer": "AIAS · 安全运营工作台\n版本 v8.0.0 · 构建 2026-12-10",
+  "welcome_no_overflow": true
+}

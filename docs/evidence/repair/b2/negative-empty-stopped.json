@@ -1,17 +1,18 @@
 {
-  "timestamp": "2026-12-11T07:39:37+0800",
-  "scan_task_id": null,
+  "timestamp": "2026-12-11T07:48:43+0800",
+  "scan_task_id": "15",
   "stop": {
-    "code": 40301,
-    "message": "首次登录（或密码被重置），请先修改密码",
-    "data": null,
-    "_http_status": 403
+    "code": 200,
+    "data": "任务已停止",
+    "message": "success"
   },
+  "state_before_generate": "STOPPED\t1",
   "generate": {
-    "code": 40301,
-    "message": "首次登录（或密码被重置），请先修改密码",
+    "code": 40002,
     "data": null,
-    "_http_status": 403
+    "details": {},
+    "message": "任务已停止且没有产生任何结果，无法生成报告",
+    "trace_id": "ba5dfba8-3574-4e19-af72-92236f493190"
   },
-  "expect": "generate 返回「任务已停止且没有产生任何结果，无法生成报告」"
+  "expect": "code!=200 且 message=任务已停止且没有产生任何结果，无法生成报告"
 }
