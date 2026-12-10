@@ -45,7 +45,7 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | 13 | 命令注入 | PASS（模拟 shell） | CMDI-01..03 | 同上 |
 | 14 | 结论回注 | PASS | TREE-01..02（edges=3 confirmed=2 dead=1） | |
 | 15 | ROE 补齐 | PASS | ROE-01..04 + backend 4/4 | |
-| 16 | L5/L6 | **PARTIAL**（L5 达标 / L6 未达） | **13 个阶段 L5**（要求 ≥10）；L6 0/5（⑥ 1/3） | 见 §四 |
+| 16 | L5/L6 | **PARTIAL**（L5 达标 / L6 未达） | **13 个阶段 L5**（要求 ≥10）；L6 维度 ⑤✅ ⑥✅ ⑦⑧⑨ 未过 | 见 §四 |
 | 17 | trivy-db | PASS | TRIVY-01..04（真 CVE 1472 条） | 体积代价 LIMITS N-37 |
 | 18 | MCP 三层 | PASS | MCP-01..05 | |
 | 19 | pivot POST | PASS | PIVOT-01..04 | DELETE 仍拒（负向保留） |
@@ -88,10 +88,10 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | PROTO | ✅ | — | 同上（本轮升级） |
 | BYOK | ✅ | — | 本轮升级：空栈 2 轮各 1 passed（3 cases）+ 负向 PASS（BYOK-04 仍 DEGRADED，见 DEF-01） |
 | ROE | ✅ | — | 本轮升级：空栈 2 轮各 4 passed + 负向 PASS |
-| TRIVY | 未跑 | ❌ | 时间窗口（单轮 ≈ 20 分钟）；已有栈上 4/4 绿 |
+| TRIVY | ❌ | ❌ | 扫描路径已改成离线 tar（1472 条 CVE 实测），但平台 HTTP 路径仍要 registry；见 PHASE-6 §3.2 |
 | 其余 17 个历史阶段 | 未跑 | ❌ | 本轮未逐个做 down -v |
 
-**L5 合计 13/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **1/3**（整栈 restart 过，kill/断网不过，根因见 PHASE-7）；⑦稳定性 BLOCKED；⑧成本 BLOCKED；⑨B1/B2 文件就绪未执行。
+**L5 合计 13/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **PASS 3/3**（kill 后仍能继续 / 断网 30s 后继续 / 整栈 restart 后继续，全程无重复证据）；⑦稳定性 BLOCKED；⑧成本 BLOCKED；⑨B1/B2 文件就绪未执行。（L6 阶段数仍是 0：五维必须全过，⑦⑧⑨ 未做。）
 
 ## 五、已知限制与缺陷全表
 

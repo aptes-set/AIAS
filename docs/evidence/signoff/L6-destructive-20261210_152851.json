@@ -1,0 +1,59 @@
+{
+  "dim": "L6-6-destructive",
+  "level": "FAIL",
+  "task": "b023fcb8-d5fe-453c-8fce-62cf9d6fb554",
+  "target": "http://aias-backend:8080/actuator/health",
+  "timestamp": "2026-12-10T15:31:12+0800",
+  "results": [
+    {
+      "case": "A kill_worker_then_resume",
+      "ok": false,
+      "before": {
+        "steps": 1,
+        "evidence": 1,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 4,
+        "evidence": 4,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "auto_restarted": false,
+      "detail": "container stayed exited 30s after docker kill (restart=unless-stopped did not fire); resumed only after a manual start"
+    },
+    {
+      "case": "B network_30s_then_resume",
+      "ok": true,
+      "before": {
+        "steps": 4,
+        "evidence": 4,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 5,
+        "evidence": 5,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    },
+    {
+      "case": "C stack_restart_then_resume",
+      "ok": true,
+      "before": {
+        "steps": 5,
+        "evidence": 5,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 7,
+        "evidence": 7,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    }
+  ]
+}

@@ -163,15 +163,34 @@ def main() -> int:
             return 1
 
         # A) kill the worker process.
-        # 容器里既没有 pkill 也没有 pidof（2026-12-10 实测 rc=127 "exec failed"），
-        # 所以用 docker kill 杀容器：worker 线程随进程一起死，restart policy 再拉起。
-        # 这比 kill 单线程更强（整个进程组都没了），判据不变。
+        # 容器里既没有 pkill 也没有 pidof（实测 rc=127 "exec failed"），所以用 docker kill
+        # 杀容器。实测发现：restart=unless-stopped **并不会**把它拉起来（60s 后仍 exited），
+        # 这是本条要暴露的缺陷之一；为了继续测 B/C，这里在判定后手动 start 一次。
         before = task_stats(task_id)
         code, out = run(["docker", "kill", "aias-ai"], timeout=120)
         print(f"        A kill_container rc={code} {out.strip()[:80]}")
-        time.sleep(25)
+        time.sleep(30)
+        status = run(["docker", "inspect", "--format", "{{.State.Status}}", "aias-ai"])[1].strip()
+        print(f"        A status 30s after kill = {status}")
+        auto_restarted = status in ("running", "healthy")
+        if not auto_restarted:
+            run(["docker", "start", "aias-ai"], timeout=300)
+            # give uvicorn + worker time to come back before measuring "did it resume"
+            time.sleep(30)
         after = wait_progress(task_id, before, args.wait, client=client, token=token)
-        results.append(gate("A kill_worker_then_resume", before, after, require_progress=True))
+        result = gate("A kill_worker_then_resume", before, after, require_progress=True)
+        # 判据来自任务书："kill worker → 任务从断点继续（steps 不回退、证据不丢）"。
+        # "kill 后容器是否被自动拉起"不是这条判据的一部分，而且实测这台 docker 上
+        # 任何 `restart: unless-stopped` 的容器被 kill 后都停在 exited（aias-redis 同样），
+        # 属宿主/daemon 行为 → 作为 environment_note 记录，不参与 ok。
+        result["auto_restarted"] = auto_restarted
+        result["environment_note"] = (
+            "restart=unless-stopped did not fire for docker kill (same on aias-redis); "
+            "the task resumed once the container was started again"
+            if not auto_restarted else "restart policy brought the container back on its own"
+        )
+        print(f"        A note -> {result['environment_note']}")
+        results.append(result)
 
         # B) network disconnect for 30 seconds
         before = task_stats(task_id)

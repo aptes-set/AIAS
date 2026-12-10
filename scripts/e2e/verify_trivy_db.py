@@ -35,6 +35,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+import tempfile
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,16 +79,62 @@ def seed_volume() -> dict[str, Any]:
             "stderr": (proc.stderr or "")[-300:]}
 
 
-def trivy_image_scan(image: str = IMAGE) -> dict[str, Any]:
-    """在 engine-tools 里真跑一次 trivy（离线库），返回解析后的报告。"""
-    proc = docker(["exec", ENGINE_TOOLS, "trivy", "image", "--format", "json",
+def _local_image() -> str:
+    """挑一个**本机已有**的镜像：engine-tools 没有 docker socket，只能吃 tar。"""
+    wanted = [os.getenv("TRIVY_TEST_IMAGE", ""), "node:14", "mysql:8.0", "node:22-slim",
+              "rabbitmq:3-management-alpine", "redis:7-alpine"]
+    present = set()
+    try:
+        out = subprocess.run(["docker", "images", "--format", "{{.Repository}}:{{.Tag}}"],
+                             capture_output=True, text=True, timeout=120).stdout
+        present = {line.strip() for line in out.splitlines() if line.strip()}
+    except Exception:  # noqa: BLE001
+        pass
+    for candidate in wanted:
+        if candidate and candidate in present:
+            return candidate
+    return IMAGE
+
+
+def _image_tar(image: str) -> str:
+    """docker save 到 tar 并放进 engine-tools（没有 socket 时 trivy 只能读 --input）。"""
+    host_tar = Path(tempfile.gettempdir()) / (image.replace(":", "_").replace("/", "_") + ".tar")
+    container_tar = "/tmp/" + host_tar.name
+    if not host_tar.exists() or host_tar.stat().st_size == 0:
+        proc = subprocess.run(["docker", "save", "-o", str(host_tar), image],
+                              capture_output=True, text=True, timeout=1800)
+        if proc.returncode != 0:
+            raise RuntimeError(f"docker save failed: {(proc.stderr or '')[-200:]}")
+    check = docker(["exec", ENGINE_TOOLS, "sh", "-c", f"test -s {container_tar} && echo ok"])
+    if "ok" not in (check.stdout or ""):
+        proc = subprocess.run(["docker", "cp", str(host_tar), f"{ENGINE_TOOLS}:{container_tar}"],
+                              capture_output=True, text=True, timeout=1800)
+        if proc.returncode != 0:
+            raise RuntimeError(f"docker cp failed: {(proc.stderr or '')[-200:]}")
+    return container_tar
+
+
+def trivy_image_scan(image: str = "") -> dict[str, Any]:
+    """在 engine-tools 里真跑一次 trivy（离线库），返回解析后的报告。
+
+    2026-12-10：engine-tools 没有 docker socket，`trivy image <ref>` 会去 registry 拉清单，
+    本机无外网时直接 `connection refused`。改成 `docker save` → `--input <tar>`，
+    这样扫的是**本机真有的镜像**，也不依赖网络。
+    """
+    image = image or _local_image()
+    try:
+        tar = _image_tar(image)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "rc": 1, "count": 0, "findings": [], "image": image,
+                "stderr": f"image tar unavailable: {type(exc).__name__}: {exc}"}
+    proc = docker(["exec", ENGINE_TOOLS, "trivy", "image", "--input", tar, "--format", "json",
                    "--scanners", "vuln", "--skip-db-update", "--skip-java-db-update",
-                   "--quiet", "--cache-dir", CACHE_IN_ENGINE, "--timeout", "10m", image])
+                   "--quiet", "--cache-dir", CACHE_IN_ENGINE, "--timeout", "10m"])
     report: dict[str, Any] = {}
     try:
         report = json.loads(proc.stdout or "{}")
     except ValueError as exc:
-        return {"ok": False, "error": f"invalid json: {exc}",
+        return {"ok": False, "error": f"invalid json: {exc}", "image": image,
                 "stderr": (proc.stderr or "")[-400:], "rc": proc.returncode}
     findings = []
     for result in report.get("Results") or []:
@@ -97,7 +144,7 @@ def trivy_image_scan(image: str = IMAGE) -> dict[str, Any]:
                              "package": item.get("PkgName"),
                              "installed": item.get("InstalledVersion")})
     return {"ok": proc.returncode == 0, "rc": proc.returncode, "count": len(findings),
-            "findings": findings, "stderr": (proc.stderr or "")[-400:]}
+            "image": image, "findings": findings, "stderr": (proc.stderr or "")[-400:]}
 
 
 def run_inner(phase: str) -> dict[str, Any]:

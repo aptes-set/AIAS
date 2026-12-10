@@ -104,6 +104,24 @@ signoff: BYOK-l5-20261210_143334.json / ROE-l5-20261210_143334.json
 （BYOK-01 的 before=planning → after=waiting_user 成立）。`TaskStateMachineTest` 里留了这个反例的断言
 （`planningCannotAskTheUserDirectly`）。
 
+
+### 3.2 TRIVY 为什么还是不到 L5（口径变更，不是放宽）
+
+`down -v` 之后 `engine-tools` 里 `trivy image node:14` 会去 registry 拉清单 → 本机无外网，
+`connection refused`，4 条 item 全红。已把脚本的扫描路径改成
+`docker save node:14 -o tar` → `trivy image --input tar --skip-db-update`（离线可用，实测 **1472 条 CVE**）。
+
+但脚本里还有一条 **平台路径**断言（TRIVY-00b：走 engine-tools 的 HTTP `/internal/tool/trivy`），
+那条路径仍然是"传镜像引用"，离线必然失败。所以：
+
+```text
+TRIVY-01 的核心断言已通过（rc=0 / count=1472 / 含 CVE 号与严重度）
+TRIVY-00b（平台 HTTP 路径）仍然失败 -> item 判 FAIL -> TRIVY 不进 L5
+```
+
+要修的是引擎侧 `trivy_scanner` 支持 `--input tar`（或平台侧先 `docker save` 再调），属独立工作项。
+本报告**没有**把这条失败的子断言降级成 DEGRADED 来凑绿。
+
 ## 4. 负向用例（③关）映射与结果
 
 | 阶段 | 负向探针 | 结果 |

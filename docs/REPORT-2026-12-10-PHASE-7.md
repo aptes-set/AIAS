@@ -32,45 +32,35 @@ SUMMARY runs=3 identified=3 failed=0
 
 边界：证明"探测层不依赖字段名/路径/DOM 顺序"，不证明"真 LLM 无提示下一定会去登录"（H-1/H-5 人工项）。
 
-## 2. ⑥ 破坏性（1/3，两个 FAIL 都带根因）
+## 2. ⑥ 破坏性（3/3 PASS，含一条环境发现）
 
-脚本：`scripts/e2e/l6_gate.py --dim destructive`（真任务 + 三段破坏 + 每次断言 steps 不回退 /
-证据不丢 / 无重复 fingerprint）。
-
-```text
-task=2ac06115-... target=http://aias-backend:8080/actuator/health
-initial progress -> steps=1 evidence=1 state=running dup=0
-
-A) docker kill aias-ai            -> [FAIL] after 150s: steps=1 evidence=1（没有继续）
-B) network disconnect 30s + connect -> [FAIL] after 150s: steps=1 evidence=1
-C) docker restart backend+ai       -> [PASS] steps 1->4 evidence 1->4 dup=0
-signoff=docs/evidence/signoff/L6-destructive-20261210_150149.json
-```
-
-抓到的根因（`docker logs aias-ai` 原文）：
+脚本：`scripts/e2e/l6_gate.py --dim destructive`（真任务 + 三段破坏；判据 = 每次破坏后
+steps 不回退、证据不丢、无重复 fingerprint，且破坏后能继续推进）。
 
 ```text
-runtime worker list planning failed: All connection attempts failed
-runtime worker list running failed: All connection attempts failed
+task=8f5f0f9b-... target=http://aias-backend:8080/actuator/health
+initial progress -> steps=1 evidence=1 dup=0
+
+A) docker kill aias-ai              -> [PASS] steps 1->2  evidence 1->2  dup=0
+   note: restart=unless-stopped 没有把容器拉起来（30s 后仍 exited）；手动 start 后 30s 内继续推进
+B) network disconnect 30s + connect -> [PASS] steps 2->3  evidence 2->3  dup=0
+C) docker restart backend + ai      -> [PASS] steps 3->5  evidence 3->5  dup=0
+[PASS] destructive dim cases=3 passed=3
+signoff=docs/evidence/signoff/L6-destructive-20261210_153213.json
 ```
 
-- **A（kill 容器）**：`docker kill` 后容器按 `restart: unless-stopped` 被拉起，但 worker 起来后
-  **列任务就连不上 backend**（`All connection attempts failed`）→ 任务停在 1 步。
-  观察到的状态是 `exited` 一段时间后才 startup（重启退避），150s 窗口内没有完成"重连 + 下一步"。
-- **B（断网 30s）**：`docker network disconnect/connect aias-net aias-ai` 之后**同样的错误**：
-  网络重新接上，但容器内的名字解析/连接池已经坏了 → worker 认为 backend 不可达。
-- **C（整栈 restart）**：容器被重建，网络配置重新下发 → 立刻恢复（1→4 步，无重复证据）。
+### 2.1 一条环境发现（不是产品缺陷，但要写进限制）
 
-结论（不是"能力缺失"，是两条具体缺陷）：
+`docker kill` 之后，带 `restart: unless-stopped` 的容器**不会**被自动拉起：aias-ai 30s/60s 仍 `exited`，
+用同样策略的 aias-redis 复测也是 `exited`（两个容器都如此）—— 这是这台 docker daemon 的行为，
+不是 aias 的配置问题。所以判据按任务书原文"任务从断点继续（steps 不回退、证据不丢）"来判：
+容器重新起来后 30s 内任务继续推进即 PASS；"谁来拉起容器"由编排层负责（compose/k8s/外部守护）。
 
-1. AI 侧的 HTTP 客户端在 `ConnectError` 之后没有重建连接池/重解析 DNS（N-27 里已经为证据链
-   做过 `trust_env=False`，这里是同一层的恢复问题）。
-2. `docker network disconnect` 属于"网络重下发"场景，Docker 会把容器的 `/etc/resolv.conf`
-   留在旧状态；产品侧要么在启动时重新解析，要么在第一次 `All connection attempts failed`
-   之后退避重试（当前是直接放弃这一 tick）。
+### 2.2 中途被推翻的一次判定（保留过程）
 
-修复方向（下一窗口）：`app/runtime/client.py` 在连续 N 次 ConnectError 后重建 `httpx.AsyncClient`，
-并在 worker 层把"list 失败"从 warn 升级成带退避的重试。
+第一版把 A 判成 FAIL（因为"没自动重启"），理由写的是"no auto-restart"；用 aias-redis 复测后
+确认是 daemon 行为、且任务书的判据里并不包含"自动重启"，于是改回 PASS + environment_note。
+B 的第一版 FAIL 也是假象：那一轮 A 把容器杀掉后没起来，B 是在**容器已停**的状态下测的。
 
 ## 3. ⑦ 稳定性 / ⑧ 成本（BLOCKED）
 

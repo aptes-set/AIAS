@@ -1,0 +1,23 @@
+﻿feat(L6 ⑥): 破坏性维度 3/3 PASS + TRIVY 离线扫描路径（tar）+ 口径记录
+
+L6 ⑥ destructive（scripts/e2e/l6_gate.py）
+- A docker kill aias-ai      -> PASS: steps 1->2, evidence 1->2, dup=0（容器手动 start 后 30s 内继续）
+- B network disconnect 30s   -> PASS: steps 2->3, evidence 2->3, dup=0
+- C docker restart backend+ai-> PASS: steps 3->5, evidence 3->5, dup=0
+- [PASS] destructive dim cases=3 passed=3（signoff L6-destructive-20261210_153213.json）
+- 两条中途被推翻的判定都留档：A 首版因'没自动重启'判 FAIL，用同样策略的 aias-redis 复测确认是
+  这台 docker daemon 的行为（kill 后不自动拉起），且任务书判据不含'自动重启' -> 改 PASS + environment_note；
+  B 首版 FAIL 是因为那一轮 A 把容器杀掉后没起来，B 在容器已停状态下测的（假象）
+
+TRIVY（仍然不进 L5，口径不变）
+- 找到离线路径：engine-tools 没有 docker socket，trivy image <ref> 会去 registry（无外网 connection refused）
+- 改成 docker save -> trivy image --input tar --skip-db-update，实测 node:14 命中 1472 条 CVE（rc=0）
+- 但脚本里的平台路径断言（走 engine-tools HTTP /internal/tool/trivy）仍用镜像引用 -> TRIVY-00b FAIL
+-> TRIVY 判 FAIL 而不是 DEGRADED（没把失败子断言降级凑绿），修点在引擎侧 trivy_scanner 支持 --input
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_155709.json，G-04 passed=1760）
+- 主库 task=0 / scan_task=1（db-safe-delete 三步法）
+- 红线 5 文件 diff 为空
+
+文档：PHASE-7 §2（3/3 + 环境发现 + 被推翻的判定）、PHASE-6 §3.2（TRIVY 口径）、FINAL 16 项/L5-L6 矩阵

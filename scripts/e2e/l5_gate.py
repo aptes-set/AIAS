@@ -153,6 +153,11 @@ NEGATIVES: dict[str, dict] = {
         "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
                     "tests/test_pivot_tools.py::test_exec_channel_rejects_destructive_methods"],
     },
+    "TRIVY": {
+        "desc": "trivy must degrade instead of reporting zero vulns when the DB is missing",
+        "cwd": ".",
+        "command": [sys.executable, "scripts/e2e/verify_trivy_db.py"],
+    },
     "MCP": {
         "desc": "MCP server outside the catalog is refused (fail-closed) and dangerous tool names stay denied",
         "cwd": ".",
