@@ -1,0 +1,42 @@
+{
+  "dim": "L6-7-stability",
+  "level": "PASS",
+  "avg_effective_ratio": 0.9667,
+  "threshold": 0.9,
+  "runs": [
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 10,
+      "effective_steps": 10,
+      "effective_ratio": 1.0,
+      "tokens": 30700,
+      "tokens_per_step": 3070.0,
+      "task_id": "e0e1e075-580f-42e2-9e0a-73b0ba7b8fcb",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 9,
+      "http_evidence": 9,
+      "effective_steps": 9,
+      "effective_ratio": 0.9,
+      "tokens": 35365,
+      "tokens_per_step": 3536.5,
+      "task_id": "691c6cf3-0eee-4fa8-8eb4-fec58a1f1661",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 10,
+      "effective_steps": 10,
+      "effective_ratio": 1.0,
+      "tokens": 30550,
+      "tokens_per_step": 3055.0,
+      "task_id": "edc56d49-9a68-424d-af32-af536e27b42e",
+      "state": "running"
+    }
+  ],
+  "timestamp": "2026-12-10T16:16:41+0800"
+}

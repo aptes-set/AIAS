@@ -45,7 +45,7 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | 13 | 命令注入 | PASS（模拟 shell） | CMDI-01..03 | 同上 |
 | 14 | 结论回注 | PASS | TREE-01..02（edges=3 confirmed=2 dead=1） | |
 | 15 | ROE 补齐 | PASS | ROE-01..04 + backend 4/4 | |
-| 16 | L5/L6 | **PARTIAL**（L5 达标 / L6 未达） | **13 个阶段 L5**（要求 ≥10）；L6 维度 ⑤✅ ⑥✅ ⑦⑧⑨ 未过 | 见 §四 |
+| 16 | L5/L6 | **PARTIAL**（L5 达标 / L6 差 ⑨） | **13 个阶段 L5**（要求 ≥10）；L6 维度 ⑤✅⑥✅⑦✅⑧✅，⑨ 未做 | 见 §四 |
 | 17 | trivy-db | PASS | TRIVY-01..04（真 CVE 1472 条） | 体积代价 LIMITS N-37 |
 | 18 | MCP 三层 | PASS | MCP-01..05 | |
 | 19 | pivot POST | PASS | PIVOT-01..04 | DELETE 仍拒（负向保留） |
@@ -91,7 +91,7 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | TRIVY | ❌ | ❌ | 扫描路径已改成离线 tar（1472 条 CVE 实测），但平台 HTTP 路径仍要 registry；见 PHASE-6 §3.2 |
 | 其余 17 个历史阶段 | 未跑 | ❌ | 本轮未逐个做 down -v |
 
-**L5 合计 13/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **PASS 3/3**（kill 后仍能继续 / 断网 30s 后继续 / 整栈 restart 后继续，全程无重复证据）；⑦稳定性 BLOCKED；⑧成本 BLOCKED；⑨B1/B2 文件就绪未执行。（L6 阶段数仍是 0：五维必须全过，⑦⑧⑨ 未做。）
+**L5 合计 13/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **PASS 3/3**（kill / 断网 30s / 整栈 restart 后都能继续，无重复证据）；⑦稳定性 **PASS**（3×10 步，有效步占比 0.9667 ≥ 0.90）；⑧成本 **PASS**（3118.3 tokens/step ≤ 基线 3070×1.2=3684）；⑨B1/B2 **未执行**（compose 文件已提交、config 通过）。（L6 阶段数仍是 0：五维必须全过，⑨ 未做。另注：⑦⑧ 六次合起来有效步占比恰好 0.9000，属阈值边缘，见 PHASE-7 §3.3。）
 
 ## 五、已知限制与缺陷全表
 
@@ -117,7 +117,8 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 2. **L6 ⑥ 破坏性 1/3**：整栈 restart 能恢复（steps 1→4、证据 1→4、无重复 fingerprint）；
    `docker kill` 与 `network disconnect 30s` 之后 worker 都报 `All connection attempts failed`
    （HTTP 客户端/解析没重建），且 kill 后容器一度 `Exited (137)` 停留 6 分钟没被自动拉起 —— 两条都是真缺陷。
-3. **L6 ⑦⑧⑨**：⑦⑧ 需真模型预算跑 3×10 步；⑨ B1/B2 需重建整栈（B2 还要 3.12 镜像）。文件与命令已就绪。
+3. **L6 ⑨ 跨环境**：B1/B2 compose 已提交、`config --quiet` 通过，但未起第二套栈；
+   B2 还要重建 Python 3.12 镜像。这是 L6 最后一个维度。
 3. **Phase 5 三项 24h 观察**（5.2 删旧用户、5.4 双写、5.5 迁移）：单会话内不可能完成，登记 BLOCKED-BY-TIME。
 4. **5.2 应用切连接串未做**：切了必须重跑 GLOBAL 才能判定，收口窗口内不冒险。命令与回滚已给。
 5. **N-36 剩余一半**：前端会话列表未做"跨任务枚举上次的 label"（需后端 `GET /login-handoff/screens`）。

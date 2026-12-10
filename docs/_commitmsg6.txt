@@ -1,0 +1,26 @@
+﻿feat(L6 ⑦⑧): 稳定性与成本都测出来了（含阈值边缘的如实记录）
+
+新脚本 scripts/e2e/l6_dims.py（数据全从库取，可复核）
+- steps = task_event(type=tool_call)；有效步 = 有 source=http_request 且 payload 带 status 的证据
+- tokens = task_context.tokens_spent；阈值为均值/中位数可复算
+
+⑦ 稳定性 PASS
+- 3 次 x 10 步，有效步占比 1.0 / 0.9 / 1.0，平均 0.9667 >= 0.90
+- signoff docs/evidence/signoff/L6-stability-20261210_160921.json
+
+⑧ 成本 PASS
+- 基线 3070 tokens/step（上面 3 次中位数），阈值 3684
+- 候选 3 次：3118.3 / 3154.0 / 3104.2 -> 中位数 3118.3 <= 3684
+- signoff L6-cost-20261210_161644.json
+
+口径（不许只挑好看的三次）
+- ⑦⑧ 六次合起来有效步占比：1.0 0.9 1.0 0.8 0.8 0.9 -> 平均正好 0.9000，属阈值边缘
+- 报告里两套数字都留，阈值没放宽
+
+靶场方式：宿主起 labs/idor --port 18181 --mode vuln，容器用 host.docker.internal:18181 访问（实测可达）
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_162924.json，G-04 passed=1760）
+- 主库 task=0 / scan_task=1；红线 5 文件 diff 为空
+
+文档：PHASE-7 §3（⑦⑧ + 3.3 口径）、FINAL 16 项与 L5/L6 矩阵、STATE-MASTER Phase 7

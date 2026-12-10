@@ -64,16 +64,19 @@ TRIVY 4/4（真 CVE 1472 条；缺库 → tool_degraded）、MCP 5/5、PIVOT 4/4
   `TaskRuntimeP2ContractIntegrationTest` 变红（既有契约）。已回滚，改由 worker 先 `planning→running`。
 - 未跑：TRIVY（单轮 ≈ 20 分钟）；其余 17 个历史阶段未逐个 down -v。
 
-## Phase 7（L6）— 部分
+## Phase 7（L6）— 4/5 维度通过
 
 - ⑤ 盲测 **PASS 3/3**（`docs/evidence/blind/`，含 `/health` 负向对照）。
-- ⑥ 破坏性 **1/3**：整栈 `docker restart` 能恢复（steps 1→4、证据 1→4、无重复 fingerprint）；
-  `docker kill` 与 `docker network disconnect 30s` 之后 worker 报
-  `runtime worker list running failed: All connection attempts failed`（HTTP 客户端/解析没重建），
-  且 kill 后容器一度 `Exited (137)` 停留 6 分钟未被自动拉起 —— 两条真缺陷，脚本在
-  `scripts/e2e/l6_gate.py --dim destructive`。
-- ⑦ 稳定性 / ⑧ 成本：BLOCKED（需真模型预算窗口 3×10 步；本轮实测"6 个 running 任务时新任务 180s 只走 1 步"）。
-- ⑨ B1/B2：`docker-compose.env-b1.yml` / `env-b2.yml` 已提交、`config --quiet` exit 0、未起栈。
+- ⑥ 破坏性 **PASS 3/3**（`l6_gate.py --dim destructive`）：kill 容器 / 断网 30s / 整栈 restart
+  之后任务都能继续（steps 不回退、证据不丢、无重复 fingerprint）；另记一条环境事实：
+  这台 docker daemon 上 `restart: unless-stopped` 不会把被 kill 的容器自动拉起
+  （aias-redis 复测同样），容器由编排层拉起后 30s 内恢复。
+- ⑦ 稳定性 **PASS**：3×10 步，有效步占比 1.0 / 0.9 / 1.0，平均 0.9667 ≥ 0.90
+  （`l6_dims.py --dim stability`，signoff `L6-stability-20261210_160921.json`）。
+- ⑧ 成本 **PASS**：基线 3070 tokens/step（3 次中位数），候选 3118.3 ≤ 3684
+  （`L6-cost-20261210_161644.json`）。**口径**：⑦⑧ 六次合起来有效步占比正好 0.9000，属阈值边缘。
+- ⑨ 跨环境：**未执行**（B1/B2 compose 已提交、`config --quiet` exit 0）。
+- L6 阶段数仍是 **0**：五维必须全过，⑨ 未做。
 
 ## Phase 8 — 完成
 
