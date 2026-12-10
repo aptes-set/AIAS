@@ -1,0 +1,24 @@
+﻿feat(L6 ⑨ B1): 跨环境 B1 跑通（另一套容器名/端口/卷）+ 抓到 4 个可移植性问题
+
+新增 docker-compose.env-b1.local.yml（Windows/本机可跑版，-p aias-b1 独立 project）
+- mysql aias-db-2:3308 / redis aias-redis-2:6380 / rabbitmq aias-rabbitmq-2 / qdrant aias-qdrant-2
+- backend aias-backend-2:18083 / ai aias-ai-2，卷全部 bind mount 到 ./volumes/env-b1/*
+
+功能往返（scripts/e2e/verify_crossenv_b1.py，读 B1 自己的库）
+- login token=True（首次改密走 shared bootstrap）-> 建任务 -> steps=0/1/2，state=running
+- [PASS] B1 round-trip steps=2 state=running
+
+B1 抓到的 4 个真问题
+1. compose ports 是追加语义 -> 必须 !override（否则与主栈 3307/18082 冲突）
+2. 显式命名 volume 跨 project 共享（aias_mysql_data/aias_rabbitmq_data）-> B1 改 bind mount
+3. 空 RabbitMQ 让后端起不来：消费端等 scan_result_queue，missing-queues-fatal 默认 true -> 404 fatal
+   B1 用 SPRING_RABBITMQ_LISTENER_SIMPLE_MISSING_QUEUES_FATAL=false 绕过；建议进默认配置/补队列声明
+4. 脚本写死容器名（check_main_db_clean.ps1 = aias-mysql；matrix G-07 = aias-ai）-> B1 上跑不了 GLOBAL
+
+⑨ 判定：功能 PASS，但 B1 上 GLOBAL 9/9 未做到 + B2 未跑 -> 按任务书口径 ⑨ 记 FAIL（不写 PASS）
+B1 栈已 down（0 残留），主栈 8 容器 healthy
+
+顺带留档：B1 拆栈后首次 GLOBAL 的 G-04 因 pytest 进程崩溃红了一次（手动重跑 1760 passed，
+再跑 GLOBAL 9/9，g04_retries_total=1）—— 见 PHASE-7 §4.5
+
+闸门：GLOBAL 9/9（GLOBAL-20261210_171156.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

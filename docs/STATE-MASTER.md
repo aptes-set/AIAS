@@ -76,7 +76,9 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
   （`l6_dims.py --dim stability`，signoff `L6-stability-20261210_160921.json`）。
 - ⑧ 成本 **PASS**：基线 3070 tokens/step（3 次中位数），候选 3118.3 ≤ 3684
   （`L6-cost-20261210_161644.json`）。**口径**：⑦⑧ 六次合起来有效步占比正好 0.9000，属阈值边缘。
-- ⑨ 跨环境：**未执行**（B1/B2 compose 已提交、`config --quiet` exit 0）。
+- ⑨ 跨环境：**B1 功能往返 PASS**（`verify_crossenv_b1.py`：另一套容器名/端口/卷上
+  login → 建任务 → worker 推进 steps=2），但 B1 上跑 GLOBAL 被写死的容器名挡住；
+  B2（MySQL 8.4 + Python 3.12）未执行 → ⑨ 记 FAIL。B1 抓到 4 个可移植性问题见 PHASE-7 §4.2。
 - L6 阶段数仍是 **0**：五维必须全过，⑨ 未做。
 
 ## Phase 8 — 完成

@@ -1,0 +1,1 @@
+{"ts": "2026-12-10T17:07:26", "test": "test_graphql_non_json_endpoint_is_explained", "attempt": 1, "error": "introspection 请求未完成（ReadError），无法判定是否开启", "elapsed_ms": 16}

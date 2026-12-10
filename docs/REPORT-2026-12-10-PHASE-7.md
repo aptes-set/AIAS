@@ -102,13 +102,72 @@ signoff=docs/evidence/signoff/L6-cost-20261210_161644.json
 不是"轻松 0.967"。本报告保留两套数字，不放宽阈值、也不拿最好的 3 次代表全部。
 下一步要提高的是"有效步占比"的稳定性（那 3 次低分的共同点是重试/重复动作占了 1-2 步）。
 
-## 4. ⑨ 跨环境 B1 / B2（文件就绪，未执行）
+## 4. ⑨ 跨环境：B1 跑通了（B2 未执行）
+
+### 4.1 B1 是什么、怎么跑的
+
+B1 = 同一份代码在**另一套容器名 / 端口 / 卷**上跑通。原始 `docker-compose.env-b1.yml` 用的是
+Linux 绝对路径（`/srv/aias2/**`），本机跑不了，所以新增
+`docker-compose.env-b1.local.yml`（仓库内相对路径 + `-p aias-b1` 独立 project）：
 
 ```text
-AIAS-docker/docker-compose.env-b1.yml   换容器名/hostname/端口/挂载点（18083/8443、/srv/aias2/**）
-AIAS-docker/docker-compose.env-b2.yml   mysql:8.4 + PYTHON_VERSION=3.12
-两个 overlay 过 docker compose config --quiet（exit 0），未起栈
+docker compose -p aias-b1 -f docker-compose.yml -f docker-compose.env-b1.local.yml \
+    up -d mysql redis rabbitmq qdrant backend ai-platform
+后端 http://127.0.0.1:18083   MySQL aias-db-2:3308   Redis aias-redis-2:6380   AI 容器 aias-ai-2
 ```
+
+功能往返（读 B1 自己的库，不看接口自述）：
+
+```text
+python scripts/e2e/verify_crossenv_b1.py
+login token: True password: Sentinel@Test2026b
+task: 874d36ab-261f-4309-948c-00b3562ed1d3 http: 200
+  steps=0 state=planning
+  steps=1 state=running
+  steps=2 state=running
+[PASS] B1 round-trip steps=2 state=running
+```
+
+即：换名字/端口/卷之后，登录（含首次改密）、建任务、worker 消费、证据落库全部照常。
+
+### 4.2 B1 抓到的 4 个可移植性问题（这才是这一维的价值）
+
+1. **compose 的 `ports` 是追加语义**：base 文件已发布 `127.0.0.1:3307` / `127.0.0.1:18082`，
+   overlay 里再写 `3308:3306` / `18083:8080` 会**两个都绑** → 与主栈冲突直接起不来。
+   修法：overlay 用 `!override`（Compose ≥2.24，本机 v5.6.1 支持）。
+2. **显式命名的 named volume 会在 project 之间共享**（`aias_mysql_data` / `aias_rabbitmq_data` …），
+   两个 project 抢同一份数据目录。修法：B1 把这些卷改成 bind mount 到 `./volumes/env-b1/*`。
+3. **空的 RabbitMQ 让后端起不来**：消费端等 `scan_result_queue`，Spring AMQP 默认
+   `missing-queues-fatal=true` → `channel error; reply-code=404 NOT_FOUND - no queue 'scan_result_queue'`。
+   修法（B1 overlay 里）：`SPRING_RABBITMQ_LISTENER_SIMPLE_MISSING_QUEUES_FATAL=false`；
+   主栈不受影响（队列本来就存在）。这条是**真正的可移植性缺陷**，建议进默认配置或补队列声明。
+4. **脚本/矩阵里写死了容器名**：`scripts/e2e/check_main_db_clean.ps1` 固定 `aias-mysql`，
+   matrix 的 G-07 固定 `docker exec ... aias-ai`。所以**GLOBAL 在 B1 上跑不了**
+   （它能跑的是功能往返，不是那 9 条 gate）。修法：这两个脚本/条目改成读
+   `AIAS_MYSQL_CONTAINER` / `AIAS_AI_CONTAINER` 环境变量（默认值保持旧的）。
+
+### 4.3 B1 的结论
+
+- **功能层面 PASS**（上面的 round-trip）。
+- **"B1 上 GLOBAL 9/9" 未做到**：卡在 §4.2-4 的两处容器名硬编码；改脚本属于下一轮的小改动，
+  但按任务书口径"B1+B2 两套都过 L5 四关"才算 ⑨ 通过，所以 **⑨ 本轮记 FAIL**，不写成 PASS。
+
+### 4.4 B2（MySQL 8.4 + Python 3.12）未执行
+
+`docker-compose.env-b2.yml` 已在仓库里（`config --quiet` exit 0），但它要**重建 Python 3.12 镜像**，
+且 MySQL 8.4 去掉了一些 8.0 的默认行为（`mysql_native_password` 等），属于要单独排期的改动。
+
+
+### 4.5 顺带记一次 G-04 抖动（不是 B1 引起，但要留档）
+
+B1 拆栈后第一次跑 GLOBAL，G-04 直接红了：`counts passed=-1 ... 未解析到 passed 计数（测试可能没跑）`，
+`output_tail` 里是 pytest 自身的栈（`in _console_main` → 进程异常退出）。手动重跑
+`python -m pytest -q --no-header` → `1760 passed, 36 skipped`（232s）；再跑 GLOBAL → 9/9，
+`g04_retries_total=1`（重试留痕生效，见 N-31）。
+
+结论：这是 Windows 上 pytest 进程的偶发崩溃（与 B1 无因果，时间上相关），
+gate 的"重试 + 留痕"机制按设计工作；但**同一现象在两次 GLOBAL 里出现一次**，说明
+N-31 的"传输层抖动"之外还有"解释器级崩溃"，下一轮值得单独观察。
 
 ## 5. 下一步（按性价比）
 
