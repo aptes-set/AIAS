@@ -2,6 +2,82 @@
 
 本项目遵循语义化版本。所有显著变更记录于此。
 
+> 口径：每段只记该版本收口时能复现的结果，不复制阶段报告全文。
+> P 系列能力的验收状态以 `docs/STATE-MASTER.md` 与 `docs/evidence/signoff/` 为准，
+> 版本日期取对应 tag 的提交日期（`git log -1 --date=short <tag>`）。
+
+## 8.0.0 (2026-12-11)
+
+### 新增
+
+- **报告面统一两个 tab**（`/reports`）：扫描报告 / AI 任务报告；新增 `GET /api/v1/task-reports` 分页列表（按当前用户过滤、跨用户返回空集不返 403），两个 tab 的载/错/空三态各自独立，AI 报告复用 `TaskReportPanel` 的同一套 markdown 渲染，不写第二套；
+- **停止的扫描任务自动出未完成报告**：`stopTask` 保留 `result_json`，引擎迟到的终态回执走 `handleStoppedResult` 补结果与报告，状态保持 `STOPPED`、报告名带「（未完成）」；幂等以 `scan_report` 是否已存在为准，不再靠人手点"生成"补齐；
+- **任务续跑与会话作废**：每步 observation 摘要落 `task_context.context.step_history`（上限 20 条 / 单条 ≤2KB），`aias-ai` 重启后 `{{stepN.x}}` 仍可解析（N-39）；`POST /login-handoff/screen/close` 新增 `revoke` 参数，`revoke=true` 即时作废该 label 的 `auth_session` 并落 `session_revoked` 事件（N-33）。
+
+### 修复
+
+- **身份可信**：`auth_session`、`task_event.payload.actor`、`operation_log` 的操作人一律由服务端 `SecurityContext` 决定，请求体里的 `actor` 不再被采信（已登录用户不能把自己写成 `admin`）；
+- **AI 不可用时 PDF 不再 503**：`ReportPdfClient` 捕获 `PDF_UNAVAILABLE` 后由后端 `HtmlPdfRenderer` 出简版 PDF，并在响应/页面标注 `degraded`；`aias-ai` 恢复后自动走回原路径（N-14）；
+- **错态与空态不再同时渲染**：任务页/报告下拉改成一条互斥链（载 → 错 → 空 → 列表），下拉失败出 inline-error + 重试，不再吞成空数组。
+
+### 变更
+
+- **P10 控制面收口**：旧 `ai-platform/app/agents/**` 57 个文件物理删除、54 个旧栈测试模块处置完毕（46 归档 + 4 迁移 + 4 原有），`scan_legacy_imports --root ai-platform/app` = 0 行；唯一控制面 = backend `/api/v1/tasks/**` + ai `/api/v1/runtime/**`，网络改名 `aias-net`、库名 `aias`、应用用户 `aias`；
+- **验收口径与部署形态定稿**：产品阶段 **L5 14/14**（一次 `down -v`、一条命令连跑 14 个阶段，`multi summary: L5=14/14`）、**L6 五维全过**（⑤⑥⑦⑧⑨，⑨ 的 B1 换地址/端口/路径与 B2 换 Python 3.12.16 + MySQL 8.4.13 各 GLOBAL 9/9）、25 项判定 PASS 25 / PARTIAL 0 / BLOCKED 0；部署固定为**单机内网、单租户、不对公网开放**，`deploy.ps1` / `deploy.sh` 起栈后幂等补建应用账号 `aias`（失败非零退出，N-45②），不做多租户、不加 `tenant_id`、不做行级隔离。
+
+## 7.0.0 (2026-11-01)
+
+### 新增
+
+- **分析优先全工具 Agent**（P7）：先分析再动手、工具穷尽、用户停止前不限步数；深度预算 + DAG 再规划，`flag_hunter` 接入真实浏览器渲染与 HAR；
+- **pivot 通道与资产图**：`pivot_open` / `pivot_exec` / `pivot_close`，`auth_session` 以 AES-GCM 落库并带 TTL，`task_tree.asset_graph` 出资产图；越界目标 `out_of_scope` 硬拒（金丝雀 `hit=0`）；
+- **AI 多 Provider 中心**：OpenAI / DeepSeek / Qwen / Claude / Local(Ollama) 统一 `chat / embedding / analyze` 接口，凭据只走环境变量，支持按请求覆盖 provider/model；
+- **P12 检测深度 A**：5/5（机制库 14 条、攻击链 confirmed-only、trivy / kube-bench 接线时显式降级）。
+
+### 修复
+
+- 目标返回 502 时立即停止盲探，不再空转消耗预算；JS 分析链路过滤 base64 图像噪声，只保留可解析的接口/密钥线索；
+- 任务树驱动假设切换，报告对未收口的任务明确标注 `incomplete`，不再混成 `final`。
+
+### 变更
+
+- 控制面收敛：旧 `/api/ai/orchestrator|pentest/**`、`/api/v1/agent/**` 与四 Agent / branches / verification 一律不许恢复，能力重写成 runtime 工具；
+- 版本线由 CP 阶段计划转为 P 系列（对应 tag `v7.0.0` / `v7.0.1-llm-core` / `v7.0.2-llm-core-autoapprove`）。
+
+## 6.0.0 (2026-10-30)
+
+### 新增
+
+- **P6 OOB 服务**：Redis 存 token + callback 收口，DNS 监听走容器内 5353，盲 SSRF / 盲命令注入的回连直接落 `task_evidence`（L4），不再只靠回显；
+- **P8 RAG 经验库可信化**：trust / ttl / acl / conflict 四条规则，投毒文档只进 data 段、system 段恒为常量，冲突条目显式标记；
+- **业务分支入口**：backend 补 `business/analyze` 代理，前端加业务分支入口（CP-6 能力重写为 runtime 工具，不 import 旧 `app/agents/**`）。
+
+### 修复
+
+- CP-4 / CP-5 / CP-6 非靶机缺口清零，全量 718 项通过（对应 tag `v6.0-harden`）。
+
+### 变更
+
+- 验收脚本与能力矩阵补齐（cp4 95 / cp5 62 / cp6 64 项），阶段推进改成"脚本 + 矩阵条目"先行的口径。
+
+## 5.0.0 (2026-10-19)
+
+### 新增
+
+- **P5 报告闭环**：`ReportFinalizer` 九段 + `five_lens`，Claim / Experiment / PoC 三张表（V27）串起"发现 → 验证 → 复现"；
+- **PoC 真回放**：按 PoC 真发请求并匹配 `expected_result`，越界目标 replay 直接 409 `SCOPE_DENIED` 且不落证据；
+- **PDF 导出**：WeasyPrint + 中文字体（fonts-noto-cjk）渲染，并对提取文本做抽检，中文不再乱码；
+- **断点续跑**：任务中途停止或异常后从最后一步续跑，重跑不重复入库（P5-10）；
+- **会话与证据前端**：会话管理视图、验证码暂停卡、证据抽屉、恢复按钮（M10）。
+
+### 修复
+
+- 补 `http_exchange` / `ai_session` 两张表与内部 API，主密钥轮换走独立 runner（M1）。
+
+### 变更
+
+- 5.0 正式版：M1–M11 全部完成，123 项测试通过（对应 tag `v5.0-release`）。
+
 ## 4.0.0 (2026-09-09)
 
 ### 新增

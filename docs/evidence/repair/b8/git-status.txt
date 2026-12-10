@@ -1,0 +1,52 @@
+﻿ D .github/workflows/ci.yml
+ M CHANGELOG.md
+ M README.md
+ M ai-platform/app/runtime/placeholder.py
+ M ai-platform/app/runtime/service.py
+ M backend/src/main/java/com/sentinel/sentinel_x/controller/LoginHandoffController.java
+ M backend/src/main/java/com/sentinel/sentinel_x/controller/TaskP5Controller.java
+ M backend/src/main/java/com/sentinel/sentinel_x/mapper/TaskReportRecordMapper.java
+ M backend/src/main/java/com/sentinel/sentinel_x/mq/ScanTaskConsumer.java
+ M backend/src/main/java/com/sentinel/sentinel_x/service/AuthSessionService.java
+ M backend/src/main/java/com/sentinel/sentinel_x/service/ScanReportService.java
+ M backend/src/main/java/com/sentinel/sentinel_x/service/ScanReportServiceImpl.java
+ M backend/src/main/java/com/sentinel/sentinel_x/service/ScanTaskServiceImpl.java
+ M backend/src/main/java/com/sentinel/sentinel_x/task/TaskRuntimeServiceImpl.java
+ M backend/src/test/java/com/sentinel/sentinel_x/controller/TaskReportPdfContractTest.java
+ M docs/00-LIMITS-AND-EXCLUSIONS.md
+ M docs/00-RULES.md
+ M docs/DECISIONS.md
+ M docs/REPORT-2026-12-10-FINAL.md
+ M docs/REPORT-2026-12-11-B5.md
+ M engine/Dockerfile
+ M engine/core/vuln_engine/trivy_scanner.py
+ M engine/tests/tests/test_trivy_scanner.py
+ M frontend/src/views/ReportsView.vue
+ M frontend/src/views/TasksView.vue
+ M frontend/src/views/WelcomeView.vue
+ M frontend/vite.config.ts
+ M scripts/migrate/phase5_grants.ps1
+?? ai-platform/app/runtime/step_history.py
+?? ai-platform/tests/test_step_history.py
+?? backend/src/main/java/com/sentinel/sentinel_x/controller/TaskReportListController.java
+?? backend/src/main/java/com/sentinel/sentinel_x/dto/TaskReportFeedItem.java
+?? backend/src/main/java/com/sentinel/sentinel_x/service/ReportPdfRenderer.java
+?? backend/src/main/java/com/sentinel/sentinel_x/util/ActorResolver.java
+?? backend/src/test/java/com/sentinel/sentinel_x/auth/LoginHandoffRevokeTest.java
+?? backend/src/test/java/com/sentinel/sentinel_x/controller/TaskReportListControllerTest.java
+?? backend/src/test/java/com/sentinel/sentinel_x/mq/
+?? backend/src/test/java/com/sentinel/sentinel_x/task/IdentityTrustTest.java
+?? docs/RELEASE-8.0.md
+?? docs/evidence/byok/BYOK-01-20261211_070543-505.json
+?? docs/evidence/repair/
+?? frontend/src/api/taskReports.js
+?? frontend/tests/reports-tabs.test.js
+?? frontend/tests/tasks-view-states.test.js
+?? frontend/tests/welcome-view.test.js
+?? scripts/e2e/_b3_step_history_probe.py
+?? scripts/e2e/byok_nokey_in_container.py
+?? scripts/e2e/verify_b3_step_history.py
+?? scripts/e2e/verify_byok_nokey.py
+?? scripts/migrate/AppUserGrants.ps1
+?? scripts/migrate/ensure_app_user.ps1
+?? scripts/migrate/phase5_replay.ps1
