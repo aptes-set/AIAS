@@ -45,7 +45,7 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | 13 | 命令注入 | PASS（模拟 shell） | CMDI-01..03 | 同上 |
 | 14 | 结论回注 | PASS | TREE-01..02（edges=3 confirmed=2 dead=1） | |
 | 15 | ROE 补齐 | PASS | ROE-01..04 + backend 4/4 | |
-| 16 | L5/L6 | **PARTIAL**（L5 达标 / L6 未达） | **11 个阶段 L5**（要求 ≥10）；L6 0/5 | 见 §四 |
+| 16 | L5/L6 | **PARTIAL**（L5 达标 / L6 未达） | **13 个阶段 L5**（要求 ≥10）；L6 0/5（⑥ 1/3） | 见 §四 |
 | 17 | trivy-db | PASS | TRIVY-01..04（真 CVE 1472 条） | 体积代价 LIMITS N-37 |
 | 18 | MCP 三层 | PASS | MCP-01..05 | |
 | 19 | pivot POST | PASS | PIVOT-01..04 | DELETE 仍拒（负向保留） |
@@ -86,12 +86,12 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | MCP | ✅ | — | 同上（本轮由 BELOW-L5 升级：修掉"首次登录强制改密"根因） |
 | PIVOT | ✅ | — | 同上（本轮升级） |
 | PROTO | ✅ | — | 同上（本轮升级） |
-| BYOK | ❌ | ❌ | 干净环境后 BYOK-01 红：planning 阶段无 key 不转 waiting_user（与 DEF-01 同源） |
-| ROE | ❌ | ❌ | 干净环境后 ROE-03 红：超范围用例依赖已存在的 engagement，需用例自建 |
+| BYOK | ✅ | — | 本轮升级：空栈 2 轮各 1 passed（3 cases）+ 负向 PASS（BYOK-04 仍 DEGRADED，见 DEF-01） |
+| ROE | ✅ | — | 本轮升级：空栈 2 轮各 4 passed + 负向 PASS |
 | TRIVY | 未跑 | ❌ | 时间窗口（单轮 ≈ 20 分钟）；已有栈上 4/4 绿 |
 | 其余 17 个历史阶段 | 未跑 | ❌ | 本轮未逐个做 down -v |
 
-**L5 合计 11/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性未做；⑦稳定性 BLOCKED；⑧成本 BLOCKED；⑨B1/B2 文件就绪未执行。
+**L5 合计 13/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **1/3**（整栈 restart 过，kill/断网不过，根因见 PHASE-7）；⑦稳定性 BLOCKED；⑧成本 BLOCKED；⑨B1/B2 文件就绪未执行。
 
 ## 五、已知限制与缺陷全表
 
@@ -112,19 +112,20 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 
 ## 六、未做的事与原因
 
-1. **L5：11/15 达标，剩 4 个未跑或未达**：BYOK（clean 后 BYOK-01 红 —— planning 阶段无 key 不转
-   waiting_user，与 DEF-01 同源）、ROE（clean 后 ROE-03 红 —— 用例依赖已存在的 engagement，需自建）、
-   TRIVY（时间窗口）、其余 17 个历史阶段（未逐个 down -v）。
-2. **L6 ⑤ 之外四维**：⑥ 破坏性需独占栈 15 分钟；⑦⑧ 需真模型预算跑 3×10 步；⑨ B1/B2 需重建整栈
-   （B2 还要 3.12 镜像）。文件与命令已就绪，未执行。
+1. **L5：13/15 达标，剩 TRIVY + 17 个历史阶段未跑**：TRIVY 是时间窗口（单轮约 20 分钟），
+   其余 17 个历史阶段未逐个 down -v。
+2. **L6 ⑥ 破坏性 1/3**：整栈 restart 能恢复（steps 1→4、证据 1→4、无重复 fingerprint）；
+   `docker kill` 与 `network disconnect 30s` 之后 worker 都报 `All connection attempts failed`
+   （HTTP 客户端/解析没重建），且 kill 后容器一度 `Exited (137)` 停留 6 分钟没被自动拉起 —— 两条都是真缺陷。
+3. **L6 ⑦⑧⑨**：⑦⑧ 需真模型预算跑 3×10 步；⑨ B1/B2 需重建整栈（B2 还要 3.12 镜像）。文件与命令已就绪。
 3. **Phase 5 三项 24h 观察**（5.2 删旧用户、5.4 双写、5.5 迁移）：单会话内不可能完成，登记 BLOCKED-BY-TIME。
 4. **5.2 应用切连接串未做**：切了必须重跑 GLOBAL 才能判定，收口窗口内不冒险。命令与回滚已给。
 5. **N-36 剩余一半**：前端会话列表未做"跨任务枚举上次的 label"（需后端 `GET /login-handoff/screens`）。
 
 ## 七、给用户的下一步建议
 
-1. BYOK 的 planning→waiting_user 缺口（改 TaskStateMachine 或 worker 首个 tick 前先转 running）→ 12 个 L5。
-2. verify_roe 的 ROE-03 用例自建 engagement → 13 个 L5；TRIVY 找个 20 分钟窗口 → 14。
+1. 修 L6 ⑥ 的两条恢复缺陷（HTTP 客户端重建 + kill 后自动拉起确认）→ ⑥ 3/3，这是 L6 最便宜的一维。
+2. TRIVY 找个 20 分钟窗口 → 14 个 L5；其余历史阶段按 `l5_gate.py --stages` 批量补。
 3. 跑 ⑥ 破坏性三段（15 分钟），它是 L6 里最便宜的一维。
 4. ⑦⑧ 需要一次真模型预算窗口：3×10 步任务，产出基线 tokens/step 与有效步占比。
 5. ⑨ 先 B1（不重建镜像），B2 放最后（Python 3.12 可能要改 datetime.utcnow 之类）。

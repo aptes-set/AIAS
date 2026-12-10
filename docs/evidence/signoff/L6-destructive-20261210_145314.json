@@ -1,0 +1,57 @@
+{
+  "dim": "L6-6-destructive",
+  "level": "FAIL",
+  "task": "b43b6954-dfd5-47c6-aa8f-6a59d332c825",
+  "target": "http://aias-backend:8080/actuator/health",
+  "timestamp": "2026-12-10T15:01:12+0800",
+  "results": [
+    {
+      "case": "A kill_worker_then_resume",
+      "ok": false,
+      "before": {
+        "steps": 1,
+        "evidence": 1,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 1,
+        "evidence": 1,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    },
+    {
+      "case": "B network_30s_then_resume",
+      "ok": false,
+      "before": {
+        "steps": 1,
+        "evidence": 1,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 1,
+        "evidence": 1,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    },
+    {
+      "case": "C stack_restart_then_resume",
+      "ok": true,
+      "before": {
+        "steps": 1,
+        "evidence": 1,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 2,
+        "evidence": 2,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    }
+  ]
+}

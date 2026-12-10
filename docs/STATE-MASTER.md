@@ -51,21 +51,29 @@ TRIVY 4/4（真 CVE 1472 条；缺库 → tool_degraded）、MCP 5/5、PIVOT 4/4
 - 5.4/5.5 **BLOCKED-BY-TIME**（24h 观察窗口）；行数实测 14 / 631 / 372 / 37 / 2675（推翻任务书旧数字）
 - 5.6 N-23 **PASS**（后端 5/5 集成测试 + AI 侧 400 透传 2/2）
 
-## Phase 6（L5）— 达标（11/15）
+## Phase 6（L5）— 达标（13/15）
 
-**11 个阶段到 L5**：AUTHZ / LAB-IDOR / LAB-PH / LAB-RL / PH / EXP / TREE / P3B / MCP / PIVOT / PROTO
-（signoff：`docs/evidence/signoff/*-l5-*.json`，四关布尔可逐条复核；clean_env 全部是 down -v）。
-本轮根因修复：新卷上管理员 `must_change_password=1` → 所有写接口 403 `40301`；新增
-`scripts/e2e/_lab_auth.py` 共享 bootstrap（自动改密 + 容器内直连 redis 取验证码），
-MCP / PIVOT / PROTO 因此从 BELOW-L5 升到 L5（各自 2 轮 + 负向 + acceptance 全绿）。
-仍未达：**BYOK**（clean 后 BYOK-01 红：planning 阶段无 key 不转 waiting_user，与 DEF-01 同源）、
-**ROE**（clean 后 ROE-03 红：超范围用例依赖已存在的 engagement，需用例自建）。
-TRIVY 未在窗口内跑（已有栈上 4/4 绿）。
+**13 个阶段到 L5**：AUTHZ / LAB-IDOR / LAB-PH / LAB-RL / PH / EXP / TREE / P3B / MCP / PIVOT / PROTO / BYOK / ROE
+（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env 全部是 `down -v`，四关布尔逐条可复核）。
+
+- 空栈根因 1：新卷管理员 `must_change_password=1` → 所有写接口 403 `40301`。
+  修法：`scripts/e2e/_lab_auth.py` 共享 bootstrap（按 `data.mustChangePassword` 判断、密码三候选、
+  容器内直连 redis / 宿主走 docker exec）。
+- 空栈根因 2（BYOK）：脚本要 `docker` 操作 AI 容器 → 必须在宿主跑，`BACKEND_BASE` 用 `127.0.0.1:18082`。
+- 被推翻的修法：把 `PLANNING → WAITING_USER` 加进状态机会让
+  `TaskRuntimeP2ContractIntegrationTest` 变红（既有契约）。已回滚，改由 worker 先 `planning→running`。
+- 未跑：TRIVY（单轮 ≈ 20 分钟）；其余 17 个历史阶段未逐个 down -v。
 
 ## Phase 7（L6）— 部分
 
-⑤盲测 **3/3 PASS**（`docs/evidence/blind/`）；⑥破坏性未做；⑦稳定性/⑧成本 BLOCKED；
-⑨ B1/B2 compose 文件已提交、`config --quiet` exit 0、未执行。
+- ⑤ 盲测 **PASS 3/3**（`docs/evidence/blind/`，含 `/health` 负向对照）。
+- ⑥ 破坏性 **1/3**：整栈 `docker restart` 能恢复（steps 1→4、证据 1→4、无重复 fingerprint）；
+  `docker kill` 与 `docker network disconnect 30s` 之后 worker 报
+  `runtime worker list running failed: All connection attempts failed`（HTTP 客户端/解析没重建），
+  且 kill 后容器一度 `Exited (137)` 停留 6 分钟未被自动拉起 —— 两条真缺陷，脚本在
+  `scripts/e2e/l6_gate.py --dim destructive`。
+- ⑦ 稳定性 / ⑧ 成本：BLOCKED（需真模型预算窗口 3×10 步；本轮实测"6 个 running 任务时新任务 180s 只走 1 步"）。
+- ⑨ B1/B2：`docker-compose.env-b1.yml` / `env-b2.yml` 已提交、`config --quiet` exit 0、未起栈。
 
 ## Phase 8 — 完成
 

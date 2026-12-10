@@ -1,0 +1,10 @@
+# db-safe-delete
+time       : 2026-12-10T15:01:31.5933880+08:00
+database   : aias
+table      : task_tree
+where      : task_id IS NOT NULL
+precheck   : 11
+expect     : 11
+execute    : True
+deleted    : 11
+remaining  : 0

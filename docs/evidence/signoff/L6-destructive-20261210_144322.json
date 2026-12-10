@@ -1,0 +1,57 @@
+{
+  "dim": "L6-6-destructive",
+  "level": "PASS",
+  "task": "f719f0ed-1eed-4b74-b758-2a1ceb9b6cfa",
+  "target": "http://aias-backend:8080/auth-lab/login",
+  "timestamp": "2026-12-10T14:45:51+0800",
+  "results": [
+    {
+      "case": "A kill_worker_then_resume",
+      "ok": true,
+      "before": {
+        "steps": 1,
+        "evidence": 1,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 2,
+        "evidence": 2,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    },
+    {
+      "case": "B network_30s_then_resume",
+      "ok": true,
+      "before": {
+        "steps": 2,
+        "evidence": 2,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 3,
+        "evidence": 3,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    },
+    {
+      "case": "C stack_restart_then_resume",
+      "ok": true,
+      "before": {
+        "steps": 3,
+        "evidence": 3,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      },
+      "after": {
+        "steps": 4,
+        "evidence": 4,
+        "state": "running",
+        "duplicate_fingerprints": 0
+      }
+    }
+  ]
+}

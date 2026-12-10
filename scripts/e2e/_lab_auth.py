@@ -42,21 +42,27 @@ def _redis_code(captcha_id: str) -> str:
     password = os.getenv("REDIS_PASSWORD", "local_redis_123")
     host = os.getenv("REDIS_HOST") or "redis"
     port = int(os.getenv("REDIS_PORT") or 6379)
-    try:
-        import redis  # noqa: PLC0415
+    # 只在容器内直连（服务名 `redis` 只在 compose 网络里可解析）。宿主上 "redis"
+    # 解析不出来，redis-py 的 connect 会卡很久（socket_timeout 管不住 DNS），
+    # 所以宿主直接走 docker exec。
+    in_container = pathlib.Path("/.dockerenv").exists() or bool(os.getenv("REDIS_HOST"))
+    if in_container:
+        try:
+            import redis  # noqa: PLC0415
 
-        for db in range(0, 4):
-            client = redis.Redis(host=host, port=port, db=db, password=password or None,
-                                 decode_responses=True, socket_timeout=3)
-            try:
-                value = client.get(f"captcha:{captcha_id}")
-            except Exception:  # noqa: BLE001
-                continue
-            if value:
-                return str(value)
-        return ""
-    except Exception:  # noqa: BLE001
-        pass
+            for db in range(0, 4):
+                client = redis.Redis(host=host, port=port, db=db, password=password or None,
+                                     decode_responses=True, socket_timeout=3,
+                                     socket_connect_timeout=3)
+                try:
+                    value = client.get(f"captcha:{captcha_id}")
+                except Exception:  # noqa: BLE001
+                    continue
+                if value:
+                    return str(value)
+            return ""
+        except Exception:  # noqa: BLE001
+            pass
     last = ""
     for db in range(0, 4):
         try:
@@ -124,24 +130,25 @@ def login_with_bootstrap(client) -> tuple[str, str]:
         if token and not data.get("mustChangePassword"):
             _write_state(password)
             return token, password
-        if not token:
-            if int(body.get("code") or 0) != MUST_CHANGE_CODE:
-                return "", password
+        if token and data.get("mustChangePassword"):
+            # Correct password, but the account must rotate it before anything else.
+            rotated = NEXT_PASSWORD if password != NEXT_PASSWORD else DEFAULT_PASSWORD
+            client.put(
+                "/api/user/password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"oldPassword": password, "newPassword": rotated},
+            )
+            body = _post_login(client, rotated)
+            data = body.get("data") or {}
+            token = data.get("accessToken") or ""
+            if token and not data.get("mustChangePassword"):
+                _write_state(rotated)
+                return token, rotated
             continue
-        # Correct password, but the account must rotate it before anything else.
-        rotated = NEXT_PASSWORD if password != NEXT_PASSWORD else DEFAULT_PASSWORD
-        client.put(
-            "/api/user/password",
-            headers={"Authorization": f"Bearer {token}"},
-            json={"oldPassword": password, "newPassword": rotated},
-        )
-        body = _post_login(client, rotated)
-        data = body.get("data") or {}
-        token = data.get("accessToken") or ""
-        if token and not data.get("mustChangePassword"):
-            _write_state(rotated)
-            return token, rotated
-    return "", candidates[0] if candidates else DEFAULT_PASSWORD
+        # Wrong password (e.g. 20002) or any other failure: try the next candidate
+        # instead of giving up — the other side (container/host) may have rotated it.
+        continue
+    return "", candidates[-1] if candidates else DEFAULT_PASSWORD
 
 
 def describe_failure(body: dict) -> str:

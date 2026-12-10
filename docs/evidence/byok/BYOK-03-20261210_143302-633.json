@@ -1,0 +1,23 @@
+{
+  "case": "BYOK-03",
+  "tag": "PASS",
+  "ok": true,
+  "expect": "配 key 后 worker 真跑，任务里出现真实 http 证据（source=http_request）",
+  "got": "ticks=1,state=running,http_evidence=1,first={'url': 'http://127.0.0.1:18182/', 'status': 404, 'evidence_id': 'b49697f4-7500-45cc-9304-5d763bd89d0c'}",
+  "degraded": "",
+  "extra": {
+    "task_id": "33b73bbd-1e77-4bca-a31e-bbb091f6fcb0",
+    "event_types": [
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "hypotheses_seeded",
+      "observation",
+      "attempt",
+      "state_changed"
+    ]
+  }
+}

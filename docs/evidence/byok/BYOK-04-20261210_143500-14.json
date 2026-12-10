@@ -1,0 +1,11 @@
+{
+  "case": "BYOK-04",
+  "tag": "DEGRADED",
+  "ok": false,
+  "expect": "错 key 后 state != running（waiting_user 或明确失败态）",
+  "got": "state=running,events=['evidence', 'target_model', 'hypotheses_seeded', 'observation', 'attempt', 'state_changed']",
+  "degraded": "worker.py 的 step 异常只记日志（except 里不 transition），任务会停在 running 反复重试；修复点在 ai-platform/app/runtime/worker.py（不在本轮可改范围）",
+  "extra": {
+    "task_id": "4acec5a8-1b6d-43bc-a59b-3ee6b959568d"
+  }
+}

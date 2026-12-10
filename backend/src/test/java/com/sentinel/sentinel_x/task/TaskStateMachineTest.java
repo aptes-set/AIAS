@@ -18,14 +18,14 @@ class TaskStateMachineTest {
     }
 
     @Test
-    void planningCanAskTheUserForCredentials() {
-        // BYOK（DEF-01 / N-18）：缺 key 可能在规划阶段就被发现，必须能请用户介入，
-        // 否则 fresh 栈上的任务只能停在 planning（L5 的 BYOK-01 就是这么红的）。
-        assertTrue(TaskStateMachine.canTransition(TaskState.PLANNING, TaskState.WAITING_USER));
-        assertTrue(TaskStateMachine.canTransition(TaskState.WAITING_USER, TaskState.RUNNING));
-        // 但不能从 planning 直接跳到终态或别的等待态
-        assertFalse(TaskStateMachine.canTransition(TaskState.PLANNING, TaskState.WAITING_CAPTCHA));
-        assertFalse(TaskStateMachine.canTransition(TaskState.PLANNING, TaskState.DONE));
+    void planningCannotAskTheUserDirectly() {
+        // 2026-12-10 反例：为了让 BYOK 在 planning 阶段也能转 waiting_user，我一度放开了
+        // PLANNING→WAITING_USER，结果 TaskRuntimeP2ContractIntegrationTest 立刻变红
+        // （它把"planning 只能进 running/等待登录/终结"当成契约）。
+        // 正确修法在 worker：先 planning→running，再 running→waiting_user。
+        assertFalse(TaskStateMachine.canTransition(TaskState.PLANNING, TaskState.WAITING_USER));
+        assertTrue(TaskStateMachine.canTransition(TaskState.PLANNING, TaskState.RUNNING));
+        assertTrue(TaskStateMachine.canTransition(TaskState.RUNNING, TaskState.WAITING_USER));
     }
 
     @Test
