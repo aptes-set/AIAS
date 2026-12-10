@@ -1,0 +1,20 @@
+feat(L5): P10 到 L5 —— 产品阶段 10 个，达到任务书 §6.4 门槛
+
+l5_gate --stages P10,P11,P13（一次 down -v）
+- P10  run1 3 passed / run2 3 passed，negative PASS -> L5（P10-l5-20261210_201508.json）
+- P11  run1 3 passed + P11-05 FAIL / run2 同（P11-04 PENDING-HUMAN）-> BELOW-L5
+- P13  run1 1 passed + P13-01..05 FAIL（5.7s）-> BELOW-L5
+
+产品阶段 L5 = 10（门槛 10 已满足）
+  P4.5 / P5 / P6 / P7 / P8 / P10 / P12A / P12B / P12C / TENANT
+未达：P9（P9-01 report drawer）、P11（P11-05）、P13（登录被限流锁）、P12D（未跑）
+
+两个新发现
+1) P13: login failed for e2e_runner -> {'code': 20002, 'message': '登录失败次数过多，请 5 分钟后重试'}
+   我前面用错口令探测把账号/IP 打进限流窗口；P13 脚本用固定账号登录，
+   应改走 _lab_auth.login_any（admin 改密自举 + 其它账号缺失自动注册）
+2) P11-05 的失败其实来自 l6 那套脚本里的 P12B-01..05 子断言
+   （docs/evidence/P11/l6-*.json 的 summary: PASS=13 FAIL=2），不是 P11 自己的治理断言
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_202127.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

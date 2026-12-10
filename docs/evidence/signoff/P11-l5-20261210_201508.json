@@ -1,0 +1,111 @@
+{
+  "stage": "P11",
+  "level": "BELOW-L5",
+  "timestamp": "2026-12-10T20:20:58+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P11-01",
+        "P11-02",
+        "P11-03"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "matrix rules: every L3+ stage must carry a negative case",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/check-matrix-rules.py",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "[PASS] R0 矩阵可解析且含阶段 -> 31\n[PASS] R1 L3/L4 条目必须是产品路径（不是看镜像/看文件） -> []\n[PASS] R2 每个 L3+ 阶段至少一条负向用例 -> []\n[PASS] R3 cmd 条目必须声明 expect -> []\n[PASS] R6 expect.contains 必须是 ASCII 子串 -> []\n[PASS] R7 cmd 不允许命令串联（退出码只看最后一条） -> []\n[PASS] R4 GLOBAL 含代码自检 G-07 与矩阵规则 G-08 -> ['G-01', 'G-02', 'G-03', 'G-04', 'G-05a', 'G-05b', 'G-06', 'G-07', 'G-08']\n{\"summary\": {\"pass\": 7, \"fail\": 0}}\nsummary: PASS=7 FAIL=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P11-20261210_201628.json",
+        "docs\\evidence\\acceptance\\P11-20261210_201844.json"
+      ],
+      "failed": 2,
+      "passed": 3,
+      "other": 2
+    }
+  },
+  "items": {
+    "total": 5,
+    "passed": 3
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 1,
+      "elapsed_s": 135.6,
+      "evidence": "docs\\evidence\\acceptance\\P11-20261210_201628.json",
+      "passed": [
+        "P11-01",
+        "P11-02",
+        "P11-03"
+      ],
+      "failed": [
+        "P11-05"
+      ],
+      "other": [
+        "P11-04"
+      ],
+      "summary": {
+        "pass": 3,
+        "fail": 1,
+        "todo": 0,
+        "manual": 1
+      }
+    },
+    {
+      "exit": 1,
+      "elapsed_s": 134.6,
+      "evidence": "docs\\evidence\\acceptance\\P11-20261210_201844.json",
+      "passed": [
+        "P11-01",
+        "P11-02",
+        "P11-03"
+      ],
+      "failed": [
+        "P11-05"
+      ],
+      "other": [
+        "P11-04"
+      ],
+      "summary": {
+        "pass": 3,
+        "fail": 1,
+        "todo": 0,
+        "manual": 1
+      }
+    }
+  ]
+}
