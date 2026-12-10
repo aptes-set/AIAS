@@ -91,7 +91,7 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | TRIVY | ✅ | — | 引擎侧支持 `--input tar` 后 4/4 全绿，L5 signoff `TRIVY-l5-20261210_164402.json` |
 | 其余 17 个历史阶段 | 未跑 | ❌ | 本轮未逐个做 down -v |
 
-**L5 合计 14/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **PASS 3/3**（kill / 断网 30s / 整栈 restart 后都能继续，无重复证据）；⑦稳定性 **PASS**（3×10 步，有效步占比 0.9667 ≥ 0.90）；⑧成本 **PASS**（3118.3 tokens/step ≤ 基线 3070×1.2=3684）；⑨ **B1 过 GLOBAL 9/9** + **B1 上有 3 个 L5 阶段真跑绿**（TRIVY/MCP/PIVOT；容器名 codemod 26 文件 79 处 + matrix 48 条改走 in_ai.ps1，并用"指向不存在容器必须失败"反向验证过）；未完成：matrix 里 MCP/PIVOT/PROTO 的 command 仍写死 aias-ai、URL hostname 写死、B2（Dockerfile 无 PYTHON_VERSION ARG 且无 3.12 镜像）→ ⑨ 记 FAIL。（L6 阶段数仍是 0：五维必须全过，⑨ 未做。另注：⑦⑧ 六次合起来有效步占比恰好 0.9000，属阈值边缘，见 PHASE-7 §3.3。）
+**L5 合计 14/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **PASS 3/3**（kill / 断网 30s / 整栈 restart 后都能继续，无重复证据）；⑦稳定性 **PASS**（3×10 步，有效步占比 0.9667 ≥ 0.90）；⑧成本 **PASS**（3118.3 tokens/step ≤ 基线 3070×1.2=3684）；⑨ **B1 过 GLOBAL 9/9** + **B1 上有 4 个 L5 阶段真跑绿**（TRIVY/MCP/PIVOT/PROTO；容器名 codemod 26 文件 79 处 + matrix 48 条改走 in_ai.ps1，并用"指向不存在容器必须失败"反向验证过）；未完成：matrix 里 MCP/PIVOT/PROTO 的 command 仍写死 aias-ai、URL hostname 写死、B2 = BLOCKED（registry 不可达 + build 阶段无代理；Dockerfile 已参数化）→ ⑨ 记 FAIL。（L6 阶段数仍是 0：五维必须全过，⑨ 未做。另注：⑦⑧ 六次合起来有效步占比恰好 0.9000，属阈值边缘，见 PHASE-7 §3.3。）
 
 ## 五、已知限制与缺陷全表
 

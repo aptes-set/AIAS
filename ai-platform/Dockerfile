@@ -1,5 +1,9 @@
-# Sentinel-X AI 中台镜像：Python 3.11 slim + 非 root 运行
-FROM python:3.11-slim
+# Sentinel-X AI platform image (python slim, non-root)
+# 2026-12-10 (L6 9 B2): Python version parameterized; default stays 3.11.
+# NOTE: this host cannot reach registry (docker pull times out), so B2 uses the
+# locally available python:3.13-slim; 3.12 would need an offline image import.
+ARG PYTHON_VERSION=3.11
+FROM python:${PYTHON_VERSION}-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

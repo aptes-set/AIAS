@@ -1,0 +1,22 @@
+feat(⑨ B1): PROTO 也在 B1 上跑绿（4 个阶段）+ B2 定位为环境阻塞（附原始报错）
+
+PROTO on B1（补齐上一轮缺的 env）
+- AIAS_AI_CONTAINER=aias-ai-2 / AIAS_ENGINE_TOOLS_CONTAINER=aias-engine-tools-2
+  AIAS_REDIS_CONTAINER=aias-redis-2 / AIAS_MYSQL_CONTAINER=aias-db-2
+- Stage PROTO -> PASS=4 FAIL=0（evidence PROTO-20261210_180713.json）
+- 它自建一次性 redis（proto-redis:18207），不占 B1 的 redis
+=> B1 侧累计 4 个 L5 阶段：TRIVY / MCP / PIVOT / PROTO
+
+B2：环境阻塞（不是代码问题，两条原始报错都留档）
+1) docker pull python:3.12-slim -> registry-1.docker.io:443 超时
+   （Docker Desktop 没有配 HTTPS proxy）
+2) 改用本地已有 python:3.13-slim 构建 -> 25 分钟无新层产出
+   （容器内 pip 是通的：docker run python:3.13-slim pip download fastapi 成功；
+     差别在 build 阶段没有同样的代理）
+- 代码侧已就绪：ai-platform/Dockerfile 改成
+    ARG PYTHON_VERSION=3.11
+    FROM python:${PYTHON_VERSION}-slim
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_184027.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空
+- B1 栈已 down（0 残留）；构建缓存已 prune

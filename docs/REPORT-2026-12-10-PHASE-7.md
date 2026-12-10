@@ -285,6 +285,46 @@ MCP/PIVOT 的 evidence 里直接带 `ai container=aias-ai-2`，不是靠推断�
 
 汇总：B1 侧现在有 **3 个 L5 阶段真跑过**（TRIVY/MCP/PIVOT），⑨ 仍记 FAIL（还差 B2 与 PROTO 这类尾巴）。
 
+### 4.9 B1 第 4 个阶段（PROTO）+ B2 的环境阻塞（带原始报错）
+
+**PROTO 补上了。** 上一轮它没算，是因为没导出 `AIAS_REDIS_CONTAINER`；这轮补齐后：
+
+```text
+AIAS_AI_CONTAINER=aias-ai-2  AIAS_ENGINE_TOOLS_CONTAINER=aias-engine-tools-2
+AIAS_REDIS_CONTAINER=aias-redis-2  AIAS_MYSQL_CONTAINER=aias-db-2
+powershell -File scripts\acceptance.ps1 -Stage PROTO
+结果: PASS=4 FAIL=0 -> docs/evidence/acceptance/PROTO-20261210_180713.json
+[redis] {"started": true, "container": "proto-redis", "port": 18207}   # 自建的一次性 redis，不占 B1 的
+```
+
+B1 侧汇总：**TRIVY / MCP / PIVOT / PROTO 四个 L5 阶段真跑过**（MCP、PIVOT 的 evidence 尾部
+直接带 `ai container=aias-ai-2`；TRIVY 有反向验证；PROTO 的 inner 阶段靠 env 指到 aias-ai-2）。
+
+**B2 这轮做不了，原因是环境不是代码**（两条原始报错都留档）：
+
+```text
+① 拉不到 3.12 基础镜像（registry 不可达）
+   docker pull python:3.12-slim
+   -> failed to resolve reference "docker.io/library/python:3.12-slim": ... dialing
+      registry-1.docker.io:443 ... Docker Desktop has no HTTPS proxy ... i/o timeout
+
+② 改用本地已有的 python:3.13-slim 构建，25 分钟没有任何新层产出
+   docker build -t aias/ai-platform:3.13-b2 --build-arg PYTHON_VERSION=3.13 ai-platform
+   -> 25 分钟后 docker images 里仍没有 3.13-b2（pip 在 build 里连不上索引；
+      注意：**容器内** pip 是通的，`docker run python:3.13-slim pip download fastapi` 成功，
+      差别在 build 阶段没有同样的代理）
+```
+
+代码侧已经准备好：`ai-platform/Dockerfile` 现在是
+
+```dockerfile
+ARG PYTHON_VERSION=3.11
+FROM python:${PYTHON_VERSION}-slim
+```
+
+即只差"能拉到镜像 / 能给 build 配代理"这一步。判定：**B2 = BLOCKED（环境）**，
+⑨ 整体仍记 FAIL（任务书口径要求 B1+B2 两套都过 L5 四关）。
+
 ## 5. 下一步（按性价比）
 
 1. 修 §2 的两条恢复缺陷 → ⑥ 应从 1/3 到 3/3，这是 L6 里最便宜的一维。
