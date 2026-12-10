@@ -337,3 +337,38 @@ FROM python:${PYTHON_VERSION}-slim
   `task_context.tokens_spent`，测试的单次 UPDATE 会被覆盖（写 8,000,001 不触发；写
   990,000,000 立刻触发，证明机制正常）。修法是把 tokens_spent 持续压在上限+1（60×2s），
   判据不变。四关后 `level=L5`（signoff `P11-l5-20261210_210959.json`）。
+
+### 4.10 B2 认真试过一轮：三条硬阻塞，交付物已就绪
+
+这轮不是"没做"，是把 B2 能走的路都走了一遍，每条都有原始输出：
+
+```text
+① python:3.12 拉不到（registry 不可达）
+   docker pull python:3.12-slim
+   -> ... dialing registry-1.docker.io:443 ... Docker Desktop has no HTTPS proxy ... i/o timeout
+
+② MySQL 8.4 也拉不到（本地只有 8.0 / 8 / 5.7）
+   docker images | grep mysql  ->  mysql:8  mysql:8.0  mysql:5.7
+
+③ 退而用本地 python:3.13-slim：依赖装不上
+   docker run --rm -v ai-platform:/app -w /app python:3.13-slim \
+       sh -c "pip install -q -r requirements.txt"
+   -> ERROR: Could not find a version that satisfies the requirement pycryptodome>=3.20
+      ERROR: No matching distribution found for pycryptodome>=3.20
+
+④ 直接 build 3.13 镜像：apt 阶段 25 分钟还在拉包（每包约 5 秒，几百个包）
+   docs/evidence/b2-build.log -> #7 1546.8 Get:3 .../libbrotli1_1.1.0-2+deb13u1 [304 kB]
+   （会话内不划算，已停）
+```
+
+**交付物（等镜像可用即可一键跑）**：
+
+- `AIAS-docker/docker-compose.env-b2.local.yml`：`-p aias-b2`、`aias-*-b2` 命名、mysql 3309 / backend 18084、
+  独立网络 `aias-b2-net`、`ai-platform` 直接用镜像 `aias/ai-platform:3.13-b2`（不再 build）。
+  `docker compose ... config --quiet` 已验证 exit 0（期间修了两个错：`sandbox` 服务键名应为
+  `sandbox-runner`；`depends_on` 与基础 compose 形成 `ai-platform -> backend -> ai-platform` 环，已去掉）。
+- `AIAS/scripts/e2e/run_b2.ps1`：起栈 → 导出 `AIAS_*_CONTAINER` → 跑指定 stage → 拆栈 → 统计残留。
+
+结论：**B2 仍记 BLOCKED（环境）**，但把"要不要做"的问题变成了"给 daemon 配代理 / 离线导入
+`python:3.12-slim` + `mysql:8.4` 之后跑一条命令"的问题。
+

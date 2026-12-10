@@ -105,3 +105,10 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
   P7-01..05 全红（BELOW-L5，依赖前置状态）；其余 10 个未做四关。
 - **新增能力 stage**：14 个到 L5（AUTHZ/LAB-*/PH/EXP/TREE/P3B/MCP/PIVOT/PROTO/BYOK/ROE/TRIVY）。
 - 早先写的 "14/15" 是新能力口径，不能当产品阶段口径用。
+
+## B2（⑨ 的另一半）现状
+
+- 三条硬阻塞（都有原始输出）：`python:3.12-slim` 拉不到、`mysql:8.4` 本地没有、
+  `python:3.13-slim` 上 `pycryptodome>=3.20` 装不上；3.13 镜像 build 的 apt 阶段 25 分钟没结束。
+- 交付物已就绪：`AIAS-docker/docker-compose.env-b2.local.yml`（config 已验证 exit 0）+
+  `AIAS/scripts/e2e/run_b2.ps1`（起栈/跑 stage/拆栈一条命令）。
