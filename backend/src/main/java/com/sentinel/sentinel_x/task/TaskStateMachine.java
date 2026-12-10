@@ -19,6 +19,9 @@ public final class TaskStateMachine {
         ALLOWED.put(TaskState.CREATED, EnumSet.of(TaskState.PLANNING));
         ALLOWED.put(TaskState.PLANNING, EnumSet.of(
                 TaskState.RUNNING,
+                // BYOK/凭据缺失可能在规划阶段就被发现（worker 第一个 tick 之前），
+                // 此时必须允许请用户介入，否则任务只能卡在 planning（DEF-01 的同源缺口）。
+                TaskState.WAITING_USER,
                 // 仅登录测试：任务创建后可直接进入等待人工登录
                 TaskState.WAITING_LOGIN,
                 TaskState.FINALIZING,

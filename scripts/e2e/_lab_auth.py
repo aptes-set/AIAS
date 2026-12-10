@@ -109,7 +109,13 @@ def login_with_bootstrap(client) -> tuple[str, str]:
     business APIs then answer 40301). We rotate *before* touching any business
     endpoint, otherwise every write call fails with "请先修改密码".
     """
-    candidates = [p for p in (_read_state(), DEFAULT_PASSWORD) if p]
+    # 密码可能已经被别的脚本轮转过一次（容器 /tmp 与宿主 /tmp 不共享），
+    # 所以三个候选都试：缓存值 → 原始默认 → 轮转后的默认。
+    seen: list[str] = []
+    for candidate in (_read_state(), DEFAULT_PASSWORD, NEXT_PASSWORD):
+        if candidate and candidate not in seen:
+            seen.append(candidate)
+    candidates = seen
     body: dict = {}
     for password in candidates:
         body = _post_login(client, password)
