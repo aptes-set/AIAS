@@ -1,0 +1,11 @@
+﻿feat(L6 ⑨): B1 可跑版 overlay（aias-b1 project / 独立容器名端口卷）
+
+- docker-compose.env-b1.local.yml：
+  · mysql aias-db-2:3308 / redis aias-redis-2:6380 / rabbitmq aias-rabbitmq-2 / qdrant aias-qdrant-2
+  · backend aias-backend-2:18083 / ai aias-ai-2 / frontend aias-frontend-2:8443
+  · 卷全部 bind mount 到 ./volumes/env-b1/*（显式命名的 named volume 会跨 project 共享）
+  · ports 用 !override（compose 的 ports 是追加语义，否则和主栈 3307/18082 冲突）
+  · SPRING_RABBITMQ_LISTENER_SIMPLE_MISSING_QUEUES_FATAL=false（空 MQ 缺队列会 fatal）
+- 原始 docker-compose.env-b1.yml 保留（Linux /srv 绝对路径版，给 Linux 部署用）
+
+实测：B1 上 login -> 建任务 -> steps=2（scripts/e2e/verify_crossenv_b1.py）；拆栈后 0 残留

@@ -1,0 +1,21 @@
+﻿feat(L6 ⑨ B1): B1 上 GLOBAL 9/9（G-06/G-07 参数化）+ 量化剩余缺口
+
+参数化（默认值不变，主栈行为不受影响）
+- scripts/e2e/check_main_db_clean.ps1：容器/库/口令读 AIAS_MYSQL_CONTAINER / AIAS_MYSQL_DATABASE / MYSQL_ROOT_PASSWORD
+- 新增 scripts/e2e/audit_selfcheck.ps1（G-07 wrapper）：容器读 AIAS_AI_CONTAINER
+- matrix G-07 改成调用该 wrapper；check-matrix-rules 仍 PASS=7 FAIL=0
+
+实测（B1 栈：aias-db-2 / aias-ai-2 / aias-backend-2:18083）
+- \=aias-db-2; \=aias-ai-2 -> GLOBAL PASS=9 FAIL=0
+- 证据里能看出确实打到 B1：G-06 'container=aias-db-2'、G-07 'audit container=aias-ai-2'
+  （evidence GLOBAL-20261210_172113.json）
+- 功能往返：login -> 建任务 -> steps=2（verify_crossenv_b1.py）
+- B1 栈已 down，0 残留；主栈 GLOBAL 9/9（GLOBAL-20261210_172702.json）
+
+⑨ 仍记 FAIL 的两处硬缺口（已量化）
+① 阶段级 B1：scripts/e2e 下 53 个脚本仍写死 aias-ai/aias-mysql/aias-engine-tools/aias-redis，
+   14 个 L5 阶段的 verify_* 未参数化 -> 'B1 上跑 L5 四关'做不到
+② B2：ai-platform/Dockerfile 没有 PYTHON_VERSION ARG（FROM python:3.11-slim 写死），
+   env-b2.yml 传的 build-arg 是空操作；本机也没有 python:3.12-slim 且 registry 拉不动
+
+闸门：GLOBAL 9/9；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

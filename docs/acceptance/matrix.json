@@ -1176,7 +1176,7 @@
           "level": "L2",
           "kind": "cmd",
           "cwd": ".",
-          "command": "docker exec -w /app -e PYTHONPATH=/app aias-ai python scripts/e2e/audit_code_selfcheck.py",
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/audit_selfcheck.ps1",
           "expect": {
             "exit": 0,
             "contains": [
