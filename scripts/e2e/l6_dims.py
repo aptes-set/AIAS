@@ -135,33 +135,23 @@ def run_once(client: httpx.Client, token: str, target: str, steps: int, timeout:
 def cleanup(client: httpx.Client, token: str) -> int:
     """删掉本轮造的任务（G-06 要求主库 task=0）。
 
-    2026-12-10：l6_dims 原来不清理，一次 stability(3) + cost(3) 会留 6 条 task 行，
-    紧接着跑 GLOBAL 就一定 G-06 红（实测 task_rows=10）。
+    2026-12-11 实测：这个后端**没有** DELETE /api/v1/tasks/{id}（返回 405，stop 之后仍是 405），
+    所以这里不再假装能删：把 id 落到 docs/evidence/l6-leftover-tasks.txt，
+    由收尾脚本按 R6 的 db-safe-delete 三步法清理（本仓库的既定做法）。
     """
-    removed = 0
+    if not CREATED_TASKS:
+        return 0
+    leftover = "[cleanup] 后端无 DELETE 任务接口（405），以下 task 需要 db-safe-delete 清理：\n"
     for task_id in CREATED_TASKS:
-        try:
-            resp = client.delete(f"/api/v1/tasks/{task_id}",
-                                 headers={"Authorization": f"Bearer {token}"})
-            if resp.status_code < 300:
-                removed += 1
-            else:
-                # 运行中的任务删不掉（后端 409）：先停再删，失败也不假装成功
-                client.post(f"/api/v1/tasks/{task_id}/stop",
-                            headers={"Authorization": f"Bearer {token}"})
-                again = client.delete(f"/api/v1/tasks/{task_id}",
-                                      headers={"Authorization": f"Bearer {token}"})
-                if again.status_code < 300:
-                    removed += 1
-                else:
-                    print(f"[cleanup] {task_id} 删除失败 status={resp.status_code}"
-                          f"（stop 后 {again.status_code}）")
-        except Exception as exc:  # noqa: BLE001
-            print(f"[cleanup] {task_id} 删除异常 {type(exc).__name__}: {exc}")
-    if CREATED_TASKS:
-        print(f"[cleanup] deleted={removed}/{len(CREATED_TASKS)}")
-    return removed
-
+        leftover += f"  {task_id}\n"
+    target = ROOT / "docs" / "evidence" / "l6-leftover-tasks.txt"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(leftover, encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    print(f"[cleanup] tasks={len(CREATED_TASKS)} 无法通过 API 删除（405），已写入 {target}")
+    return 0
 
 def main() -> int:
     parser = argparse.ArgumentParser()

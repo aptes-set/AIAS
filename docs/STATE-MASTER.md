@@ -152,3 +152,11 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
 - 剩余方差来源：总有一步模型连续重复动作，运行时重试救不回；下一步要么暴露 LLM_TEMPERATURE=0，
   要么把"最近 N 个动作"整段入 prompt 强禁重复/换动作族
 - 顺手修 l6_dims.cleanup()：运行中任务 409 时先 stop 再 delete，失败打印真实状态
+
+## ⑦ 方案① 证伪（2026-12-11 00:20）
+
+- 加了 LLM_TEMPERATURE（默认 0.1，产品不变）；用 0 复测 -> 0.2727/1.0/0.5，avg **0.5909**
+  （比默认 0.1 的 0.6667/0.8333 更差）：temperature=0 让模型确定性地重复同一动作。
+- 趋势对照：默认 0.1 -> 0.6667/0.8333；回落换真路径 -> 0.80；temperature=0 -> 0.5909。
+- ⑦ 仍 FAIL；下一步只剩方案②（最近 N 个动作入 prompt + 强制换动作族），会牵动 ⑧ 成本。
+- l6_dims.cleanup() 修正：后端无 DELETE 任务接口（405），改为写 l6-leftover-tasks.txt 交收尾清理。

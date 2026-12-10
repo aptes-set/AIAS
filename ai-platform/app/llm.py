@@ -83,6 +83,23 @@ def _fit_messages(messages: list[dict], max_chars: int = 180000) -> list[dict]:
     return system + rest
 
 
+def llm_temperature() -> float:
+    """采样温度。
+
+    默认 0.1（产品行为与改动前完全一致）。L6 ⑦ 稳定性验收时可以用 ``LLM_TEMPERATURE=0``
+    把模型侧的随机性固定掉 —— 这样剩下的不稳定才归因到我们自己，而不是模型的采样噪声。
+    生产默认值不变，只有显式设置该环境变量时才生效。
+    """
+    raw = (os.getenv("LLM_TEMPERATURE") or "").strip()
+    if not raw:
+        return 0.1
+    try:
+        value = float(raw)
+    except ValueError:
+        return 0.1
+    return max(0.0, min(2.0, value))
+
+
 class LLMClient:
 
 
@@ -320,8 +337,7 @@ class LLMClient:
 
                 ],
 
-            "temperature":
-                0.1
+            "temperature": llm_temperature()
 
         }
 
@@ -480,8 +496,7 @@ class LLMClient:
 
                 ],
 
-            "temperature":
-                0.1
+            "temperature": llm_temperature()
 
         }
 
@@ -746,7 +761,7 @@ class LLMClient:
         payload = {
             "model": model,
             "messages": fitted_messages,
-            "temperature": 0.1,
+            "temperature": llm_temperature(),
         }
         if tools:
             payload["tools"] = tools
