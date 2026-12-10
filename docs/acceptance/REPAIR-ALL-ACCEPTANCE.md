@@ -1,4 +1,4 @@
-# 验收文档 · 2026-12-11 全量修复（B0–B7 / A0–A7）
+# 验收文档 · 2026-12-11 全量修复（B0–B8 / A0–A8）
 
 > 配套任务书：`docs/PROMPT-2026-12-11-REPAIR-ALL.md`
 > 用法：每批做完，按本表逐条跑命令、贴证据；**表里没有的"我觉得修好了"一律不算**
@@ -171,6 +171,23 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 
 ---
 
+## 8.8 A8 · 发布收尾
+
+| ID | 检查 | 命令 / 操作 | 期望 |
+|---|---|---|---|
+| A8-1 | README 版本已对齐 | 读 `README.md` 前 10 行 | 出现 `8.0`，且**不再**出现「当前代码 7.0 / 目标 8.0」 |
+| A8-2 | README 无死链 | 抽出 README 里所有 `docs/**.md` 路径逐个 `Test-Path` | 全部存在（重点：不再引用 `00-IMPLEMENTATION-PLAN.md`） |
+| A8-3 | 三分钟起栈可照做 | 干净卷上按 README 命令起一次 | `aias-backend` healthy，能打开登录页 |
+| A8-4 | CHANGELOG 四段齐 | 读 `CHANGELOG.md` | 含 `5.0.0` / `6.0.0` / `7.0.0` / `8.0.0`，每段 5–8 条 |
+| A8-5 | tag 存在且指向 HEAD | `git tag --list "v8*"`；`git rev-list -n1 v8.0.0` 与 `git rev-parse HEAD` | 非空且两个 sha 相同（或 tag 提交为当前 HEAD 的后继提交） |
+| A8-6 | RELEASE 四节齐 | 读 `docs/RELEASE-8.0.md` | 含 能做什么 / 不能做什么 / 怎么起 / 怎么验 四节，且指向 `00-LIMITS` |
+| A8-7 | CI 生效或有等效门禁 | Gitee Go 运行记录，或 `docs/00-RULES.md` 的验证入口 | 二选一成立；选了文档方案要实测入口 `PASS=7 FAIL=0` |
+| A8-8 | 仓库内文档链接无死链 | 扫 `README.md`、`docs/RELEASE-8.0.md`、`docs/STATE-MASTER.md` 里的相对路径 | 全部存在（脚本扫，输出死链清单为空） |
+
+证据：`docs/evidence/repair/b8/`（README/CHANGELOG/RELEASE diff、`git tag -l` 输出、起栈截图、死链扫描结果）
+
+---
+
 ## 9. 一票否决（出现任一，整批不通过）
 
 ```text
@@ -185,6 +202,8 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 ⑨ 请求体里的 actor 仍被采信（身份可信回退）
 ⑩ 引入 tenant_id / 行级隔离拦截器 / 多租户改造（本项目单租户，见任务书 §2 ⑨）
 ⑪ 欢迎页引入新配色/新字体/动效库（只加内容，不改视觉基调）
+⑫ README 仍写「当前代码 7.0 / 目标 8.0」，或引用了不存在的文档路径
+⑬ tag 与文档对不上（打了 tag 但 CHANGELOG/RELEASE 没有对应版本）
 ```
 
 ---
@@ -213,6 +232,7 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 | A5 | | 镜像 __GB, PDF degraded 实测 | `repair/b5/` | |
 | A6 | | 更正 __ 条, 重放 delta=__ | `repair/b6/` | |
 | A7 | | 走查 routes=__, 镜像新包已生效 | `repair/b7/` | |
+| A8 | | README 版本 __, CHANGELOG 段数 __, tag=__ | `repair/b8/` | |
 
 统计口径：`PASS __ / BLOCKED __ / FAIL 0`，并写一句"剩余风险"。
 

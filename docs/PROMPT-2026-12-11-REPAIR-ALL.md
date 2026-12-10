@@ -79,7 +79,8 @@ B4  N-33 login-handoff close 支持 revoke                                   2h
 B5  可用性四项：N-14 / N-15 / N-18 / N-37                                  4.5h
 B6  文档口径更正 9 条 + D-012 + CI 决断 + B5 重放脚本                      3h
 B7  部署与证据刷新：前端重建、P9-01 重跑、STATE-MASTER、测试基建三小条      2h
-合计 33h ≈ 4 个工作日
+B8  发布收尾：README 重写、CHANGELOG 补 5.0–8.0、tag v8.0.0、RELEASE-8.0     8h
+合计 41h ≈ 5 个工作日
 ```
 
 ---
@@ -326,12 +327,76 @@ fix(修复 B0): 任务页错态与空态互斥；起栈自动补建 aias 用户�
 
 ---
 
+## 10.6 B8 · 发布收尾（8h）
+
+前七批把代码修干净了，这批保证**别人 clone 下来第一眼看到的东西是对的**。现状（已核）：
+
+```text
+README.md:1        "AIAS（当前代码 7.0，目标 8.0）"  —— 代码已是 8.0
+README.md:9        指向 docs/00-IMPLEMENTATION-PLAN.md  —— 该文件不存在（死链）
+CHANGELOG.md       最后一条停在 4.0.0 (2026-09-09)，5.0/6.0/7.0/8.0 全缺
+git tag            最新 v7.0.2-llm-core，无 v8
+```
+
+### B8-1 README 顶部重写（2h）
+
+1. 标题与首段改成 8.0 现状：Java 后端 + Python AI 中台 + Vue 3 控制台**已收口**，单机内网部署、单租户、不对公网
+2. 把死链 `docs/00-IMPLEMENTATION-PLAN.md` 换成实际存在的入口：`docs/STATE-MASTER.md`、`docs/00-PLAN.md`、`docs/RUNBOOK.md`
+3. 加「三分钟起栈」：`AIAS-docker` 的 `deploy.ps1` / `deploy.sh` 一条命令、访问地址、默认账号说明（凭据由部署脚本随机生成）
+4. 加「怎么验」：`python scripts/check-matrix-rules.py` → `PASS=7 FAIL=0`；`scripts/e2e/l5_gate.py`
+5. 保留原有"授权范围"声明，位置不动
+
+### B8-2 CHANGELOG 补四段（3h）
+
+按 tag 与各 PHASE 报告压缩，**每版 5–8 条，不复制报告全文**：
+
+```text
+5.0.0  P5 报告/PoC/Claim/Experiment/PDF、断点续跑
+6.0.0  P6 OOB/盲 SSRF、P8 RAG 经验库
+7.0.0  P7 pivot、AI 多 Provider、P12 检测深度 A
+8.0.0  AIAS 8.0：P10 控制面收口、L5 14/14、L6 五维全过、单租户内网部署
+       另注明：报告面统一为两个 tab（扫描/AI 任务），停止任务可出未完成报告
+```
+
+格式与现有条目一致（`## x.y.z (日期)` + `### 新增/修复/变更`）。
+
+### B8-3 打 tag + Release note（2h）
+
+1. `AIAS` 仓：`git tag -a v8.0.0 -m "AIAS 8.0 收口"` 并推 tag
+2. `AIAS-docker` 仓：同版本 `v8.0.0`；若该仓无 tag 习惯，则至少在 AIAS 的 RELEASE 文档里记录对应 commit
+3. 新建 `docs/RELEASE-8.0.md`，四节固定：
+   - **能做什么**（渗透测试与漏洞验证的 8 类能力，带一句边界）
+   - **不能做什么**（真实内网隧道、真机移动端、多租户、真实靶机——指向 `00-LIMITS`）
+   - **怎么起**（单机内网、`deploy` 一条命令、BYOK 配置位置）
+   - **怎么验**（矩阵 + l5_gate + 前端/后端测试命令）
+
+### B8-4 CI 生效确认（1h，承接 B6 不重新决策）
+
+- 若 B6 选了"修 ci.yml"：确认 Gitee Go 上有一条针对本次提交的运行记录且通过；不通过就修到通过或改走文档方案
+- 若 B6 选了"删 ci.yml"：确认 `docs/00-RULES.md` 写明验证入口，并**实测**该入口能跑（`check-matrix-rules.py` 7/7）
+
+### B8 验收
+
+```text
+README  顶部版本 = 8.0；无死链；三分钟起栈段落可照做（干净卷实测一次）
+CHANGELOG 含 5.0.0 / 6.0.0 / 7.0.0 / 8.0.0 四段
+tag     git tag --list "v8*" 非空且指向当前 HEAD
+RELEASE docs/RELEASE-8.0.md 四节齐全，且指向 00-LIMITS 的边界
+CI      有运行记录，或文档写明入口且实测可跑
+矩阵    check-matrix-rules.py → PASS=7 FAIL=0
+提交    docs(修复 B8): README/CHANGELOG 对齐 8.0 + v8.0.0 tag + RELEASE-8.0
+```
+
+回滚：文档与 tag；tag 用 `git tag -d` 撤销，无代码风险。
+
+---
+
 ## 11. 收尾报告（做成 `docs/REPORT-2026-12-11-REPAIR.md`）
 
 必须包含：
 
 ```text
-1. 八批结果表：批次 / 状态(PASS|BLOCKED) / 关键数字 / 证据路径 / commit
+1. 九批结果表：批次 / 状态(PASS|BLOCKED) / 关键数字 / 证据路径 / commit
 2. 每条 N 的最终状态：修复 / 口径更正 / 仍 BLOCKED（附原因）
 3. 与修复前对比：矩阵、单测条数、镜像体积、PDF 可用性、停止任务出报告、欢迎页
 4. 一句话结论 + 剩余风险
@@ -350,6 +415,7 @@ fix(修复 B0): 任务页错态与空态互斥；起栈自动补建 aias 用户�
 - pivot 真隧道 / SOCKS / 端口转发 —— 产品定位是渗透测试与漏洞验证，不碰内网渗透平台
 - 模拟靶场换真实靶机 —— 环境不含 PHP 运行时，且属于使用者自备范围
 - 开源准备（默认密钥轮换、内部痕迹抹除、LICENSE/SECURITY）—— 你自行处理，不进本计划
+  注：B8 的 README / CHANGELOG / tag 属于**交付收尾**（让人看得懂、对得上版本），不等于开源准备
 - 改 L6 ⑦ 判据、改 25 项判定口径、动 B1–B6 既有证据
 - 任何新增表 / 新增列
 ```
