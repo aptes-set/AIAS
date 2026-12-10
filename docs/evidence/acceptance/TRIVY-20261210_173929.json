@@ -1,0 +1,61 @@
+{
+    "stage":  "TRIVY",
+    "generated_at":  "2026-12-10T17:39:41.4881534+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "TRIVY",
+                        "id":  "TRIVY-01",
+                        "title":  "镜像扫描用内置离线库返回真 CVE（含编号与严重度）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_trivy_db.py",
+                        "output_tail":  "[seed] {\"seeded\": false, \"path\": \"D:\\\\projects\\\\AIAS-docker\\\\volumes\\\\trivy-cache\\\\db\\\\trivy.db\", \"size\": 1978114048}\r\n[PASS] TRIVY-01 node:14 离线库扫描 → ≥1 条真 CVE（含 CVE 号 + 严重度） -\u003e {\"rc\": 0, \"count\": 1472, \"sample\": [{\"id\": \"CVE-2021-37600\", \"severity\": \"MEDIUM\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2024-28085\", \"severity\": \"LOW\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2022-1304\", \"severity\": \"HIGH\", \"package\": \"comerr-dev\", \"installed\": \"2.1-1.44.5-1+deb10u3\"}], \"stderr\": \"\"}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-00/sum 容器内自检看到 db、平台路径真扫出 CVE -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[PASS] TRIVY-02b db 移走后引擎侧 trivy 也真失败（不是悄悄 0 漏洞） -\u003e {\"rc\": 1, \"count\": 0, \"stderr\": \"2026-12-10T17:39:31+08:00\\tFATAL\\tFatal error\\trun error: init error: DB error: database error: --skip-db-update cannot be specified on the first run\\n\"}\r\n[FAIL] TRIVY-02/sum 容器内降级判定正确（详见上面 inner 输出） -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-02c db 目录已还原（present 回来） -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-03/sum 容器内过期判定正确（db_age_days\u003e=9 + warning） -\u003e {\"inner_rc\": 1}\r\n[restore] db_present=True size=1978114048 mtime=2026-12-09T21:45:28\r\n[PASS] TRIVY-04 恢复现场后复扫仍 ≥1 条 CVE（finally 还原有效） -\u003e {\"rc\": 0, \"count\": 1472, \"sample\": [{\"id\": \"CVE-2021-37600\", \"severity\": \"MEDIUM\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2024-28085\", \"severity\": \"LOW\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}]}\r\nPASS=3 FAIL=4\r\n"
+                    },
+                    {
+                        "stage":  "TRIVY",
+                        "id":  "TRIVY-02",
+                        "title":  "负向：库缺失必须 tool_degraded + 给出 download-db-only 提示，不许报 0 漏洞",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_trivy_db.py",
+                        "output_tail":  "[seed] {\"seeded\": false, \"path\": \"D:\\\\projects\\\\AIAS-docker\\\\volumes\\\\trivy-cache\\\\db\\\\trivy.db\", \"size\": 1978114048}\r\n[PASS] TRIVY-01 node:14 离线库扫描 → ≥1 条真 CVE（含 CVE 号 + 严重度） -\u003e {\"rc\": 0, \"count\": 1472, \"sample\": [{\"id\": \"CVE-2021-37600\", \"severity\": \"MEDIUM\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2024-28085\", \"severity\": \"LOW\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2022-1304\", \"severity\": \"HIGH\", \"package\": \"comerr-dev\", \"installed\": \"2.1-1.44.5-1+deb10u3\"}], \"stderr\": \"\"}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-00/sum 容器内自检看到 db、平台路径真扫出 CVE -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[PASS] TRIVY-02b db 移走后引擎侧 trivy 也真失败（不是悄悄 0 漏洞） -\u003e {\"rc\": 1, \"count\": 0, \"stderr\": \"2026-12-10T17:39:34+08:00\\tFATAL\\tFatal error\\trun error: init error: DB error: database error: --skip-db-update cannot be specified on the first run\\n\"}\r\n[FAIL] TRIVY-02/sum 容器内降级判定正确（详见上面 inner 输出） -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-02c db 目录已还原（present 回来） -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-03/sum 容器内过期判定正确（db_age_days\u003e=9 + warning） -\u003e {\"inner_rc\": 1}\r\n[restore] db_present=True size=1978114048 mtime=2026-12-09T21:45:28\r\n[PASS] TRIVY-04 恢复现场后复扫仍 ≥1 条 CVE（finally 还原有效） -\u003e {\"rc\": 0, \"count\": 1472, \"sample\": [{\"id\": \"CVE-2021-37600\", \"severity\": \"MEDIUM\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2024-28085\", \"severity\": \"LOW\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}]}\r\nPASS=3 FAIL=4\r\n"
+                    },
+                    {
+                        "stage":  "TRIVY",
+                        "id":  "TRIVY-03",
+                        "title":  "库过期（\u003e7 天）仍出结果但带 db_age_days + warning",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_trivy_db.py",
+                        "output_tail":  "[seed] {\"seeded\": false, \"path\": \"D:\\\\projects\\\\AIAS-docker\\\\volumes\\\\trivy-cache\\\\db\\\\trivy.db\", \"size\": 1978114048}\r\n[PASS] TRIVY-01 node:14 离线库扫描 → ≥1 条真 CVE（含 CVE 号 + 严重度） -\u003e {\"rc\": 0, \"count\": 1472, \"sample\": [{\"id\": \"CVE-2021-37600\", \"severity\": \"MEDIUM\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2024-28085\", \"severity\": \"LOW\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2022-1304\", \"severity\": \"HIGH\", \"package\": \"comerr-dev\", \"installed\": \"2.1-1.44.5-1+deb10u3\"}], \"stderr\": \"\"}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-00/sum 容器内自检看到 db、平台路径真扫出 CVE -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[PASS] TRIVY-02b db 移走后引擎侧 trivy 也真失败（不是悄悄 0 漏洞） -\u003e {\"rc\": 1, \"count\": 0, \"stderr\": \"2026-12-10T17:39:37+08:00\\tFATAL\\tFatal error\\trun error: init error: DB error: database error: --skip-db-update cannot be specified on the first run\\n\"}\r\n[FAIL] TRIVY-02/sum 容器内降级判定正确（详见上面 inner 输出） -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-02c db 目录已还原（present 回来） -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-03/sum 容器内过期判定正确（db_age_days\u003e=9 + warning） -\u003e {\"inner_rc\": 1}\r\n[restore] db_present=True size=1978114048 mtime=2026-12-09T21:45:28\r\n[PASS] TRIVY-04 恢复现场后复扫仍 ≥1 条 CVE（finally 还原有效） -\u003e {\"rc\": 0, \"count\": 1472, \"sample\": [{\"id\": \"CVE-2021-37600\", \"severity\": \"MEDIUM\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2024-28085\", \"severity\": \"LOW\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}]}\r\nPASS=3 FAIL=4\r\n"
+                    },
+                    {
+                        "stage":  "TRIVY",
+                        "id":  "TRIVY-04",
+                        "title":  "跑完还原库状态且复扫仍有 CVE",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_trivy_db.py",
+                        "output_tail":  "[seed] {\"seeded\": false, \"path\": \"D:\\\\projects\\\\AIAS-docker\\\\volumes\\\\trivy-cache\\\\db\\\\trivy.db\", \"size\": 1978114048}\r\n[PASS] TRIVY-01 node:14 离线库扫描 → ≥1 条真 CVE（含 CVE 号 + 严重度） -\u003e {\"rc\": 0, \"count\": 1472, \"sample\": [{\"id\": \"CVE-2021-37600\", \"severity\": \"MEDIUM\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2024-28085\", \"severity\": \"LOW\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2022-1304\", \"severity\": \"HIGH\", \"package\": \"comerr-dev\", \"installed\": \"2.1-1.44.5-1+deb10u3\"}], \"stderr\": \"\"}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-00/sum 容器内自检看到 db、平台路径真扫出 CVE -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[PASS] TRIVY-02b db 移走后引擎侧 trivy 也真失败（不是悄悄 0 漏洞） -\u003e {\"rc\": 1, \"count\": 0, \"stderr\": \"2026-12-10T17:39:40+08:00\\tFATAL\\tFatal error\\trun error: init error: DB error: database error: --skip-db-update cannot be specified on the first run\\n\"}\r\n[FAIL] TRIVY-02/sum 容器内降级判定正确（详见上面 inner 输出） -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-02c db 目录已还原（present 回来） -\u003e {\"inner_rc\": 1}\r\n\r\n[inner stderr] Error response from daemon: No such container: aias-ai-NOPE\r\n[FAIL] TRIVY-03/sum 容器内过期判定正确（db_age_days\u003e=9 + warning） -\u003e {\"inner_rc\": 1}\r\n[restore] db_present=True size=1978114048 mtime=2026-12-09T21:45:28\r\n[PASS] TRIVY-04 恢复现场后复扫仍 ≥1 条 CVE（finally 还原有效） -\u003e {\"rc\": 0, \"count\": 1472, \"sample\": [{\"id\": \"CVE-2021-37600\", \"severity\": \"MEDIUM\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}, {\"id\": \"CVE-2024-28085\", \"severity\": \"LOW\", \"package\": \"bsdutils\", \"installed\": \"1:2.33.1-0.1\"}]}\r\nPASS=3 FAIL=4\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  0,
+                    "fail":  4,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

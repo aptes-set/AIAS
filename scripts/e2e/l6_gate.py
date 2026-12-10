@@ -25,6 +25,14 @@ import pathlib
 import subprocess
 import sys
 import time
+import os
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "e2e"))
@@ -34,7 +42,7 @@ import httpx  # noqa: E402
 from _lab_auth import login_with_bootstrap  # noqa: E402
 
 BACKEND = "http://127.0.0.1:18082"
-MYSQL = ["docker", "exec", "aias-mysql", "mysql", "-uroot", "-plocal_root_123", "-N", "-B", "-e"]
+MYSQL = ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", "-plocal_root_123", "-N", "-B", "-e"]
 SIGNOFF = ROOT / "docs" / "evidence" / "signoff"
 DEFAULT_TARGET = "http://aias-backend:8080/actuator/health"
 NETWORK = "aias-net"
@@ -82,7 +90,7 @@ def create_task(client: httpx.Client, token: str, target: str) -> str:
     resp = client.post("/api/v1/tasks", headers={"Authorization": f"Bearer {token}"}, json={
         "target": target,
         "mode": "pentest",
-        "scope": {"allow_hosts": ["aias-backend", "127.0.0.1"]},
+        "scope": {"allow_hosts": [AIAS_BACKEND_CONTAINER, "127.0.0.1"]},
         "authorizationRef": f"E2E-L6-{int(time.time())}",
     })
     body = resp.json() or {}
@@ -167,14 +175,14 @@ def main() -> int:
         # 杀容器。实测发现：restart=unless-stopped **并不会**把它拉起来（60s 后仍 exited），
         # 这是本条要暴露的缺陷之一；为了继续测 B/C，这里在判定后手动 start 一次。
         before = task_stats(task_id)
-        code, out = run(["docker", "kill", "aias-ai"], timeout=120)
+        code, out = run(["docker", "kill", AIAS_AI_CONTAINER], timeout=120)
         print(f"        A kill_container rc={code} {out.strip()[:80]}")
         time.sleep(30)
-        status = run(["docker", "inspect", "--format", "{{.State.Status}}", "aias-ai"])[1].strip()
+        status = run(["docker", "inspect", "--format", "{{.State.Status}}", AIAS_AI_CONTAINER])[1].strip()
         print(f"        A status 30s after kill = {status}")
         auto_restarted = status in ("running", "healthy")
         if not auto_restarted:
-            run(["docker", "start", "aias-ai"], timeout=300)
+            run(["docker", "start", AIAS_AI_CONTAINER], timeout=300)
             # give uvicorn + worker time to come back before measuring "did it resume"
             time.sleep(30)
         after = wait_progress(task_id, before, args.wait, client=client, token=token)
@@ -194,10 +202,10 @@ def main() -> int:
 
         # B) network disconnect for 30 seconds
         before = task_stats(task_id)
-        code, out = run(["docker", "network", "disconnect", NETWORK, "aias-ai"], timeout=120)
+        code, out = run(["docker", "network", "disconnect", NETWORK, AIAS_AI_CONTAINER], timeout=120)
         print(f"        B disconnect rc={code} {out.strip()[:80]}")
         time.sleep(30)
-        code, out = run(["docker", "network", "connect", NETWORK, "aias-ai"], timeout=120)
+        code, out = run(["docker", "network", "connect", NETWORK, AIAS_AI_CONTAINER], timeout=120)
         print(f"        B reconnect rc={code} {out.strip()[:80]}")
         after = wait_progress(task_id, before, args.wait, client=client, token=token)
         results.append(gate("B network_30s_then_resume", before, after, require_progress=True))
@@ -205,7 +213,7 @@ def main() -> int:
         # C) whole-stack restart (volumes kept)
         before = task_stats(task_id)
         code, out = run(["docker", "compose", "restart", "backend", "ai-platform"], cwd=None, timeout=900) \
-            if False else run(["docker", "restart", "aias-backend", "aias-ai"], timeout=900)
+            if False else run(["docker", "restart", AIAS_BACKEND_CONTAINER, AIAS_AI_CONTAINER], timeout=900)
         print(f"        C restart rc={code} {out.strip()[:80]}")
         time.sleep(30)
         after = wait_progress(task_id, before, args.wait, client=client, token=token)

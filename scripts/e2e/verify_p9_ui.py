@@ -44,6 +44,13 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIR = ROOT / "frontend"
@@ -89,7 +96,7 @@ def env_value(key: str, default: str = "") -> str:
 
 def redis_get(key: str) -> str:
     out = subprocess.run(
-        ["docker", "exec", "aias-redis", "redis-cli", "-a",
+        ["docker", "exec", AIAS_REDIS_CONTAINER, "redis-cli", "-a",
          env_value("REDIS_PASSWORD"), "--no-auth-warning", "GET", key],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
     )
@@ -157,7 +164,7 @@ def docker(*args: str, timeout: int = 120) -> tuple[int, str, str]:
 def mysql_query(sql: str) -> str:
     """以 root 执行一条 SQL（-N 无表头），失败抛异常。只用于可逆故障注入与断言。"""
     out = subprocess.run(
-        ["docker", "exec", "aias-mysql", "mysql", "-uroot",
+        ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot",
          f"-p{env_value('MYSQL_ROOT_PASSWORD')}", "-N", "-e", sql],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
     )
@@ -191,9 +198,9 @@ def require_gate_clear() -> None:
 def paused_backend(seconds: float) -> Iterator[dict[str, Any]]:
     """真慢响应：docker pause aias-backend，退出时（含异常）一定 unpause。"""
     require_gate_clear()
-    info: dict[str, Any] = {"kind": "pause", "container": "aias-backend",
+    info: dict[str, Any] = {"kind": "pause", "container": AIAS_BACKEND_CONTAINER,
                             "requested_ms": int(seconds * 1000)}
-    rc, out, err = docker("pause", "aias-backend")
+    rc, out, err = docker("pause", AIAS_BACKEND_CONTAINER)
     started = time.monotonic()
     info["pause_rc"] = rc
     info["pause_output"] = out
@@ -211,7 +218,7 @@ def paused_backend(seconds: float) -> Iterator[dict[str, Any]]:
         elapsed = time.monotonic() - started
         if not escalated and elapsed < seconds:
             time.sleep(seconds - elapsed)
-        unpause_rc, unpause_out, unpause_err = docker("unpause", "aias-backend")
+        unpause_rc, unpause_out, unpause_err = docker("unpause", AIAS_BACKEND_CONTAINER)
         info["paused_ms"] = int((time.monotonic() - started) * 1000)
         info["unpause_rc"] = unpause_rc
         info["unpause_output"] = unpause_out

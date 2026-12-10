@@ -1,0 +1,69 @@
+{
+  "case": "BIZ-03",
+  "ok": true,
+  "expect": "evidence_complete+safe_control_hits=0",
+  "got": "hits=4 complete=4 safe_hits=0 safe_rejected=True",
+  "extra": {
+    "sample_evidence": [
+      "POST /cart/add qty=-1 -> 200",
+      "POST /cart/checkout paid=1 server_total=1999 -> 200",
+      "POST /order/ORD-0001/refund refund_count=2 order=ORD-0001 -> 200"
+    ],
+    "safe_codes": {
+      "qty": [
+        400
+      ],
+      "price": [
+        200,
+        400
+      ],
+      "refund": [
+        200,
+        200,
+        200,
+        409
+      ]
+    },
+    "summary": {
+      "qty": {
+        "total": 1,
+        "by_invariant": {
+          "qty_positive": 1
+        },
+        "invariants": [
+          "qty_positive"
+        ],
+        "severities": [
+          "high"
+        ]
+      },
+      "price": {
+        "total": 1,
+        "by_invariant": {
+          "price_matches_cart_total": 1
+        },
+        "invariants": [
+          "price_matches_cart_total"
+        ],
+        "severities": [
+          "critical"
+        ]
+      },
+      "refund": {
+        "total": 2,
+        "by_invariant": {
+          "refund_once_per_order": 1,
+          "refund_within_paid": 1
+        },
+        "invariants": [
+          "refund_once_per_order",
+          "refund_within_paid"
+        ],
+        "severities": [
+          "critical",
+          "high"
+        ]
+      }
+    }
+  }
+}

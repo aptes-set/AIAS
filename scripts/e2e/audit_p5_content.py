@@ -23,6 +23,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT.parent / "AIAS-docker" / ".env"
@@ -50,7 +57,7 @@ def env_value(key: str, default: str = "") -> str:
 
 def mysql(sql: str) -> str:
     out = subprocess.run(
-        ["docker", "exec", "aias-mysql", "mysql", "-uroot", "-plocal_root_123",
+        ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", "-plocal_root_123",
          "-D", "aias", "-N", "-B", "-e", sql],
         capture_output=True, encoding="utf-8", errors="replace", timeout=60,
     )
@@ -59,7 +66,7 @@ def mysql(sql: str) -> str:
 
 def in_ai(code: str) -> str:
     out = subprocess.run(
-        ["docker", "exec", "-w", "/app", "-e", "PYTHONPATH=/app", "aias-ai", "python", "-c", code],
+        ["docker", "exec", "-w", "/app", "-e", "PYTHONPATH=/app", AIAS_AI_CONTAINER, "python", "-c", code],
         capture_output=True, encoding="utf-8", errors="replace", timeout=60,
     )
     return (out.stdout or "").strip()
@@ -79,7 +86,7 @@ class Api:
     def login(self, username: str, password: str) -> None:
         captcha_id = self.client.get("/api/captcha").json()["captchaId"]
         code = subprocess.run(
-            ["docker", "exec", "aias-redis", "redis-cli", "-a",
+            ["docker", "exec", AIAS_REDIS_CONTAINER, "redis-cli", "-a",
              env_value("REDIS_PASSWORD", "local_redis_123"), "--no-auth-warning",
              "GET", f"captcha:{captcha_id}"],
             capture_output=True, encoding="utf-8", errors="replace", timeout=30,

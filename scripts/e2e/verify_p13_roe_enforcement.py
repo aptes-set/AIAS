@@ -31,6 +31,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT.parent / "AIAS-docker" / ".env"
@@ -76,7 +83,7 @@ def mysql(sql: str) -> list[list[str]]:
     db = env_value("MYSQL_DATABASE", "aias")
     try:
         out = subprocess.run(
-            ["docker", "exec", "aias-mysql", "mysql", "-uroot", f"-p{pwd}", "-N", "-B",
+            ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", f"-p{pwd}", "-N", "-B",
              "-e", sql, db],
             capture_output=True, text=True, timeout=40,
         )
@@ -98,7 +105,7 @@ class Api:
         captcha_id = (self.client.get("/api/captcha").json() or {}).get("captchaId")
         pwd = env_value("REDIS_PASSWORD", "local_redis_123")
         code = subprocess.run(
-            ["docker", "exec", "aias-redis", "redis-cli", "-a", pwd, "--no-auth-warning",
+            ["docker", "exec", AIAS_REDIS_CONTAINER, "redis-cli", "-a", pwd, "--no-auth-warning",
              "GET", f"captcha:{captcha_id}"],
             capture_output=True, text=True, timeout=30).stdout.strip()
         body = self.client.post("/api/auth/login", json={

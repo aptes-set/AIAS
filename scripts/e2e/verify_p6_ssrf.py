@@ -19,6 +19,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT.parent / "AIAS-docker" / ".env"
@@ -46,7 +53,7 @@ def env_value(key: str, default: str = "") -> str:
 
 def mysql(sql: str) -> str:
     out = subprocess.run(
-        ["docker", "exec", "aias-mysql", "mysql", "-uroot", "-plocal_root_123",
+        ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", "-plocal_root_123",
          "-D", "aias", "-N", "-B", "-e", sql],
         capture_output=True, encoding="utf-8", errors="replace", timeout=60,
     )
@@ -69,7 +76,7 @@ class Api:
         captcha_id = captcha.get("captchaId")
         password_redis = env_value("REDIS_PASSWORD", "local_redis_123")
         code = subprocess.run(
-            ["docker", "exec", "aias-redis", "redis-cli", "-a", password_redis,
+            ["docker", "exec", AIAS_REDIS_CONTAINER, "redis-cli", "-a", password_redis,
              "--no-auth-warning", "GET", f"captcha:{captcha_id}"],
             capture_output=True, encoding="utf-8", errors="replace", timeout=30,
         ).stdout.strip()
@@ -88,7 +95,7 @@ class Api:
 def run_runner(task_id: str) -> tuple[int, dict]:
     cmd = [
         "docker", "exec", "-w", "/app", "-e", "PYTHONPATH=/app",
-        "-e", "ALLOW_INTERNAL_TARGETS=1", "aias-ai",
+        "-e", "ALLOW_INTERNAL_TARGETS=1", AIAS_AI_CONTAINER,
         "python", "scripts/e2e/_oob_ssrf_runner.py", "--task-id", task_id, "--lab", LAB,
     ]
     out = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=120)
@@ -143,7 +150,7 @@ def main() -> int:
 
         # 靶场侧探针：宿主机解析不到容器名，必须从 sentinel-net 内的容器去看
         hits_out = subprocess.run(
-            ["docker", "exec", "aias-ai", "python", "-c",
+            ["docker", "exec", AIAS_AI_CONTAINER, "python", "-c",
              f"import httpx;print(httpx.get('{LAB}/_lab/ssrf_hits',timeout=10).text)"],
             capture_output=True, encoding="utf-8", errors="replace", timeout=60,
         ).stdout

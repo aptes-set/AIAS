@@ -25,6 +25,14 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime
+import os
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 AI = ROOT / "ai-platform"
@@ -69,7 +77,7 @@ def p10_02() -> None:
     archived = sorted(p.name for p in archive.glob("test_*.py")) if archive.is_dir() else []
     check("P10-02", "归档目录存在且模块数 >= 46", len(archived) >= 46, {"count": len(archived)})
 
-    code, out = run(["docker", "exec", "-w", "/app", "-e", "PYTHONPATH=/app", "aias-ai",
+    code, out = run(["docker", "exec", "-w", "/app", "-e", "PYTHONPATH=/app", AIAS_AI_CONTAINER,
                      "python", "-m", "pytest", "--collect-only", "-q"], timeout=420)
     archive_hits = len(re.findall(r"^tests/archive/", out, re.M))
     collected = re.search(r"(\d+) tests? collected", out)

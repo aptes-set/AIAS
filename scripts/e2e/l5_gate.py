@@ -29,14 +29,22 @@ import re
 import subprocess
 import sys
 import time
+import os
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 COMPOSE_DIR = ROOT.parent / "AIAS-docker"
 EVIDENCE = ROOT / "docs" / "evidence" / "acceptance"
 SIGNOFF = ROOT / "docs" / "evidence" / "signoff"
-MYSQL = ["docker", "exec", "aias-mysql", "mysql", "-uroot", "-plocal_root_123", "-N", "-B", "-e"]
-DUMP = ["docker", "exec", "aias-mysql", "mysqldump", "-uroot", "-plocal_root_123"]
-HEALTHY_CONTAINERS = ["aias-ai", "aias-backend", "aias-mysql", "aias-browser-browser-handoff-1"]
+MYSQL = ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", "-plocal_root_123", "-N", "-B", "-e"]
+DUMP = ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysqldump", "-uroot", "-plocal_root_123"]
+HEALTHY_CONTAINERS = [AIAS_AI_CONTAINER, AIAS_BACKEND_CONTAINER, AIAS_MYSQL_CONTAINER, "aias-browser-browser-handoff-1"]
 
 # stage -> real negative probe. exit 0 of the command means "the negative case
 # behaved as required". Keep these mapped to existing product-path tests.
@@ -162,7 +170,7 @@ NEGATIVES: dict[str, dict] = {
         "desc": "MCP server outside the catalog is refused (fail-closed) and dangerous tool names stay denied",
         "cwd": ".",
         "command": [sys.executable, "scripts/e2e/verify_mcp.py", "--only", "MCP-05"] if False else
-                   ["docker", "exec", "-w", "/app", "-e", "PYTHONPATH=/app", "aias-ai",
+                   ["docker", "exec", "-w", "/app", "-e", "PYTHONPATH=/app", AIAS_AI_CONTAINER,
                     "python", "scripts/e2e/verify_mcp.py"],
     },
     "PROTO": {
@@ -275,7 +283,7 @@ def restore_scan_task(path: pathlib.Path) -> bool:
         return False
     with path.open("rb") as handle:
         proc = subprocess.run(
-            ["docker", "exec", "-i", "aias-mysql", "mysql", "-uroot", "-plocal_root_123", "aias"],
+            ["docker", "exec", "-i", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", "-plocal_root_123", "aias"],
             stdin=handle,
             capture_output=True,
             timeout=300,

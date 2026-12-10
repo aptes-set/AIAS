@@ -32,6 +32,13 @@ import time
 from typing import Any
 
 import httpx
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -145,7 +152,7 @@ def _make_worker(task_id: str):
 
 def _enter_pause() -> bool:
     try:
-        out = subprocess.run(["docker", "exec", "aias-ai", "sh", "-c", f"touch {PAUSE_FILE}"],
+        out = subprocess.run(["docker", "exec", AIAS_AI_CONTAINER, "sh", "-c", f"touch {PAUSE_FILE}"],
                              capture_output=True, text=True, timeout=30)
         return out.returncode == 0
     except (OSError, subprocess.SubprocessError):
@@ -154,7 +161,7 @@ def _enter_pause() -> bool:
 
 def _exit_pause() -> None:
     try:
-        subprocess.run(["docker", "exec", "aias-ai", "sh", "-c", f"rm -f {PAUSE_FILE}"],
+        subprocess.run(["docker", "exec", AIAS_AI_CONTAINER, "sh", "-c", f"rm -f {PAUSE_FILE}"],
                        capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         pass

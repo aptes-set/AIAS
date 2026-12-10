@@ -91,7 +91,7 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 | TRIVY | ✅ | — | 引擎侧支持 `--input tar` 后 4/4 全绿，L5 signoff `TRIVY-l5-20261210_164402.json` |
 | 其余 17 个历史阶段 | 未跑 | ❌ | 本轮未逐个做 down -v |
 
-**L5 合计 14/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **PASS 3/3**（kill / 断网 30s / 整栈 restart 后都能继续，无重复证据）；⑦稳定性 **PASS**（3×10 步，有效步占比 0.9667 ≥ 0.90）；⑧成本 **PASS**（3118.3 tokens/step ≤ 基线 3070×1.2=3684）；⑨ **B1 过 GLOBAL 9/9**（G-06/G-07 已参数化，证据里能看到 aias-db-2 / aias-ai-2），但阶段级 B1（14 个 L5 的 verify_* 里还有 53 个脚本写死容器名）与 B2（Dockerfile 无 PYTHON_VERSION ARG）未完成 → ⑨ 记 FAIL。（L6 阶段数仍是 0：五维必须全过，⑨ 未做。另注：⑦⑧ 六次合起来有效步占比恰好 0.9000，属阈值边缘，见 PHASE-7 §3.3。）
+**L5 合计 14/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **PASS 3/3**（kill / 断网 30s / 整栈 restart 后都能继续，无重复证据）；⑦稳定性 **PASS**（3×10 步，有效步占比 0.9667 ≥ 0.90）；⑧成本 **PASS**（3118.3 tokens/step ≤ 基线 3070×1.2=3684）；⑨ **B1 过 GLOBAL 9/9** + **TRIVY 阶段在 B1 上 4/4**（容器名 codemod 26 文件 79 处，并用"指向不存在容器必须失败"反向验证过）；未完成：matrix 里 MCP/PIVOT/PROTO 的 command 仍写死 aias-ai、URL hostname 写死、B2（Dockerfile 无 PYTHON_VERSION ARG 且无 3.12 镜像）→ ⑨ 记 FAIL。（L6 阶段数仍是 0：五维必须全过，⑨ 未做。另注：⑦⑧ 六次合起来有效步占比恰好 0.9000，属阈值边缘，见 PHASE-7 §3.3。）
 
 ## 五、已知限制与缺陷全表
 
@@ -116,8 +116,8 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 2. **L6 ⑥ 破坏性 1/3**：整栈 restart 能恢复（steps 1→4、证据 1→4、无重复 fingerprint）；
    `docker kill` 与 `network disconnect 30s` 之后 worker 都报 `All connection attempts failed`
    （HTTP 客户端/解析没重建），且 kill 后容器一度 `Exited (137)` 停留 6 分钟没被自动拉起 —— 两条都是真缺陷。
-3. **L6 ⑨ 跨环境**：B1 已过 GLOBAL 9/9；剩下①把 53 个 verify_* 的容器名参数化（阶段级 B1）
-   ②给 ai-platform/Dockerfile 加 `PYTHON_VERSION` ARG 并离线导入 python:3.12-slim 才能做 B2。
+3. **L6 ⑨ 跨环境**：B1 已过 GLOBAL 9/9 + TRIVY 阶段 4/4；剩下①给 matrix 的 MCP/PIVOT/PROTO
+   加容器名 wrapper（照抄 G-07）②URL hostname 参数化 ③Dockerfile 加 `PYTHON_VERSION` ARG 才能做 B2。
 3. **Phase 5 三项 24h 观察**（5.2 删旧用户、5.4 双写、5.5 迁移）：单会话内不可能完成，登记 BLOCKED-BY-TIME。
 4. **5.2 应用切连接串未做**：切了必须重跑 GLOBAL 才能判定，收口窗口内不冒险。命令与回滚已给。
 5. **N-36 剩余一半**：前端会话列表未做"跨任务枚举上次的 label"（需后端 `GET /login-handoff/screens`）。

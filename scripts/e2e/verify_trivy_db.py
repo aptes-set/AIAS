@@ -37,10 +37,17 @@ import time
 from pathlib import Path
 import tempfile
 from typing import Any
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE_TOOLS = os.getenv("ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
-AI_CONTAINER = os.getenv("AI_CONTAINER", "aias-ai")
+ENGINE_TOOLS = os.getenv("ENGINE_TOOLS_CONTAINER", AIAS_ENGINE_TOOLS_CONTAINER)
+AI_CONTAINER = os.getenv("AI_CONTAINER", AIAS_AI_CONTAINER)
 IMAGE = os.getenv("TRIVY_TEST_IMAGE", "node:14")
 CACHE_IN_ENGINE = "/app/.trivy-cache"
 OVERRIDE_IN_AI = os.getenv("TRIVY_CACHE_OVERRIDE", "/opt/trivy-db-override")

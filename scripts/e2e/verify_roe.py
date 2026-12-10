@@ -33,6 +33,13 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -43,7 +50,7 @@ BACKEND = os.getenv("BACKEND_BASE", "http://127.0.0.1:18082")
 EVIDENCE_DIR = ROOT / "docs" / "evidence" / "roe"
 # 后端容器自己能访问到自己（真栈里 "127.0.0.1" 是容器自己，不是宿主）
 PROBE_URL = "http://aias-backend:8080/actuator/health"
-PROBE_HOST = "aias-backend"
+PROBE_HOST = AIAS_BACKEND_CONTAINER
 
 CREATED_TASKS: list[str] = []
 CREATED_ENGAGEMENTS: list[int] = []
@@ -84,7 +91,7 @@ def mysql(sql: str) -> list[list[str]]:
     db = env_value("MYSQL_DATABASE", "aias")
     try:
         out = subprocess.run(
-            ["docker", "exec", "aias-mysql", "mysql", "-uroot", f"-p{pwd}",
+            ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", f"-p{pwd}",
              "-N", "-B", "-e", sql, db],
             capture_output=True, text=True, timeout=40,
         )

@@ -76,9 +76,10 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
   （`l6_dims.py --dim stability`，signoff `L6-stability-20261210_160921.json`）。
 - ⑧ 成本 **PASS**：基线 3070 tokens/step（3 次中位数），候选 3118.3 ≤ 3684
   （`L6-cost-20261210_161644.json`）。**口径**：⑦⑧ 六次合起来有效步占比正好 0.9000，属阈值边缘。
-- ⑨ 跨环境：**B1 过 GLOBAL 9/9**（G-06 `container=aias-db-2`、G-07 `audit container=aias-ai-2`，
-  evidence `GLOBAL-20261210_172113.json`）+ 功能往返 steps=2；未完成：阶段级 B1（53 个 verify_*
-  仍写死容器名）、B2（Dockerfile 无 PYTHON_VERSION ARG、本机无 3.12 镜像）→ ⑨ 记 FAIL。
+- ⑨ 跨环境：**B1 过 GLOBAL 9/9 + TRIVY 阶段 4/4**（容器名 codemod：26 文件/79 处；
+  用 `AIAS_AI_CONTAINER=aias-ai-NOPE` 反向验证过 TRIVY PASS=0 FAIL=4，证明 env 真生效）。
+  未完成：matrix 里 MCP/PIVOT/PROTO 仍写死 `aias-ai`、URL hostname 写死、B2（Dockerfile 无
+  PYTHON_VERSION ARG + 无 3.12 镜像）→ ⑨ 记 FAIL。
 - L6 阶段数仍是 **0**：五维必须全过，⑨ 未做。
 
 ## Phase 8 — 完成

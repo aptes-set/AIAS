@@ -21,6 +21,13 @@ import json
 import os
 import pathlib
 import subprocess
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
 DEFAULT_PASSWORD = os.getenv("ADMIN_PASSWORD", "Sentinel@Test2026")
@@ -67,7 +74,7 @@ def _redis_code(captcha_id: str) -> str:
     for db in range(0, 4):
         try:
             proc = subprocess.run(
-                ["docker", "exec", "aias-redis", "redis-cli", "-a", password,
+                ["docker", "exec", AIAS_REDIS_CONTAINER, "redis-cli", "-a", password,
                  "--no-auth-warning", "-n", str(db), "GET", f"captcha:{captcha_id}"],
                 capture_output=True, text=True, timeout=30,
             )

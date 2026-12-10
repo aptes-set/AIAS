@@ -23,6 +23,14 @@ import pathlib
 import statistics
 import sys
 import time
+import os
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "e2e"))
@@ -32,7 +40,7 @@ import httpx  # noqa: E402
 from _lab_auth import login_with_bootstrap  # noqa: E402
 
 BACKEND = "http://127.0.0.1:18082"
-MYSQL = ["docker", "exec", "aias-mysql", "mysql", "-uroot", "-plocal_root_123", "-N", "-B", "-e"]
+MYSQL = ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", "-plocal_root_123", "-N", "-B", "-e"]
 SIGNOFF = ROOT / "docs" / "evidence" / "signoff"
 DEFAULT_TARGET = "http://aias-backend:8080/actuator/health"
 EFFECTIVE_RATIO = 0.90
@@ -109,7 +117,7 @@ def wait_steps(task_id: str, target_steps: int, timeout: int) -> dict:
 def run_once(client: httpx.Client, token: str, target: str, steps: int, timeout: int) -> dict:
     resp = client.post("/api/v1/tasks", headers={"Authorization": f"Bearer {token}"}, json={
         "target": target, "mode": "pentest",
-        "scope": {"allow_hosts": ["aias-backend", "127.0.0.1"]},
+        "scope": {"allow_hosts": [AIAS_BACKEND_CONTAINER, "127.0.0.1"]},
         "authorizationRef": f"E2E-L6-{int(time.time())}",
     })
     task_id = str((((resp.json() or {}).get("data") or {}).get("taskId")) or "")

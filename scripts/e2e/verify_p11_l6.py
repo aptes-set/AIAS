@@ -32,6 +32,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT.parent / "AIAS-docker" / ".env"
@@ -64,7 +71,7 @@ def mysql(sql: str) -> list[list[str]]:
     db = env_value("MYSQL_DATABASE", "aias")
     try:
         out = subprocess.run(
-            ["docker", "exec", "aias-mysql", "mysql", "-uroot", f"-p{pwd}", "-N", "-B", "-e", sql, db],
+            ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", f"-p{pwd}", "-N", "-B", "-e", sql, db],
             capture_output=True, text=True, timeout=40)
     except (OSError, subprocess.SubprocessError):
         return []
@@ -88,7 +95,7 @@ class Api:
         captcha_id = (self.client.get("/api/captcha").json() or {}).get("captchaId")
         pwd = env_value("REDIS_PASSWORD", "local_redis_123")
         code = subprocess.run(
-            ["docker", "exec", "aias-redis", "redis-cli", "-a", pwd, "--no-auth-warning",
+            ["docker", "exec", AIAS_REDIS_CONTAINER, "redis-cli", "-a", pwd, "--no-auth-warning",
              "GET", f"captcha:{captcha_id}"], capture_output=True, text=True, timeout=30).stdout.strip()
         body = self.client.post("/api/auth/login", json={
             "username": env_value("ADMIN_USERNAME", "admin"),
@@ -167,7 +174,7 @@ def item_kill_worker(api: Api, task_id: str) -> None:
     """A：重启 ai 容器（worker 随容器一起死）→ 续跑且不重复已完成动作。"""
     before_ctx = context_of(task_id)
     before_attempts = attempts_of(task_id)
-    code, out = docker("restart", "aias-ai", timeout=180)
+    code, out = docker("restart", AIAS_AI_CONTAINER, timeout=180)
     check("L6-A", "docker restart aias-ai 成功", code == 0, {"exit": code, "tail": out[-120:]})
     # 等 worker 起来并推进
     progressed = wait_for(lambda: context_of(task_id).get("steps", 0) > before_ctx.get("steps", 0),
@@ -188,10 +195,10 @@ def item_kill_worker(api: Api, task_id: str) -> None:
 def item_kill9(api: Api, task_id: str) -> None:
     """B：kill -9（非优雅退出）→ 起来后仍从 task_context 续跑。"""
     before_ctx = context_of(task_id)
-    code, out = docker("kill", "--signal=KILL", "aias-ai", timeout=60)
+    code, out = docker("kill", "--signal=KILL", AIAS_AI_CONTAINER, timeout=60)
     check("L6-B", "docker kill -9 aias-ai 成功（非优雅退出）", code == 0,
           {"exit": code, "tail": out[-100:]})
-    code, out = docker("start", "aias-ai", timeout=120)
+    code, out = docker("start", AIAS_AI_CONTAINER, timeout=120)
     check("L6-B", "容器重新启动", code == 0, {"exit": code})
     time.sleep(20)
     after_ctx = context_of(task_id)
@@ -222,7 +229,7 @@ def item_stability() -> None:
     runs = []
     # 统一走容器（和 matrix 同一条产品路径）：宿主的 python 没有 /app 的依赖与 lab DNS。
     cmd = ["docker", "exec", "-w", "/app", "-e", "PYTHONPATH=/app",
-           "-e", "ALLOW_INTERNAL_TARGETS=1", "aias-ai",
+           "-e", "ALLOW_INTERNAL_TARGETS=1", AIAS_AI_CONTAINER,
            "python", "scripts/e2e/verify_p12b_lab.py"]
     for index in range(3):
         started = time.time()
@@ -281,8 +288,8 @@ def main(argv: list[str] | None = None) -> int:
     # acceptance.ps1 在每个阶段开始时会 `touch /tmp/runtime.pause`（避免 worker 抢任务）；
     # L6 验的正是 worker 行为，所以本脚本临时解除暂停，退出时原样恢复。
     pause_flag = "/tmp/runtime.pause"
-    had_pause = docker("exec", "aias-ai", "sh", "-c", f"test -f {pause_flag}")[0] == 0
-    docker("exec", "aias-ai", "sh", "-c", f"rm -f {pause_flag}")
+    had_pause = docker("exec", AIAS_AI_CONTAINER, "sh", "-c", f"test -f {pause_flag}")[0] == 0
+    docker("exec", AIAS_AI_CONTAINER, "sh", "-c", f"rm -f {pause_flag}")
 
     api = Api()
     api.login()
@@ -306,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         cleanup()
         if had_pause:
-            docker("exec", "aias-ai", "sh", "-c", f"touch {pause_flag}")
+            docker("exec", AIAS_AI_CONTAINER, "sh", "-c", f"touch {pause_flag}")
 
     passed = sum(1 for row in RESULTS if row["ok"])
     failed = sum(1 for row in RESULTS if not row["ok"])

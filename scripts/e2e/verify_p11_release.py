@@ -26,6 +26,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+# 2026-12-10 (L6 ⑨)：容器名不再写死，支持 AIAS_*_CONTAINER 覆盖（默认值 = 主栈容器名）。
+# 这样同一套验收脚本能在 B1（aias-ai-2 / aias-db-2 / ...）上跑，而不必改脚本。
+AIAS_AI_CONTAINER = os.environ.get("AIAS_AI_CONTAINER", "aias-ai")
+AIAS_MYSQL_CONTAINER = os.environ.get("AIAS_MYSQL_CONTAINER", "aias-mysql")
+AIAS_ENGINE_TOOLS_CONTAINER = os.environ.get("AIAS_ENGINE_TOOLS_CONTAINER", "aias-engine-tools")
+AIAS_REDIS_CONTAINER = os.environ.get("AIAS_REDIS_CONTAINER", "aias-redis")
+AIAS_BACKEND_CONTAINER = os.environ.get("AIAS_BACKEND_CONTAINER", "aias-backend")
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT.parent / "AIAS-docker" / ".env"
@@ -68,7 +75,7 @@ def check_labs() -> None:
         "l2_edge": "aias-lab-l2-edge" in names,
         "l2_app": "aias-lab-l2-app" in names,
         "l2_db": "aias-lab-l2-db" in names,
-        "oob": "aias-ai" in names,
+        "oob": AIAS_AI_CONTAINER in names,
     }
     check("P11-01", "三靶场容器在栈内（L1 变体 / L2 内网 / OOB 在 ai 服务里）",
           labs["l1"] and labs["l2_edge"] and labs["l2_app"] and labs["l2_db"] and labs["oob"],
@@ -101,7 +108,7 @@ def check_labs() -> None:
 
     # OOB：服务健康 + DNS 端口在监听
     oob = subprocess.run(
-        ["docker", "exec", "aias-ai", "python", "/app/scripts/e2e/verify_p6_oob.py", "--only", "P6-01"],
+        ["docker", "exec", AIAS_AI_CONTAINER, "python", "/app/scripts/e2e/verify_p6_oob.py", "--only", "P6-01"],
         capture_output=True, text=True, timeout=120,
     )
     ok_oob = oob.returncode == 0 and "[PASS] P6-01" in (oob.stdout or "")
@@ -122,7 +129,7 @@ def _login(client: httpx.Client, username: str, password: str) -> str:
     captcha_id = (client.get("/api/captcha").json() or {}).get("captchaId")
     pwd = env_value("REDIS_PASSWORD", "local_redis_123")
     out = subprocess.run(
-        ["docker", "exec", "aias-redis", "redis-cli", "-a", pwd, "--no-auth-warning",
+        ["docker", "exec", AIAS_REDIS_CONTAINER, "redis-cli", "-a", pwd, "--no-auth-warning",
          "GET", f"captcha:{captcha_id}"], capture_output=True, text=True, timeout=30)
     code = (out.stdout or "").strip()
     body = client.post("/api/auth/login", json={
@@ -165,7 +172,7 @@ def check_release_checklist() -> None:
         "        out[p]=-1\n"
         "print(json.dumps(out))\n"
     )
-    out = subprocess.run(["docker", "exec", "aias-ai", "python", "-c", snippet],
+    out = subprocess.run(["docker", "exec", AIAS_AI_CONTAINER, "python", "-c", snippet],
                          capture_output=True, text=True, timeout=90)
     try:
         codes.update({k: int(v) for k, v in json.loads((out.stdout or "{}").strip()).items()})

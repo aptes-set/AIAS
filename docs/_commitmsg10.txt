@@ -1,0 +1,25 @@
+refactor(⑨ B1): 容器名 sweep（26 文件/79 处）+ B1 上跑绿一个 L5 阶段并用反向测试验证
+
+codemod（tools/codemod_container_env.py，幂等）
+- 只替换整字符串字面量 "aias-ai" / "aias-mysql" / "aias-engine-tools" / "aias-redis" / "aias-backend"
+  -> AIAS_*_CONTAINER 常量（默认值 = 主栈容器名）；URL 里的 hostname 不动
+- 26 文件 / 79 处；所有文件 ast 语法检查 0 错；二次运行 0 替换
+
+主栈回归（container 形态的 5 个 stage）
+- TRIVY 4/4、MCP 5/5、PIVOT 4/4、PROTO 4/4、P3B 15/15
+
+阶段级 B1 第一步（TRIVY：只依赖 AI + engine-tools 两个容器）
+- AIAS_AI_CONTAINER=aias-ai-2 / AIAS_ENGINE_TOOLS_CONTAINER=aias-engine-tools-2
+  -> Stage TRIVY PASS=4 FAIL=0（evidence TRIVY-20261210_173808.json）
+- 反向验证：把 env 指向不存在的容器 -> PASS=0 FAIL=4（TRIVY-20261210_173929.json）
+  证明脚本确实按 env 选容器，B1 那次不是打到主栈
+
+⑨ 仍 FAIL 的剩余缺口（重新量化）
+1) matrix 的 MCP/PIVOT/PROTO command 仍写死 `docker exec ... aias-ai`（matrix 是静态字符串）
+   修法：照抄 G-07 的 wrapper 模式
+2) URL 里的 hostname 仍写死（http://aias-backend:8080 之类）
+3) B2 未跑：ai-platform/Dockerfile 无 PYTHON_VERSION ARG；本机无 python:3.12-slim 且 registry 拉不动
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_173947.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空
+- B1 栈已 down（0 残留）
