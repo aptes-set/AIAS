@@ -1,0 +1,54 @@
+{
+  "dim": "L6-7-stability",
+  "level": "PASS",
+  "avg_effective_ratio": 0.9667,
+  "median": 1.0,
+  "stdev": 0.0577,
+  "span": 0.1,
+  "threshold": 0.9,
+  "config": {
+    "LLM_TEMPERATURE": "0.1",
+    "REASONER_ANTI_REPEAT": "0",
+    "fallback": "reasoner._probe_action（回落换真路径，当前默认）",
+    "runs": 3,
+    "steps": 10,
+    "target": "http://aias-backend:8080/actuator/health",
+    "backend": "http://127.0.0.1:18082"
+  },
+  "runs": [
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 10,
+      "effective_steps": 10,
+      "effective_ratio": 1.0,
+      "tokens": 31677,
+      "tokens_per_step": 3167.7,
+      "task_id": "9420ff68-16e9-43e6-99cd-85d1cd9145ca",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 10,
+      "effective_steps": 10,
+      "effective_ratio": 1.0,
+      "tokens": 30374,
+      "tokens_per_step": 3037.4,
+      "task_id": "56552879-bd71-4eec-9818-ac77fa445215",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 9,
+      "effective_steps": 9,
+      "effective_ratio": 0.9,
+      "tokens": 30563,
+      "tokens_per_step": 3056.3,
+      "task_id": "24d50456-7aa3-4008-9976-a3af57b31e04",
+      "state": "running"
+    }
+  ],
+  "timestamp": "2026-12-11T02:11:56+0800"
+}

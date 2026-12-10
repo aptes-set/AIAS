@@ -1,0 +1,84 @@
+{
+  "batch": "B3",
+  "what": "真实重复调用日志（duplicate_of + hint）",
+  "task_id": "d3c5cfa8-729d-4537-b2f2-b7fadf4caf68",
+  "checks": {
+    "second_rejected": true,
+    "error_is_duplicate": true,
+    "duplicate_of_has_step": true,
+    "duplicate_of_has_action": true,
+    "duplicate_of_has_result": true,
+    "duplicate_of_has_diff": true,
+    "hint_present": true,
+    "tried_actions_recorded": true
+  },
+  "observation": {
+    "ok": false,
+    "error": "duplicate fingerprint",
+    "summary": "同一动作已执行过，已拒绝重复",
+    "duplicate_of": {
+      "step": 1,
+      "action": "http_request GET http://aias-backend:8080/actuator/health",
+      "result": "200",
+      "diff": "参数完全一致（同一请求再发一次）"
+    },
+    "hint": "这一步在第 1 步已经执行过（200），重复执行不会产生新证据；换动作"
+  },
+  "tried_actions": [
+    {
+      "ok": false,
+      "args": {
+        "url": "http://aias-backend:8080/actuator/health",
+        "method": "GET"
+      },
+      "step": 1,
+      "action": "http_request GET http://aias-backend:8080/actuator/health",
+      "result": "200",
+      "repeats": 1,
+      "fingerprint": "1f74f83e65b5a060c8812d60767552d487700da2b6f8e3a24effb4986c8796d6"
+    }
+  ],
+  "raw": {
+    "task_id": "d3c5cfa8-729d-4537-b2f2-b7fadf4caf68",
+    "first": {
+      "tool": "http_request",
+      "duplicate": null,
+      "observation": {
+        "ok": true,
+        "error": "",
+        "summary": "{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}"
+      }
+    },
+    "second": {
+      "tool": "http_request",
+      "duplicate": true,
+      "observation": {
+        "ok": false,
+        "error": "duplicate fingerprint",
+        "summary": "同一动作已执行过，已拒绝重复",
+        "duplicate_of": {
+          "step": 1,
+          "action": "http_request GET http://aias-backend:8080/actuator/health",
+          "result": "200",
+          "diff": "参数完全一致（同一请求再发一次）"
+        },
+        "hint": "这一步在第 1 步已经执行过（200），重复执行不会产生新证据；换动作"
+      }
+    },
+    "tried_actions": [
+      {
+        "ok": false,
+        "args": {
+          "url": "http://aias-backend:8080/actuator/health",
+          "method": "GET"
+        },
+        "step": 1,
+        "action": "http_request GET http://aias-backend:8080/actuator/health",
+        "result": "200",
+        "repeats": 1,
+        "fingerprint": "1f74f83e65b5a060c8812d60767552d487700da2b6f8e3a24effb4986c8796d6"
+      }
+    ]
+  },
+  "timestamp": "2026-12-11T02:15:04+0800"
+}

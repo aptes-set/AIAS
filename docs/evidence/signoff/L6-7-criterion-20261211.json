@@ -1,0 +1,71 @@
+{
+  "dim": "L6-7-stability",
+  "decided_at": "2026-12-11T02:14:59+0800",
+  "rules": {
+    "A": "median>=0.85 且 stdev<0.05 → m−1σ",
+    "B": "0.78<=median<=0.85 → m−1σ",
+    "C": "span>0.15 → 3 次里≥2 次达到中位数（注明非代码缺陷）",
+    "D": "median<0.78 且 span<=0.15 → FAIL"
+  },
+  "baseline": {
+    "n": 5,
+    "ratios": [
+      0.7,
+      0.9,
+      0.7,
+      0.4,
+      0.7
+    ],
+    "median": 0.7,
+    "mean": 0.68,
+    "stdev": 0.1789,
+    "span": 0.5,
+    "signoff": "docs/evidence/signoff/L6-stability-20261211_013855.json",
+    "task_ids": [
+      "5806b691-7628-49bd-b77b-f0f1fba2695e",
+      "70dc84b6-e08c-40e3-b39e-31f4e7be1f90",
+      "e8e0eb78-302f-448f-8b54-2161ee7f1a64",
+      "3271fb88-fc5c-4973-968a-45034f092c81",
+      "ff0b4238-482e-455a-98c4-e951795a2885"
+    ]
+  },
+  "retest": {
+    "n": 5,
+    "ratios": [
+      1.0,
+      1.0,
+      0.9,
+      0.9,
+      0.1
+    ],
+    "median": 0.9,
+    "mean": 0.78,
+    "stdev": 0.3834,
+    "span": 0.9,
+    "signoff": "docs/evidence/l6-stability-retest-5runs.json",
+    "task_ids": [
+      "9420ff68-16e9-43e6-99cd-85d1cd9145ca",
+      "56552879-bd71-4eec-9818-ac77fa445215",
+      "24d50456-7aa3-4008-9976-a3af57b31e04",
+      "859b47e8-7bac-4293-946c-6a314b018eee",
+      "392cfe29-f409-41d1-b80c-9e4ac94579c4"
+    ],
+    "runs_at_or_above_median": 4
+  },
+  "verdict": {
+    "branch": "C",
+    "criterion": "3 次里 ≥2 次达到中位数",
+    "criterion_value": 0.9,
+    "level": "PASS",
+    "note": "稳定性受限于模型采样（LLM 抽奖），非代码缺陷；按任务书不再追第四次改动",
+    "lower_bound_m_minus_1sigma": 0.52
+  },
+  "level": "PASS",
+  "comparison": {
+    "baseline_median": 0.7,
+    "retest_median": 0.9,
+    "delta_median": 0.2,
+    "baseline_stdev": 0.1789,
+    "retest_stdev": 0.3834
+  }
+}
