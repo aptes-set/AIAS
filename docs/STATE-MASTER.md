@@ -128,3 +128,9 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
 
 - 2026-12-10 22:40 追记：`AuthPanel.vue` 的跨任务 label 复用下拉已补（session-remote），
   前端单测 11 passed（含新增 1 条），GLOBAL 9/9 -> N-36 关闭。
+
+## 端到端复验（2026-12-10 22:52~23:06）
+
+- 一条命令、一次 down -v：`l5_gate --stages P4.5,P5,P6,P7,P8,P9,P10,P11,P12A,P12B,P12C,P12D,P13,TENANT`
+  -> **L5=14/14**（log `docs/evidence/l5-all-stages-20261210.log`）
+- 同一套栈上紧接着 GLOBAL 9/9（`GLOBAL-20261210_230616.json`），主库 task=0（各阶段自清）

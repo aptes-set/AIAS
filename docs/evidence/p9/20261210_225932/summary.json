@@ -1,0 +1,128 @@
+{
+  "stage": "P9",
+  "generated_at": "2026-12-10T14:59:52.169821+00:00",
+  "frontend": "https://localhost",
+  "backend": "http://127.0.0.1:18082",
+  "timestamp": "20261210_225932",
+  "only": [
+    "P9-02"
+  ],
+  "checks": [
+    {
+      "id": "P9-02",
+      "check": "redirect /orchestrator -> /tasks",
+      "ok": true,
+      "detail": {
+        "final_path": "/tasks",
+        "title": "任务 · AIAS",
+        "legacy_nodes": 0,
+        "http": 200
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /dag -> /tasks",
+      "ok": true,
+      "detail": {
+        "final_path": "/tasks",
+        "title": "任务 · AIAS",
+        "legacy_nodes": 0,
+        "http": 200
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /queue -> /tasks",
+      "ok": true,
+      "detail": {
+        "final_path": "/tasks",
+        "title": "任务 · AIAS",
+        "legacy_nodes": 0,
+        "http": 200
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /pentest -> /scans",
+      "ok": true,
+      "detail": {
+        "final_path": "/scans",
+        "title": "扫描任务 · AIAS",
+        "legacy_nodes": 0,
+        "http": 200
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /agent/1 -> /tasks",
+      "ok": true,
+      "detail": {
+        "final_path": "/tasks",
+        "title": "任务 · AIAS",
+        "legacy_nodes": 0,
+        "http": 200
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /scan-tasks -> /scans",
+      "ok": true,
+      "detail": {
+        "final_path": "/scans",
+        "title": "扫描任务 · AIAS",
+        "legacy_nodes": 0,
+        "http": 200
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /crawler -> /scans",
+      "ok": true,
+      "detail": {
+        "final_path": "/scans",
+        "title": "扫描任务 · AIAS",
+        "legacy_nodes": 0,
+        "http": 200
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /vulnerability -> /vulns",
+      "ok": true,
+      "detail": {
+        "final_path": "/vulns",
+        "title": "漏洞 · AIAS",
+        "legacy_nodes": 0,
+        "http": 200
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "unknown path falls to NotFound",
+      "ok": true,
+      "detail": {
+        "path": "/p9-unknown-route",
+        "text": "404\n\n这条路径没有对应的页面\n\n可能是链接过期、权限变更，或地址拼写有误。\n\n回到概览\n返回上一页"
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect_cases",
+      "ok": true,
+      "detail": {
+        "cases": 8
+      }
+    }
+  ],
+  "observations": [],
+  "faults": [],
+  "fixtures": [],
+  "routes": [],
+  "screenshots": [
+    "redirect-orchestrator-to-tasks.png"
+  ],
+  "shim_false_checks": 0,
+  "shim_true_checks": 0,
+  "pass": 10,
+  "fail": 0
+}

@@ -1,0 +1,103 @@
+{
+  "stage": "P10",
+  "level": "L5",
+  "timestamp": "2026-12-10T23:02:25+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P10-01",
+        "P10-02",
+        "P10-03"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "legacy import scanner must go red on a planted legacy import",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/check-matrix-rules.py",
+      "cwd": ".",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "[PASS] R0 矩阵可解析且含阶段 -> 31\n[PASS] R1 L3/L4 条目必须是产品路径（不是看镜像/看文件） -> []\n[PASS] R2 每个 L3+ 阶段至少一条负向用例 -> []\n[PASS] R3 cmd 条目必须声明 expect -> []\n[PASS] R6 expect.contains 必须是 ASCII 子串 -> []\n[PASS] R7 cmd 不允许命令串联（退出码只看最后一条） -> []\n[PASS] R4 GLOBAL 含代码自检 G-07 与矩阵规则 G-08 -> ['G-01', 'G-02', 'G-03', 'G-04', 'G-05a', 'G-05b', 'G-06', 'G-07', 'G-08']\n{\"summary\": {\"pass\": 7, \"fail\": 0}}\nsummary: PASS=7 FAIL=0"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P10-20261210_230136.json",
+        "docs\\evidence\\acceptance\\P10-20261210_230202.json"
+      ],
+      "failed": 0,
+      "passed": 3,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 3,
+    "passed": 3
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 25.6,
+      "evidence": "docs\\evidence\\acceptance\\P10-20261210_230136.json",
+      "passed": [
+        "P10-01",
+        "P10-02",
+        "P10-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 23.5,
+      "evidence": "docs\\evidence\\acceptance\\P10-20261210_230202.json",
+      "passed": [
+        "P10-01",
+        "P10-02",
+        "P10-03"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 3,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

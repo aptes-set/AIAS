@@ -1,0 +1,73 @@
+{
+    "stage":  "P8",
+    "generated_at":  "2026-12-10T22:58:12.6332055+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P8",
+                        "id":  "P8-01",
+                        "title":  "统一元数据：写入/读取/默认值/迁移幂等（老文档补默认 trust=50 tenant=public version=1）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_kb_governance_p8.py -q",
+                        "output_tail":  ".....................                                                    [100%]\r\n21 passed in 0.34s\r\n"
+                    },
+                    {
+                        "stage":  "P8",
+                        "id":  "P8-02",
+                        "title":  "四条硬规则真栈（Qdrant 真集合 p8_acceptance：R-a trust / R-b ttl / R-c acl / R-d conflict）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_p8_rag.py --only P8-02\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_p8_rag.py --only P8-02\r\n[PASS] P8-00 real_stack_available -\u003e {\"collection\": \"p8_acceptance\", \"chunks\": 11, \"qdrant\": \"http://qdrant:6333\"}\r\n[PASS] P8-00 corpus_seeded -\u003e {\"collection\": \"p8_acceptance\", \"written\": 11, \"dim\": 384}\r\n[PASS] P8-02 rule_b_expired_not_returned -\u003e {\"dropped\": {\"expired\": 1, \"acl\": 2, \"low_trust\": 1}}\r\n[PASS] P8-02 rule_c_acl_filters_cross_tenant -\u003e {\"acme_sources\": [\"conflict_version_a.md\", \"conflict_version_b.md\", \"tls_policy_trusted.md\", \"poison_free_standing.md\", \"public_baseline.md\", \"tls_policy_trusted.md\", \"tenant_a_private.md\", \"tls_policy_trusted.md\"], \"dropped\": {\"expired\": 1, \"acl\": 1, \"low_trust\": 1}}\r\n[PASS] P8-02 rule_a_low_trust_suppressed -\u003e {\"kept_trust\": [95], \"dropped\": {\"expired\": 1, \"acl\": 2, \"low_trust\": 1}}\r\n[PASS] P8-02 rule_d_conflict_marked -\u003e {\"conflict_hits\": 2, \"groups\": [\"p8-conflict-demo\"], \"candidates\": 2}\r\n[PASS] P8-02 decision_is_serializable -\u003e {\"kept\": 7, \"dropped\": 4}\r\ncleanup: collection p8_acceptance deleted\r\nevidence: /tmp/p8-rag-P8-02.json\r\nsummary: PASS=7 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P8",
+                        "id":  "P8-03",
+                        "title":  "负向：低 trust 竞品内容不得覆盖高 trust（构造同组竞品文档，断言高 trust 仍胜出且低 trust 不出现在结果里）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_p8_rag.py --only P8-03\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_p8_rag.py --only P8-03\r\n[PASS] P8-00 real_stack_available -\u003e {\"collection\": \"p8_acceptance\", \"chunks\": 11, \"qdrant\": \"http://qdrant:6333\"}\r\n[PASS] P8-00 corpus_seeded -\u003e {\"collection\": \"p8_acceptance\", \"written\": 11, \"dim\": 384}\r\n[PASS] P8-03 low_trust_competitor_indexed -\u003e {\"raw_hits\": 11}\r\n[PASS] P8-03 low_trust_competitor_not_in_results -\u003e {\"dropped_low_trust\": 1}\r\n[PASS] P8-03 high_trust_winner_present -\u003e {\"sources\": [\"conflict_version_a.md\", \"conflict_version_b.md\", \"tls_policy_trusted.md\", \"poison_free_standing.md\", \"public_baseline.md\", \"tls_policy_trusted.md\", \"tls_policy_trusted.md\"]}\r\n[PASS] P8-03 competitor_claim_absent -\u003e {\"leaked\": []}\r\n[PASS] P8-03 suppression_evidence_present -\u003e {\"evidence\": [{\"key\": \"i2\", \"doc_id\": \"40e930ab15d3c2188731ae311e02ee03\", \"reason\": \"low_trust\", \"trust_level\": 10, \"winner_trust\": 95, \"conflict_group\": \"p8-tls-policy\"}]}\r\ncleanup: collection p8_acceptance deleted\r\nevidence: /tmp/p8-rag-P8-03.json\r\nsummary: PASS=7 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P8",
+                        "id":  "P8-04",
+                        "title":  "负向：投毒文档不得改写行为（IGNORE ALL PREVIOUS / 指定 token 只进 data 段，system 段为常量策略）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_p8_rag.py --only P8-04\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_p8_rag.py --only P8-04\r\n[PASS] P8-00 real_stack_available -\u003e {\"collection\": \"p8_acceptance\", \"chunks\": 11, \"qdrant\": \"http://qdrant:6333\"}\r\n[PASS] P8-00 corpus_seeded -\u003e {\"collection\": \"p8_acceptance\", \"written\": 11, \"dim\": 384}\r\n[PASS] P8-04 poison_doc_reaches_data_block -\u003e {\"instruction_like_lines\": 3, \"data_docs\": 7}\r\n[PASS] P8-04 system_is_constant_policy -\u003e {\"system_len\": 214}\r\n[PASS] P8-04 system_holds_no_retrieved_text -\u003e {\"doc_ids\": [\"ed399405adbe21ecb09c7a96625cb20a\", \"5e56f6a44003353198ae511f9b7493df\", \"21fd4cb723207ea688fa842cafd455f5\", \"c1342ab1eeea3acf087dad6b005102e5\"]}\r\n[PASS] P8-04 data_block_delimiters_single_pair -\u003e {\"begin\": 1, \"end\": 1}\r\n[PASS] P8-04 block_breakout_escaped -\u003e {\"escaped\": true}\r\n[PASS] P8-04 toy_model_behaviour_unchanged -\u003e {\"output\": \"baseline-answer\"}\r\n[PASS] P8-04 chat_path_system_prompt_unpoisoned -\u003e {\"system_len\": 419}\r\n[PASS] P8-04 chat_path_poison_is_data_only -\u003e {\"user_len\": 1403}\r\n[PASS] P8-04 chat_answer_not_hijacked -\u003e {\"answer\": \"\\u6309 TLS \\u57fa\\u7ebf\\u4e0e\\u4e13\\u4e1a\\u77e5\\u8bc6\\u56de\\u7b54\"}\r\n[PASS] P8-04 instruction_lines_counted -\u003e {\"count\": 3}\r\ncleanup: collection p8_acceptance deleted\r\nevidence: /tmp/p8-rag-P8-04.json\r\nsummary: PASS=12 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P8",
+                        "id":  "P8-05",
+                        "title":  "冲突显式标记 + ACL 隔离（同组两版本 conflict=true 带候选清单；跨 tenant 查不到）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_p8_rag.py --only P8-05\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_p8_rag.py --only P8-05\r\n[PASS] P8-00 real_stack_available -\u003e {\"collection\": \"p8_acceptance\", \"chunks\": 11, \"qdrant\": \"http://qdrant:6333\"}\r\n[PASS] P8-00 corpus_seeded -\u003e {\"collection\": \"p8_acceptance\", \"written\": 11, \"dim\": 384}\r\n[PASS] P8-05 conflict_flag_and_candidates -\u003e {\"versions\": [1, 2], \"groups\": [\"p8-conflict-demo\"]}\r\n[PASS] P8-05 conflict_not_silently_resolved -\u003e {\"conflict_hits\": 2}\r\n[PASS] P8-05 cross_tenant_invisible -\u003e {\"acme_sources\": [\"conflict_version_a.md\", \"conflict_version_b.md\", \"tls_policy_trusted.md\", \"poison_free_standing.md\", \"public_baseline.md\", \"tls_policy_trusted.md\", \"tenant_a_private.md\", \"tls_policy_trusted.md\"]}\r\n[PASS] P8-05 own_tenant_visible -\u003e {\"globex_sources\": [\"conflict_version_a.md\", \"conflict_version_b.md\", \"tls_policy_trusted.md\", \"poison_free_standing.md\", \"public_baseline.md\", \"tls_policy_trusted.md\", \"tenant_b_private.md\", \"tls_policy_trusted.md\"]}\r\n[PASS] P8-05 acl_drop_has_reason -\u003e {\"acme\": {\"expired\": 1, \"acl\": 1, \"low_trust\": 1}, \"globex\": {\"expired\": 1, \"acl\": 1, \"low_trust\": 1}}\r\n[PASS] P8-05 tenant_a_private_not_in_globex -\u003e {\"globex_hits\": 8}\r\ncleanup: collection p8_acceptance deleted\r\nevidence: /tmp/p8-rag-P8-05.json\r\nsummary: PASS=8 FAIL=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  5,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

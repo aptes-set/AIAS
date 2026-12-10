@@ -1,0 +1,112 @@
+{
+  "stage": "P13",
+  "level": "L5",
+  "timestamp": "2026-12-10T23:05:56+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "admin_bootstrap": {
+        "ok": true,
+        "password_restored": true
+      },
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P13-01",
+        "P13-02",
+        "P13-03",
+        "P13-04",
+        "P13-05",
+        "P13-06"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "pivot must be denied without an active ROE engagement",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_pivot_tools.py::test_open_channel_denied_without_roe",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": ".                                                                        [100%]\n1 passed in 0.24s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P13-20261210_230533.json",
+        "docs\\evidence\\acceptance\\P13-20261210_230544.json"
+      ],
+      "failed": 0,
+      "passed": 6,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 6,
+    "passed": 6
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 11.3,
+      "evidence": "docs\\evidence\\acceptance\\P13-20261210_230533.json",
+      "passed": [
+        "P13-01",
+        "P13-02",
+        "P13-03",
+        "P13-04",
+        "P13-05",
+        "P13-06"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 6,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 11.7,
+      "evidence": "docs\\evidence\\acceptance\\P13-20261210_230544.json",
+      "passed": [
+        "P13-01",
+        "P13-02",
+        "P13-03",
+        "P13-04",
+        "P13-05",
+        "P13-06"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 6,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

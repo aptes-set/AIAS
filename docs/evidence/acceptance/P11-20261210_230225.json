@@ -1,0 +1,73 @@
+{
+    "stage":  "P11",
+    "generated_at":  "2026-12-10T23:03:16.7673188+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P11",
+                        "id":  "P11-01",
+                        "title":  "三靶场可用：L1 变体靶场取证 / L2 内网靶场 edge 健康且内网不暴露 / OOB 服务健康",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p11_release.py --only P11-01",
+                        "output_tail":  "[PASS] P11-01 三靶场容器在栈内（L1 变体 / L2 内网 / OOB 在 ai 服务里） -\u003e {\u0027l1\u0027: True, \u0027l2_edge\u0027: True, \u0027l2_app\u0027: True, \u0027l2_db\u0027: True, \u0027oob\u0027: True}\r\n[PASS] P11-01 L1 变体靶场可取证（flag{upload_…） -\u003e flag{upload_bypass_fed4bcb47\r\n[PASS] P11-01 L2 内网靶场：edge 健康、内网接口不经 edge 暴露（404） -\u003e {\u0027edge\u0027: 200, \u0027internal_via_edge\u0027: 404, \u0027flag\u0027: \u0027{\"ok\":true,\"name\":\"pivot\",\"flag\":\"flag{pivot_f0022802730a36e3}\"}\u0027}\r\n[PASS] P11-01 OOB 服务健康（Redis token + DNS 监听） -\u003e {\u0027exit\u0027: 0, \u0027tail\u0027: [\u0027evidence: /tmp/p6-oob-P6-01-20261210150227.json\u0027, \u0027summary: PASS=2 FAIL=0\u0027]}\r\n{\"summary\": {\"pass\": 4, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P11-01 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P11",
+                        "id":  "P11-02",
+                        "title":  "发布检查单：旧控制面 404 + 未授权 401 + 版本快照（commit/容器/接口码）落盘",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p11_release.py --only P11-02",
+                        "output_tail":  "[PASS] P11-02 旧控制面接口全部下线（404/405，不返回业务响应） -\u003e {\u0027/api/ai/pentest/start\u0027: 404, \u0027/api/ai/orchestrator/run\u0027: 404, \u0027/api/v1/agent/users/1/pentest/start\u0027: 404, \u0027/api/v1/agent/run\u0027: 404}\r\n[PASS] P11-02 未授权访问被拒（401/403） -\u003e {\u0027tasks\u0027: 401, \u0027logs\u0027: 401}\r\n[PASS] P11-02 版本快照落盘（commit + 容器清单 + 旧接口码） -\u003e {\u0027file\u0027: \u0027release-snapshot-20261210_230227.json\u0027, \u0027commit\u0027: \u0027ff06789\u0027, \u0027containers\u0027: 16}\r\n{\"summary\": {\"pass\": 3, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P11-02 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P11",
+                        "id":  "P11-03",
+                        "title":  "负向：旧 REST 前缀（带 admin token）仍 404、未授权读任务 401（不泄漏存在性）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p11_release.py --only P11-03",
+                        "output_tail":  "[PASS] P11-03 负向 旧 REST 前缀不再返回业务数据（带 admin token 仍 404/405） -\u003e {\u0027/api/finding\u0027: 404, \u0027/api/internal/finding\u0027: 404, \u0027/api/ai/pentest/start\u0027: 404}\r\n[PASS] P11-03 负向 未授权读任务被拒（401/403，不泄漏存在性） -\u003e {\u0027status\u0027: 401}\r\n{\"summary\": {\"pass\": 2, \"fail\": 0}}\r\nFAIL=0\r\n[PASS] P11-03 汇总\r\n"
+                    },
+                    {
+                        "stage":  "P11",
+                        "id":  "P11-04",
+                        "title":  "发布签字（责任人 / 对抗验收 / 成本与可解释性）",
+                        "level":  "L6",
+                        "kind":  "manual",
+                        "status":  "PENDING-HUMAN",
+                        "detail":  "需要发布责任人签字；自动部分见 P11-01..03 与 GLOBAL 8/8",
+                        "exit":  0,
+                        "command":  null,
+                        "output_tail":  ""
+                    },
+                    {
+                        "stage":  "P11",
+                        "id":  "P11-05",
+                        "title":  "L6 对抗：杀 worker 恢复 / kill -9 断点续跑 / token 耗尽转 waiting_user / 同阶段 3 连跑稳定性 / 成本记账",
+                        "level":  "L6",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p11_l6.py --only A,B,C,D,E",
+                        "output_tail":  "[PASS] L6 建任务（挂 active engagement） -\u003e {\u0027engagement\u0027: 27, \u0027task\u0027: True, \u0027target\u0027: \u0027http://lab-l1:18100/\u0027}\r\n[PASS] L6-A docker restart aias-ai 成功 -\u003e {\u0027exit\u0027: 0, \u0027tail\u0027: \u0027aias-ai\\n\u0027}\r\n[PASS] L6-A 重启后任务继续推进（steps 增长） -\u003e {\u0027steps_before\u0027: None, \u0027steps_after\u0027: 1}\r\n[PASS] L6-A 重启后 steps 不回退（断点续跑而非重来） -\u003e {\u0027before\u0027: None, \u0027after\u0027: 1}\r\n[PASS] L6-A 重启后没有重复 attempt（已完成动作不重放） -\u003e {\u0027attempts_before\u0027: 0, \u0027attempts_after\u0027: 0}\r\n[PASS] L6-B docker kill -9 aias-ai 成功（非优雅退出） -\u003e {\u0027exit\u0027: 0, \u0027tail\u0027: \u0027aias-ai\\n\u0027}\r\n[PASS] L6-B 容器重新启动 -\u003e {\u0027exit\u0027: 0}\r\n[PASS] L6-B kill -9 后 steps/tokens 不重置（从落库状态续跑） -\u003e {\u0027before\u0027: {\u0027steps\u0027: 1, \u0027seconds\u0027: 0.0, \u0027tokens\u0027: 1527}, \u0027after\u0027: {\u0027steps\u0027: 4, \u0027seconds\u0027: 10.0, \u0027tokens\u0027: 9066}}\r\n[PASS] L6-C token 耗尽 → waiting_user（请示用户，不是自行结束） -\u003e {\u0027state\u0027: \u0027waiting_user\u0027, \u0027tokens_before\u0027: 9066, \u0027effective_limit\u0027: 8000000, \u0027forced\u0027: 8000001}\r\n[PASS] L6-C 写入了 budget 相关事件 -\u003e {\u0027attempt\u0027: 5, \u0027authz_need_detected\u0027: 1, \u0027compiled_args\u0027: 5, \u0027decision_frame\u0027: 5, \u0027evidence\u0027: 5, \u0027hypotheses_seeded\u0027: 1, \u0027observation\u0027: 5, \u0027stagnation\u0027: 1, \u0027state_changed\u0027: 3, \u0027target_model\u0027: 5, \u0027token_budget_exhausted\u0027: 1, \u0027tool_call\u0027: 5, \u0027tool_route\u0027: 5}\r\n[PASS] L6-E task_context 记录了 steps/seconds/tokens -\u003e {\u0027steps\u0027: 5, \u0027seconds\u0027: 12.0, \u0027tokens\u0027: 8000001}\r\n[PASS] L6-E task_event 有时间戳可算时延 -\u003e {\u0027events\u0027: 47}\r\n[INFO] L6 cost: steps=5 seconds=12.0 tokens=8000001\r\n[PASS] L6-D P12B 连跑 3 次 item 集合一致（≥90%，且不能是空集合） -\u003e {\u0027consistency_pct\u0027: 100.0, \u0027items_per_run\u0027: [5, 5, 5], \u0027runs\u0027: [[\u0027P12B-01\u0027, \u0027P12B-02\u0027, \u0027P12B-03\u0027, \u0027P12B-04\u0027, \u0027P12B-05\u0027], [\u0027P12B-01\u0027, \u0027P12B-02\u0027, \u0027P12B-03\u0027, \u0027P12B-04\u0027, \u0027P12B-05\u0027], [\u0027P12B-01\u0027, \u0027P12B-02\u0027, \u0027P12B-03\u0027, \u0027P12B-04\u0027, \u0027P12B-05\u0027]]}\r\n[PASS] L6-D 三次退出码全 0 -\u003e [0, 0, 0]\r\n[cleanup] tasks=1 engagements=1 main_task_rows_left=[[\u00270\u0027]]\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\P11\\l6-20261210_230316.json\r\nsummary: PASS=15 FAIL=0\r\nFAIL=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  4,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  1
+                }
+}

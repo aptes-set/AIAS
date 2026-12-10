@@ -1,0 +1,23 @@
+docs(复验): 一条命令跑出 L5=14/14（一次 down -v，连续 14 个阶段）+ 同一栈上 GLOBAL 9/9
+
+为什么做这次复验
+- 之前 14 个阶段的 signoff 是分多轮攒的，容易被质疑"每个阶段各自那一次绿拼起来的"
+- 这次只做一次 down -v，随后按顺序连续跑 14 个阶段（each 2 runs + negative）
+
+实测
+- python scripts/e2e/l5_gate.py --stages "P4.5,P5,P6,P7,P8,P9,P10,P11,P12A,P12B,P12C,P12D,P13,TENANT"
+  [PASS] clean_env(multi) method=down_-v
+  P4.5/P5/P6/P7/P8/P9/P10/P11/P12A/P12B/P12C/P12D/P13/TENANT 全部 level=L5
+  pending_human 只有 P5-11 / P9-05 / P11-04（人眼项，四关里允许）
+  multi summary: L5=14/14
+  log: docs/evidence/l5-all-stages-20261210.log
+- 同一套栈紧接着：
+  SELECT COUNT(*) FROM aias.task -> 0        （每个阶段自己清干净）
+  acceptance.ps1 -Stage GLOBAL -> PASS=9 FAIL=0（GLOBAL-20261210_230616.json）
+
+文档
+- FINAL 新增 §四之补 14；§四 矩阵按最新 signoff 重新生成（仍 product 14/14 + capability 14/14）
+- STATE-MASTER 追加"端到端复验"一节
+
+闸门
+- GLOBAL 9/9；主库 task=0 / scan_task=1；红线 5 文件 diff 为空
