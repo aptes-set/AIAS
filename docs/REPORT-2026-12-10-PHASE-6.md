@@ -7,9 +7,9 @@
 ## 0. 结论
 
 ```text
-达到 L5：13 个阶段  ✅（要求 ≥10）
-  AUTHZ, LAB-IDOR, LAB-PH, LAB-RL, PH, EXP, TREE, P3B, MCP, PIVOT, PROTO, BYOK, ROE
-未达 L5：0 个（TRIVY 未在窗口内跑，见下）
+达到 L5：14 个阶段  ✅（要求 ≥10）
+  AUTHZ, LAB-IDOR, LAB-PH, LAB-RL, PH, EXP, TREE, P3B, MCP, PIVOT, PROTO, BYOK, ROE, TRIVY
+未达 L5：0 个（其余 17 个历史阶段本轮没有逐个 down -v）
 未在窗口内跑：TRIVY（单轮 4 条 item 共享一次 3-4 分钟的扫描，两轮 ≈ 20 分钟）
 ```
 
@@ -105,7 +105,38 @@ signoff: BYOK-l5-20261210_143334.json / ROE-l5-20261210_143334.json
 （`planningCannotAskTheUserDirectly`）。
 
 
-### 3.2 TRIVY 为什么还是不到 L5（口径变更，不是放宽）
+### 3.2 TRIVY 已关闭（引擎侧支持 `--input` 之后）
+
+第一版失败的真因是：`engine-tools` 容器**没有 docker socket**，`trivy image node:14` 会去 registry
+拉 manifest，本机无外网时 `connection refused`。三步修完：
+
+1. 引擎侧 `engine/core/vuln_engine/trivy_scanner.py` 支持三种输入：tar 文件 →
+   `trivy image --input <tar>`；`docker-archive:<path>` 前缀；其余仍按镜像引用。
+   文件不存在时**明确报错**，不静默退化成 registry 拉取。
+2. 脚本侧 `verify_trivy_db.py`：宿主先 `docker save` → 放进 engine-tools → 通过
+   `-e TRIVY_PLATFORM_TAR` 把路径传给容器内阶段（容器里没有 docker CLI，不能在容器内 save）。
+3. 平台路径（TRIVY-00b）与过期路径（TRIVY-03）都改成传 tar，不再用镜像引用。
+
+```text
+powershell -File scripts\acceptance.ps1 -Stage TRIVY
+[PASS] TRIVY-01 镜像扫描用内置离线库返回真 CVE（含编号与严重度）
+[PASS] TRIVY-02 负向：库缺失必须 tool_degraded + 给出 download-db-only 提示，不许报 0 漏洞
+[PASS] TRIVY-03 库过期（>7 天）仍出结果但带 db_age_days + warning
+[PASS] TRIVY-04 跑完还原库状态且复扫仍有 CVE
+结果: PASS=4 FAIL=0 -> docs/evidence/acceptance/TRIVY-20261210_164323.json
+
+python scripts/e2e/l5_gate.py --stage TRIVY
+[PASS] clean_env method=down_-v
+[run 1] 4 passed 60.6s   [run 2] 4 passed 40.1s
+[PASS] negative trivy must degrade instead of reporting zero vulns when the DB is missing
+level=L5 signoff=docs/evidence/signoff/TRIVY-l5-20261210_164402.json
+```
+
+TRIVY-00b 的平台路径实测：`{"count": 1472, "cve_count": 1468, "target": "docker-archive:/tmp/node_14.tar"}`。
+
+**下面是第一版的失败记录（保留，说明这轮不是"改判据"而是"补能力"）**：
+
+
 
 `down -v` 之后 `engine-tools` 里 `trivy image node:14` 会去 registry 拉清单 → 本机无外网，
 `connection refused`，4 条 item 全红。已把脚本的扫描路径改成

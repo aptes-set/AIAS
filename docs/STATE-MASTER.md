@@ -51,18 +51,19 @@ TRIVY 4/4（真 CVE 1472 条；缺库 → tool_degraded）、MCP 5/5、PIVOT 4/4
 - 5.4/5.5 **BLOCKED-BY-TIME**（24h 观察窗口）；行数实测 14 / 631 / 372 / 37 / 2675（推翻任务书旧数字）
 - 5.6 N-23 **PASS**（后端 5/5 集成测试 + AI 侧 400 透传 2/2）
 
-## Phase 6（L5）— 达标（13/15）
+## Phase 6（L5）— 达标（14/15）
 
-**13 个阶段到 L5**：AUTHZ / LAB-IDOR / LAB-PH / LAB-RL / PH / EXP / TREE / P3B / MCP / PIVOT / PROTO / BYOK / ROE
-（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env 全部是 `down -v`，四关布尔逐条可复核）。
+**14 个阶段到 L5**：AUTHZ / LAB-IDOR / LAB-PH / LAB-RL / PH / EXP / TREE / P3B / MCP / PIVOT / PROTO /
+BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env 全部是 `down -v`）。
 
-- 空栈根因 1：新卷管理员 `must_change_password=1` → 所有写接口 403 `40301`。
-  修法：`scripts/e2e/_lab_auth.py` 共享 bootstrap（按 `data.mustChangePassword` 判断、密码三候选、
-  容器内直连 redis / 宿主走 docker exec）。
-- 空栈根因 2（BYOK）：脚本要 `docker` 操作 AI 容器 → 必须在宿主跑，`BACKEND_BASE` 用 `127.0.0.1:18082`。
-- 被推翻的修法：把 `PLANNING → WAITING_USER` 加进状态机会让
-  `TaskRuntimeP2ContractIntegrationTest` 变红（既有契约）。已回滚，改由 worker 先 `planning→running`。
-- 未跑：TRIVY（单轮 ≈ 20 分钟）；其余 17 个历史阶段未逐个 down -v。
+- 空栈根因 1：新卷管理员 `must_change_password=1` → 写接口 403 `40301`；
+  修法 `scripts/e2e/_lab_auth.py`（按 `data.mustChangePassword` 判断、密码三候选、容器/宿主两套 redis 取码）。
+- 空栈根因 2：BYOK 必须在宿主跑（脚本要 `docker` 操作 AI 容器），`BACKEND_BASE` 用 `127.0.0.1:18082`。
+- TRIVY：引擎侧 `trivy_scanner.scan_image` 支持 `--input tar` / `docker-archive:` 前缀后，
+  宿主 `docker save` → 传 `TRIVY_PLATFORM_TAR` 给容器内阶段 → 平台路径也走 tar，4/4 全绿。
+- 被推翻的修法：把 `PLANNING → WAITING_USER` 加进状态机会让 `TaskRuntimeP2ContractIntegrationTest` 变红
+  （既有契约）。已回滚，改由 worker 先 `planning→running`。
+- 未跑：其余 17 个历史阶段没有逐个 down -v。
 
 ## Phase 7（L6）— 4/5 维度通过
 

@@ -148,7 +148,13 @@ def trivy_image_scan(image: str = "") -> dict[str, Any]:
 
 
 def run_inner(phase: str) -> dict[str, Any]:
-    proc = docker(["exec", "-w", "/app", "-e", "PYTHONPATH=/app", AI_CONTAINER,
+    # 宿主阶段先把镜像 tar 放进 engine-tools，再把路径透传给容器内阶段
+    env = ["-e", "PYTHONPATH=/app"]
+    try:
+        env += ["-e", "TRIVY_PLATFORM_TAR=" + _image_tar(IMAGE)]
+    except Exception:  # noqa: BLE001 - 没 tar 时 inner 会明确判 FAIL（不静默跳过）
+        pass
+    proc = docker(["exec", "-w", "/app", *env, AI_CONTAINER,
                    "python", "/app/scripts/e2e/verify_trivy_db.py",
                    "--inner", "--phase", phase], timeout=1800)
     print((proc.stdout or "").rstrip())
@@ -174,12 +180,22 @@ def inner(phase: str) -> int:
               state.get("present") is True,
               {"path": state.get("db_path"), "age_days": state.get("age_days"),
                "size": state.get("size_bytes")})
-        scan = trivy_db.scan(IMAGE, target_type="image")
-        check("TRIVY-00b", "平台路径（engine-tools HTTP）真扫出 CVE 且带 db 元数据",
-              scan.get("ok") is True and int(scan.get("count") or 0) > 0,
-              {"count": scan.get("count"), "cve_count": scan.get("cve_count"),
-               "db_age_days": scan.get("db_age_days"),
-               "first": (scan.get("findings") or [{}])[0]})
+        # engine-tools 没有 docker socket：平台路径同样要传 tar（宿主阶段已把 tar 放进
+        # engine-tools 并通过 -e TRIVY_PLATFORM_TAR 传进来）。容器里没有 docker CLI，
+        # 所以这里**不能**再调 _image_tar。
+        platform_tar = os.getenv("TRIVY_PLATFORM_TAR", "").strip()
+        if not platform_tar:
+            check("TRIVY-00b", "平台路径（engine-tools HTTP + --input tar）真扫出 CVE 且带 db 元数据",
+                  False, {"error": "TRIVY_PLATFORM_TAR not provided by the host phase"})
+        else:
+            platform_target = "docker-archive:" + platform_tar
+            scan = trivy_db.scan(platform_target, target_type="image")
+            check("TRIVY-00b", "平台路径（engine-tools HTTP + --input tar）真扫出 CVE 且带 db 元数据",
+                  scan.get("ok") is True and int(scan.get("count") or 0) > 0,
+                  {"count": scan.get("count"), "cve_count": scan.get("cve_count"),
+                   "db_age_days": scan.get("db_age_days"),
+                   "target": platform_target,
+                   "first": (scan.get("findings") or [{}])[0]})
 
     elif phase == "missing":
         degraded = trivy_db.scan(IMAGE, target_type="image")
@@ -195,7 +211,10 @@ def inner(phase: str) -> int:
                "reason": str(degraded.get("reason") or "")[:260]})
 
     elif phase == "stale":
-        stale_scan = trivy_db.scan(IMAGE, target_type="image")
+        # 与 present 阶段同口径：engine-tools 没有 docker socket，扫描必须传 tar
+        tar_env = os.getenv("TRIVY_PLATFORM_TAR", "").strip()
+        stale_scan = trivy_db.scan(
+            ("docker-archive:" + tar_env) if tar_env else IMAGE, target_type="image")
         check("TRIVY-03", "db mtime 10 天前 → 照常出结果 + db_age_days>=9 + warning",
               state.get("stale") is True
               and int(state.get("age_days") or 0) >= 9

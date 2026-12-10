@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from typing import Any
@@ -107,9 +108,32 @@ def normalize_report(report: dict[str, Any]) -> dict[str, Any]:
 
 def scan_image(image_ref: str, *, cache_dir: str = DEFAULT_CACHE, timeout: int = 300,
                scanners: list[str] | None = None, insecure: bool = False) -> dict[str, Any]:
+    """扫镜像。
+
+    2026-12-10：engine-tools 容器里**没有 docker socket**，`trivy image <ref>` 会去 registry
+    拉 manifest，本机无外网时直接 `connection refused`。所以支持三种输入形态：
+      * 已存在的 tar 文件 → `trivy image --input <tar>`（离线可用，调用方先 docker save）
+      * `.tar` 但文件不存在 → 明确报错（不静默退化成 registry 拉取）
+      * 其他字符串 → 仍是镜像引用（有 registry 或已加载到 trivy 的 image store 时可用）
+    """
     if not _binary():
         return {"error": "trivy not installed", "tool": "trivy"}
-    args = _scan_args(["image", image_ref], scanners or ["vuln"], cache_dir, timeout, insecure)
+    target = str(image_ref or "").strip()
+    is_tar_ref = target.endswith((".tar", ".tar.gz", ".oci")) or target.startswith("docker-archive:")
+    if is_tar_ref:
+        path = target.split(":", 1)[1] if target.startswith("docker-archive:") else target
+        if not os.path.exists(path):
+            return {
+                "tool": "trivy",
+                "target": target,
+                "error": ("image tar not found: " + path
+                          + " (engine-tools has no docker socket; save the image on the host and pass "
+                            "docker-archive:/path/to/image.tar)"),
+                "exit_code": 1,
+            }
+        args = _scan_args(["image", "--input", path], scanners or ["vuln"], cache_dir, timeout, insecure)
+    else:
+        args = _scan_args(["image", target], scanners or ["vuln"], cache_dir, timeout, insecure)
     out = _run(args, timeout)
     if out.get("error"):
         return {"tool": "trivy", "target": image_ref, **out}

@@ -1,0 +1,23 @@
+﻿feat(TRIVY→L5 14/15): 引擎侧支持 --input tar，平台路径离线可扫（1472 条 CVE）
+
+真因：engine-tools 容器没有 docker socket，trivy image <ref> 会去 registry 拉 manifest，
+本机无外网 -> connection refused；down -v 后 4 条 item 全红。
+
+修法（三步，都是补能力不是改判据）
+1. engine/core/vuln_engine/trivy_scanner.py：scan_image 支持 tar 文件 / docker-archive: 前缀 ->
+   trivy image --input <tar>；文件不存在时明确报错，不静默退化成 registry 拉取
+2. verify_trivy_db.py：宿主 docker save -> 放进 engine-tools -> -e TRIVY_PLATFORM_TAR 传给容器内阶段
+   （容器里没有 docker CLI，不能在容器内 save）
+3. 平台路径 TRIVY-00b 与过期路径 TRIVY-03 都改成传 tar
+
+实测
+- Stage TRIVY 4/4：TRIVY-01/02/03/04 全 PASS（evidence TRIVY-20261210_164323.json）
+- TRIVY-00b 平台路径：{count:1472, cve_count:1468, target:docker-archive:/tmp/node_14.tar}
+- L5 gate（down -v）：clean_env PASS，run1 4 passed 60.6s，run2 4 passed 40.1s，negative PASS
+  -> level=L5（signoff TRIVY-l5-20261210_164402.json）
+- **L5 累计 14/15**（只剩 17 个历史阶段没逐个 down -v）
+
+顺带：重建 aias/engine:7.0（构建缓存命中，仅 COPY core 层变化）
+
+闸门：GLOBAL 9/9（GLOBAL-20261210_164644.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空
+文档：PHASE-6 §3.2 重写（保留第一版失败记录）、FINAL 16 项与 L5 矩阵、STATE-MASTER
