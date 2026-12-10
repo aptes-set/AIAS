@@ -1,0 +1,20 @@
+fix(TENANT→L5): 修掉三个自举 bug，TENANT 在 down -v 后四关全绿（产品阶段 L5 = 5）
+
+三个 bug（都不是隔离逻辑坏了）
+1) verify_tenant.py 直接 sql_one(...)[0]，新库没有 e2e_runner 专用账号
+   -> TypeError: 'NoneType' object is not subscriptable
+2) 补"按需注册"后仍失败：注册用相对 URL（client.get("/api/captcha")），
+   而 client 无 base_url -> 异常被 except Exception 吞掉（静默失败）
+3) 改绝对 URL 后仍查不到新行：pymysql 默认 REPEATABLE READ，
+   第一次 SELECT 已开事务快照 -> 必须 conn.commit() 再看
+
+实测
+- 新库 + 手动删掉账号的状态下自举成功：TOTAL=5 PASS=5 FAIL=0（--only T-01）
+- 四关：python scripts/e2e/l5_gate.py --stages TENANT
+  clean_env=down_-v；run1 4 passed 8.5s；run2 4 passed 7.3s；negative PASS -> level=L5
+  signoff docs/evidence/signoff/TENANT-l5-20261210_190124.json
+
+产品阶段 L5 更新：P8 / P12A / P12B / P12C / TENANT = 5 个（P7 仍 BELOW-L5：down -v 后 P7-01..05 全红）
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_190213.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

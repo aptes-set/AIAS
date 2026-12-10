@@ -127,6 +127,37 @@ signoff: docs/evidence/signoff/{P8,P12A,P12B,P12C,P7}-l5-20261210_184948.json
 另外 P7 暴露的真发现：它在"热栈"上 7/7，但 `down -v` 后 P7-01..05 全红 ——
 说明 P7 的验收依赖一次前置状态（pivot 通道/靶场回显服务），不是干净的 L5。
 
+### 四之补 2 · TENANT 也到 L5（第 5 个产品阶段），根因是三个自举 bug
+
+TENANT 之前 0/4，逐层剥开是三个独立 bug（都不是"隔离逻辑坏了"）：
+
+```text
+① verify_tenant.py 直接 sql_one("SELECT id FROM user_account WHERE username=%s")[0]
+   新库（down -v 后）没有 e2e_runner 这个专用账号 -> TypeError: 'NoneType' not subscriptable
+② 补了"按需注册"后仍然失败：注册用的是相对 URL（client.get("/api/captcha")），
+   而 client 没有 base_url -> 异常被 except Exception 吞掉 -> 静默失败
+③ 改成绝对 URL（{BACKEND_BASE}/...）后仍查不到行：pymysql 默认 REPEATABLE READ，
+   第一次 SELECT 已经开了事务快照，后端刚插入的行在这个连接里看不见 -> 必须 conn.commit() 再看
+```
+
+修完后（新库、账号已被我手动删掉的状态下）自举成功：
+
+```text
+docker exec aias-ai python scripts/e2e/verify_tenant.py --only T-01
+TOTAL=5 PASS=5 FAIL=0
+```
+
+四关（一次 down -v 后连跑）：
+
+```text
+python scripts/e2e/l5_gate.py --stages TENANT
+[PASS] clean_env method=down_-v
+[run1] 4 passed 8.5s  [run2] 4 passed 7.3s  negative PASS
+level=L5  signoff=docs/evidence/signoff/TENANT-l5-20261210_190124.json
+```
+
+产品阶段 L5 更新为 **5 个**：P8 / P12A / P12B / P12C / TENANT（P7 仍 BELOW-L5）。
+
 ## 五、已知限制与缺陷全表
 
 | 编号 | 原状态 | 现在状态 | 依据 |

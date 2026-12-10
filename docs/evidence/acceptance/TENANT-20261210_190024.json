@@ -1,0 +1,61 @@
+{
+    "stage":  "TENANT",
+    "generated_at":  "2026-12-10T19:00:31.5984262+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "TENANT",
+                        "id":  "T-01",
+                        "title":  "负向：tenant=engagement:A 写入的知识，用 engagement:B 的身份检索拿不到（同一份知识对 A 可见）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_tenant.py --only T-01\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_tenant.py --only T-01\r\n[PASS] T-01 main_db_task_rows_zero -\u003e {\"task_rows\": 0}\r\npowershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 600, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n             ^^^^^^\r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 562, in main\r\n    admin_id = _ensure_e2e_user(client, conn)\r\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 516, in _ensure_e2e_user\r\n    raise RuntimeError(\r\nRuntimeError: e2e user \u0027e2e_runner\u0027 missing and auto-register failed (check /api/auth/register + captcha)\r\n"
+                    },
+                    {
+                        "stage":  "TENANT",
+                        "id":  "T-02",
+                        "title":  "负向：不带 X-Tenant / 无 actor 的检索请求被拒（401 tenant_required），不返回 public 结果",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_tenant.py --only T-02\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_tenant.py --only T-02\r\n[PASS] T-02 main_db_task_rows_zero -\u003e {\"task_rows\": 0}\r\npowershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 600, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n             ^^^^^^\r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 562, in main\r\n    admin_id = _ensure_e2e_user(client, conn)\r\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 516, in _ensure_e2e_user\r\n    raise RuntimeError(\r\nRuntimeError: e2e user \u0027e2e_runner\u0027 missing and auto-register failed (check /api/auth/register + captcha)\r\n"
+                    },
+                    {
+                        "stage":  "TENANT",
+                        "id":  "T-03",
+                        "title":  "负向对照：public 知识对任何合法 actor 仍可见（隔离不能把公共知识也挡了）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_tenant.py --only T-03\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_tenant.py --only T-03\r\n[PASS] T-03 main_db_task_rows_zero -\u003e {\"task_rows\": 0}\r\npowershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 600, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n             ^^^^^^\r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 562, in main\r\n    admin_id = _ensure_e2e_user(client, conn)\r\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 516, in _ensure_e2e_user\r\n    raise RuntimeError(\r\nRuntimeError: e2e user \u0027e2e_runner\u0027 missing and auto-register failed (check /api/auth/register + captcha)\r\n"
+                    },
+                    {
+                        "stage":  "TENANT",
+                        "id":  "T-04",
+                        "title":  "建任务写 engagement_id：归属/状态校验通过才落库，别人的交战被拒且不留任务行",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/verify_tenant.py --only T-04\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/verify_tenant.py --only T-04\r\n[PASS] T-04 main_db_task_rows_zero -\u003e {\"task_rows\": 0}\r\npowershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 600, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n             ^^^^^^\r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 562, in main\r\n    admin_id = _ensure_e2e_user(client, conn)\r\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"/app/scripts/e2e/verify_tenant.py\", line 516, in _ensure_e2e_user\r\n    raise RuntimeError(\r\nRuntimeError: e2e user \u0027e2e_runner\u0027 missing and auto-register failed (check /api/auth/register + captcha)\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  0,
+                    "fail":  4,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

@@ -482,6 +482,49 @@ def _make_engagement(conn, user_id: int, tag: str, status: str = "active") -> in
     return int(new_id)
 
 
+def _ensure_e2e_user(client, conn) -> int:
+    """按需创建/取回 e2e_runner 的 id（新库上必须能自举，否则 TENANT 全红）。"""
+    row = sql_one(conn, "SELECT id FROM user_account WHERE username=%s", (E2E_USERNAME,))
+    if row:
+        return int(row[0])
+    try:
+        captcha = client.get(f"{BACKEND_BASE}/api/captcha").json() or {}
+        captcha_id = str(captcha.get("captchaId") or "")
+        code = ""
+        try:
+            import redis  # noqa: PLC0415
+
+            for db in range(0, 4):
+                value = redis.Redis(
+                    host=os.getenv("REDIS_HOST") or "redis", port=6379, db=db,
+                    password=os.getenv("REDIS_PASSWORD", "local_redis_123"),
+                    decode_responses=True, socket_timeout=3,
+                ).get(f"captcha:{captcha_id}")
+                if value:
+                    code = str(value)
+                    break
+        except Exception:  # noqa: BLE001
+            code = ""
+        client.post(f"{BACKEND_BASE}/api/auth/register", json={
+            "username": E2E_USERNAME, "password": E2E_PASSWORD,
+            "captchaId": captcha_id, "captchaCode": code,
+        })
+    except Exception:  # noqa: BLE001 注册失败也别把整个 stage 抛掉，下面会给出可读失败
+        pass
+    # 关键：pymysql 默认 REPEATABLE READ，前面那次 SELECT 已经开了事务快照，
+    # 后端刚插入的行在这个连接里看不见 —— 必须结束当前事务再查一次（2026-12-10 实测踩到）。
+    try:
+        conn.commit()
+    except Exception:  # noqa: BLE001
+        pass
+    row = sql_one(conn, "SELECT id FROM user_account WHERE username=%s", (E2E_USERNAME,))
+    if not row:
+        raise RuntimeError(
+            f"e2e user {E2E_USERNAME!r} missing and auto-register failed "
+            "(check /api/auth/register + captcha)")
+    return int(row[0])
+
+
 def cleanup(conn) -> None:
     for task_id in CREATED_TASKS:
         for table, column in (
@@ -519,8 +562,10 @@ def main() -> int:
     tenant_a = ""
 
     try:
-        admin_id = int(sql_one(conn, "SELECT id FROM user_account WHERE username=%s",
-                               (E2E_USERNAME,))[0])
+        # 2026-12-10：`e2e_runner` 这个专用账号在新库（down -v 之后）并不存在，
+        # 旧脚本直接 sql_one(...)[0] 会 TypeError: 'NoneType' —— TENANT 4 条全红的真因。
+        # 这里先按需注册（走后端 /api/auth/register，密码由后端 BCrypt 加密），再取 id。
+        admin_id = _ensure_e2e_user(client, conn)
         engagement_a = _make_engagement(conn, admin_id, "A")
         engagement_foreign = _make_engagement(conn, 3, "FOREIGN")
         tenant_a = f"engagement:{engagement_a}"
