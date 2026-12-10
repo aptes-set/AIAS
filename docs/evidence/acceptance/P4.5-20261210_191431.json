@@ -1,0 +1,121 @@
+{
+    "stage":  "P4.5",
+    "generated_at":  "2026-12-10T19:14:55.2340196+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-01",
+                        "title":  "AI 预算语义单测（continuous/ask/auto_extend/off/hard_stop/usage/decision）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_runtime_p45_budget.py -q",
+                        "output_tail":  "..............                                                           [100%]\r\n14 passed in 0.32s\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-02",
+                        "title":  "后端 task_context + resume 追加预算",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B \"-Dtest=TaskContextServiceIntegrationTest\" test",
+                        "output_tail":  "\r\nThis generated password is for development use only. Your security configuration must be updated before running your application in production.\r\n\r\n2026-12-10T19:14:45.454+08:00  INFO 13984 --- [sentinel-x] [           main] r$InitializeUserDetailsManagerConfigurer : Global AuthenticationManager configured with UserDetailsService bean with name inMemoryUserDetailsManager\r\n2026-12-10T19:14:46.149+08:00  INFO 13984 --- [sentinel-x] [           main] b.m.s.MybatisPlusApplicationContextAware : Register ApplicationContext instances org.springframework.web.context.support.GenericWebApplicationContext@7ca8d498\r\n2026-12-10T19:14:46.850+08:00  INFO 13984 --- [sentinel-x] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 3 endpoints beneath base path \u0027/actuator\u0027\r\n2026-12-10T19:14:46.966+08:00  INFO 13984 --- [sentinel-x] [           main] .s.s.t.TaskContextServiceIntegrationTest : Started TaskContextServiceIntegrationTest in 9.282 seconds (process running for 10.578)\r\n2026-12-10T19:14:47.028+08:00  INFO 13984 --- [sentinel-x] [           main] c.s.s.config.InsecureConfigWarner        : 安全配置自检通过：JWT 密钥已自定义、数据库口令非弱口令、CORS 未全放开�?\r\n2026-12-10T19:14:47.106+08:00  INFO 13984 --- [sentinel-x] [           main] c.s.s.config.AdminAccountInitializer     : admin 账号已存在（id=3），跳过自举创建�?\r\npowershell.exe : Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because b\r\nootstrap classpath has been appended\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Java HotSpot(TM...s been appended:String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n2026-12-10T19:14:47.577+08:00  WARN 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=46ba518f-61bc-4b1d-819a-54c01b3131c3 target=https://ctx-resume.example\r\n2026-12-10T19:14:47.630+08:00  INFO 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=46ba518f-61bc-4b1d-819a-54c01b3131c3 userId=1 mode=auto tenant=public\r\n2026-12-10T19:14:47.746+08:00  WARN 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=8e8144f2-e859-4e47-a6ae-7f67ba668ace target=https://ctx-clamp.example\r\n2026-12-10T19:14:47.759+08:00  INFO 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=8e8144f2-e859-4e47-a6ae-7f67ba668ace userId=1 mode=auto tenant=public\r\n2026-12-10T19:14:47.790+08:00  WARN 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=3a5c111c-45c5-411e-b7c3-b491d74fe287 target=https://ctx-fresh.example\r\n2026-12-10T19:14:47.805+08:00  INFO 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=3a5c111c-45c5-411e-b7c3-b491d74fe287 userId=1 mode=auto tenant=public\r\n2026-12-10T19:14:47.834+08:00  WARN 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=b7e47204-5e09-44aa-8f7c-c4cb3250af65 target=https://ctx-extend.example\r\n2026-12-10T19:14:47.846+08:00  INFO 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=b7e47204-5e09-44aa-8f7c-c4cb3250af65 userId=1 mode=auto tenant=public\r\n2026-12-10T19:14:47.881+08:00  WARN 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=836e346e-8e2d-4786-a652-d0989eca6f20 target=https://ctx-save.example\r\n2026-12-10T19:14:47.895+08:00  INFO 13984 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=836e346e-8e2d-4786-a652-d0989eca6f20 userId=1 mode=auto tenant=public\r\n[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.87 s -- in com.sentinel.sentinel_x.task.TaskContextServiceIntegrationTest\r\n[INFO] \r\n[INFO] Results:\r\n[INFO] \r\n[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0\r\n[INFO] \r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] BUILD SUCCESS\r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] Total time:  14.323 s\r\n[INFO] Finished at: 2026-12-10T19:14:48+08:00\r\n[INFO] ------------------------------------------------------------------------\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-03",
+                        "title":  "线上默认 continuous 且额度 2000/21600/8M（服务进程内断言）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/check_p45_budget_env.py\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/check_p45_budget_env.py\r\n[PASS] P45-03 部署 env RUNTIME_BUDGET_MODE=continuous -\u003e continuous\r\n[PASS] P45-03 部署 env RUNTIME_MAX_STEPS_PER_TASK=2000 -\u003e 2000\r\n[PASS] P45-03 部署 env RUNTIME_MAX_SECONDS_PER_TASK=21600 -\u003e 21600\r\n[PASS] P45-03 部署 env RUNTIME_MAX_TOKENS_PER_TASK=8000000 -\u003e 8000000\r\n[PASS] P45-03 运行时按 continuous 语义判定预算 -\u003e continuous\r\n[PASS] P45-03 三道预算口径与 env 一致 -\u003e {\u0027steps\u0027: 2000, \u0027seconds\u0027: 21600, \u0027tokens\u0027: 8000000}\r\n[PASS] P45-03 continuous 下只有 token 算硬资源（steps/seconds 超了不算耗尽） -\u003e steps/seconds 超了也不算耗尽\r\n[PASS] P45-03 worker.enabled 可导入（真栈能按开关启动） -\u003e True\r\n{\"summary\": {\"pass\": 8, \"fail\": 0}}\r\nsummary: PASS=8 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-04",
+                        "title":  "负向：旧实现 6 步 finalize 不再发生（单测覆盖）",
+                        "level":  "L1",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python -m pytest tests/test_runtime_p45_budget.py -q -k six_steps",
+                        "output_tail":  ".                                                                        [100%]\r\n1 passed, 13 deselected in 0.30s\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-05",
+                        "title":  "沙箱多语言：execute_code 产品路径可跑 python/bash/php/node/java",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python scripts/e2e/check_sandbox_langs.py\u0027",
+                        "output_tail":  "ai container=aias-ai command=python scripts/e2e/check_sandbox_langs.py\r\n[PASS] P45-05 python 可执行（execute_code 产品路径） -\u003e {\u0027exit_code\u0027: 0, \u0027stdout\u0027: \u0027py-ok\u0027, \u0027error\u0027: None, \u0027sandbox\u0027: \u0027bwrap\u0027}\r\n[PASS] P45-05 bash 可执行（execute_code 产品路径） -\u003e {\u0027exit_code\u0027: 0, \u0027stdout\u0027: \u0027bash-ok\u0027, \u0027error\u0027: None, \u0027sandbox\u0027: \u0027bwrap\u0027}\r\n[PASS] P45-05 php 可执行（execute_code 产品路径） -\u003e {\u0027exit_code\u0027: 0, \u0027stdout\u0027: \u0027php-8.4\u0027, \u0027error\u0027: None, \u0027sandbox\u0027: \u0027bwrap\u0027}\r\n[PASS] P45-05 node 可执行（execute_code 产品路径） -\u003e {\u0027exit_code\u0027: 0, \u0027stdout\u0027: \u0027node-20.19.2\u0027, \u0027error\u0027: None, \u0027sandbox\u0027: \u0027bwrap\u0027}\r\n[PASS] P45-05 java 可执行（execute_code 产品路径） -\u003e {\u0027exit_code\u0027: 0, \u0027stdout\u0027: \u0027java-17\u0027, \u0027error\u0027: None, \u0027sandbox\u0027: \u0027bwrap\u0027}\r\n{\"summary\": {\"pass\": 5, \"fail\": 0}}\r\nsummary: PASS=5 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-09",
+                        "title":  "runner 版本自检端点（/v1/capabilities 实测多语言）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/check_p45_sandbox.ps1 -Part caps",
+                        "output_tail":  "{\"python\":{\"available\":true,\"version\":\"Python 3.11.17\"},\"java\":{\"available\":true,\"version\":\"openjdk version \\\"17.0.21.1\\\" 2026-11-17\"},\"javac\":{\"available\":true,\"version\":\"javac 17.0.21.1\"},\"php\":{\"available\":true,\"version\":\"PHP 8.4.27 (cli) (built: Oct 21 2026 07:53:46) (NTS)\"},\"node\":{\"available\":true,\"version\":\"v20.19.2\"},\"bwrap\":{\"available\":true,\"version\":\"bubblewrap 0.13.1\"},\"languages\":[\"python\",\"java\",\"php\",\"node\"],\"multi_language\":true}\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-06",
+                        "title":  "真栈 E2E 54/54",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_stack.py",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_stack.py\", line 390, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_stack.py\", line 361, in main\r\n    api.login(username, password)\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_stack.py\", line 105, in login\r\n    raise RuntimeError(f\"login failed: {body}\")\r\nRuntimeError: login failed: {\u0027code\u0027: 20001, \u0027data\u0027: None, \u0027details\u0027: {}, \u0027message\u0027: \u0027用户名或密码错误\u0027, \u0027trace_id\u0027: \u00270f1e6696-8\r\ncaa-41b3-8c75-d62932c38cf9\u0027}\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-07",
+                        "title":  "上下文投影有界（真栈事件级：reasoner 收到 \u003c=4000 字符六段投影）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p45_events.py",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p45_events.py\", line 188, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p45_events.py\", line 104, in main\r\n    task_id = resp.json()[\"data\"][\"taskId\"]\r\nTypeError: \u0027NoneType\u0027 object is not subscriptable\r\n"
+                    },
+                    {
+                        "stage":  "P4.5",
+                        "id":  "P45-08",
+                        "title":  "停滞检测 + critic 拒绝（真栈事件级：task_event 落库、仅提示不终止）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p45_events.py",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p45_events.py\", line 188, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p45_events.py\", line 104, in main\r\n    task_id = resp.json()[\"data\"][\"taskId\"]\r\nTypeError: \u0027NoneType\u0027 object is not subscriptable\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  6,
+                    "fail":  3,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

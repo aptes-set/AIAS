@@ -1,0 +1,97 @@
+{
+    "stage":  "P9",
+    "generated_at":  "2026-12-10T19:23:40.5828360+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P9",
+                        "id":  "P9-01",
+                        "title":  "全页面视觉走查：21 条路由桌面 1440x900 + 窄屏 390x844 截图，含空/错/载态断言、waiting_user 可 resume、报告抽屉阅读器、窄屏零横向溢出",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p9_ui.py --only P9-01",
+                        "output_tail":  "[PASS] P9-01 desktop 08-findings renders -\u003e {\"path\": \"/findings\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 08-findings no horizontal overflow -\u003e {\"path\": \"/findings\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 09-scans renders -\u003e {\"path\": \"/scans\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 09-scans no horizontal overflow -\u003e {\"path\": \"/scans\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 10-scan-new renders -\u003e {\"path\": \"/scans/new\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 10-scan-new no horizontal overflow -\u003e {\"path\": \"/scans/new\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 11-vulns renders -\u003e {\"path\": \"/vulns\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 11-vulns no horizontal overflow -\u003e {\"path\": \"/vulns\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 12-reports renders -\u003e {\"path\": \"/reports\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 12-reports no horizontal overflow -\u003e {\"path\": \"/reports\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 13-monitor renders -\u003e {\"path\": \"/monitor\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 13-monitor no horizontal overflow -\u003e {\"path\": \"/monitor\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 14-logs renders -\u003e {\"path\": \"/admin/logs\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 14-logs no horizontal overflow -\u003e {\"path\": \"/admin/logs\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 15-settings renders -\u003e {\"path\": \"/settings\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 15-settings no horizontal overflow -\u003e {\"path\": \"/settings\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 16-settings-ai renders -\u003e {\"path\": \"/settings/ai\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 16-settings-ai no horizontal overflow -\u003e {\"path\": \"/settings/ai\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 17-settings-account renders -\u003e {\"path\": \"/settings/account\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 17-settings-account no horizontal overflow -\u003e {\"path\": \"/settings/account\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[PASS] P9-01 desktop 18-settings-access renders -\u003e {\"path\": \"/settings/access\", \"scrollWidth\": 1440, \"innerWidth\": 1440}\r\n[PASS] P9-01 narrow 18-settings-access no horizontal overflow -\u003e {\"path\": \"/settings/access\", \"scrollWidth\": 390, \"innerWidth\": 390}\r\n[FAIL] P9-01 tasks loading skeleton visible (real paused backend) -\u003e {\"fault_injection\": \"pause\", \"shim\": false, \"container\": \"aias-backend\", \"requested_ms\": 3000, \"paused_ms\": 8155, \"unpaused\": true, \"notes\": [\"skeleton TimeoutError: Page.wait_for_selector: Timeout 8000ms exceeded.\\nCall log:\\n  - waiting for locator(\\\"[data-test=\\\\\\\"tas\"]}\r\n[FAIL] P9-01 tasks recovers after unpause -\u003e {\"shim\": false, \"settle_ms\": 60078, \"rows\": 0, \"empty\": false, \"error_banners\": 0, \"paused_ms\": 8155}\r\n[FAIL] P9-01 tasks empty state visible (real empty data) -\u003e {\"fault_injection\": \"empty\", \"shim\": false, \"table_row_count\": 0, \"admin_api_total\": null, \"error\": \"TimeoutError: Timeout 30000ms exceeded.\\n=========================== logs ===========================\\nwaiting for navigation to \\\"\u003cfunction ImplToApiMapping.wrap_handler.\u003clocals\u003e.wrapper_func at 0x0\r\n[FAIL] P9-01 tasks error state visible (real backend fault) -\u003e {\"fault_injection\": \"rename\", \"shim\": false, \"fault_table\": \"aias.task -\u003e aias.task_p9fault\", \"error_state_error\": \"TimeoutError: Page.wait_for_selector: Timeout 20000ms exceeded.\\nCall log:\\n  - waiting for locator(\\\"[data-test=\\\\\\\"task-error\\\\\\\"]\\\") to be \", \"api_http\": null, \"api_code\": null, \"ap\r\n[PASS] P9-01 task table restored after fault injection -\u003e {\"shim\": false, \"task_before\": 0, \"task_after\": {\"table_present\": true, \"row_count\": 0}, \"restore_error\": \"\"}\r\n[FAIL] P9-01 tasks page healthy after fault reverted -\u003e {\"shim\": false, \"rows\": 0, \"empty\": false, \"error_banners\": 0, \"task_after\": {\"table_present\": true, \"row_count\": 0}}\r\n[FAIL] P9-01 report drawer renders paper reader -\u003e {\"error\": \"Page.wait_for_selector: Timeout 20000ms exceeded.\\nCall log:\\n  - waiting for locator(\\\"tbody tr\\\") to be visible\\n\"}\r\n[FIXTURE] P9-01 task detail shim walkthrough -\u003e {\"error\": \"Page.wait_for_selector: Timeout 20000ms exceeded.\\nCall log:\\n  - waiting for locator(\\\"[data-test=\\\\\\\"waiting-panel\\\\\\\"]\\\") to be visible\\n\", \"shim\": true}\r\n[FAIL] P9-01 missing task shows real not-found state -\u003e {\"shim\": false, \"task_id\": \"p9-no-such-task-0001\", \"error\": \"TimeoutError: Locator.wait_for: Timeout 20000ms exceeded.\\nCall log:\\n  - waiting for locator(\\\"text=\\u4efb\\u52a1\\u4e0d\\u5b58\\u5728\\u6216\\u6ca1\\u6709\\u6743\\u9650\\\").first to be visible\\n\", \"api_http\": null, \"api_code\": null, \"api_message\":\r\n[PASS] P9-01 no uncaught page errors -\u003e {}\r\n[PASS] P9-01 no 404 static assets -\u003e {\"bad\": []}\r\nP9-01 routes=19 screenshots=40\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\p9\\20261210_191642\r\nshim_false=7 shim_true=0\r\nscreenshots: 40\r\nsummary: PASS=41 FAIL=7\r\nFAIL=7\r\n"
+                    },
+                    {
+                        "stage":  "P9",
+                        "id":  "P9-02",
+                        "title":  "旧路由 redirect：/orchestrator /dag /queue /pentest /agent/* /scan-tasks /crawler /vulnerability 落到新页面且旧组件不渲染",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p9_ui.py --only P9-02",
+                        "output_tail":  "[FAIL] P9-02 redirect /orchestrator -\u003e /tasks -\u003e {\"error\": \"Page.wait_for_function: Timeout 20000ms exceeded.\"}\r\n[FAIL] P9-02 redirect /dag -\u003e /tasks -\u003e {\"error\": \"Page.wait_for_function: Timeout 20000ms exceeded.\"}\r\n[FAIL] P9-02 redirect /queue -\u003e /tasks -\u003e {\"error\": \"Page.wait_for_function: Timeout 20000ms exceeded.\"}\r\n[FAIL] P9-02 redirect /pentest -\u003e /scans -\u003e {\"error\": \"Page.wait_for_function: Timeout 20000ms exceeded.\"}\r\n[FAIL] P9-02 redirect /agent/1 -\u003e /tasks -\u003e {\"error\": \"Page.wait_for_function: Timeout 20000ms exceeded.\"}\r\n[FAIL] P9-02 redirect /scan-tasks -\u003e /scans -\u003e {\"error\": \"Page.wait_for_function: Timeout 20000ms exceeded.\"}\r\n[FAIL] P9-02 redirect /crawler -\u003e /scans -\u003e {\"error\": \"Page.wait_for_function: Timeout 20000ms exceeded.\"}\r\n[FAIL] P9-02 redirect /vulnerability -\u003e /vulns -\u003e {\"error\": \"Page.wait_for_function: Timeout 20000ms exceeded.\"}\r\n[FAIL] P9-02 unknown path falls to NotFound -\u003e {\"error\": \"Page.wait_for_selector: Timeout 15000ms exceeded.\\nCall log:\\n  - waiting for locator(\\\".nf-card\\\") to be visible\\n\"}\r\n[PASS] P9-02 redirect_cases -\u003e {\"cases\": 8}\r\nP9-02 redirect_cases=8\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\p9\\20261210_192036\r\nshim_false=0 shim_true=0\r\nscreenshots: 0\r\nsummary: PASS=1 FAIL=9\r\nFAIL=9\r\n"
+                    },
+                    {
+                        "stage":  "P9",
+                        "id":  "P9-03",
+                        "title":  "乱码文案清零：源码扫描脚本自检 + 真实源码 0 命中（注入乱码必须被拒）",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p9_ui.py --only P9-03",
+                        "output_tail":  "[PASS] P9-03 scanner exists -\u003e {\"path\": \"frontend\\\\scripts\\\\scan-mojibake.mjs\"}\r\n[PASS] P9-03 scanner exit 0 -\u003e {\"code\": 0}\r\n[PASS] P9-03 scanner prints PASS line -\u003e {\"tail\": \"[PASS] P9-03 scanned_files=74 mojibake_hits=0 self_test=detected\\nFAIL=0\"}\r\n[PASS] P9-03 mojibake_hits=0 -\u003e {}\r\n[PASS] P9-03 self-test rejects planted mojibake -\u003e {}\r\n[PASS] P9-03 planted mojibake file rejected end-to-end -\u003e {\"code\": 1, \"tail\": \"[FAIL] P9-03 mojibake_hits=1 scanned_files=75 self_test=skipped\\n  src\\\\__p9_mojibake_probe__.js:1 :: export const probe = \u0027\\u951b?\\u9225?\u0027\\nFAIL=1\"}\r\n[PASS] P9-03 tree clean again after probe removal -\u003e {\"code\": 0}\r\nP9-03 mojibake_hits=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\p9\\20261210_192334\r\nshim_false=0 shim_true=0\r\nscreenshots: 0\r\nsummary: PASS=7 FAIL=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P9",
+                        "id":  "P9-04",
+                        "title":  "负向：旧页面源码/旧 API 调用不存在（检测器先在植入的旧控制面样例上必须报违规，再对真实 frontend/src 断言 0 违规）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p9_ui.py --only P9-04",
+                        "output_tail":  "[PASS] P9-04 negative_control detects planted legacy surfaces -\u003e {\"hits\": 3, \"kinds\": [\"endpoint\", \"import\", \"path\"]}\r\n[PASS] P9-04 negative_control rejected -\u003e {\"hits\": 3}\r\n[PASS] P9-04 real frontend/src has no legacy surface -\u003e {\"files\": 55, \"hits\": []}\r\n[PASS] P9-04 whitelist entries exist in tree (not vacuous) -\u003e {\"authorized_pentest\": true, \"/admin/users\": true}\r\n[PASS] P9-04 no legacy view files on disk -\u003e {\"files\": []}\r\nP9-04 negative_control=rejected old_surface_hits=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\p9\\20261210_192335\r\nshim_false=0 shim_true=0\r\nscreenshots: 0\r\nsummary: PASS=5 FAIL=0\r\nFAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P9",
+                        "id":  "P9-05",
+                        "title":  "人眼视觉签字：桌面/窄屏截图对照 Apple 基线（层级、留白、圆角、无渐变发光、下拉展开与触发一致）",
+                        "level":  "L5",
+                        "kind":  "manual",
+                        "status":  "PENDING-HUMAN",
+                        "detail":  "视觉气质与留白需人眼确认；截图见 docs/evidence/p9/\u003ctimestamp\u003e/*.png",
+                        "exit":  0,
+                        "command":  null,
+                        "output_tail":  ""
+                    },
+                    {
+                        "stage":  "P9",
+                        "id":  "P9-06",
+                        "title":  "负向：reports 页错态不得同时渲染空态块（HTTP 200 + code!=200 与真 5xx 都要出错误横幅 + 可点重试）",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "npx --no-install vitest run tests/reports-states.test.js",
+                        "output_tail":  "\r\n RUN  v4.1.12 D:/projects/AIAS/frontend\r\n\r\n ✓ tests/reports-states.test.js (4 tests) 123ms\r\n\r\n Test Files  1 passed (1)\r\n      Tests  4 passed (4)\r\n   Start at  19:23:36\r\n   Duration  1.24s (transform 117ms, setup 0ms, import 753ms, tests 123ms, environment 243ms)\r\n\r\n"
+                    },
+                    {
+                        "stage":  "P9",
+                        "id":  "P9-07",
+                        "title":  "越权提示条与会话位（无事件只有 1 位 / 注入后出提示条 / 不再提示落 localStorage / 4 位上限 / 删除只删该 label）",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "npx --no-install vitest run tests/authz-hint.test.js",
+                        "output_tail":  "\r\n RUN  v4.1.12 D:/projects/AIAS/frontend\r\n\r\n ✓ tests/authz-hint.test.js (12 tests) 313ms\r\n\r\n Test Files  1 passed (1)\r\n      Tests  12 passed (12)\r\n   Start at  19:23:38\r\n   Duration  1.73s (transform 314ms, setup 0ms, import 1.04s, tests 313ms, environment 257ms)\r\n\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  4,
+                    "fail":  2,
+                    "todo":  0,
+                    "manual":  1
+                }
+}

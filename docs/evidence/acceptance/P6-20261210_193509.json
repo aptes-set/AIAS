@@ -1,0 +1,61 @@
+{
+    "stage":  "P6",
+    "generated_at":  "2026-12-10T19:35:46.5119573+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P6",
+                        "id":  "P6-01",
+                        "title":  "oob 服务健康（Redis 存储 + DNS 监听）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python /app/scripts/e2e/verify_p6_oob.py --only P6-01\u0027",
+                        "output_tail":  "ai container=aias-ai command=python /app/scripts/e2e/verify_p6_oob.py --only P6-01\r\n[PASS] P6-01 oob 服务健康 -\u003e {\u0027ok\u0027: True, \u0027backend\u0027: \u0027redis\u0027, \u0027tokens\u0027: None, \u0027dns_port\u0027: 5353, \u0027domain\u0027: \u0027oob.local\u0027}\r\n[PASS] P6-01 DNS 监听已起 -\u003e {\u0027dns_port\u0027: 5353, \u0027domain\u0027: \u0027oob.local\u0027}\r\nevidence: /tmp/p6-oob-P6-01-20261210113510.json\r\nsummary: PASS=2 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P6",
+                        "id":  "P6-02",
+                        "title":  "DNS/HTTP callback 落库（真实请求 + 真实 UDP 查询）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python /app/scripts/e2e/verify_p6_oob.py --only P6-02\u0027",
+                        "output_tail":  "ai container=aias-ai command=python /app/scripts/e2e/verify_p6_oob.py --only P6-02\r\n[PASS] P6-02 token 分配 + 模板生成 -\u003e {\u0027token_len\u0027: 32, \u0027http\u0027: \u0027http://ai-platform:8100/oob/http/6b5fd77462820970a2237fb946a9501a\u0027}\r\n[PASS] P6-02 HTTP callback 被接收 -\u003e 200\r\n[PASS] P6-02 HTTP callback 落库 -\u003e {\u0027count\u0027: 1, \u0027path\u0027: \u0027/oob/http/6b5fd77462820970a2237fb946a9501a/ssrf-probe\u0027}\r\n[PASS] P6-02 DNS 查询得到应答 -\u003e {\u0027reply_bytes\u0027: 76}\r\n[PASS] P6-02 DNS callback 落库 -\u003e {\u0027protocols\u0027: [\u0027dns\u0027, \u0027http\u0027]}\r\nevidence: /tmp/p6-oob-P6-02-20261210113511.json\r\nsummary: PASS=5 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P6",
+                        "id":  "P6-03",
+                        "title":  "盲 SSRF 靶场真实回连 → task_evidence",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "python scripts/e2e/verify_p6_ssrf.py",
+                        "output_tail":  "[PASS] P6-03 创建 OOB 验收任务 -\u003e 200\r\n[PASS] P6-03 oob_probe 分配 token 并注入靶场 -\u003e {\u0027ssrf\u0027: {\u0027status\u0027: 200, \u0027body\u0027: \u0027{\"ok\":true,\"fetched\":true}\u0027}, \u0027token_len\u0027: 32}\r\n[PASS] P6-03 靶场盲 SSRF 收到 OOB 回连（hit=true） -\u003e {\u0027count\u0027: 1, \u0027callbacks\u0027: [{\u0027protocol\u0027: \u0027http\u0027, \u0027method\u0027: \u0027GET\u0027, \u0027path\u0027: \u0027/oob/http/f4780bc72efe5fcafa3c4234af4848af\u0027, \u0027source_ip\u0027: \u0027172.25.0.11\u0027, \u0027body_preview\u0027: \u0027\u0027, \u0027received_at\u0027: 1796902512.473336}]}\r\n[PASS] P6-03 oob_poll 写入 task_evidence -\u003e {\u0027evidence_ids\u0027: [\u002715171dd6-40a9-4fc9-a419-d627d276f3af\u0027], \u0027rc\u0027: 0, \u0027verdict\u0027: \u0027confirmed\u0027}\r\n[PASS] P6-03 库中证据行真实存在（evidence_type=oob_callback） -\u003e 1\r\n[PASS] P6-03 靶场侧记录到服务端真实 fetch -\u003e {\u0027count\u0027: 3}\r\n[cleanup] task=9c04df88-3edc-4141-bd52-fbda569762fc remaining=0\r\nevidence: D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p6-ssrf-20261210_193514.json\r\nsummary: PASS=6 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P6",
+                        "id":  "P6-04",
+                        "title":  "负向：跨任务读 callback 403；TTL 过期查不到",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python /app/scripts/e2e/verify_p6_oob.py --only P6-04\u0027",
+                        "output_tail":  "ai container=aias-ai command=python /app/scripts/e2e/verify_p6_oob.py --only P6-04\r\n[PASS] P6-04 跨任务读 callback = 403 -\u003e 403\r\n[PASS] P6-04 未知 token = 404（入口/查询） -\u003e {\u0027entry\u0027: 404, \u0027query\u0027: 404}\r\n[PASS] P6-04 TTL 过期查不到 -\u003e {\u0027query\u0027: 404, \u0027entry\u0027: 404}\r\nevidence: /tmp/p6-oob-P6-04-20261210113515.json\r\nsummary: PASS=3 FAIL=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  4,
+                    "fail":  0,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

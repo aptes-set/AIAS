@@ -1,0 +1,25 @@
+fix(L5): 干净环境统一清 must_change_password + P7 修 login → 产品阶段 L5 = 7
+
+系统性根因（这次成片红的总开关）
+- 新卷管理员带 must_change_password=1；凡是"自己登录 + 调写接口"的 verify_* 都 403 40301
+  （实测：P5-02 create task failed: 403 {'code': 40301}、P6-03 task create failed 同上）
+- 修法放在"干净环境"这一关：l5_gate.gate_clean_env() 起栈后调一次
+  _lab_auth.login_with_bootstrap()（改密→改回默认），结果写进 signoff 的 admin_bootstrap
+
+P7（上一轮 BELOW-L5）
+- verify_p7_internal.py 的 login 改走同一个 bootstrap（之前直接登录，干净栈上拿不到写权限）
+- 负向用例改名跟进：test_exec_channel_rejects_write_methods -> ..._destructive_methods
+- 四关：clean_env=down_-v；run1/run2 各 7 passed；negative PASS -> L5
+  signoff docs/evidence/signoff/P7-l5-20261210_191046.json
+
+干净环境批跑（每次都是一次 down -v）
+- P6   run1 4 / run2 4，negative PASS -> L5（signoff P6-l5-20261210_193106.json）
+- P4.5 run1 8 + P45-06 FAIL / run2 同 -> BELOW-L5（并给 P4.5 补了负向映射）
+- P5   run1 8 + P5-07/P5-09 FAIL / run2 同 -> BELOW-L5（P5-11 是 PENDING-HUMAN）
+- P9   修完后未重跑（单轮 ~7 分钟 x2），上一轮 P9-01/02 红，原因同 40301
+
+产品阶段 L5：P6 / P7 / P8 / P12A / P12B / P12C / TENANT = 7 个（任务书门槛 ≥10 还未到）
+l5_gate 也顺手加固：evidence 条目缺 id 时不再 KeyError
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_193602.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

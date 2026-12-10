@@ -1,0 +1,61 @@
+{
+    "stage":  "P6",
+    "generated_at":  "2026-12-10T19:16:06.7317763+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P6",
+                        "id":  "P6-01",
+                        "title":  "oob 服务健康（Redis 存储 + DNS 监听）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python /app/scripts/e2e/verify_p6_oob.py --only P6-01\u0027",
+                        "output_tail":  "ai container=aias-ai command=python /app/scripts/e2e/verify_p6_oob.py --only P6-01\r\n[PASS] P6-01 oob 服务健康 -\u003e {\u0027ok\u0027: True, \u0027backend\u0027: \u0027redis\u0027, \u0027tokens\u0027: None, \u0027dns_port\u0027: 5353, \u0027domain\u0027: \u0027oob.local\u0027}\r\n[PASS] P6-01 DNS 监听已起 -\u003e {\u0027dns_port\u0027: 5353, \u0027domain\u0027: \u0027oob.local\u0027}\r\nevidence: /tmp/p6-oob-P6-01-20261210111533.json\r\nsummary: PASS=2 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P6",
+                        "id":  "P6-02",
+                        "title":  "DNS/HTTP callback 落库（真实请求 + 真实 UDP 查询）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python /app/scripts/e2e/verify_p6_oob.py --only P6-02\u0027",
+                        "output_tail":  "ai container=aias-ai command=python /app/scripts/e2e/verify_p6_oob.py --only P6-02\r\n[PASS] P6-02 token 分配 + 模板生成 -\u003e {\u0027token_len\u0027: 32, \u0027http\u0027: \u0027http://ai-platform:8100/oob/http/524c4ce5f494ed502beb6f9194499d4f\u0027}\r\n[PASS] P6-02 HTTP callback 被接收 -\u003e 200\r\n[PASS] P6-02 HTTP callback 落库 -\u003e {\u0027count\u0027: 1, \u0027path\u0027: \u0027/oob/http/524c4ce5f494ed502beb6f9194499d4f/ssrf-probe\u0027}\r\n[PASS] P6-02 DNS 查询得到应答 -\u003e {\u0027reply_bytes\u0027: 76}\r\n[PASS] P6-02 DNS callback 落库 -\u003e {\u0027protocols\u0027: [\u0027dns\u0027, \u0027http\u0027]}\r\nevidence: /tmp/p6-oob-P6-02-20261210111534.json\r\nsummary: PASS=5 FAIL=0\r\n"
+                    },
+                    {
+                        "stage":  "P6",
+                        "id":  "P6-03",
+                        "title":  "盲 SSRF 靶场真实回连 → task_evidence",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p6_ssrf.py",
+                        "output_tail":  "[FAIL] P6-03 创建 OOB 验收任务 -\u003e 403\r\npowershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p6_ssrf.py\", line 191, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p6_ssrf.py\", line 133, in main\r\n    raise RuntimeError(f\"task create failed: {body}\")\r\nRuntimeError: task create failed: {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P6",
+                        "id":  "P6-04",
+                        "title":  "负向：跨任务读 callback 403；TTL 过期查不到",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/in_ai.ps1 -Command \u0027python /app/scripts/e2e/verify_p6_oob.py --only P6-04\u0027",
+                        "output_tail":  "ai container=aias-ai command=python /app/scripts/e2e/verify_p6_oob.py --only P6-04\r\n[PASS] P6-04 跨任务读 callback = 403 -\u003e 403\r\n[PASS] P6-04 未知 token = 404（入口/查询） -\u003e {\u0027entry\u0027: 404, \u0027query\u0027: 404}\r\n[PASS] P6-04 TTL 过期查不到 -\u003e {\u0027query\u0027: 404, \u0027entry\u0027: 404}\r\nevidence: /tmp/p6-oob-P6-04-20261210111535.json\r\nsummary: PASS=3 FAIL=0\r\n"
+                    }
+                ],
+    "summary":  {
+                    "pass":  3,
+                    "fail":  1,
+                    "todo":  0,
+                    "manual":  0
+                }
+}

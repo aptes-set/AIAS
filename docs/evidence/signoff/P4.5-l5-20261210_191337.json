@@ -1,0 +1,113 @@
+{
+  "stage": "P4.5",
+  "level": "BELOW-L5",
+  "timestamp": "2026-12-10T19:14:55+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P45-01",
+        "P45-02",
+        "P45-03",
+        "P45-04",
+        "P45-05",
+        "P45-09"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "unmapped",
+      "ok": false,
+      "detail": "no negative probe registered for this stage"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P4.5-20261210_191403.json",
+        "docs\\evidence\\acceptance\\P4.5-20261210_191431.json"
+      ],
+      "failed": 6,
+      "passed": 6,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 9,
+    "passed": 6
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 1,
+      "elapsed_s": 28.4,
+      "evidence": "docs\\evidence\\acceptance\\P4.5-20261210_191403.json",
+      "passed": [
+        "P45-01",
+        "P45-02",
+        "P45-03",
+        "P45-04",
+        "P45-05",
+        "P45-09"
+      ],
+      "failed": [
+        "P45-06",
+        "P45-07",
+        "P45-08"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 6,
+        "fail": 3,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 1,
+      "elapsed_s": 24.1,
+      "evidence": "docs\\evidence\\acceptance\\P4.5-20261210_191431.json",
+      "passed": [
+        "P45-01",
+        "P45-02",
+        "P45-03",
+        "P45-04",
+        "P45-05",
+        "P45-09"
+      ],
+      "failed": [
+        "P45-06",
+        "P45-07",
+        "P45-08"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 6,
+        "fail": 3,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

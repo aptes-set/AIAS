@@ -1,0 +1,145 @@
+{
+    "stage":  "P5",
+    "generated_at":  "2026-12-10T19:15:31.4336758+08:00",
+    "root":  "D:\\projects\\AIAS",
+    "results":  [
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-01",
+                        "title":  "V27 claim/experiment 迁移可重复（空库 + 重复启动）",
+                        "level":  "L2",
+                        "kind":  "cmd",
+                        "status":  "PASS",
+                        "detail":  "",
+                        "exit":  0,
+                        "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File ..\\scripts\\with-mvn-lock.ps1 -B \"-Dtest=FlywayFreshDatabaseTest\" test",
+                        "output_tail":  "| 1 |\r\n+---+\r\n| 1 |\r\n+---+\r\n\r\n19:15:24.387 [main] INFO org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor -- +---+\r\n| 1 |\r\n+---+\r\n| 1 |\r\n+---+\r\n\r\n19:15:24.444 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"23 - user device code width\"\r\n19:15:24.492 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"24 - task finding optional hypothesis\"\r\n19:15:24.576 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"25 - scan task http exchange drift\"\r\n19:15:24.800 [main] WARN org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor -- DB: Integer display width is deprecated and will be removed in a future release. (SQL State: HY000 - Error Code: 1681)\r\n19:15:24.836 [main] WARN org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor -- DB: Integer display width is deprecated and will be removed in a future release. (SQL State: HY000 - Error Code: 1681)\r\n19:15:24.891 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"26 - task context\"\r\n19:15:24.936 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"27 - p5 claim experiment poc\"\r\n19:15:25.055 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"28 - legacy finding rename\"\r\n19:15:25.076 [main] WARN org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor -- DB: PROCEDURE aias_flyway_fresh_3bd4600828c5.__v28_drop_legacy_finding_checks does not exist (SQL State: 42000 - Error Code: 1305)\r\n19:15:25.146 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"29 - auth session\"\r\n19:15:25.193 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"30 - user device code repair\"\r\n19:15:25.223 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"31 - drop archived legacy findings\"\r\n19:15:25.246 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"32 - task engagement tenant\"\r\n19:15:25.320 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"33 - drop archived legacy findings apply\"\r\n19:15:25.358 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Migrating schema `aias_flyway_fresh_3bd4600828c5` to version \"34 - restore finding placeholder\"\r\n19:15:25.387 [main] INFO org.flywaydb.core.internal.command.DbMigrate -- Successfully applied 18 migrations to schema `aias_flyway_fresh_3bd4600828c5`, now at version v34 (execution time 00:02.608s)\r\n[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.669 s -- in com.sentinel.sentinel_x.migration.FlywayFreshDatabaseTest\r\n[INFO] \r\n[INFO] Results:\r\n[INFO] \r\n[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0\r\n[INFO] \r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] BUILD SUCCESS\r\n[INFO] ------------------------------------------------------------------------\r\n[INFO] Total time:  10.336 s\r\n[INFO] Finished at: 2026-12-10T19:15:25+08:00\r\n[INFO] ------------------------------------------------------------------------\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-02",
+                        "title":  "stop → 基于当前内容生成报告",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-02",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 419, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 396, in main\r\n    run(api, only)\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 196, in run\r\n    task_id = create_task(api, \"http://lab-l1:18100/healthz\")\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 151, in create_task\r\n    raise RuntimeError(f\"create task failed: {status} {body}\")\r\nRuntimeError: create task failed: 403 {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-03",
+                        "title":  "手动出报告：POST /api/v1/tasks/{id}/report",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-03",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 419, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 396, in main\r\n    run(api, only)\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 196, in run\r\n    task_id = create_task(api, \"http://lab-l1:18100/healthz\")\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 151, in create_task\r\n    raise RuntimeError(f\"create task failed: {status} {body}\")\r\nRuntimeError: create task failed: 403 {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-04",
+                        "title":  "final 报告九段结构",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-04",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 419, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 396, in main\r\n    run(api, only)\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 196, in run\r\n    task_id = create_task(api, \"http://lab-l1:18100/healthz\")\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 151, in create_task\r\n    raise RuntimeError(f\"create task failed: {status} {body}\")\r\nRuntimeError: create task failed: 403 {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-05",
+                        "title":  "负向：confirmed 无 PoC 必须被拒",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-05",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 419, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 396, in main\r\n    run(api, only)\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 196, in run\r\n    task_id = create_task(api, \"http://lab-l1:18100/healthz\")\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 151, in create_task\r\n    raise RuntimeError(f\"create task failed: {status} {body}\")\r\nRuntimeError: create task failed: 403 {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-06",
+                        "title":  "重复 finalize 幂等（同一 report_id）",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-06",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 419, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 396, in main\r\n    run(api, only)\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 196, in run\r\n    task_id = create_task(api, \"http://lab-l1:18100/healthz\")\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 151, in create_task\r\n    raise RuntimeError(f\"create task failed: {status} {body}\")\r\nRuntimeError: create task failed: 403 {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-07",
+                        "title":  "PoC 可回放（按报告重放请求）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-07",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 419, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 396, in main\r\n    run(api, only)\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 196, in run\r\n    task_id = create_task(api, \"http://lab-l1:18100/healthz\")\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 151, in create_task\r\n    raise RuntimeError(f\"create task failed: {status} {body}\")\r\nRuntimeError: create task failed: 403 {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-08",
+                        "title":  "PDF 中文与章节可抽取（pypdf）",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-08",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 419, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 396, in main\r\n    run(api, only)\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 196, in run\r\n    task_id = create_task(api, \"http://lab-l1:18100/healthz\")\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 151, in create_task\r\n    raise RuntimeError(f\"create task failed: {status} {body}\")\r\nRuntimeError: create task failed: 403 {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-09",
+                        "title":  "PDF 负向：无 token 401 / 他人任务 404",
+                        "level":  "L4",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p5_report.py --only P5-09",
+                        "output_tail":  "powershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 419, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 396, in main\r\n    run(api, only)\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 196, in run\r\n    task_id = create_task(api, \"http://lab-l1:18100/healthz\")\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_report.py\", line 151, in create_task\r\n    raise RuntimeError(f\"create task failed: {status} {body}\")\r\nRuntimeError: create task failed: 403 {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-10",
+                        "title":  "断点续跑：杀 worker 后从同一 frontier 继续，重复动作=0",
+                        "level":  "L3",
+                        "kind":  "cmd",
+                        "status":  "FAIL",
+                        "detail":  "exit=1",
+                        "exit":  1,
+                        "command":  "python scripts/e2e/verify_p5_resume.py",
+                        "output_tail":  "[FAIL] P5-10 创建续跑任务 -\u003e 403\r\npowershell.exe : Traceback (most recent call last):\r\nAt D:\\projects\\AIAS\\scripts\\acceptance.ps1:55 char:16\r\n+ ...      $out = \u0026 powershell -NoProfile -ExecutionPolicy Bypass -Command  ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_resume.py\", line 196, in \u003cmodule\u003e\r\n    sys.exit(main())\r\n  File \"D:\\projects\\AIAS\\scripts\\e2e\\verify_p5_resume.py\", line 137, in main\r\n    raise RuntimeError(f\"task create failed: {body}\")\r\nRuntimeError: task create failed: {\u0027code\u0027: 40301, \u0027message\u0027: \u0027首次登录（或密码被重置），请先修改密码\u0027, \u0027data\u0027: None}\r\n"
+                    },
+                    {
+                        "stage":  "P5",
+                        "id":  "P5-11",
+                        "title":  "报告可读性（人眼）",
+                        "level":  "L5",
+                        "kind":  "manual",
+                        "status":  "PENDING-HUMAN",
+                        "detail":  "视觉/语义需人工确认",
+                        "exit":  0,
+                        "command":  null,
+                        "output_tail":  ""
+                    }
+                ],
+    "summary":  {
+                    "pass":  1,
+                    "fail":  9,
+                    "todo":  0,
+                    "manual":  1
+                }
+}

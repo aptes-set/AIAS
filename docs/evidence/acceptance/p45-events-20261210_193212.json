@@ -1,0 +1,103 @@
+{
+  "stage": "P4.5",
+  "items": [
+    "P45-07",
+    "P45-08"
+  ],
+  "note": "model layer = deterministic reasoner fixture; runtime/executor/persistence real",
+  "results": [
+    {
+      "check": "P45-08 容器内 runtime 跑通（产出事件）",
+      "ok": true,
+      "detail": {
+        "events": [
+          "state_changed",
+          "decision_frame",
+          "tool_route",
+          "tool_call",
+          "invalid_args",
+          "evidence",
+          "target_model",
+          "observation",
+          "attempt",
+          "state_changed",
+          "duplicate_attempt",
+          "attempt"
+        ],
+        "raw_stderr": "",
+        "raw_stdout": ""
+      }
+    },
+    {
+      "check": "P45-08 连续 3 步无新证据 → stagnation 事件落库",
+      "ok": true,
+      "detail": {
+        "events": [
+          "state_changed",
+          "decision_frame",
+          "tool_route",
+          "tool_call",
+          "invalid_args",
+          "evidence",
+          "target_model",
+          "observation",
+          "attempt",
+          "state_changed",
+          "duplicate_attempt",
+          "attempt"
+        ]
+      }
+    },
+    {
+      "check": "P45-08 停滞只提示不终止（任务未 done/failed/stopped）",
+      "ok": true,
+      "detail": {
+        "state": "running"
+      }
+    },
+    {
+      "check": "P45-08 停滞计数已写 task_context（重启可续算）",
+      "ok": true,
+      "detail": {
+        "hint": "连续 4 步没有新证据：换假设（换一个攻击面/维度）、换机制（同类工具换判定方式）、换工具族（例如 http → browser / execute_code / oob），不要重复上一步动作；任务不终止，继续推进。",
+        "triggers": 1,
+        "unexplored": [],
+        "consecutive_steps": 4,
+        "seen_evidence_ids": []
+      }
+    },
+    {
+      "check": "P45-08 critic 拒绝无证据的 confirmed（降级为 candidate + critic_rejected 事件）",
+      "ok": true,
+      "detail": {
+        "finding_status_in_db": "candidate",
+        "event_present": true,
+        "observation_error": ""
+      }
+    },
+    {
+      "check": "P45-07 reasoner 收到有界 projection（含 target/budget 必需段）",
+      "ok": true,
+      "detail": {
+        "keys": [
+          "budget",
+          "coverage",
+          "mechanism",
+          "open_experiments",
+          "recent_evidence",
+          "target",
+          "tree"
+        ],
+        "chars": 597
+      }
+    },
+    {
+      "check": "P45-08 DB 里确实有 stagnation 行",
+      "ok": true,
+      "detail": "1"
+    }
+  ],
+  "pass": 7,
+  "fail": 0,
+  "generated_at": "2026-12-10T11:32:12.490628+00:00"
+}

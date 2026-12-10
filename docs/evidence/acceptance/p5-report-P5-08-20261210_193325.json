@@ -1,0 +1,29 @@
+{
+  "stage": "P5",
+  "only": "P5-08",
+  "generated_at": "2026-12-10T11:33:25.504262+00:00",
+  "base": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "item": "P5-08",
+      "check": "PDF 端点返回真 PDF（%PDF + >5KB）",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bytes": 450258,
+        "path": "D:\\projects\\AIAS\\docs\\evidence\\acceptance\\p5-report-20261210_193324.pdf"
+      }
+    },
+    {
+      "item": "P5-08",
+      "check": "pypdf 抽取到中文段落标题「执行摘要/发现详情/结论与后续动作」",
+      "ok": true,
+      "detail": {
+        "pages": 2,
+        "chars": 1373
+      }
+    }
+  ],
+  "pass": 2,
+  "fail": 0
+}

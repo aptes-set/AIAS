@@ -1,0 +1,101 @@
+{
+  "stage": "P9",
+  "generated_at": "2026-12-10T11:23:34.706072+00:00",
+  "frontend": "https://localhost",
+  "backend": "http://127.0.0.1:18082",
+  "timestamp": "20261210_192036",
+  "only": [
+    "P9-02"
+  ],
+  "checks": [
+    {
+      "id": "P9-02",
+      "check": "redirect /orchestrator -> /tasks",
+      "ok": false,
+      "detail": {
+        "error": "Page.wait_for_function: Timeout 20000ms exceeded."
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /dag -> /tasks",
+      "ok": false,
+      "detail": {
+        "error": "Page.wait_for_function: Timeout 20000ms exceeded."
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /queue -> /tasks",
+      "ok": false,
+      "detail": {
+        "error": "Page.wait_for_function: Timeout 20000ms exceeded."
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /pentest -> /scans",
+      "ok": false,
+      "detail": {
+        "error": "Page.wait_for_function: Timeout 20000ms exceeded."
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /agent/1 -> /tasks",
+      "ok": false,
+      "detail": {
+        "error": "Page.wait_for_function: Timeout 20000ms exceeded."
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /scan-tasks -> /scans",
+      "ok": false,
+      "detail": {
+        "error": "Page.wait_for_function: Timeout 20000ms exceeded."
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /crawler -> /scans",
+      "ok": false,
+      "detail": {
+        "error": "Page.wait_for_function: Timeout 20000ms exceeded."
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect /vulnerability -> /vulns",
+      "ok": false,
+      "detail": {
+        "error": "Page.wait_for_function: Timeout 20000ms exceeded."
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "unknown path falls to NotFound",
+      "ok": false,
+      "detail": {
+        "error": "Page.wait_for_selector: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator(\".nf-card\") to be visible\n"
+      }
+    },
+    {
+      "id": "P9-02",
+      "check": "redirect_cases",
+      "ok": true,
+      "detail": {
+        "cases": 8
+      }
+    }
+  ],
+  "observations": [],
+  "faults": [],
+  "fixtures": [],
+  "routes": [],
+  "screenshots": [],
+  "shim_false_checks": 0,
+  "shim_true_checks": 0,
+  "pass": 1,
+  "fail": 9
+}

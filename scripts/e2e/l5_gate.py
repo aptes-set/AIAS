@@ -55,6 +55,12 @@ NEGATIVES: dict[str, dict] = {
         "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
                     "tests/test_runtime_p45_budget.py::test_budget_overrun_pauses_for_user_instead_of_finalizing"],
     },
+    "P4.5": {
+        "desc": "budget overrun must pause for the user, not continue silently",
+        "cwd": "ai-platform",
+        "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
+                    "tests/test_runtime_p45_budget.py::test_budget_overrun_pauses_for_user_instead_of_finalizing"],
+    },
     "P5": {
         "desc": "PDF render must refuse an empty markdown (no silent empty pdf)",
         "cwd": "ai-platform",
@@ -70,8 +76,9 @@ NEGATIVES: dict[str, dict] = {
     "P7": {
         "desc": "pivot_exec must reject DELETE (write methods stay refused)",
         "cwd": "ai-platform",
+        # 2026-12-10：N-25 放开 POST/PUT/PATCH 后，这条负向用例改名为 rejects_destructive_methods
         "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
-                    "tests/test_pivot_tools.py::test_exec_channel_rejects_write_methods"],
+                    "tests/test_pivot_tools.py::test_exec_channel_rejects_destructive_methods"],
     },
     "P8": {
         "desc": "tool call without actor/scope must be refused",
@@ -293,6 +300,27 @@ def restore_scan_task(path: pathlib.Path) -> bool:
     return proc.returncode == 0
 
 
+def clear_must_change_password() -> dict:
+    """清掉新卷管理员的 must_change_password（改一次再改回默认口令）。
+
+    为什么放在"干净环境"关：这是环境属性，不是某个阶段的职责。放在这里一次，
+    所有"直接登录 + 写接口"的 verify_* 就不用各写一遍 bootstrap。
+    """
+    import sys as _sys
+
+    try:
+        import httpx
+
+        _sys.path.insert(0, str(ROOT / "scripts" / "e2e"))
+        from _lab_auth import DEFAULT_PASSWORD, login_with_bootstrap
+
+        with httpx.Client(base_url="http://127.0.0.1:18082", timeout=30, trust_env=False) as client:
+            token, password = login_with_bootstrap(client)
+        return {"ok": bool(token), "password_restored": password == DEFAULT_PASSWORD}
+    except Exception as exc:  # noqa: BLE001 - 清不掉不阻断 clean_env，但要写进 signoff
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
 def wait_healthy(containers: list[str], timeout: int = 480) -> tuple[bool, dict]:
     deadline = time.time() + timeout
     status: dict[str, str] = {}
@@ -339,12 +367,17 @@ def gate_clean_env(stage: str, rebuild: bool, dump_path: pathlib.Path) -> dict:
     ok, status = wait_healthy(HEALTHY_CONTAINERS)
     restored = restore_scan_task(dump_path) if dumped else False
     after = db_counts()
+    # 2026-12-10：新卷上的管理员带 must_change_password=1，任何"直接登录 + 写接口"的
+    # verify_* 都会 403 40301（P4.5/P5/P6/P9 在干净栈上全红的真因）。
+    # 在"干净环境"这一关里统一清掉这个标志（改密一次再改回默认），后面的阶段脚本就不用各自 bootstrap。
+    admin_bootstrap = clear_must_change_password()
     return {
         "method": "down_-v",
         "ok": bool(ok),
         "containers": status,
         "scan_task_dump": dumped,
         "scan_task_restored": restored,
+        "admin_bootstrap": admin_bootstrap,
         "db_before": before,
         "db_after": after,
         "detail": "" if ok else "not all containers became healthy within 240s",
@@ -371,9 +404,10 @@ def run_stage_once(stage: str) -> dict:
     if path and path.exists():
         payload = json.loads(path.read_text(encoding="utf-8"))
     results = payload.get("results") or []
-    passed = sorted(item["id"] for item in results if item.get("status") == "PASS")
-    failed = sorted(item["id"] for item in results if item.get("status") == "FAIL")
-    other = sorted(item["id"] for item in results if item.get("status") not in ("PASS", "FAIL"))
+    passed = sorted(str(item.get("id", "?")) for item in results if item.get("status") == "PASS")
+    failed = sorted(str(item.get("id", "?")) for item in results if item.get("status") == "FAIL")
+    other = sorted(str(item.get("id", "?")) for item in results
+                   if item.get("status") not in ("PASS", "FAIL"))
     return {
         "exit": code,
         "elapsed_s": elapsed,

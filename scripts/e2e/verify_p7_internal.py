@@ -119,17 +119,17 @@ class Api:
         self.token = ""
 
     def login(self) -> None:
-        if not ADMIN_PASSWORD:
-            raise RuntimeError(
-                "P7_ADMIN_PASSWORD 未设置（用 scripts/e2e/run_p7_verify.ps1 跑，或显式 -e 传入）")
-        captcha_id = (self.client.get("/api/captcha").json() or {}).get("captchaId")
-        body = self.client.post("/api/auth/login", json={
-            "username": ADMIN_USER, "password": ADMIN_PASSWORD,
-            "captchaId": captcha_id, "captchaCode": redis_code(captcha_id),
-        }).json()
-        self.token = (body.get("data") or {}).get("accessToken") or ""
+        # 2026-12-10：新库（down -v 后）管理员带 must_change_password=1，直接登录会拿到
+        # token 但所有写接口 403 40301（P7 在干净栈上全红的真因）。
+        # 走共享 bootstrap：看见 data.mustChangePassword 就改密再登录，并把口令恢复成默认。
+        from _lab_auth import login_with_bootstrap  # noqa: PLC0415
+
+        token, _password = login_with_bootstrap(self.client)
+        self.token = token
         if not self.token:
-            raise RuntimeError(f"login failed: {body}")
+            raise RuntimeError(
+                "login failed: 既拿不到 token，也无法通过 must_change_password "
+                f"（用户名 {ADMIN_USER}；P7_ADMIN_PASSWORD 是否与 .env 一致？）")
 
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"}
