@@ -1,0 +1,32 @@
+{
+  "generated_at": "2026-12-10T20:30:53.996832",
+  "legacy_codes": {
+    "/api/ai/pentest/start": 404,
+    "/api/ai/orchestrator/run": 404,
+    "/api/v1/agent/users/1/pentest/start": 404,
+    "/api/v1/agent/run": 404
+  },
+  "unauth": {
+    "tasks": 401,
+    "logs": 401
+  },
+  "containers": [
+    "aias-frontend",
+    "aias-engine",
+    "aias-backend",
+    "aias-ai",
+    "aias-redis",
+    "aias-rabbitmq",
+    "aias-engine-tools",
+    "aias-qdrant",
+    "aias-sandbox",
+    "aias-mysql",
+    "aias-lab-l2-db",
+    "aias-lab-l2-app",
+    "aias-lab-l2-edge",
+    "aias-lab-l1",
+    "aias-browser-browser-handoff-1",
+    "sx-lab-control-plane"
+  ],
+  "commit": "1b822c4"
+}

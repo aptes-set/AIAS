@@ -98,8 +98,8 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
 ## L5 口径更正（2026-12-10 18:49）
 
 - **产品阶段**（任务书 §6.1 的 15 个）：**P4.5 / P5 / P6 / P7 / P8 / P10 / P12A / P12B / P12C / TENANT** 已到 L5
-  （**10 个，达到任务书 §6.4 门槛**）；
-  未达：P9（P9-01 report drawer）、P11（P11-05）、P13（登录被限流锁）、P12D（未跑）
+  （**12 个**：另加 P12D / P13，超过任务书 §6.4 的 ≥10 门槛）；
+  未达：P9（P9-01 report drawer）、P11（P11-05，失败来自它内部跑的 P12B 子断言）
   （TENANT 的四关 signoff：`TENANT-l5-20261210_190124.json`，修了三个自举 bug：e2e 账号缺失、
   相对 URL 注册、pymysql 快照看不见新行）；P7 在 `down -v` 后
   P7-01..05 全红（BELOW-L5，依赖前置状态）；其余 10 个未做四关。

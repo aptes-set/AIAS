@@ -1,0 +1,22 @@
+feat(L5): P13 + P12D 到 L5 —— 产品阶段 12 个（超出门槛 10）
+
+P13（登录限流那一关）
+- verify_p13_governance.py 的 login 改走 _lab_auth.login_any
+  （admin 改密自举；e2e_runner 缺失带验证码自动注册）
+- 之前固定账号直接登录：干净栈上 20001，或把自己打进
+  "登录失败次数过多，请 5 分钟后重试" 的限流窗口（实测 code=20002）
+- 四关：run1 6 passed / run2 6 passed，negative PASS -> L5（P13-l5-20261210_202703.json）
+
+P12D
+- 四关：run1 7 passed / run2 7 passed，negative PASS -> L5（P12D-l5-20261210_202805.json）
+
+P11 仍 BELOW-L5
+- run1 3 passed + P11-05 FAIL（P11-04 = PENDING-HUMAN）
+- P11-05 的失败来自它内部跑的 P12B 子断言（docs/evidence/P11/l6-*.json: PASS=13 FAIL=2）
+
+产品阶段 L5 = 12（任务书 §6.4 要求 ≥10 已满足）
+  P4.5 / P5 / P6 / P7 / P8 / P10 / P12A / P12B / P12C / P12D / P13 / TENANT
+未达：P9（P9-01 report drawer）、P11（P11-05）
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_203500.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

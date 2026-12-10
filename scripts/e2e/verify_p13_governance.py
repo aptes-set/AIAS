@@ -90,16 +90,16 @@ class Api:
         self.token = ""
 
     def login(self, username: str, password: str) -> None:
-        # 登录带验证码：id 从 /api/captcha 拿，码从 Redis 读（本地验收入口）
-        captcha_id = (self.client.get("/api/captcha").json() or {}).get("captchaId")
-        code = redis_get(f"captcha:{captcha_id}")
-        body = self.client.post("/api/auth/login", json={
-            "username": username, "password": password,
-            "captchaId": captcha_id, "captchaCode": code,
-        }).json()
-        self.token = (body.get("data") or {}).get("accessToken") or ""
-        if not self.token:
-            raise RuntimeError(f"login failed for {username}: {body}")
+        # 2026-12-10：统一走 _lab_auth.login_any
+        #   admin -> 清 must_change_password + 恢复默认口令；
+        #   其它账号（e2e_runner）-> 缺失则带验证码自动注册。
+        # 之前固定账号直接登录，干净栈上要么 20001，要么把账号打进"登录失败次数过多"的限流窗口。
+        from _lab_auth import login_any  # noqa: PLC0415
+
+        token = login_any(self.client, username, password)
+        if not token:
+            raise RuntimeError(f"login failed for {username}: login_any returned no token")
+        self.token = token
 
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"}
