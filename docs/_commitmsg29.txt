@@ -1,0 +1,26 @@
+docs(FINAL): 加 §八 收口自查（8.1 八项 + 8.2 一票否决），用机械对照证明"断言只增不减"
+
+做了什么
+- FINAL 新增 §八：
+  8.1 八项逐条给证据（25 项状态 / 8 条缺口 / L5-L6 / N-* 39 行 / DEV-* 5 条 / 新增限制 /
+      "自述修了必须拿得出修前复现"逐条对照 / "有没有放宽断言"）
+  8.2 一票否决 7 条逐条核（GLOBAL 无 FAIL、task=0、无"应该/大概"、DEGRADED 没写成 PASS、
+      负向未删、matrix 未跳）
+  8.3 结论：可以宣布 L5 收口完成（14/14 + 14/14 + GLOBAL 9/9）；不能宣布 L6 完成（⑨ 的 B2 阻塞）
+- §四之补 12（当时写"UI 仍缺"）加上"已被 §四之补 13 取代"的标注，避免前后矛盾
+
+"有没有放宽断言"的机械证据（git diff 49b3f94..HEAD，按文件数断言条数）
+- frontend/tests/auth-panel.test.js           expect  50 -> 56   （+6）
+- ai-platform/tests/test_byok_invalid_key.py  assert   0 -> 8    （新增 2 条用例）
+- scripts/e2e/verify_tenant.py                    16 -> 16
+- scripts/e2e/verify_p5_report.py                 21 -> 21
+- scripts/e2e/verify_p11_l6.py                    15 -> 15
+=> 没有任何文件断言变少；三处改动的方向都是加严（P11-05 改读有效上限、P9-01 改成造真数据、
+   P5-07 加 engagement 绑定且负向原样保留）
+
+校验
+- 25 项表格仍是 25 行，统计行仍 PASS 20 / PARTIAL 3 / BLOCKED-BY-TIME 2 / FAIL 0
+- matrix 仍 31 stage / 171 item；R2 负向校验全 PASS
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_224645.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空
