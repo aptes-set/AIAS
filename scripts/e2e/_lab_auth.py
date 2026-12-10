@@ -115,6 +115,31 @@ def _write_state(password: str) -> None:
         pass
 
 
+def _restore_default_password(client, token: str, current: str) -> str:
+    """把管理员口令改回默认值（清 flag 之后）。
+
+    为什么：`must_change_password` 只是要求"改一次"，改完就清了；但如果停在轮转后的口令上，
+    其它脚本（几十个）里写死的 `Sentinel@Test2026` 全部会 20002 登录失败 —— 2026-12-10 实测
+    P6-03 就是这么红的。所以登录成功后立刻把口令改回去，生态保持一致。
+    """
+    if current == DEFAULT_PASSWORD:
+        return current
+    try:
+        client.put(
+            "/api/user/password",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"oldPassword": current, "newPassword": DEFAULT_PASSWORD},
+        )
+        body = _post_login(client, DEFAULT_PASSWORD)
+        data = body.get("data") or {}
+        if data.get("accessToken"):
+            _write_state(DEFAULT_PASSWORD)
+            return DEFAULT_PASSWORD
+    except Exception:  # noqa: BLE001 - 恢复失败不影响本次调用
+        pass
+    return current
+
+
 def login_with_bootstrap(client) -> tuple[str, str]:
     """Return ``(token, password_used)``; rotates the first-login password once.
 
@@ -136,6 +161,11 @@ def login_with_bootstrap(client) -> tuple[str, str]:
         token = data.get("accessToken") or ""
         if token and not data.get("mustChangePassword"):
             _write_state(password)
+            # 口令若停在轮转值上，改回默认，避免其它脚本 20002 登录失败
+            password = _restore_default_password(client, token, password)
+            if password == DEFAULT_PASSWORD:
+                body = _post_login(client, DEFAULT_PASSWORD)
+                token = ((body.get("data") or {}).get("accessToken")) or token
             return token, password
         if token and data.get("mustChangePassword"):
             # Correct password, but the account must rotate it before anything else.
@@ -150,7 +180,11 @@ def login_with_bootstrap(client) -> tuple[str, str]:
             token = data.get("accessToken") or ""
             if token and not data.get("mustChangePassword"):
                 _write_state(rotated)
-                return token, rotated
+                password = _restore_default_password(client, token, rotated)
+                if password == DEFAULT_PASSWORD:
+                    body = _post_login(client, DEFAULT_PASSWORD)
+                    token = ((body.get("data") or {}).get("accessToken")) or token
+                return token, password
             continue
         # Wrong password (e.g. 20002) or any other failure: try the next candidate
         # instead of giving up — the other side (container/host) may have rotated it.

@@ -1,0 +1,25 @@
+refactor(⑨): matrix 的 48 条 docker exec 统一走 in_ai.ps1 + 修掉我自己引入的改密轮转 bug
+
+matrix 改写（tools/matrix_route_ai_container.py，幂等）
+- docker exec -w /app -e PYTHONPATH=/app [-e K=V] aias-ai <inner>
+  -> powershell -File scripts/e2e/in_ai.ps1 -Command '<inner>' [-Env 'K=V,...']
+- 48 条 item；check-matrix-rules 仍 PASS=7 FAIL=0；expect 断言一个字没动
+- 覆盖 P4.5 / P6 / P12A / P12B / P12C / P12D / TENANT / P7 / P8 / P3B / MCP / PIVOT / PROTO
+
+主栈回归
+- MCP 5/5、PIVOT 4/4、PROTO 4/4
+- P6 3/4：P6-01/02/04 走 wrapper 全绿；P6-03 见下（与本轮无关）
+
+我自己引入的 bug（重要）
+- _lab_auth 为让空栈能登录会把管理员口令轮转成 Sentinel@Test2026b 并留在那里
+  -> 所有写死默认口令的脚本（40+ 个）全部 20002 登录失败，P6-03 第一个撞上
+- 修法：_restore_default_password() —— 清掉 must_change_password 后立刻改回默认口令再登录
+- 实测：login_with_bootstrap -> token True password_now Sentinel@Test2026 is_default True
+
+P6-03 仍未绿（按事实记录，非本轮改动引起）
+- 清掉口令问题后换成：evidence_type=oob_callback -> 0 / {'count': 0}（盲 SSRF 回连没被 OOB 收到）
+- P6-03 的 command 本轮没有被改写，同 stage 被改写的 P6-01/02/04 都是 PASS
+- 归入"17 个历史阶段里尚未收口"的一条：下一轮查 OOB 监听（容器重建后 OOB_DNS_ENABLED/5353）
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_174835.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

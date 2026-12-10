@@ -1,0 +1,55 @@
+{
+  "stage": "P6-03",
+  "generated_at": "2026-12-10T09:47:55.505019+00:00",
+  "base": "http://127.0.0.1:18082",
+  "lab": "http://lab-l1:18100",
+  "results": [
+    {
+      "check": "P6-03 创建 OOB 验收任务",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "check": "P6-03 oob_probe 分配 token 并注入靶场",
+      "ok": false,
+      "detail": {
+        "ssrf": {
+          "status": 0,
+          "body": "ConnectError: [Errno -5] No address associated with hostname"
+        },
+        "token_len": 32
+      }
+    },
+    {
+      "check": "P6-03 靶场盲 SSRF 收到 OOB 回连（hit=true）",
+      "ok": false,
+      "detail": {
+        "count": 0,
+        "callbacks": null
+      }
+    },
+    {
+      "check": "P6-03 oob_poll 写入 task_evidence",
+      "ok": false,
+      "detail": {
+        "evidence_ids": [],
+        "rc": 1,
+        "verdict": null
+      }
+    },
+    {
+      "check": "P6-03 库中证据行真实存在（evidence_type=oob_callback）",
+      "ok": false,
+      "detail": "0"
+    },
+    {
+      "check": "P6-03 靶场侧记录到服务端真实 fetch",
+      "ok": false,
+      "detail": {
+        "count": 0
+      }
+    }
+  ],
+  "pass": 1,
+  "fail": 5
+}
