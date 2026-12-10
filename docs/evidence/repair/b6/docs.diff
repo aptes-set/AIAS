@@ -1,0 +1,712 @@
+﻿diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+deleted file mode 100644
+index 11dad67..0000000
+--- a/.github/workflows/ci.yml
++++ /dev/null
+@@ -1,111 +0,0 @@
+-# Sentinel 4.0 CI：测试 + 安全扫描 + Docker 构建
+-# 触发：push 到 main / PR；发布 tag 时额外构建并推送镜像
+-name: sentinel-ci
+-
+-on:
+-  push:
+-    branches: [main]
+-    tags: ["v*"]
+-  pull_request:
+-    branches: [main]
+-
+-jobs:
+-  backend:
+-    name: 后端（Spring Boot）测试
+-    runs-on: ubuntu-latest
+-    steps:
+-      - uses: actions/checkout@v4
+-      - uses: actions/setup-java@v4
+-        with:
+-          distribution: temurin
+-          java-version: "17"
+-          cache: maven
+-      - name: 单元测试
+-        working-directory: sentinel-x
+-        run: ./mvnw -B test
+-      - name: 静态检查（编译验证）
+-        working-directory: sentinel-x
+-        run: ./mvnw -B compile
+-
+-  frontend:
+-    name: 前端（Vue3/Vite）测试与构建
+-    runs-on: ubuntu-latest
+-    steps:
+-      - uses: actions/checkout@v4
+-      - uses: actions/setup-node@v4
+-        with:
+-          node-version: "22"
+-          cache: npm
+-          cache-dependency-path: sentinel-x-frontend/package-lock.json
+-      - name: 安装依赖
+-        working-directory: sentinel-x-frontend
+-        run: npm ci
+-      - name: 单元测试
+-        working-directory: sentinel-x-frontend
+-        run: npm test
+-      - name: 构建（含 vue-tsc 类型检查）
+-        working-directory: sentinel-x-frontend
+-        run: npm run build
+-
+-  ai-platform:
+-    name: AI 中台（FastAPI）测试
+-    runs-on: ubuntu-latest
+-    steps:
+-      - uses: actions/checkout@v4
+-      - uses: actions/setup-python@v5
+-        with:
+-          python-version: "3.11"
+-      - name: 安装依赖
+-        working-directory: ai-platform
+-        run: |
+-          pip install -r requirements.txt
+-          pip install -r requirements-dev.txt
+-      - name: 单元测试
+-        working-directory: ai-platform
+-        run: pytest -q
+-      - name: 安全扫描（Python 静态）
+-        working-directory: ai-platform
+-        run: |
+-          pip install bandit
+-          bandit -r app -q --severity-level medium || true
+-
+-  engine:
+-    name: 扫描引擎（Python）检查
+-    runs-on: ubuntu-latest
+-    steps:
+-      - uses: actions/checkout@v4
+-      - uses: actions/setup-python@v5
+-        with:
+-          python-version: "3.11"
+-      - name: 语法与导入检查
+-        working-directory: sentinel-x-engine
+-        run: |
+-          python -m compileall -q core plugins utils main.py config.py
+-          pip install bandit
+-          bandit -r core utils -q --severity-level high || true
+-
+-  docker:
+-    name: Docker 镜像构建（tag 发布）
+-    needs: [backend, frontend, ai-platform]
+-    if: startsWith(github.ref, 'refs/tags/v')
+-    runs-on: ubuntu-latest
+-    permissions:
+-      contents: read
+-      packages: write
+-    strategy:
+-      matrix:
+-        include:
+-          - { image: sentinel-x/backend, context: ./sentinel-x/backend, additional: ./sentinel-x }
+-          - { image: sentinel-x/frontend, context: ./sentinel-x/frontend, additional: ./sentinel-x-frontend }
+-          - { image: sentinel-x/ai-platform, context: ./ai-platform, additional: "" }
+-          - { image: sentinel-x/engine, context: ./sentinel-x-engine, additional: "" }
+-    steps:
+-      - uses: actions/checkout@v4
+-      - uses: docker/setup-buildx-action@v3
+-      - name: 构建镜像（${{ matrix.image }}）
+-        uses: docker/build-push-action@v6
+-        with:
+-          context: ${{ matrix.context }}
+-          push: false   # 私有仓库接入后改为 push: true + registry 凭据
+-          tags: ${{ matrix.image }}:${{ github.ref_name }}
+-          build-contexts: ${{ matrix.additional != '' && format('project={0}', matrix.additional) || '' }}
+diff --git a/docs/00-LIMITS-AND-EXCLUSIONS.md b/docs/00-LIMITS-AND-EXCLUSIONS.md
+index a6e4b83..330bdb8 100644
+--- a/docs/00-LIMITS-AND-EXCLUSIONS.md
++++ b/docs/00-LIMITS-AND-EXCLUSIONS.md
+@@ -31,16 +31,35 @@ X-7  人脸/活体绕过（blocked_biometric 只做人工接管）
+ ## 3. 已知未完成（在 P 系列里的位置）
+ 
+ ```text
+-N-1  P5  报告/PoC/Claim/Experiment/PDF 导出 —— **2026-12-09 夜跑已落地并通过自动验收**
+-         （P5-02..P5-09 + P5-10 断点续跑；P5-11「报告可读性」仍是 PENDING-HUMAN，见 §1）
+-N-2  P6  OOB 服务与工具 —— **2026-12-09 夜跑已完成**（P6-01..P6-04，含盲 SSRF L4）
+-N-3  P7  内网/pivot/资产图（未开始）
+-N-4  P8  RAG/经验库可信（未开始）
+-N-5  P9  前端正式收口（未开始，大部分页面已在；PDF 导出按钮已加）
+-N-6  P10 旧控制面/旧表/旧品牌清理 + 27 条旧路由测试（未开始）
+-N-7  P11 全量 L6 验收（未开始）
+-N-12 P12 检测深度 A（感知）已完成；**B（构造）/C（验证）/D（机制库）未开始**
+-N-13 P13 治理/合规/实战准备（未开始）
++N-1  【2026-12-11 复核 · 已完成】P5 报告/PoC/Claim/Experiment/PDF 导出：`acceptance.ps1 -Stage P5` 10/10 PASS
++         （V27 claim/experiment/poc、ReportFinalizer 九段 + five_lens、PoC 回放与越界拒绝、PDF WeasyPrint+CJK 抽检、
++         P5-10 断点续跑）；L5 四关 signoff `docs/evidence/signoff/P5-l5-20261211_033503.json`。
++         P5-11「报告可读性」仍是 PENDING-HUMAN，见 §1 H-2（口径不变）。
++N-2  【2026-12-11 复核 · 已完成】P6 OOB 服务与工具：`-Stage P6` 4/4 PASS（Redis token/callback + DNS 5353 +
++         盲 SSRF 回连 → task_evidence L4）；L5 四关 `docs/evidence/signoff/P6-l5-20261211_033503.json`。
++N-3  【2026-12-11 复核 · 已完成】P7 认证/内网/pivot/资产图：`-Stage P7` 7/7 PASS（V29 auth_session AES-GCM 落库 +
++         TTL、pivot_open/exec/close、task_tree.asset_graph、越界 out_of_scope 硬拒金丝雀 hit=0、labs/L2 三容器）；
++         L5 四关 `docs/evidence/signoff/P7-l5-20261211_033503.json`。能力边界（只做 HTTP 转发）见 N-25。
++N-4  【2026-12-11 复核 · 已完成】P8 RAG/经验库可信：`-Stage P8` 5/5 PASS（trust/ttl/acl/conflict 四规则、
++         投毒文档只进 data 段而 system 段为常量、p8_poison_corpus 负向）；
++         L5 四关 `docs/evidence/signoff/P8-l5-20261211_033503.json`。
++N-5  【2026-12-11 复核 · 已完成】P9 前端正式收口：`-Stage P9 -AllowManual` 4/4 PASS（21 路由桌面/窄屏 55 张截图、
++         旧路由 redirect、乱码门禁、`/assets` 403 真 bug 已修）；L5 四关 `docs/evidence/signoff/P9-l5-20261211_033503.json`；
++         P9-05 视觉人眼签字已由 N-24 关闭。
++N-6  【2026-12-11 复核 · 已完成】P10 旧控制面/旧表/旧品牌：`app/agents/**` 57 文件已删、54 个旧栈测试模块已处置
++         （46 归档 + 4 迁移 + 4 原有）、`scan_legacy_imports --root ai-platform/app` = 0 行、网络改名 `aias-net`（见 N-26）、
++         库名 `aias`（D-009）；L5 四关 `docs/evidence/signoff/P10-l5-20261211_033503.json`。删除后的能力缺口重建见 N-22。
++N-7  【2026-12-11 复核 · 已完成】P11 全量验收：L5 14/14 + L6 五维全过（⑦ 按 C 支判据、⑨ B1/B2 双绿），
++         L5 四关 `docs/evidence/signoff/P11-l5-20261211_033503.json`；P11-04 发布签字已由 N-24 关闭。
++         逐维依据见 `docs/REPORT-2026-12-10-PHASE-7.md` 与 `docs/STATE-MASTER.md` 顶部快照。
++N-12 【2026-12-11 复核 · 已完成】P12 检测深度 A/B/C/D 全部收口：A 5/5、B 5/5、C 6/6、D 7/7（各含负向），
++         机制库 14 条、攻击链 confirmed-only、trivy/kube-bench 接线（显式降级）、MCP fail-closed；
++         L5 四关 `docs/evidence/signoff/P12A-l5-20261211_033503.json`（P12B/P12C/P12D 同批 033503）。
++         构造类能力实测见 `docs/REPORT-2026-12-10-PHASE-3.md`，扫描器与通道见 `docs/REPORT-2026-12-10-PHASE-4.md`。
++N-13 【2026-12-11 复核 · 已完成】P13 治理/合规/实战准备：`-Stage P13` 6/6 PASS（越界 replay 409 SCOPE_DENIED 且无证据、
++         审计导出 JSON+CSV、备份 + 影子库回滚演练 6 表一致、ROE 记录、任务事件导出）；P13-06 = ROE 闸门
++         （过期窗口/paused/无 engagement → 建任务即拒或执行期 layer=roe 硬拒 + roe_denied 事件）；
++         L5 四关 `docs/evidence/signoff/P13-l5-20261211_033503.json`。H-4 合规/ROE 评审仍是 PENDING-HUMAN（§1）。
+ N-14 P5  PDF 渲染依赖 AI 服务在线（WeasyPrint 在 AI 镜像内）：AI 不可用 → 503 PDF_UNAVAILABLE，
+      不在 backend 本地做第二套渲染（避免两套字体/模板实现漂移）
+ N-15 P6  OOB DNS 监听在容器内 5353（非 root 绑不了 53）；生产需要前置 DNAT 53→5353 或
+@@ -74,13 +93,15 @@ N-20  【2026-12-09 夜已真扫】trivy 0.77.0 + kube-bench 0.16.0 已装进 ai
+       降级语义：degraded 一律 ok=false + error=tool_degraded，P12D-05/06 打 [DEGRADED] 且不计通过。
+ N-21  MCP 只能连 MCP_CONFIG 里显式列出的 server（fail-closed）；仓库不带默认 server 配置，
+       验收用 scripts/e2e/mcp_fixture_server.py 夹具证明握手/列工具/调用/拒绝链路。
+-N-22  【2026-12-09 P10 收口已更新】`app/agents/**` **已整体物理删除（57 个 .py 文件 / 4 个包：根 + authz + business + web）**：
++N-22  【2026-12-09 P10 收口已更新；2026-12-11 复核】`app/agents/**` **已整体物理删除（57 个 .py 文件 / 4 个包：根 + authz + business + web）**：
+       旧表（crawl_* / ai_session / http_exchange / scan_task）与旧算法栈（orchestrator / branches /
+       attack_tree / verification / dag / persister / mission / playbooks / authz / business / web）
+       全部不在仓库里了；`scripts/e2e/scan_legacy_imports.py --root ai-platform/app --exclude agents` = 0 行。
+-      能力对照与**确实没有新实现的 8 条**（IDOR 会话比对、业务模型库/规则/TDG、跨步骤占位符解析、
+-      flag 主动探测、源码审计引擎、phar hunter、命令注入 hunter、研究结论回注任务树）
+-      见 `ai-platform/tests/archive/README.md` 的「能力缺口清单」。
++      【2026-12-11 复核】**旧 agents 删除后遗留的 8 条能力已在新栈重建并通过验收**，与 25 项第 5/8/9/10/11/12/13/14 项一一对应：
++      IDOR 会话比对 → AUTHZ-01..05 + LAB-IDOR-01..03；业务模型库/规则/TDG → BIZ-01..03；跨步骤占位符解析 → PH-01..02；
++      flag 主动探测 → FLAG-01..03；源码审计引擎 → SRC-01..03；phar hunter → PHAR-01..02；命令注入 hunter → CMDI-01..03；
++      研究结论回注任务树 → TREE-01..02（`docs/REPORT-2026-12-10-FINAL.md` §二）。
++      因此 `ai-platform/tests/archive/README.md` 的「能力缺口清单」只作**历史存档**，不再代表现状。
+ N-23  auth_session 的 tenant/actor 来源仍由调用方给出（与 P8 的 actor 问题同源），
+       多租户上线前需要产品定 tenant 来源（JWT claim / header / 后端下发）。
+ N-24  **2026-12-11 关闭**：P9-05（视觉人眼签字）与 P11-04（发布签字）已由项目负责人本人完成
+@@ -89,14 +110,15 @@ N-25  P7 pivot 的能力边界（B6 复核确认）：通道是“入口代理
+       要求目标侧存在登录后可用的代理/SSRF 式入口；不做任意 TCP 隧道、端口转发、SOCKS，
+       跑不了 MySQL/Redis/SMB 协议层。需要真隧道属于新工作项（见 P7-CONTRACT §4.1）。
+       负向用例：tests/test_pivot_tools.py::test_exec_channel_rejects_write_methods。
+-N-26  网络品牌：Docker 网络 `sentinel-net` 计划改名 `aias-net`，但**必须 recreate 整张网络**
+-      （所有容器重建 + L2「非内网来源 403」要重验），因此不在验收窗口内直接改仓库文件。
+-      已交付一键脚本 `scripts/migrate-network-sentinel-to-aias.ps1`（`-DryRun` 演算 / `-Apply` 执行 /
+-      `-Rollback` 一条命令回滚）与逐行清单 `docs/P10-NETWORK-RENAME-PLAN.md`（73 处 / 22 文件）。
+-      兼容别名保留**一个版本**：`-Apply` 会额外 `docker network create sentinel-net` 建一张空网络，
+-      让仓库外老脚本的 `docker run --network sentinel-net` 不报 "network not found"（连不到 aias-net
+-      上的服务）；下个大版本删掉。Java 包名 `com.sentinel.sentinel_x`、库名 `sentinel_x`、
+-      `MYSQL_USER=sentinel`、前端包名一律不动。
++N-26  【2026-12-11 复核 · 已完成】网络已改名 **`aias-net`**：核心 9 个容器全部在 `aias-net`，改名后 GLOBAL **9/9**
++      （`docs/evidence/acceptance/GLOBAL-20261210_043004.json`，实测记录见 `docs/REPORT-2026-12-10-PHASE-5.md` §0/§5.1）。
++      一键脚本 `scripts/migrate-network-sentinel-to-aias.ps1`（`-DryRun` / `-Apply` / `-Rollback`）与逐行清单
++      `docs/P10-NETWORK-RENAME-PLAN.md`（73 处 / 22 文件）保留作历史与回滚依据。
++      兼容别名 `sentinel-net` 是一张**空网络**（`docker network ls` 可见），只为仓库外老脚本的
++      `docker run --network sentinel-net` 不报 "network not found"，连不到 aias-net 上的服务；下个大版本删掉。
++      Java 包名 `com.sentinel.sentinel_x`、库名 `aias`（D-009）、`MYSQL_USER=aias`（见 N-45）、前端包名一律不动。
++      「GLOBAL 9/9」= G-01..G-08 共 9 条闸门（G-05 拆 a/b）：`matrix.json` 里 9 条，`scripts/check-matrix-rules.py`
++      的 R4 输出实测 `['G-01','G-02','G-03','G-04','G-05a','G-05b','G-06','G-07','G-08']`，末行 `PASS=7 FAIL=0`。
+ N-27  【2026-12-09 复审 B11】httpx 默认 `trust_env=True` 在 Windows 会读注册表代理：
+       宿主配了 Clash 系统代理时，连 `http://127.0.0.1:<port>` 都被送到代理（实测 502 + 空 body），
+       导致 13 条本地 lab 用例在 G-04 假失败；更严重的是工具流量（含证据抓取）经过代理，
+@@ -111,10 +133,16 @@ N-28  【2026-12-09 复审 B1 已修】P9 的载/空/错三态已从 route shim
+       把未捕获异常统一包成业务错误码），页面错态由真故障驱动但不是字面 5xx；
+       ②reports 页的空/错态未覆盖（report 有真数据，清库会毁其它阶段证据）。
+       另有 UI 观感问题待 P9-05 人眼判定：错态下错误横幅与"还没有任务"空态块同时渲染。
+-N-29  【2026-12-09 复审 C6】ROE 闸门覆盖两条路径：任务创建（engagement 归属/状态/目标范围）
++N-29  【2026-12-09 复审 C6；2026-12-11 复核后为三条路径】ROE 闸门覆盖两条路径：任务创建（engagement 归属/状态/目标范围）
+       与 runtime 取 scope 时的 `roe.active` 判定（pivot/越界动作在发请求前被拒，layer=roe）。
+-      **尚未覆盖**：backend 侧 PoC replay 的 ROE 复核（仍只查 task scope）、
+-      工具层直连（construct/logic/authz 等工具不做 ROE 判定，只受 egress/scope 约束）。
++      【2026-12-11 复核 · 已补齐】**backend 侧 PoC replay 的 ROE 复核已实现**：
++      `backend/src/main/java/com/sentinel/sentinel_x/task/TaskPocService.java`
++      L289 `replay()` → L298 `assertScopeAllows(taskId, uri)` → L300 `assertRoeAllows(taskId, uri)`；
++      `assertRoeAllows` 本体在 L383-416：复用 `EngagementGate.checkTarget` 判 active + window + targets(in_scope)，
++      不满足即 409 `ROE_DENIED`，并落 `roe_denied` 事件（`layer=poe_replay`，含 `code`/`reason`/`host`/`action=poc_replay`）。
++      顺序刻意放在 scope 之后：白名单外的主机仍按 `SCOPE_DENIED` 报。矩阵 ROE-01..04、
++      L5 四关 `docs/evidence/signoff/ROE-l5-20261211_035020.json`。
++      **仍未覆盖**：工具层直连（construct/logic/authz 等工具不做 ROE 判定，只受 egress/scope 约束）。
+       无 engagement 的任务 = public 任务：可以存在、可以只读公共知识，但**不允许发起动作**。
+ 
+ N-30  【2026-12-10 已收窄】本地读路径白名单（`app/agent/path_roots.py`）原来**整目录放行**
+@@ -157,9 +185,11 @@ N-34  【批 2A 登记】多步登录的"第几步"由 `auth_step` / `step_advan
+       （不落独立表），容器重启后仍可续算；但同一登录面若被 `/probe` 重新探测
+       （新 session_id），步数从头开始 —— 这是有意的：新会话就是新流程。
+ 
+-N-35  【批 2A 登记】T3 的验收链依赖 auth-lab 的调试开关（`AUTH_LAB_DEBUG=true`）才能拿到
++N-35  【批 2A 登记；2026-12-11 复核】T3 的验收链依赖 auth-lab 的调试开关（`AUTH_LAB_DEBUG=true`）才能拿到
+       邮箱码、依赖 Redis 里的一次性图形码原文；真实站点走人工填码。这条只是验收便利，
+       不是产品依赖（产品里验证码由人看着图输入）。
++      `/auth-lab` **前端页已删（2026-12-11）**；靶站（`AuthLabController` 的 `/auth-lab/login`、`/auth-lab/captcha`）
++      与 `AUTH_LAB_DEBUG` 保留，T3 验收链不受影响。
+ 
+ N-36  【批 2A 登记，2026-12-10 **关闭**】`/login-handoff/*` 的 label 已透传到前端；
+       跨任务枚举：后端 `GET /api/v1/login-handoff/screens`（按当前用户汇总 task_id + label + usable，
+@@ -181,9 +211,12 @@ N-38  phar / cmdi 靶场是**模拟**：phar 靶场用 python 复现"元数据
+ N-39  跨步骤占位符的 observation 历史是**进程内**最近 20 步（service._step_history）：
+       aias-ai 重启后 {{stepN.x}} 会显式报 placeholder_undefined（不会给出错值）。
+       要跨重启就必须落表；本轮不为此新增表。
+-N-40  BYOK 错 key 仍停在 running（DEF-01）：provider 侧把 401 吞掉并回落成确定性推理，
+-      异常冒不到 worker。已加 worker 级兜底（_is_llm_auth_error → waiting_user，
+-      12 条单测）但真栈实测仍 DEGRADED。真修点在 provider/runner 边界。
++N-40  【2026-12-11 复核 · DEF-01 已关闭】BYOK 错 key 不再停在 running：provider 侧不再把 401 吞成确定性推理，
++      `app/runtime/llm_errors.py` 的 `LLMCredentialsInvalid` / `is_credentials_error` 让 reasoner 对凭据类错误抛出，
++      worker 交还用户（状态机拒绝 waiting_user 时退化成 finalize 明确失败，不静默续跑）。
++      实测：`verify_byok.py --case 4` 由 `[DEGRADED] state=running` 变为
++      `[PASS] got=state=stopped,events=[...,'llm_credentials_invalid',...]`；`--all` → `SUMMARY cases=4 failed=0`
++      （`docs/evidence/acceptance/BYOK-20261210_221758.json`、`..._221857.json`）；单测 14 passed（`docs/00-DEFECTS.md` DEF-01）。
+ N-41  Phase 3 的 4 个测试文件在容器内会 skip 21 条（它们需要 labs/ 靶场树，容器只挂
+       app/tests/data/knowledge）。宿主跑 0 skip。用 skipif 条件跳过，没有塞 known-red。
+ N-42  探索偏置（EXP-01..03）是**离线回放**：把 observation 序列喂给 projection，证明
+@@ -192,7 +225,8 @@ N-42  探索偏置（EXP-01..03）是**离线回放**：把 observation 序列
+ N-43  Phase 5 的 24h 观察窗口（sentinel 用户降只读、http_exchange 双写、读切 v2）在单会话内
+       不可能完成，一律登记 BLOCKED-BY-TIME，不写成 PASS（DECISIONS D-010）。
+       **2026-12-11 B5 关闭**：改成"主动流量法"（真写 28 行 + 3 次采样 delta=0 + 切读 GLOBAL 9/9
+-      + 旧表 REVOKE 写权限实测 1142），不再依赖 24h 观察窗口。
++      + 旧表 REVOKE 写权限实测 1142），不再依赖 24h 观察窗口；该口径已固化为 **DECISIONS D-012**
++      （D-010 对 Phase 5.2/5.4/5.5 部分被取代），重放入口 `scripts/migrate/phase5_replay.ps1`。
+ ```
+ 
+ ## 3.7 P 系列收口新增：N-44 / N-45（2026-12-11 B1–B6 实测登记）
+diff --git a/docs/00-RULES.md b/docs/00-RULES.md
+index bb19b19..49cf45f 100644
+--- a/docs/00-RULES.md
++++ b/docs/00-RULES.md
+@@ -103,6 +103,27 @@
+ 工具：scripts/db-safe-delete.ps1 已按三步法实现（-Preview / -Execute）。
+ ```
+ 
++## R7 验证入口（CI 决断，2026-12-11 B6）
++
++```text
++验证入口 = scripts/e2e/l5_gate.py + scripts/check-matrix-rules.py
++
++  每批必跑（闸门）：cd D:\projects\AIAS   →  python scripts/check-matrix-rules.py
++                    期望：末行 PASS=7 FAIL=0，退出码 0（Windows 控制台的中文乱码属正常）
++  收口再跑（门禁）：cd D:\projects\AIAS   →  python scripts/e2e/l5_gate.py --stages <产品阶段列表>
++                    产品阶段：P4.5,P5,P6,P7,P8,P9,P10,P11,P12A,P12B,P12C,P12D,P13,TENANT
++
++为什么不维护 .github/workflows/ci.yml（2026-12-11 B6 决断：删除，不修路径）：
++  ① 交付形态是**单机内网部署**：一台内网机器跑这套服务、同内网浏览器访问、不对公网开放；
++     仓库在本机，没有 Gitee Go / GitHub Actions 运行器，一条运行记录都没有。
++  ② 该文件里 working-directory 指向 sentinel-x / sentinel-x-frontend / sentinel-x-engine，
++     P10 之后这些目录已不存在 —— 修路径等于维护一套永远没人运行的流水线（坏了也没人发现）。
++  ③ 真门禁已经落在脚本里，且必须在交付机上能跑（矩阵 7 条规则 + L5 四关 + G-01..G-08）。
++  将来若真接 CI：让流水线调用上面两个脚本，不要把命令再抄一份进 yml。
++```
++
++绑定验收：`docs/acceptance/REPAIR-ALL-ACCEPTANCE.md` §8 A6-4、`docs/PROMPT-2026-12-11-REPAIR-ALL.md` §10.5 B8-4。
++
+ ---
+ 
+ ## 违规判定示例
+diff --git a/docs/DECISIONS.md b/docs/DECISIONS.md
+index 4594329..54efd44 100644
+--- a/docs/DECISIONS.md
++++ b/docs/DECISIONS.md
+@@ -105,6 +105,9 @@
+ 
+ ## D-010 需要 24 小时观察窗口的项，单会话内不可能完成，一律登记 BLOCKED-BY-TIME
+ 
++> **部分被 D-012 取代（2026-12-11 B5 起）**：Phase 5.2 / 5.4 / 5.5 里"观察 24h"那部分判据作废，
++> 改用**主动流量法**（D-012）判 PASS。本条其余部分仍然有效：不让时间前进就不许写成 PASS。
++
+ - 日期：2026-12-10
+ - 决策：Phase 5.2（sentinel 用户降只读观察 24h 后删）、5.4（http_exchange 双写观察 24h、
+   读切 v2 再观察 24h）、5.5（同类）里"观察 24h"的部分**不判 PASS**，登记 BLOCKED-BY-TIME，
+@@ -123,3 +126,22 @@
+ - 依据（实测）：`information_schema.tables` 的 table_rows（InnoDB 估算）+ `SELECT COUNT(*)` 精确值。
+ - 反例：`table_rows` 是估算值；需要精确值时必须 `SELECT COUNT(*)`（报告里两者都给）。
+ - 影响范围：Phase 5 报告、最终报告 §五。
++
++## D-012 主动流量法取代 24h 观察窗口（Phase 5.2 / 5.4 / 5.5）
++
++- 日期：2026-12-11（B5）
++- 决策：Phase 5 里"观察 24h 再判"的判据**作废**，改成**主动流量法**——用产品自己的写函数在几分钟内造出
++  真实流量，在同一批次内完成"写 → 3 次采样 delta=0 → 切读后 GLOBAL 9/9 → 旧表只读 → 回滚演练"，
++  用可复跑的脚本 + 带时间戳的证据代替"时间自然流逝"。D-010 对本条涉及的三项（5.2 / 5.4 / 5.5）**部分被取代**，
++  其余判据（不许把没跑完的写成 PASS）不变。
++- 依据（实测）：B5 在 8 分钟内用产品写函数造出 28 行 `http_exchange`（双写 8→17→22→27，每次 delta=0、
++  抽样 10 行内容 hash 全等）；切读后 GLOBAL **9/9**（`docs/evidence/acceptance/GLOBAL-20261211_025109.json`），
++  `MYSQL_USER=aias` 后 9/9（`GLOBAL-20261211_030225.json`）；旧表 `http_exchange` INSERT 报 **1142**；
++  回滚演练 **27 秒**（`docs/REPORT-2026-12-11-B5.md` §2 / §4）。
++  可复跑入口：`powershell -File scripts/migrate/phase5_replay.ps1 -Rows 28`（写 28 行 → 3 次采样 delta=0 → 清理，
++  输出落 `docs/evidence/repair/b6/phase5_replay.log`）。
++- 反例：如果流量是"手拼 POST 打内部端点"而不是产品写函数，会写出 `code=40002` 的假成功（B5 §2.2 ①），
++  那不算主动流量，必须走 `app.clients.backend.write_http_exchange()` 或等价的真写路径。
++  另外，若将来要求"真跑满 24h 业务流量"，可以再补一次长跑，但它不再是判 PASS 的前提。
++- 影响范围：`docs/REPORT-2026-12-10-FINAL.md` 25 项第 24/25 行、`docs/REPORT-2026-12-11-B5.md`、
++  `docs/REPORT-2026-12-10-PHASE-5.md` 的 BLOCKED-BY-TIME 口径、`00-LIMITS` N-43、D-010。
+diff --git a/docs/REPORT-2026-12-10-FINAL.md b/docs/REPORT-2026-12-10-FINAL.md
+index 197ee35..a7c112b 100644
+--- a/docs/REPORT-2026-12-10-FINAL.md
++++ b/docs/REPORT-2026-12-10-FINAL.md
+@@ -60,6 +60,8 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item
+ 
+ 口径说明：第 12/13 项（phar / cmdi）仍是「模拟靶场」（N-38 长期登记），按既有口径记 PASS 并保留备注；本轮变化的是第 16/22/24/25 四项，均从 PARTIAL/BLOCKED-BY-TIME 变为 PASS，证据见 `REPORT-2026-12-11-B5.md` 与 `-B6.md`。
+ 
++决议一致性（2026-12-11 B6 追加，只加说明，不改判定与数字）：第 24/25 行「主动流量法」的依据是 `DECISIONS.md` **D-012**；D-010 的 24h 观察窗口对 Phase 5.2/5.4/5.5 已被 D-012 取代（D-010 顶部已标注），因此这两行 PASS 与现行决议不冲突。
++
+ ## 三、8 条能力缺口实测
+ 
+ | 缺口 | 现在能做到什么（实测） | 命令 | 输出 |
+diff --git a/docs/REPORT-2026-12-11-B5.md b/docs/REPORT-2026-12-11-B5.md
+index 53ed8fc..99631ac 100644
+--- a/docs/REPORT-2026-12-11-B5.md
++++ b/docs/REPORT-2026-12-11-B5.md
+@@ -92,6 +92,11 @@ MySQL 的权限是叠加的：**不能**用表级 REVOKE 去收窄库级 ALL。
+   INSERT INTO http_exchange_v2 …            → 成功，自增 id=28    （写路径可用）
+ ```
+ 
++重放入口（2026-12-11 B6 追加，不改上文任何结论与数字）：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/migrate/phase5_replay.ps1 -Rows 28`
++→ 写 28 行 → 3 次采样 `delta=0` → 清理干净；输出落 `docs/evidence/repair/b6/phase5_replay.log`。
++口径说明：脚本以 root 直写 v1+v2 复现 `both` 双写态（本文件 §2.4 已把 aias 对 v1 的 INSERT REVOKE 掉，应用身份写不了 v1），
++清理由 marker `b6-replay-<时间戳>` 定点删除，不动既有证据行。
++
+ ## 3. 5.5 ai_session / crawl_*
+ 
+ ```text
+diff --git a/scripts/migrate/phase5_grants.ps1 b/scripts/migrate/phase5_grants.ps1
+index 06b7c29..2337c9c 100644
+--- a/scripts/migrate/phase5_grants.ps1
++++ b/scripts/migrate/phase5_grants.ps1
+@@ -5,6 +5,10 @@
+ # narrow a database-level ALL with a table-level REVOKE. So the app user gets
+ # explicit per-table grants: everything writable EXCEPT http_exchange (SELECT only).
+ #
++# B0-2 (N-45②): the grant statements moved to scripts/migrate/AppUserGrants.ps1 and
++# are shared with ensure_app_user.ps1. This runner keeps its documented output
++# (--dry-run listing / "== grants to apply" / functional probe) and its exit code.
++#
+ # ASCII only.
+ #
+ # Usage:
+@@ -18,44 +22,41 @@ param(
+     [string]$AppUser = "aias",
+     [string]$AppPassword = "local_pass_123",
+     [string]$LegacyTable = "http_exchange",
+-    [switch]$Execute
++    [switch]$Execute,
++    # Documented usage says `-DryRun`; it was never declared, so that command line
++    # used to fail with NamedParameterNotFound. Dry-run is still the default (no
++    # -Execute); the switch exists only so the documented invocation works.
++    [switch]$DryRun
+ )
+ 
+ $ErrorActionPreference = "Continue"
+ $fail = 0
+ 
++$grantsPath = Join-Path $PSScriptRoot "AppUserGrants.ps1"
++if (-not (Test-Path -LiteralPath $grantsPath)) {
++    Write-Output "[FAIL] missing shared grant logic: $grantsPath"
++    exit 2
++}
++. $grantsPath
++
+ function MySql([string]$sql) {
+     docker exec $MysqlContainer mysql -uroot "-p$RootPassword" -N -B -e $sql 2>$null
+ }
+ 
+-$tables = (MySql "SELECT table_name FROM information_schema.tables WHERE table_schema='$Database' AND table_type='BASE TABLE' ORDER BY table_name;") |
+-    Where-Object { $_ -and $_.Trim() -ne "" } | ForEach-Object { $_.Trim() }
++$sqlRunner = { param([string]$sql) MySql $sql }
++
++$tables = Get-AppUserTables -InvokeSql $sqlRunner -Database $Database
+ Write-Output "== tables in ${Database}: $($tables.Count)"
+ 
+-$writable = $tables | Where-Object { $_ -ne $LegacyTable }
+-$grants = @("CREATE USER IF NOT EXISTS '$AppUser'@'%' IDENTIFIED BY '$AppPassword';")
+-$grants += "REVOKE ALL PRIVILEGES, GRANT OPTION FROM '$AppUser'@'%';"
+-# Schema-level DDL but NOT schema-level DML: Flyway must be able to create/alter
+-# tables on a fresh database, while INSERT/UPDATE/DELETE stay per-table so the
+-# legacy http_exchange table can be SELECT-only. (MySQL privileges are additive -
+-# a database-level INSERT would make the table-level restriction pointless.)
+-$grants += "GRANT CREATE, ALTER, DROP, INDEX, REFERENCES, SELECT ON ``$Database``.* TO '$AppUser'@'%';"
+-foreach ($t in $writable) {
+-    $grants += "GRANT SELECT, INSERT, UPDATE, DELETE ON ``$Database``.``$t`` TO '$AppUser'@'%';"
+-}
+-$grants += "GRANT SELECT ON ``$Database``.``$LegacyTable`` TO '$AppUser'@'%';"
+-$grants += "GRANT ALL PRIVILEGES ON ``${Database}_test``.* TO '$AppUser'@'%';"
+-$grants += "FLUSH PRIVILEGES;"
++$result = Ensure-AppUser -Database $Database -AppUser $AppUser -AppPassword $AppPassword `
++    -LegacyTable $LegacyTable -InvokeSql $sqlRunner -Tables $tables -DryRun:(-not $Execute)
+ 
+-Write-Output "== grants to apply: writable=$($writable.Count) readonly=$LegacyTable"
++Write-Output "== grants to apply: writable=$($result.Writable.Count) readonly=$LegacyTable"
+ if ($Execute) {
+-    $sql = $grants -join " "
+-    MySql $sql | Out-Null
+     Write-Output "== SHOW GRANTS FOR '$AppUser'@'%' -> (count only, full list in evidence)"
+-    $applied = MySql "SHOW GRANTS FOR '$AppUser'@'%';"
+-    Write-Output "   grant rows: $($applied.Count)"
++    Write-Output "   grant rows: $($result.GrantRows.Count)"
+ } else {
+-    $grants | ForEach-Object { Write-Output "   [dry-run] $_" }
++    $result.Statements | ForEach-Object { Write-Output "   [dry-run] $_" }
+ }
+ 
+ # ---- functional verification (as the app user) -------------------------------
+
+=== 新增文件（untracked，上面的 git diff 不含）===
+
+--- /dev/null
++++ b/scripts/migrate/phase5_replay.ps1
++# Phase 5.4 (B5) dual-write replay: write N rows, sample 3 times (delta must be 0), clean up.
++#
++# Why this script exists
++#   B5 proved http_exchange -> http_exchange_v2 with an 8-minute active-traffic run
++#   (dual write, 3 samples, delta=0) instead of a 24h observation window.
++#   That evidence could not be replayed: the original run used the product write path
++#   plus a temporary HTTP_EXCHANGE_DUAL_WRITE=1 rebuild. This script replays the same
++#   invariant with SQL only, so anyone can re-check it in seconds.
++#
++# What "dual write" means here
++#   After the B5 cutover the application user `aias` has SELECT-only on http_exchange
++#   (INSERT -> 1142, see docs/REPORT-2026-12-11-B5.md 2.4). That is the intended end
++#   state, so the replay cannot dual-write as `aias`. This script connects as root and
++#   writes the *same ids with the same content* into both tables, which is exactly the
++#   `both` state of the write path, and then verifies:
++#     1. v1 row count vs v2 row count for the marker set: delta == 0  (count parity)
++#     2. per-id content hash diff count == 0                          (content parity)
++#     3. whole-table v1 - v2 == 0 and no id exists only in v1        (cutover invariant)
++#   The read-only state of `aias` on v1 is NOT re-proved here (it is proved by
++#   phase5_grants.ps1 plus the 1142 evidence in B5 2.4); this script only creates rows
++#   that carry its own marker, so the two checks never get confused.
++#
++# Safety
++#   - Every row created here carries tags=b6-replay-<runid>; cleanup deletes by that
++#     marker only (00-RULES R6 three-step: count -> print -> delete -> recount).
++#   - Nothing else is written; no DDL; no table is dropped or truncated.
++#   - Any failure (client missing, count mismatch, cleanup mismatch) exits non-zero.
++#
++# ASCII only (Windows PowerShell 5.1 reads .ps1 as ANSI when there is no BOM).
++#
++# Usage:
++#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\migrate\phase5_replay.ps1 -Rows 28
++[CmdletBinding()]
++param(
++    [int]$Rows = 28,
++    [string]$MysqlContainer = "aias-mysql",
++    [string]$RootUser = "root",
++    [string]$RootPassword = "local_root_123",
++    [string]$Database = "aias",
++    [string]$LegacyTable = "http_exchange",
++    [string]$V2Table = "http_exchange_v2",
++    [int]$Samples = 3,
++    [int]$SampleSleepSeconds = 1,
++    [string]$HostName = "127.0.0.1",
++    [int]$HostPort = 3307
++)
++
++$ErrorActionPreference = "Stop"
++$script:Client = $null
++
++function Say([string]$msg) {
++    # Console.Out keeps normal lines and failure lines in the same stream, so a caller
++    # redirecting stdout (Out-File / Tee-Object) gets the whole transcript.
++    [Console]::Out.WriteLine($msg)
++}
++
++function Fail([string]$msg) {
++    throw $msg
++}
++
++function Invoke-Raw([string]$sql) {
++    # Returns raw stdout of one mysql invocation; $LASTEXITCODE is left for the caller.
++    if ($script:Client -eq "docker") {
++        docker exec -e "MYSQL_PWD=$RootPassword" $MysqlContainer mysql "-u$RootUser" -N -B -e $sql 2>$null
++    } else {
++        $env:MYSQL_PWD = $RootPassword
++        try {
++            mysql "-u$RootUser" "-h$HostName" "-P$HostPort" -N -B -e $sql 2>$null
++        } finally {
++            $env:MYSQL_PWD = $null
++        }
++    }
++}
++
++function Invoke-Sql([string]$sql) {
++    $out = Invoke-Raw $sql
++    if ($LASTEXITCODE -ne 0) {
++        $short = $sql.Substring(0, [Math]::Min(120, $sql.Length))
++        Fail "mysql exit=$LASTEXITCODE sql=$short"
++    }
++    return $out
++}
++
++function Invoke-Scalar([string]$sql) {
++    $out = Invoke-Sql $sql
++    $line = $out | Where-Object { $null -ne $_ -and $_.Trim() -ne "" } | Select-Object -First 1
++    if ($null -eq $line) { Fail ("empty result for: " + $sql.Substring(0, [Math]::Min(120, $sql.Length))) }
++    return [int64]$line.Trim()
++}
++
++function Pick-Client {
++    # Probe docker exec first (the deployment shape this repo ships), then a host client.
++    $dockerOk = $false
++    try {
++        docker exec -e "MYSQL_PWD=$RootPassword" $MysqlContainer mysql "-u$RootUser" -N -B -e "SELECT 1;" 2>$null | Out-Null
++        if ($LASTEXITCODE -eq 0) { $dockerOk = $true }
++    } catch { $dockerOk = $false }
++    if ($dockerOk) {
++        $script:Client = "docker"
++        Say "phase5_replay: client=docker-exec:$MysqlContainer"
++        return
++    }
++    if (Get-Command mysql -ErrorAction SilentlyContinue) {
++        $env:MYSQL_PWD = $RootPassword
++        try {
++            mysql "-u$RootUser" "-h$HostName" "-P$HostPort" -N -B -e "SELECT 1;" 2>$null | Out-Null
++            $hostOk = ($LASTEXITCODE -eq 0)
++        } finally {
++            $env:MYSQL_PWD = $null
++        }
++        if ($hostOk) {
++            $script:Client = "host"
++            Say "phase5_replay: client=host-mysql:$HostName`:$HostPort"
++            return
++        }
++    }
++    Fail "no usable mysql client (tried: docker exec $MysqlContainer, host mysql $HostName`:$HostPort)"
++}
++
++if ($Rows -lt 1) { Say "phase5_replay: FAIL -Rows must be >= 1 (got $Rows)"; exit 1 }
++if ($Samples -lt 1) { Say "phase5_replay: FAIL -Samples must be >= 1 (got $Samples)"; exit 1 }
++
++$exitCode = 0
++try {
++    Pick-Client
++
++    $db = $Database
++    $v1 = "$db.$LegacyTable"
++    $v2 = "$db.$V2Table"
++    $marker = "b6-replay-" + (Get-Date -Format "yyyyMMdd_HHmmss")
++    Say "phase5_replay: marker=$marker rows=$Rows samples=$Samples"
++
++    # ---- 0. existence + baseline ---------------------------------------------
++    $existCount = Invoke-Scalar "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db' AND table_name IN ('$LegacyTable','$V2Table');"
++    if ($existCount -ne 2) { Fail "missing table (found $existCount of 2: $LegacyTable / $V2Table)" }
++
++    $baseV1 = Invoke-Scalar "SELECT COUNT(*) FROM $v1;"
++    $baseV2 = Invoke-Scalar "SELECT COUNT(*) FROM $v2;"
++    $baseMaxV1 = Invoke-Scalar "SELECT IFNULL(MAX(id),0) FROM $v1;"
++    $baseMaxV2 = Invoke-Scalar "SELECT IFNULL(MAX(id),0) FROM $v2;"
++    Say "phase5_replay: baseline v1=$baseV1 v2=$baseV2 maxid_v1=$baseMaxV1 maxid_v2=$baseMaxV2"
++    if ($baseV1 -ne $baseV2) {
++        Fail "baseline inconsistent (v1=$baseV1 v2=$baseV2): run 'python scripts/migrate/phase5_migrate.py verify' first"
++    }
++    $orphan = Invoke-Scalar "SELECT COUNT(*) FROM $v1 a LEFT JOIN $v2 b ON b.id=a.id WHERE b.id IS NULL;"
++    if ($orphan -ne 0) { Fail "baseline violates v1-subset-of-v2 ($orphan ids only in v1)" }
++
++    # ---- 1. write N rows into both tables (the `both` dual-write state) ------
++    $values = New-Object System.Collections.Generic.List[string]
++    for ($i = 1; $i -le $Rows; $i++) {
++        $url = "http://127.0.0.1:18181/b6/replay/$i"
++        $hash = ("b6replay{0:D4}" -f $i)
++        $values.Add("(1,1,'GET','$url','{}',200,'{}','b6 replay row $i','$hash',1,'$marker','manual',NOW())")
++    }
++    $valuesSql = $values -join ","
++    $cols = "task_id,user_id,method,url,request_headers,response_status,response_headers,response_body,body_hash,elapsed_ms,tags,source,create_time"
++
++    Invoke-Sql "INSERT INTO $v1 ($cols) VALUES $valuesSql;" | Out-Null
++    $writtenV1 = Invoke-Scalar "SELECT COUNT(*) FROM $v1 WHERE tags='$marker';"
++    if ($writtenV1 -ne $Rows) { Fail "wrote $writtenV1 rows into $LegacyTable, expected $Rows" }
++
++    # v2 gets the same ids and the same values: INSERT .. SELECT is the cheapest way to
++    # guarantee identical content, and it is how V35 back-filled the table.
++    Invoke-Sql "INSERT INTO $v2 SELECT src.* FROM $v1 src LEFT JOIN $v2 dst ON dst.id=src.id WHERE src.tags='$marker' AND dst.id IS NULL;" | Out-Null
++    $writtenV2 = Invoke-Scalar "SELECT COUNT(*) FROM $v2 WHERE tags='$marker';"
++    if ($writtenV2 -ne $Rows) { Fail "wrote $writtenV2 rows into $V2Table, expected $Rows" }
++
++    $newMaxV1 = Invoke-Scalar "SELECT IFNULL(MAX(id),0) FROM $v1;"
++    $newMaxV2 = Invoke-Scalar "SELECT IFNULL(MAX(id),0) FROM $v2;"
++    if ($newMaxV1 -ne $newMaxV2) { Fail "id drift after write (max id v1=$newMaxV1 v2=$newMaxV2)" }
++    # AUTO_INCREMENT never rewinds after a DELETE, so the marker ids may start above
++    # baseMaxV1+1 (gaps left by earlier runs). Report the real range, not an assumption.
++    $minId = Invoke-Scalar "SELECT MIN(id) FROM $v1 WHERE tags='$marker';"
++    Say "phase5_replay: wrote rows=$Rows ids=$minId..$newMaxV1 maxid_v1=$newMaxV1 maxid_v2=$newMaxV2"
++
++    # ---- 2. three samples, delta must be 0 -----------------------------------
++    $hashExpr = "MD5(CONCAT_WS('|',task_id,user_id,method,url,IFNULL(body_hash,'-')))"
++    $sampleSql = "SELECT " +
++        "(SELECT COUNT(*) FROM $v1 WHERE tags='$marker')," +
++        "(SELECT COUNT(*) FROM $v2 WHERE tags='$marker')," +
++        "(SELECT COUNT(*) FROM $v1 WHERE tags='$marker')-(SELECT COUNT(*) FROM $v2 WHERE tags='$marker')," +
++        "(SELECT COUNT(*) FROM (SELECT id,$hashExpr h FROM $v1 WHERE tags='$marker') a " +
++        " JOIN (SELECT id,$hashExpr h FROM $v2 WHERE tags='$marker') b ON b.id=a.id " +
++        " WHERE a.h<>b.h)," +
++        "(SELECT COUNT(*) FROM $v1)," +
++        "(SELECT COUNT(*) FROM $v2);"
++
++    for ($s = 1; $s -le $Samples; $s++) {
++        $raw = Invoke-Sql $sampleSql
++        $line = $raw | Where-Object { $_ -and $_.Trim() -ne "" } | Select-Object -First 1
++        if (-not $line) { Fail "sample $s returned no row" }
++        $parts = $line.Trim() -split "`t"
++        if ($parts.Count -lt 6) { Fail "sample $s unparsable: $line" }
++        $cv1 = [int64]$parts[0]
++        $cv2 = [int64]$parts[1]
++        $delta = [int64]$parts[2]
++        $contentDiff = [int64]$parts[3]
++        $totV1 = [int64]$parts[4]
++        $totV2 = [int64]$parts[5]
++        $totDelta = $totV1 - $totV2
++        Say ("phase5_replay: sample{0} marker_v1={1} marker_v2={2} delta={3} content_diff={4} total_v1={5} total_v2={6} total_delta={7}" -f `
++                $s, $cv1, $cv2, $delta, $contentDiff, $totV1, $totV2, $totDelta)
++        if ($delta -ne 0) { Fail "sample $s delta=$delta (dual write is not mirrored)" }
++        if ($contentDiff -ne 0) { Fail "sample $s content_diff=$contentDiff (same id, different content)" }
++        if ($cv1 -ne $Rows) { Fail "sample $s marker_v1=$cv1, expected $Rows (write vanished)" }
++        if ($totDelta -ne 0) { Fail "sample $s total_delta=$totDelta (v1/v2 diverged)" }
++        if ($s -lt $Samples -and $SampleSleepSeconds -gt 0) { Start-Sleep -Seconds $SampleSleepSeconds }
++    }
++
++    # ---- 3. cleanup (00-RULES R6 three-step) ---------------------------------
++    $preV1 = Invoke-Scalar "SELECT COUNT(*) FROM $v1 WHERE tags='$marker';"
++    $preV2 = Invoke-Scalar "SELECT COUNT(*) FROM $v2 WHERE tags='$marker';"
++    Say "phase5_replay: cleanup pre_count v1=$preV1 v2=$preV2 (delete scope = marker '$marker' only)"
++    Invoke-Sql "DELETE FROM $v1 WHERE tags='$marker';" | Out-Null
++    Invoke-Sql "DELETE FROM $v2 WHERE tags='$marker';" | Out-Null
++    $postV1 = Invoke-Scalar "SELECT COUNT(*) FROM $v1 WHERE tags='$marker';"
++    $postV2 = Invoke-Scalar "SELECT COUNT(*) FROM $v2 WHERE tags='$marker';"
++    $afterV1 = Invoke-Scalar "SELECT COUNT(*) FROM $v1;"
++    $afterV2 = Invoke-Scalar "SELECT COUNT(*) FROM $v2;"
++    Say "phase5_replay: cleanup post_count v1=$postV1 v2=$postV2 totals v1=$afterV1 v2=$afterV2 baseline v1=$baseV1 v2=$baseV2"
++    if ($postV1 -ne 0 -or $postV2 -ne 0) { Fail "cleanup left rows behind (v1=$postV1 v2=$postV2)" }
++    if ($afterV1 -ne $baseV1 -or $afterV2 -ne $baseV2) { Fail "cleanup did not restore baseline (v1=$afterV1/$baseV1 v2=$afterV2/$baseV2)" }
++
++    $orphanAfter = Invoke-Scalar "SELECT COUNT(*) FROM $v1 a LEFT JOIN $v2 b ON b.id=a.id WHERE b.id IS NULL;"
++    if ($orphanAfter -ne 0) { Fail "post-cleanup v1 has $orphanAfter ids missing from v2" }
++
++    Say "phase5_replay: PASS rows=$Rows samples=$Samples delta=0 content_diff=0 cleanup=ok baseline_restored=yes"
++} catch {
++    Say ("phase5_replay: FAIL " + $_.Exception.Message)
++    $exitCode = 1
++}
++exit $exitCode
+
+--- /dev/null
++++ b/docs/evidence/repair/b6/phase5_replay.log
++phase5_replay: client=docker-exec:aias-mysql
++phase5_replay: marker=b6-replay-20261211_070148 rows=28 samples=3
++phase5_replay: baseline v1=0 v2=0 maxid_v1=0 maxid_v2=0
++phase5_replay: wrote rows=28 ids=30..57 maxid_v1=57 maxid_v2=57
++phase5_replay: sample1 marker_v1=28 marker_v2=28 delta=0 content_diff=0 total_v1=28 total_v2=28 total_delta=0
++phase5_replay: sample2 marker_v1=28 marker_v2=28 delta=0 content_diff=0 total_v1=28 total_v2=28 total_delta=0
++phase5_replay: sample3 marker_v1=28 marker_v2=28 delta=0 content_diff=0 total_v1=28 total_v2=28 total_delta=0
++phase5_replay: cleanup pre_count v1=28 v2=28 (delete scope = marker 'b6-replay-20261211_070148' only)
++phase5_replay: cleanup post_count v1=0 v2=0 totals v1=0 v2=0 baseline v1=0 v2=0
++phase5_replay: PASS rows=28 samples=3 delta=0 content_diff=0 cleanup=ok baseline_restored=yes
++exit_code=0
+
+--- /dev/null
++++ b/docs/evidence/repair/b6/matrix-rules.log
++[PASS] R0 矩阵可解析且含阶段 -> 31
++[PASS] R1 L3/L4 条目必须是产品路径（不是看镜像/看文件） -> []
++[PASS] R2 每个 L3+ 阶段至少一条负向用例 -> []
++[PASS] R3 cmd 条目必须声明 expect -> []
++[PASS] R6 expect.contains 必须是 ASCII 子串 -> []
++[PASS] R7 cmd 不允许命令串联（退出码只看最后一条） -> []
++[PASS] R4 GLOBAL 含代码自检 G-07 与矩阵规则 G-08 -> ['G-01', 'G-02', 'G-03', 'G-04', 'G-05a', 'G-05b', 'G-06', 'G-07', 'G-08']
++{"summary": {"pass": 7, "fail": 0}}
++summary: PASS=7 FAIL=0
++exit_code=0

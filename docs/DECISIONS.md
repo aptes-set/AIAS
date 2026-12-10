@@ -105,6 +105,9 @@
 
 ## D-010 需要 24 小时观察窗口的项，单会话内不可能完成，一律登记 BLOCKED-BY-TIME
 
+> **部分被 D-012 取代（2026-12-11 B5 起）**：Phase 5.2 / 5.4 / 5.5 里"观察 24h"那部分判据作废，
+> 改用**主动流量法**（D-012）判 PASS。本条其余部分仍然有效：不让时间前进就不许写成 PASS。
+
 - 日期：2026-12-10
 - 决策：Phase 5.2（sentinel 用户降只读观察 24h 后删）、5.4（http_exchange 双写观察 24h、
   读切 v2 再观察 24h）、5.5（同类）里"观察 24h"的部分**不判 PASS**，登记 BLOCKED-BY-TIME，
@@ -123,3 +126,22 @@
 - 依据（实测）：`information_schema.tables` 的 table_rows（InnoDB 估算）+ `SELECT COUNT(*)` 精确值。
 - 反例：`table_rows` 是估算值；需要精确值时必须 `SELECT COUNT(*)`（报告里两者都给）。
 - 影响范围：Phase 5 报告、最终报告 §五。
+
+## D-012 主动流量法取代 24h 观察窗口（Phase 5.2 / 5.4 / 5.5）
+
+- 日期：2026-12-11（B5）
+- 决策：Phase 5 里"观察 24h 再判"的判据**作废**，改成**主动流量法**——用产品自己的写函数在几分钟内造出
+  真实流量，在同一批次内完成"写 → 3 次采样 delta=0 → 切读后 GLOBAL 9/9 → 旧表只读 → 回滚演练"，
+  用可复跑的脚本 + 带时间戳的证据代替"时间自然流逝"。D-010 对本条涉及的三项（5.2 / 5.4 / 5.5）**部分被取代**，
+  其余判据（不许把没跑完的写成 PASS）不变。
+- 依据（实测）：B5 在 8 分钟内用产品写函数造出 28 行 `http_exchange`（双写 8→17→22→27，每次 delta=0、
+  抽样 10 行内容 hash 全等）；切读后 GLOBAL **9/9**（`docs/evidence/acceptance/GLOBAL-20261211_025109.json`），
+  `MYSQL_USER=aias` 后 9/9（`GLOBAL-20261211_030225.json`）；旧表 `http_exchange` INSERT 报 **1142**；
+  回滚演练 **27 秒**（`docs/REPORT-2026-12-11-B5.md` §2 / §4）。
+  可复跑入口：`powershell -File scripts/migrate/phase5_replay.ps1 -Rows 28`（写 28 行 → 3 次采样 delta=0 → 清理，
+  输出落 `docs/evidence/repair/b6/phase5_replay.log`）。
+- 反例：如果流量是"手拼 POST 打内部端点"而不是产品写函数，会写出 `code=40002` 的假成功（B5 §2.2 ①），
+  那不算主动流量，必须走 `app.clients.backend.write_http_exchange()` 或等价的真写路径。
+  另外，若将来要求"真跑满 24h 业务流量"，可以再补一次长跑，但它不再是判 PASS 的前提。
+- 影响范围：`docs/REPORT-2026-12-10-FINAL.md` 25 项第 24/25 行、`docs/REPORT-2026-12-11-B5.md`、
+  `docs/REPORT-2026-12-10-PHASE-5.md` 的 BLOCKED-BY-TIME 口径、`00-LIMITS` N-43、D-010。

@@ -31,16 +31,35 @@ X-7  人脸/活体绕过（blocked_biometric 只做人工接管）
 ## 3. 已知未完成（在 P 系列里的位置）
 
 ```text
-N-1  P5  报告/PoC/Claim/Experiment/PDF 导出 —— **2026-12-09 夜跑已落地并通过自动验收**
-         （P5-02..P5-09 + P5-10 断点续跑；P5-11「报告可读性」仍是 PENDING-HUMAN，见 §1）
-N-2  P6  OOB 服务与工具 —— **2026-12-09 夜跑已完成**（P6-01..P6-04，含盲 SSRF L4）
-N-3  P7  内网/pivot/资产图（未开始）
-N-4  P8  RAG/经验库可信（未开始）
-N-5  P9  前端正式收口（未开始，大部分页面已在；PDF 导出按钮已加）
-N-6  P10 旧控制面/旧表/旧品牌清理 + 27 条旧路由测试（未开始）
-N-7  P11 全量 L6 验收（未开始）
-N-12 P12 检测深度 A（感知）已完成；**B（构造）/C（验证）/D（机制库）未开始**
-N-13 P13 治理/合规/实战准备（未开始）
+N-1  【2026-12-11 复核 · 已完成】P5 报告/PoC/Claim/Experiment/PDF 导出：`acceptance.ps1 -Stage P5` 10/10 PASS
+         （V27 claim/experiment/poc、ReportFinalizer 九段 + five_lens、PoC 回放与越界拒绝、PDF WeasyPrint+CJK 抽检、
+         P5-10 断点续跑）；L5 四关 signoff `docs/evidence/signoff/P5-l5-20261211_033503.json`。
+         P5-11「报告可读性」仍是 PENDING-HUMAN，见 §1 H-2（口径不变）。
+N-2  【2026-12-11 复核 · 已完成】P6 OOB 服务与工具：`-Stage P6` 4/4 PASS（Redis token/callback + DNS 5353 +
+         盲 SSRF 回连 → task_evidence L4）；L5 四关 `docs/evidence/signoff/P6-l5-20261211_033503.json`。
+N-3  【2026-12-11 复核 · 已完成】P7 认证/内网/pivot/资产图：`-Stage P7` 7/7 PASS（V29 auth_session AES-GCM 落库 +
+         TTL、pivot_open/exec/close、task_tree.asset_graph、越界 out_of_scope 硬拒金丝雀 hit=0、labs/L2 三容器）；
+         L5 四关 `docs/evidence/signoff/P7-l5-20261211_033503.json`。能力边界（只做 HTTP 转发）见 N-25。
+N-4  【2026-12-11 复核 · 已完成】P8 RAG/经验库可信：`-Stage P8` 5/5 PASS（trust/ttl/acl/conflict 四规则、
+         投毒文档只进 data 段而 system 段为常量、p8_poison_corpus 负向）；
+         L5 四关 `docs/evidence/signoff/P8-l5-20261211_033503.json`。
+N-5  【2026-12-11 复核 · 已完成】P9 前端正式收口：`-Stage P9 -AllowManual` 4/4 PASS（21 路由桌面/窄屏 55 张截图、
+         旧路由 redirect、乱码门禁、`/assets` 403 真 bug 已修）；L5 四关 `docs/evidence/signoff/P9-l5-20261211_033503.json`；
+         P9-05 视觉人眼签字已由 N-24 关闭。
+N-6  【2026-12-11 复核 · 已完成】P10 旧控制面/旧表/旧品牌：`app/agents/**` 57 文件已删、54 个旧栈测试模块已处置
+         （46 归档 + 4 迁移 + 4 原有）、`scan_legacy_imports --root ai-platform/app` = 0 行、网络改名 `aias-net`（见 N-26）、
+         库名 `aias`（D-009）；L5 四关 `docs/evidence/signoff/P10-l5-20261211_033503.json`。删除后的能力缺口重建见 N-22。
+N-7  【2026-12-11 复核 · 已完成】P11 全量验收：L5 14/14 + L6 五维全过（⑦ 按 C 支判据、⑨ B1/B2 双绿），
+         L5 四关 `docs/evidence/signoff/P11-l5-20261211_033503.json`；P11-04 发布签字已由 N-24 关闭。
+         逐维依据见 `docs/REPORT-2026-12-10-PHASE-7.md` 与 `docs/STATE-MASTER.md` 顶部快照。
+N-12 【2026-12-11 复核 · 已完成】P12 检测深度 A/B/C/D 全部收口：A 5/5、B 5/5、C 6/6、D 7/7（各含负向），
+         机制库 14 条、攻击链 confirmed-only、trivy/kube-bench 接线（显式降级）、MCP fail-closed；
+         L5 四关 `docs/evidence/signoff/P12A-l5-20261211_033503.json`（P12B/P12C/P12D 同批 033503）。
+         构造类能力实测见 `docs/REPORT-2026-12-10-PHASE-3.md`，扫描器与通道见 `docs/REPORT-2026-12-10-PHASE-4.md`。
+N-13 【2026-12-11 复核 · 已完成】P13 治理/合规/实战准备：`-Stage P13` 6/6 PASS（越界 replay 409 SCOPE_DENIED 且无证据、
+         审计导出 JSON+CSV、备份 + 影子库回滚演练 6 表一致、ROE 记录、任务事件导出）；P13-06 = ROE 闸门
+         （过期窗口/paused/无 engagement → 建任务即拒或执行期 layer=roe 硬拒 + roe_denied 事件）；
+         L5 四关 `docs/evidence/signoff/P13-l5-20261211_033503.json`。H-4 合规/ROE 评审仍是 PENDING-HUMAN（§1）。
 N-14 P5  PDF 渲染依赖 AI 服务在线（WeasyPrint 在 AI 镜像内）：AI 不可用 → 503 PDF_UNAVAILABLE，
      不在 backend 本地做第二套渲染（避免两套字体/模板实现漂移）
 N-15 P6  OOB DNS 监听在容器内 5353（非 root 绑不了 53）；生产需要前置 DNAT 53→5353 或
@@ -49,8 +68,17 @@ N-16 【已更正 2026-12-09】夜跑的"无 LLM key"结论是误判：当时只
      实际 `DEEPSEEK_API_KEY` 一直在且可用（真调用返回"可用"）。夜跑用 deterministic reasoner
      fixture 是**为了验收确定性而主动选择**，不是环境缺 key。下午已用真模型跑通 1 步（1272 tokens）。
 N-17 P5 real-lab bench（`tests/test_bench_p6.py::test_p5_api_real_lab_if_lab_running`）依赖旧靶场
-     `sx-lab-web`（现栈已换 `labs/L1` + `lab-l1`），且 Docker DNS 偶发失败会让可达性守卫假通过。
-     已改为 opt-in：默认 skip，需 `P5_REAL_LAB=1` 且旧靶场在线才跑（不计入 G-04 红）
+     `sx-lab-web`（现栈已换 `labs/L1` + `lab-l1`）。
+     **2026-12-11 B7-4 收口**：旧靶场的 `P5_REAL_LAB=1` opt-in 开关已删（它探的是一个已不存在
+     的主机，正是 `pytest -q` 里 "fixture not found / no such host" 噪声的来源），改成显式
+     `@pytest.mark.skip(reason=...)` 写明原因。现役靶场确认为 `labs/L1`：容器 `aias-lab-l1`、
+     容器内 `http://lab-l1:18100`、宿主 `127.0.0.1:18100`、启动 `scripts/labs/start_lab_l1.ps1`、
+     健康检查 `/healthz`（见 `labs/L1/README.md`）。但它**不能**直接替换 sx-lab-web：
+     `app/bench/p5_api_real.py` 的 5 条用例按 sx-lab-web 契约写（`POST /login alice/alice123`、
+     `GET /api/profile?user_id=2` 读 bob、`GET /api/admin` 拒绝），L1 只提供 GraphQL / JWT /
+     OAuth / JS 提取 / 盲 SSRF 端点。要恢复该 bench 必须先按 L1 口径重写 `p5_api_real.py`
+     （属 app/bench 改动，不在 B7-4 范围）。实测 `pytest -q tests/test_bench_p6.py`
+     = 19 passed / 2 skipped，无旧靶场噪声。
 N-18 BYOK "无 key → waiting_user" 只有单测证据（L1，`tests/test_runtime_ai_byok.py -k missing_credentials`）；
      真栈因 env 有 key 无法自然触发（要验证需临时清 env 后手工 tick），已在 matrix 标 L1
 N-19 引擎沙箱修复通过"镜像重建 + 容器重启"落地；运行态由 `docker compose build engine` 保证可复现
@@ -60,7 +88,7 @@ N-19 引擎沙箱修复通过"镜像重建 + 容器重启"落地；运行态由 
 ## 3.5 P 系列收口新增限制（2026-12-09）
 
 ```text
-N-20  【2026-12-09 夜已真扫】trivy 0.77.0 + kube-bench 0.16.0 已装进 aias/engine:7.0
+N-20  【2026-12-09 夜已真扫；2026-12-11 B5 复核】trivy 0.77.0 + kube-bench 0.16.0 已装进 aias/engine:7.0
       （engine/Dockerfile 用 TRIVY_VERSION/KUBE_BENCH_VERSION 从 GitHub release 下载并当场 --version 自证；
       docker build 不继承系统代理，compose 侧 build.args 已接 HTTP_PROXY/HTTPS_PROXY）。
       P12D-05 真扫 engine/data/iac 夹具（Dockerfile + k8s Deployment + Terraform）：40 条 findings
@@ -69,18 +97,25 @@ N-20  【2026-12-09 夜已真扫】trivy 0.77.0 + kube-bench 0.16.0 已装进 ai
       `kube-bench run --targets master --benchmark cis-1.24` → PASS 40 / FAIL 9 / WARN 12（61 项），
       原始 JSON 落 engine/data/kube-bench/node-report.json（PROVENANCE.json 记 node/命令/sha256），
       engine-tools 本身不是节点，按 KUBE_BENCH_NODE_REPORT 回放该真报告（source=node-report）。
-      仍存在的边界：镜像不内置 trivy 漏洞库，container_image_scan(target_type=image) 会显式降级
-      （trivy_scanner 强制 --skip-db-update）；config/fs 扫描不需要 DB，已真跑。
-      降级语义：degraded 一律 ok=false + error=tool_degraded，P12D-05/06 打 [DEGRADED] 且不计通过。
+      **镜像与漏洞库（2026-12-11 B5 改）**：镜像**默认不带 trivy 库**（`WITH_TRIVY_DB=0`；库解压后
+      ~1.98GB，体积问题见 N-37），库走宿主 volume `/app/.trivy-cache`
+      （compose `${TRIVY_DB_HOST_DIR:-./volumes/trivy-cache}:/app/.trivy-cache`）。
+      判定点是 engine `core/vuln_engine/trivy_scanner.py` 的库自检（真文件 `<cache-dir>/db/trivy.db`
+      且大小 > 0）+ ai-platform `app/runtime/trivy_db.py` 的 `decorate` 双保险：
+      **有库** → image scan 正常给 CVE，P12D-05 判 PASS；**无库** → 显式 `[DEGRADED]`
+      （ok=false、error=tool_degraded、count=0），**不计通过**，绝不返回 "0 漏洞"。
+      config/fs 扫描不需要 DB，已真跑。降级语义：degraded 一律 ok=false + error=tool_degraded。
 N-21  MCP 只能连 MCP_CONFIG 里显式列出的 server（fail-closed）；仓库不带默认 server 配置，
       验收用 scripts/e2e/mcp_fixture_server.py 夹具证明握手/列工具/调用/拒绝链路。
-N-22  【2026-12-09 P10 收口已更新】`app/agents/**` **已整体物理删除（57 个 .py 文件 / 4 个包：根 + authz + business + web）**：
+N-22  【2026-12-09 P10 收口已更新；2026-12-11 复核】`app/agents/**` **已整体物理删除（57 个 .py 文件 / 4 个包：根 + authz + business + web）**：
       旧表（crawl_* / ai_session / http_exchange / scan_task）与旧算法栈（orchestrator / branches /
       attack_tree / verification / dag / persister / mission / playbooks / authz / business / web）
       全部不在仓库里了；`scripts/e2e/scan_legacy_imports.py --root ai-platform/app --exclude agents` = 0 行。
-      能力对照与**确实没有新实现的 8 条**（IDOR 会话比对、业务模型库/规则/TDG、跨步骤占位符解析、
-      flag 主动探测、源码审计引擎、phar hunter、命令注入 hunter、研究结论回注任务树）
-      见 `ai-platform/tests/archive/README.md` 的「能力缺口清单」。
+      【2026-12-11 复核】**旧 agents 删除后遗留的 8 条能力已在新栈重建并通过验收**，与 25 项第 5/8/9/10/11/12/13/14 项一一对应：
+      IDOR 会话比对 → AUTHZ-01..05 + LAB-IDOR-01..03；业务模型库/规则/TDG → BIZ-01..03；跨步骤占位符解析 → PH-01..02；
+      flag 主动探测 → FLAG-01..03；源码审计引擎 → SRC-01..03；phar hunter → PHAR-01..02；命令注入 hunter → CMDI-01..03；
+      研究结论回注任务树 → TREE-01..02（`docs/REPORT-2026-12-10-FINAL.md` §二）。
+      因此 `ai-platform/tests/archive/README.md` 的「能力缺口清单」只作**历史存档**，不再代表现状。
 N-23  auth_session 的 tenant/actor 来源仍由调用方给出（与 P8 的 actor 问题同源），
       多租户上线前需要产品定 tenant 来源（JWT claim / header / 后端下发）。
 N-24  **2026-12-11 关闭**：P9-05（视觉人眼签字）与 P11-04（发布签字）已由项目负责人本人完成
@@ -89,14 +124,15 @@ N-25  P7 pivot 的能力边界（B6 复核确认）：通道是“入口代理�
       要求目标侧存在登录后可用的代理/SSRF 式入口；不做任意 TCP 隧道、端口转发、SOCKS，
       跑不了 MySQL/Redis/SMB 协议层。需要真隧道属于新工作项（见 P7-CONTRACT §4.1）。
       负向用例：tests/test_pivot_tools.py::test_exec_channel_rejects_write_methods。
-N-26  网络品牌：Docker 网络 `sentinel-net` 计划改名 `aias-net`，但**必须 recreate 整张网络**
-      （所有容器重建 + L2「非内网来源 403」要重验），因此不在验收窗口内直接改仓库文件。
-      已交付一键脚本 `scripts/migrate-network-sentinel-to-aias.ps1`（`-DryRun` 演算 / `-Apply` 执行 /
-      `-Rollback` 一条命令回滚）与逐行清单 `docs/P10-NETWORK-RENAME-PLAN.md`（73 处 / 22 文件）。
-      兼容别名保留**一个版本**：`-Apply` 会额外 `docker network create sentinel-net` 建一张空网络，
-      让仓库外老脚本的 `docker run --network sentinel-net` 不报 "network not found"（连不到 aias-net
-      上的服务）；下个大版本删掉。Java 包名 `com.sentinel.sentinel_x`、库名 `sentinel_x`、
-      `MYSQL_USER=sentinel`、前端包名一律不动。
+N-26  【2026-12-11 复核 · 已完成】网络已改名 **`aias-net`**：核心 9 个容器全部在 `aias-net`，改名后 GLOBAL **9/9**
+      （`docs/evidence/acceptance/GLOBAL-20261210_043004.json`，实测记录见 `docs/REPORT-2026-12-10-PHASE-5.md` §0/§5.1）。
+      一键脚本 `scripts/migrate-network-sentinel-to-aias.ps1`（`-DryRun` / `-Apply` / `-Rollback`）与逐行清单
+      `docs/P10-NETWORK-RENAME-PLAN.md`（73 处 / 22 文件）保留作历史与回滚依据。
+      兼容别名 `sentinel-net` 是一张**空网络**（`docker network ls` 可见），只为仓库外老脚本的
+      `docker run --network sentinel-net` 不报 "network not found"，连不到 aias-net 上的服务；下个大版本删掉。
+      Java 包名 `com.sentinel.sentinel_x`、库名 `aias`（D-009）、`MYSQL_USER=aias`（见 N-45）、前端包名一律不动。
+      「GLOBAL 9/9」= G-01..G-08 共 9 条闸门（G-05 拆 a/b）：`matrix.json` 里 9 条，`scripts/check-matrix-rules.py`
+      的 R4 输出实测 `['G-01','G-02','G-03','G-04','G-05a','G-05b','G-06','G-07','G-08']`，末行 `PASS=7 FAIL=0`。
 N-27  【2026-12-09 复审 B11】httpx 默认 `trust_env=True` 在 Windows 会读注册表代理：
       宿主配了 Clash 系统代理时，连 `http://127.0.0.1:<port>` 都被送到代理（实测 502 + 空 body），
       导致 13 条本地 lab 用例在 G-04 假失败；更严重的是工具流量（含证据抓取）经过代理，
@@ -111,10 +147,16 @@ N-28  【2026-12-09 复审 B1 已修】P9 的载/空/错三态已从 route shim 
       把未捕获异常统一包成业务错误码），页面错态由真故障驱动但不是字面 5xx；
       ②reports 页的空/错态未覆盖（report 有真数据，清库会毁其它阶段证据）。
       另有 UI 观感问题待 P9-05 人眼判定：错态下错误横幅与"还没有任务"空态块同时渲染。
-N-29  【2026-12-09 复审 C6】ROE 闸门覆盖两条路径：任务创建（engagement 归属/状态/目标范围）
+N-29  【2026-12-09 复审 C6；2026-12-11 复核后为三条路径】ROE 闸门覆盖两条路径：任务创建（engagement 归属/状态/目标范围）
       与 runtime 取 scope 时的 `roe.active` 判定（pivot/越界动作在发请求前被拒，layer=roe）。
-      **尚未覆盖**：backend 侧 PoC replay 的 ROE 复核（仍只查 task scope）、
-      工具层直连（construct/logic/authz 等工具不做 ROE 判定，只受 egress/scope 约束）。
+      【2026-12-11 复核 · 已补齐】**backend 侧 PoC replay 的 ROE 复核已实现**：
+      `backend/src/main/java/com/sentinel/sentinel_x/task/TaskPocService.java`
+      L289 `replay()` → L298 `assertScopeAllows(taskId, uri)` → L300 `assertRoeAllows(taskId, uri)`；
+      `assertRoeAllows` 本体在 L383-416：复用 `EngagementGate.checkTarget` 判 active + window + targets(in_scope)，
+      不满足即 409 `ROE_DENIED`，并落 `roe_denied` 事件（`layer=poe_replay`，含 `code`/`reason`/`host`/`action=poc_replay`）。
+      顺序刻意放在 scope 之后：白名单外的主机仍按 `SCOPE_DENIED` 报。矩阵 ROE-01..04、
+      L5 四关 `docs/evidence/signoff/ROE-l5-20261211_035020.json`。
+      **仍未覆盖**：工具层直连（construct/logic/authz 等工具不做 ROE 判定，只受 egress/scope 约束）。
       无 engagement 的任务 = public 任务：可以存在、可以只读公共知识，但**不允许发起动作**。
 
 N-30  【2026-12-10 已收窄】本地读路径白名单（`app/agent/path_roots.py`）原来**整目录放行**
@@ -132,12 +174,20 @@ N-30  【2026-12-10 已收窄】本地读路径白名单（`app/agent/path_roots
       边界：`/etc/crontab`、`/etc/systemd/**` 等"非凭据但可能有信息"的路径仍被拒；
       需要时按同一机制逐文件加白（不要退回整目录）。
 
-N-31  【2026-12-10 登记】`G-04` 的稳定性依赖"本地测试服务器不起抖动"：
-      `tests/test_authz_tools.py::test_graphql_non_json_endpoint_is_explained` 在全量跑时
-      偶发 `ReadError`（连接重置）。当前处置：**只对传输层抖动重试一次**，且重试必须留痕
-      （`warnings.warn("[g04-retry] …")` + `docs/evidence/acceptance/g04-retries.jsonl`
-      + G-04 detail 里的 `g04_retries_total=N`）；断言原样保留。
-      根治（`local_server()` 启动后先做 ready 探测）留待后续批次。
+N-31  【2026-12-10 登记 · **2026-12-11 B7-4 已修复，重试补丁已删**】
+      现象：`tests/test_authz_tools.py::test_graphql_non_json_endpoint_is_explained` 在全量跑时
+      偶发 `ReadError`（连接重置）。原处置是"整条用例重试一次"并留痕
+      （`warnings.warn("[g04-retry] …")` + `docs/evidence/acceptance/g04-retries.jsonl`）。
+      根因（B7-4 实测确认，不是"启动慢"）：该用例的 `/page` handler 只回 HTML、**不读 POST 体**，
+      `http.server` 关掉一个还有未读数据的 socket 时内核发 RST 而非 FIN，客户端（httpx）
+      可能连已经收到的响应一起丢掉 → ReadError。两种处置都做了：
+      ① `local_server()` 起线程后先做 ready 探测（`_wait_until_ready` 轮询内置 `/__ready__`，
+         最多 5s，不 ready 就抛错，不把半启动的 server 交给用例）；
+      ② `_Router._drain_request_body` 在关闭前读完 handler 没读的请求体，关闭退化成正常 FIN。
+      重试补丁连同 `_record_retry` / `test_retry_is_observable` 一起删除，换成两条新用例
+      （探测立即通过 / 死端口必须超时报错）。对照实测（600 次并发）：改前 HEAD 版本
+      触发 97 次 `[g04-retry]` 且其中若干次重试仍红；改后 0 失败、`g04-retries.jsonl` 无新增
+      （`docs/evidence/repair/b7/stress-{old,new}-code.log`）。
 
 N-32  【2026-12-10 批 2A 登记】`args_hint` **保留**，依据是真实测而不是推测：
       真 LLM（deepseek-chat）8 步里 8 步输出 args_hint（出现率 1.0），
@@ -157,9 +207,11 @@ N-34  【批 2A 登记】多步登录的"第几步"由 `auth_step` / `step_advan
       （不落独立表），容器重启后仍可续算；但同一登录面若被 `/probe` 重新探测
       （新 session_id），步数从头开始 —— 这是有意的：新会话就是新流程。
 
-N-35  【批 2A 登记】T3 的验收链依赖 auth-lab 的调试开关（`AUTH_LAB_DEBUG=true`）才能拿到
+N-35  【批 2A 登记；2026-12-11 复核】T3 的验收链依赖 auth-lab 的调试开关（`AUTH_LAB_DEBUG=true`）才能拿到
       邮箱码、依赖 Redis 里的一次性图形码原文；真实站点走人工填码。这条只是验收便利，
       不是产品依赖（产品里验证码由人看着图输入）。
+      `/auth-lab` **前端页已删（2026-12-11）**；靶站（`AuthLabController` 的 `/auth-lab/login`、`/auth-lab/captcha`）
+      与 `AUTH_LAB_DEBUG` 保留，T3 验收链不受影响。
 
 N-36  【批 2A 登记，2026-12-10 **关闭**】`/login-handoff/*` 的 label 已透传到前端；
       跨任务枚举：后端 `GET /api/v1/login-handoff/screens`（按当前用户汇总 task_id + label + usable，
@@ -172,27 +224,43 @@ N-36  【批 2A 登记，2026-12-10 **关闭**】`/login-handoff/*` 的 label �
 ## 3.6 P 系列收口新增：N-37..N-43（2026-12-10 实测登记）
 
 ```text
-N-37  trivy 漏洞库解压后 1.98GB（不是任务书估的 200-300MB，那是压缩传输量），
-      aias/engine:7.0 镜像从 1.01GB 涨到 3.35GB。要瘦身：删掉 engine/Dockerfile 的
-      trivy-db stage + COPY，只保留宿主 volume，缺库时走显式 degraded。
+N-37  【2026-12-11 B5 已修】trivy 漏洞库解压后 1.98GB（不是任务书估的 200-300MB，那是压缩传输量），
+      烘焙进镜像时 aias/engine:7.0 从 1.01GB 涨到 3.35GB。改法：`engine/Dockerfile` 的 trivy-db stage
+      改为可选（`ARG WITH_TRIVY_DB=0` 默认**不带库**，=1 才下载并 `test -s` 自证），库改挂宿主 volume
+      `${TRIVY_DB_HOST_DIR:-./volumes/trivy-cache}:/app/.trivy-cache`；缺库时 engine `scan_image`
+      与 ai-platform `trivy_db.decorate` 都输出 `[DEGRADED]`（ok=false、error=tool_degraded），
+      不再把"没库"表现成 "0 漏洞"。验收口径（与 N-20 同一口径，两条不矛盾）：
+      有库 → image scan PASS；无库 → `[DEGRADED]` 且 ok=false、不计通过。
 N-38  phar / cmdi 靶场是**模拟**：phar 靶场用 python 复现"元数据被反序列化 → 副作用"，
       不跑 PHP；cmdi 靶场用确定性命令模拟器，不调真 /bin/sh。判据与真实场景一致，
       但不构成真实 RCE 证据（真实利用仍需目标侧 gadget 链 / 真 shell）。
 N-39  跨步骤占位符的 observation 历史是**进程内**最近 20 步（service._step_history）：
       aias-ai 重启后 {{stepN.x}} 会显式报 placeholder_undefined（不会给出错值）。
       要跨重启就必须落表；本轮不为此新增表。
-N-40  BYOK 错 key 仍停在 running（DEF-01）：provider 侧把 401 吞掉并回落成确定性推理，
-      异常冒不到 worker。已加 worker 级兜底（_is_llm_auth_error → waiting_user，
-      12 条单测）但真栈实测仍 DEGRADED。真修点在 provider/runner 边界。
-N-41  Phase 3 的 4 个测试文件在容器内会 skip 21 条（它们需要 labs/ 靶场树，容器只挂
-      app/tests/data/knowledge）。宿主跑 0 skip。用 skipif 条件跳过，没有塞 known-red。
+N-40  【2026-12-11 复核 · DEF-01 已关闭】BYOK 错 key 不再停在 running：provider 侧不再把 401 吞成确定性推理，
+      `app/runtime/llm_errors.py` 的 `LLMCredentialsInvalid` / `is_credentials_error` 让 reasoner 对凭据类错误抛出，
+      worker 交还用户（状态机拒绝 waiting_user 时退化成 finalize 明确失败，不静默续跑）。
+      实测：`verify_byok.py --case 4` 由 `[DEGRADED] state=running` 变为
+      `[PASS] got=state=stopped,events=[...,'llm_credentials_invalid',...]`；`--all` → `SUMMARY cases=4 failed=0`
+      （`docs/evidence/acceptance/BYOK-20261210_221758.json`、`..._221857.json`）；单测 14 passed（`docs/00-DEFECTS.md` DEF-01）。
+N-41  Phase 3 的 4 个测试文件（`test_business_rules` / `test_flag_probe` / `test_phar_cmdi_tools` /
+      `test_source_audit`）需要 labs/ 靶场树，容器原来只挂 app/tests/data/knowledge，于是容器内
+      skip 21 条、宿主 0 skip。用 skipif 条件跳过，没有塞 known-red。
+      **2026-12-11 B7-4 收口**：`AIAS-docker/docker-compose.yml` 的 `ai-platform`（容器 `aias-ai`）
+      加了一行只读挂载 `${SOURCE_DIR:-../AIAS}/labs:/app/labs:ro`，`docker compose up -d ai-platform`
+      后容器内这 4 个文件实测 **72 passed / 0 skipped**；全量 `python -m pytest -q` 由
+      1787 passed / 23 skipped 变成 1810 passed / 2 skipped（剩余 2 条 skip 与本条无关：
+      `test_report_pdf` 无 pypdf、`test_bench_p6` 的旧靶场 bench）。挂载是 `:ro`，
+      测试要写的文件一律落在 pytest 的 tmp_path，不会写宿主。
+      未挂载的形态（例如生产 compose 或别的机器）仍会走同一条 skipif，口径不变。
 N-42  探索偏置（EXP-01..03）是**离线回放**：把 observation 序列喂给 projection，证明
       "上下文里有覆盖度提示/未探测候选/停滞提示"，不证明"真模型一定换面"（后者要真
       LLM 预算与长跑，见 Phase 7 的 BLOCKED 说明）。
 N-43  Phase 5 的 24h 观察窗口（sentinel 用户降只读、http_exchange 双写、读切 v2）在单会话内
       不可能完成，一律登记 BLOCKED-BY-TIME，不写成 PASS（DECISIONS D-010）。
       **2026-12-11 B5 关闭**：改成"主动流量法"（真写 28 行 + 3 次采样 delta=0 + 切读 GLOBAL 9/9
-      + 旧表 REVOKE 写权限实测 1142），不再依赖 24h 观察窗口。
+      + 旧表 REVOKE 写权限实测 1142），不再依赖 24h 观察窗口；该口径已固化为 **DECISIONS D-012**
+      （D-010 对 Phase 5.2/5.4/5.5 部分被取代），重放入口 `scripts/migrate/phase5_replay.ps1`。
 ```
 
 ## 3.7 P 系列收口新增：N-44 / N-45（2026-12-11 B1–B6 实测登记）

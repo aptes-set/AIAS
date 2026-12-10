@@ -103,6 +103,27 @@
 工具：scripts/db-safe-delete.ps1 已按三步法实现（-Preview / -Execute）。
 ```
 
+## R7 验证入口（CI 决断，2026-12-11 B6）
+
+```text
+验证入口 = scripts/e2e/l5_gate.py + scripts/check-matrix-rules.py
+
+  每批必跑（闸门）：cd D:\projects\AIAS   →  python scripts/check-matrix-rules.py
+                    期望：末行 PASS=7 FAIL=0，退出码 0（Windows 控制台的中文乱码属正常）
+  收口再跑（门禁）：cd D:\projects\AIAS   →  python scripts/e2e/l5_gate.py --stages <产品阶段列表>
+                    产品阶段：P4.5,P5,P6,P7,P8,P9,P10,P11,P12A,P12B,P12C,P12D,P13,TENANT
+
+为什么不维护 .github/workflows/ci.yml（2026-12-11 B6 决断：删除，不修路径）：
+  ① 交付形态是**单机内网部署**：一台内网机器跑这套服务、同内网浏览器访问、不对公网开放；
+     仓库在本机，没有 Gitee Go / GitHub Actions 运行器，一条运行记录都没有。
+  ② 该文件里 working-directory 指向 sentinel-x / sentinel-x-frontend / sentinel-x-engine，
+     P10 之后这些目录已不存在 —— 修路径等于维护一套永远没人运行的流水线（坏了也没人发现）。
+  ③ 真门禁已经落在脚本里，且必须在交付机上能跑（矩阵 7 条规则 + L5 四关 + G-01..G-08）。
+  将来若真接 CI：让流水线调用上面两个脚本，不要把命令再抄一份进 yml。
+```
+
+绑定验收：`docs/acceptance/REPAIR-ALL-ACCEPTANCE.md` §8 A6-4、`docs/PROMPT-2026-12-11-REPAIR-ALL.md` §10.5 B8-4。
+
 ---
 
 ## 违规判定示例
