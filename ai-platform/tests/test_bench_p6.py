@@ -172,24 +172,27 @@ async def test_p5_ctf_real_platform_lab():
     assert report.passed == 5 and report.failed == 0, report.as_dict()
     assert report.score == 1.0
 
+# N-17（2026-12-11 B7-4）：旧靶场 sx-lab-web 已不在现役栈里。
+# 现役靶场 = labs/L1 —— 容器 `aias-lab-l1`，容器内地址 http://lab-l1:18100，
+# 宿主 127.0.0.1:18100，启动 `scripts/labs/start_lab_l1.ps1`，健康检查 `/healthz`
+# （见 labs/L1/README.md 与 labs/L1/docker-compose.lab-l1.yml）。
+# 但 app/bench/p5_api_real.py 的 5 条用例是按 sx-lab-web 的契约写的
+# （POST /login alice/alice123、GET /api/profile?user_id=2 读 bob、GET /api/admin 拒普通用户），
+# L1 只提供 GraphQL / JWT / OAuth / JS 提取 / 盲 SSRF 端点，没有这三条契约。
+# 所以在"app/bench/p5_api_real 按 L1 口径重写"之前，这里**显式 skip 并写清原因**，
+# 不再留 P5_REAL_LAB 开关去探一个已经不存在的主机 —— 那正是旧版 `pytest -q`
+# 里 "fixture not found / no such host" 这类噪声的来源。
+@pytest.mark.skip(reason="retired lab sx-lab-web: current lab labs/L1 (lab-l1:18100) 不提供 "
+                         "p5_api_real 依赖的 login/IDOR/admin 契约，需先按 L1 口径重写 "
+                         "app/bench/p5_api_real.py（N-17 / B7-4 登记）")
 @pytest.mark.asyncio
 async def test_p5_api_real_lab_if_lab_running():
-    import os
-
     import httpx
 
-    # 2026-12-09：该 bench 依赖旧靶场 sx-lab-web（本栈已换 labs/L1 + lab-l1），
-    # 且 Docker DNS 偶发 "Temporary failure in name resolution" 会让"可达性守卫"假通过、
-    # 随后 5 个用例全 ConnectError 而误报红。改为显式 opt-in，默认 skip，不污染 G-04。
-    if os.getenv("P5_REAL_LAB", "") != "1":
-        pytest.skip("P5 real-lab bench is opt-in: set P5_REAL_LAB=1 (needs sx-lab-web)")
-    try:
-        async with httpx.AsyncClient(timeout=2, trust_env=False) as c:
-            await c.get("http://sx-lab-web:8080/healthz")
-    except Exception:
-        pytest.skip("sx-lab-web not reachable")
     from app.bench.p5_api_real import run_api_real_lab
 
+    async with httpx.AsyncClient(timeout=2, trust_env=False) as c:
+        await c.get("http://lab-l1:18100/healthz")
     report = await run_api_real_lab()
     assert report.passed == 5 and report.failed == 0, report.as_dict()
     assert report.score == 1.0

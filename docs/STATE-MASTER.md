@@ -3,7 +3,31 @@
 > 每个 Phase 结束更新。写**实测数字**，不写"已完成"。
 > 压缩后恢复顺序：本文件 → `docs/DECISIONS.md` → `docs/RUNBOOK.md`。
 
-## 当前（2026-12-11 03:40 收口快照 · B1–B6 完成）
+## 当前（2026-12-11 07:45 全量修复快照 · B0–B8 完成）
+
+- **本轮 9 批全部落地**：B0 任务页错态互斥/起栈补建 aias 用户/身份可信；B1 报告两 tab + 下拉 C +
+  欢迎页内容；B2 停止任务出「（未完成）」报告；B3 跨步占位符落 task_context 可续；B4 login-handoff
+  close 支持 revoke；B5 PDF 降级/OOB DNS/BYOK 真栈用例/engine 瘦身；B6 文档口径 9 条 + D-012 + CI
+  决断 + 重放脚本；B7 部署与证据刷新；B8 README/CHANGELOG/tag v8.0.0/RELEASE-8.0
+- **验收计数（`docs/acceptance/REPAIR-ALL-SIGNOFF.md`）**：PASS 73 / BLOCKED 0 / FAIL 0
+  （A0 10 / A1 17 / A2 6 / A3 5 / A4 5 / A5 8 / A6 7 / A7 7 / A8 8）
+- **测试**：后端 `mvnw test` 307 tests / 0 failed；前端 `npm test` 22 files / 96 tests；
+  AI 全量 1777 passed / 36 skipped（基线 1774/36）；容器内 skip 23 → 2（labs 只读挂载生效）
+- **矩阵**：`check-matrix-rules.py` 连跑 3 次 `PASS=7 FAIL=0`，`g04-retry` 0 次
+- **PDF**：停 `aias-ai` 后导出 200 + `X-Aias-Pdf-Mode: degraded`（30,377B）；恢复后 native 579,504B
+- **停止任务**：`STOPPED` 保留 `result_json`；`scan_report` 恰 1 行且名字含「（未完成）」；
+  再投一次终态消息 0 新增行、漏洞数不变
+- **身份可信**：伪造 `actor: admin` / `user_id: 1` 均未被采信（session `user_id=4`、
+  event `payload.actor=repair_alice`）；无 `tenant_id` 列
+- **revoke**：`close?revoke=true` → 该 label 1 行置 `revoked_at` + `session_revoked` 事件；
+  不带 revoke 的 close 成功后 `revoked_at` 仍为 NULL
+- **引擎镜像**：`aias/engine:7.0` 3.35GB → **1.22GB**（`WITH_TRIVY_DB=0`，库走 volume）
+- **P9-01**：`routes=18` / PASS=50 / FAIL=0（`docs/evidence/p9/20261211_074357`，旧目录保留）
+- **主库**：task=0 / scan_task=1（`down -v` 后由 deploy.ps1 重建，A0-4/A8-3 实测）
+- **永久不做**（任务书 §12）：多租户与行级隔离、pivot 真隧道/SOCKS、合并 scan_report 与
+  task_report、换真实靶机、开源准备
+
+## 历史快照（2026-12-11 03:40 收口快照 · B1–B6 计划开工前，已被上一节取代）
 
 - **P 系列剩余 7% 已做完**：B1–B6 六个批次全部有实测证据（见下）
 - **L6 五维全过**：⑤ PASS / ⑥ PASS / **⑦ PASS（C 支判据）** / ⑧ PASS / **⑨ PASS（B1+B2 双绿）**

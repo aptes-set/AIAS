@@ -1,0 +1,50 @@
+{
+  "timestamp": "2026-12-11T07:17:12+0800",
+  "screens": {
+    "menu": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "innerWidth": 1440
+    },
+    "welcome_1440": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "innerWidth": 1440
+    },
+    "welcome_390": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "innerWidth": 390
+    }
+  },
+  "menu_has_auth_lab": false,
+  "menu_has_reports": true,
+  "reports_tabs": {
+    "ai_tab_count": 1,
+    "scan_tab_count": 1
+  },
+  "ai_rows": 1,
+  "ai_report_body": 1,
+  "ai_report_degraded": 0,
+  "generate_button_on_ai_tab": 0,
+  "welcome_sections": {
+    "授权": true,
+    "建任务": true,
+    "推理与证据": true,
+    "出报告": true,
+    "SQL 注入": true,
+    "SSRF": true,
+    "IDOR": true,
+    "源码审计": true,
+    "不对公网开放": true,
+    "BYOK": true
+  },
+  "fault_injection": {
+    "task_error_banner": 1,
+    "empty_state": 0,
+    "task_list": 0,
+    "retry_button": 1
+  },
+  "fault_restored": "11",
+  "after_restore_rows": 9
+}

@@ -11,12 +11,9 @@ import hashlib
 import hmac
 import inspect
 import json
-import os
 import threading
 import time
-import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -76,21 +73,52 @@ def _reply_redirect(handler, status: int, location: str) -> None:
 
 def _read_body(handler) -> bytes:
     length = int(handler.headers.get("Content-Length") or 0)
-    return handler.rfile.read(length) if length else b""
+    if not length:
+        return b""
+    raw = handler.rfile.read(length)
+    handler._body_read = getattr(handler, "_body_read", 0) + len(raw)
+    return raw
 
 
 class _Router(BaseHTTPRequestHandler):
     """按 (method, path) 分发的极简 handler；未命中返回 404 JSON。"""
 
     router: dict = {}
+    # N-31：ready 探测专用路径。真实路由表里不会出现这个前缀，
+    # 探测请求永远返回 200，用来证明 serve_forever 已经把请求接进分发逻辑。
+    READY_PATH = "/__ready__"
 
     def _dispatch(self) -> None:
         parsed = urlsplit(self.path)
+        if parsed.path == self.READY_PATH:
+            _reply_text(self, 200, "ready", "text/plain")
+            return
         route = self.router.get((self.command, parsed.path))
         if route is None:
             _reply_json(self, 404, {"error": "no route", "path": parsed.path})
-            return
-        route(self, parsed)
+        else:
+            route(self, parsed)
+        self._drain_request_body()
+
+    def _drain_request_body(self) -> None:
+        """把 handler 没读的请求体读完再关连接。
+
+        2026-12-10 G-04 偶发 ``ReadError``（连接重置）的根因就在这里：handler 不读
+        POST 体（例如 ``test_graphql_non_json_endpoint_is_explained`` 的 ``/page``
+        只回 HTML），``http.server`` 直接 ``close()`` 一个还有未读数据的 socket，
+        内核发 RST 而不是 FIN，客户端可能连已经收到的响应一起丢掉 → ReadError。
+        读完剩下的字节，关闭就退化成正常 FIN。
+        """
+        try:
+            pending = int(self.headers.get("Content-Length") or 0) - getattr(
+                self, "_body_read", 0)
+        except (TypeError, ValueError):
+            pending = 0
+        if pending > 0:
+            try:
+                self.rfile.read(pending)
+            except Exception:  # noqa: BLE001 收尾失败不影响已发出的响应
+                self.close_connection = True
 
     do_GET = _dispatch
     do_POST = _dispatch
@@ -99,14 +127,45 @@ class _Router(BaseHTTPRequestHandler):
         return
 
 
+# ready 探测：最多等这么多秒，探测通过才把 base_url 交给用例
+READY_TIMEOUT_S = 5.0
+_READY_POLL_S = 0.02
+
+
+def _wait_until_ready(base: str, timeout_s: float = READY_TIMEOUT_S) -> None:
+    """轮询 ``/__ready__`` 直到 200 或超时（N-31 的 ready 探测）。
+
+    ``local_server()`` 以前是"起线程就返回"，第一个请求偶尔落在半启动的 server 上，
+    于是只能在用例里"整条再跑一次"兜底。现在探测不过就当场抛错 —— 用例不会带着
+    半启动的 server 继续跑，重试补丁因此可以拿掉。
+    """
+    import httpx  # 局部导入：本文件大部分用例是纯函数，不需要 httpx
+
+    deadline = time.monotonic() + timeout_s
+    last = "no attempt"
+    with httpx.Client(timeout=0.5, trust_env=False) as client:
+        while time.monotonic() < deadline:
+            try:
+                response = client.get(f"{base}{_Router.READY_PATH}")
+                if response.status_code == 200:
+                    return
+                last = f"status={response.status_code}"
+            except Exception as exc:  # noqa: BLE001 探测期任何传输错误都只用来拼报错
+                last = f"{type(exc).__name__}: {exc}"
+            time.sleep(_READY_POLL_S)
+    raise RuntimeError(f"local_server not ready within {timeout_s}s ({last})")
+
+
 @contextlib.contextmanager
 def local_server(router: dict):
     handler_cls = type("_LocalRouter", (_Router,), {"router": router})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
     try:
-        yield f"http://127.0.0.1:{server.server_port}"
+        _wait_until_ready(base)
+        yield base
     finally:
         server.shutdown()
         server.server_close()
@@ -264,29 +323,30 @@ async def test_graphql_introspection_disabled_falls_back_to_half_blind_probe():
     assert "半盲" in out["reason"]
 
 
-def _record_retry(attempt: int, error: str, elapsed_ms: int) -> None:
-    """重试必须留痕（G-04 的可观测性要求）。
+def test_local_server_is_ready_before_handoff():
+    """N-31：上下文一交出来，服务端就必须已经能应答（第一次请求就是 200）。"""
+    import httpx
 
-    两条通道，缺一不可：
-      ① `warnings.warn` → pytest 的 warnings summary 会出现在 G-04 的 output_tail 里；
-      ② 追加一行 JSON 到 docs/evidence/acceptance/g04-retries.jsonl（跨轮次可审计，
-         acceptance.ps1 会把累计条数写进 G-04 的 detail）。
-    容器里 docs/ 没挂载，写文件会失败 —— 只 warn，不抛。
-    """
-    message = f"[g04-retry] attempt={attempt} error={error[:80]} elapsed_ms={elapsed_ms}"
-    warnings.warn(message, stacklevel=2)
-    target = Path(os.getenv("G04_RETRY_LOG")
-                  or Path(__file__).resolve().parents[2] / "docs" / "evidence" / "acceptance"
-                  / "g04-retries.jsonl")
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                                 "test": "test_graphql_non_json_endpoint_is_explained",
-                                 "attempt": attempt, "error": error[:200],
-                                 "elapsed_ms": elapsed_ms}, ensure_ascii=False) + "\n")
-    except Exception:  # noqa: BLE001 留痕不能影响测试结果
-        pass
+    def ping(handler, parsed):
+        _reply_text(handler, 200, "pong", "text/plain")
+
+    with local_server({("GET", "/ping"): ping}) as base:
+        with httpx.Client(timeout=2, trust_env=False) as client:
+            assert client.get(f"{base}/ping").status_code == 200
+
+
+def test_ready_probe_really_times_out_on_dead_port():
+    """N-31：探测失败必须显式报错，不能"等不到也照跑"。"""
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        dead_port = sock.getsockname()[1]
+
+    started = time.monotonic()
+    with pytest.raises(RuntimeError):
+        _wait_until_ready(f"http://127.0.0.1:{dead_port}", timeout_s=0.2)
+    assert time.monotonic() - started < 3.0
 
 
 @pytest.mark.asyncio
@@ -294,34 +354,17 @@ async def test_graphql_non_json_endpoint_is_explained():
     def page(handler, parsed):
         _reply_text(handler, 200, "<html>login</html>", "text/html")
 
+    # N-31（2026-12-11）：不再对整条用例"重试一次"。原来偶发 ReadError 的两个原因都已收口：
+    #   ① local_server() 起线程后先做 ready 探测（_wait_until_ready），不 ready 不交句柄；
+    #   ② _Router._drain_request_body 把 handler 没读完的 POST 体读完再关连接，
+    #      避免 close() 带未读数据触发 RST，把客户端已经收到但还没读走的响应冲掉。
+    # 因此一次请求就必须拿到 200 + HTML 的"不是 JSON"判定。
     with local_server({("POST", "/page"): page}) as base:
-        started = time.monotonic()
         out = await graphql_schema_dump({"url": f"{base}/page"})
-        elapsed_ms = int((time.monotonic() - started) * 1000)
-        # 2026-12-10（GLOBAL G-04 实测）:全量跑时本地测试服务器偶尔 ReadError（连接被重置），
-        # 于是 reason 变成"探测未完成"而不是"不是 JSON"。这里只对**传输层抖动**重试一次，
-        # 断言与判定完全不变；重试**必须留痕**（见 _record_retry）。
-        if "ReadError" in str(out.get("reason") or ""):
-            _record_retry(1, str(out.get("reason") or ""), elapsed_ms)
-            out = await graphql_schema_dump({"url": f"{base}/page"})
 
     assert out["ok"] is False
     assert out["introspection_enabled"] is False
     assert "不是 JSON" in out["reason"]
-
-
-def test_retry_is_observable(tmp_path, monkeypatch):
-    """重试不能是静默的：必须同时留下 warning 与 JSONL 记录。"""
-    log = tmp_path / "retries.jsonl"
-    monkeypatch.setenv("G04_RETRY_LOG", str(log))
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        _record_retry(2, "ReadError(connection reset)", 37)
-    assert any("[g04-retry]" in str(item.message) for item in caught), [str(w.message) for w in caught]
-    payload = json.loads(log.read_text(encoding="utf-8").strip())
-    assert payload["attempt"] == 2
-    assert payload["elapsed_ms"] == 37
-    assert "ReadError" in payload["error"]
 
 
 @pytest.mark.asyncio

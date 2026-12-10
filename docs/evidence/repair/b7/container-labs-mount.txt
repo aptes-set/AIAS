@@ -1,0 +1,7 @@
+container=/aias-ai config_hash=e046c53cf19e90e7420b7fb2f7757fe9025c5065123fcd8e3bbb6b1d85bae6b6
+mount=D:\projects\AIAS\labs -> /app/labs rw=False mode=ro
+drwxrwxrwx 1 root root 512 Dec 10 03:49 /app/labs
+16
+/app/labs/business/app.py
+/app/labs/flag/app.py
+/app/labs/source/php/index.php
