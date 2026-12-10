@@ -145,6 +145,14 @@ export function answerLoginHandoff(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff/answer`, payload)
 }
 
+/**
+ * N-36 后半：跨任务枚举"我用过的登录 label"（不含任何 cookie 明文）。
+ * 后端：GET /api/v1/login-handoff/screens -> [{task_id, label, role_tag, usable, ...}]
+ */
+export function fetchLoginHandoffScreens(params) {
+  return request.get('/login-handoff/screens', { params: params || {} })
+}
+
 export function fetchLocalLoginCaptcha(taskId) {
   return request.post(`${BASE}/${taskId}/local-login/captcha`)
 }

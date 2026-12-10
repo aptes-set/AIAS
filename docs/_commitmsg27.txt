@@ -1,0 +1,26 @@
+feat(N-36 后半): 后端补 GET /login-handoff/screens（跨任务枚举 label，部分关闭）
+
+为什么做这个
+- N-36 原文：前端要"跨任务挑上次那个 label"，缺的是后端列表接口
+- AuthPanel 挂在 /api/v1/tasks/{taskId}/... 下，只能看当前任务的会话
+
+后端
+- 新增 LoginHandoffScreensController：GET /api/v1/login-handoff/screens?limit=N
+  - 只按 SecurityContext 的当前用户查（不接受调用方传 user_id）
+  - 返回 [{id, task_id, label, role_tag, created_at, expires_at, revoked, usable}]
+  - 不含 cookies/headers/密文字段；limit 缺省 50、上限 200（防一次拉全库）
+- 前端 tasks.js 加 fetchLoginHandoffScreens({limit})
+
+测试
+- LoginHandoffScreensTest：2 条（只返回自己 + 不许回显密文；limit 被夹到 200）
+  cd backend && .\mvnw.cmd -Dtest=LoginHandoffScreensTest test
+  [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 / BUILD SUCCESS
+- GLOBAL 9/9（G-02 后端全量含这两条）
+
+仍是 PARTIAL（写清楚差哪块）
+- 前端 AuthPanel.vue 的"跨任务挑 label / 删 label"选择器 UI 没做（只加了 API client）
+- 理由：AuthPanel 1300+ 行、多会话状态机，在没有页面级回归的情况下硬塞下拉风险 > 收益
+- N-36 在 LIMITS 里改成"部分关闭"，FINAL 新增 §四之补 12 记录接口细节与缺口
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_223317.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

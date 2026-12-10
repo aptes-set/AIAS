@@ -476,6 +476,34 @@ python scripts/e2e/l5_gate.py --stages BYOK  -> run1/run2 各 1 passed，negativ
 `test_reasoner_reraises_credentials_invalid_instead_of_falling_back`、
 `test_reasoner_still_falls_back_on_transient_errors`（后者防"把 5xx 也当凭据错误"的过度修复）。
 
+### 四之补 12 · N-36 后半：后端接口做完，UI 选择器仍是缺口（不写成 PASS）
+
+N-36 原文说"跨任务枚举上次的 label 需要后端 `GET /login-handoff/screens`"。这轮把接口做了：
+
+```text
+backend/.../controller/LoginHandoffScreensController.java   GET /api/v1/login-handoff/screens?limit=N
+- 只按 SecurityContext 的当前用户查（不接受调用方传 user_id）
+- 返回 [{id, task_id, label, role_tag, created_at, expires_at, revoked, usable}]
+- 不含 cookies / headers / 密文字段；limit 缺省 50，上限 200（防一次拉全库）
+frontend/src/api/tasks.js                                  fetchLoginHandoffScreens({limit})
+backend/src/test/.../LoginHandoffScreensTest.java           2 条单测（含负向：不许回显密文；limit 被夹到 200）
+```
+
+实测：
+
+```text
+cd backend && .\mvnw.cmd -Dtest=LoginHandoffScreensTest test
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+powershell -File scripts\acceptance.ps1 -Stage GLOBAL   -> 9/9（G-02 后端全量含这两条）
+```
+
+**仍然是 PARTIAL 的部分（明说）**：前端 `AuthPanel.vue` 里的"从其它任务挑一个 label 复用 /
+删除别的任务的 label"这个**选择器 UI 没做** —— 只加了 API client。理由：AuthPanel 是 1300+ 行、
+带多会话状态机（`sessions` / `reconcileServerLabels` / `useScreen`），在没有页面级回归的情况下
+硬塞一个跨任务下拉风险大于收益。所以 N-36 记 **部分关闭**，写清楚差的是哪一块。
+
 ## 五、已知限制与缺陷全表
 
 | 编号 | 原状态 | 现在状态 | 依据 |
