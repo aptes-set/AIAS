@@ -1,0 +1,24 @@
+feat(N-36 关闭): AuthPanel 补"跨任务复用 label"下拉 —— N-36 从部分关闭变关闭
+
+上一轮只做到后端接口 + API client；这轮把 UI 入口补上
+- AuthPanel.vue
+  - import fetchLoginHandoffScreens；onMounted 里 loadRemoteLabels()（best-effort：
+    接口挂了整块隐藏，不弹错、不占布局）
+  - 会话面板底部新增「其它任务用过：[下拉]」，选项来自 GET /login-handoff/screens
+    （过滤掉已在列表里的、已失效的 label，并按 label 去重）
+  - 选中 -> adoptRemoteLabel() -> addSession(label)：多出一个登录位，沿用上次的 label 名
+  - data-test：session-remote / session-remote-select
+
+测试
+- tests/auth-panel.test.js：mock 补 fetchLoginHandoffScreens，beforeEach 默认返回空
+  （否则 10 条既有用例都会被跨任务下拉干扰）
+- 新增 1 条：断言调用参数 {limit: 50}、面板出现 session-remote、触发 change 后 session-row +1
+- npx vitest run tests/auth-panel.test.js -> 11 passed（原 10 + 新 1）
+
+文档
+- docs/00-LIMITS-AND-EXCLUSIONS.md：N-36 改为 **关闭**（写明后端接口/前端下拉/测试/GLOBAL）
+- FINAL 新增 §四之补 13；STATE-MASTER 同步
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_224029.json，含 G-05a 前端单测 + G-05b 构建）
+- 主库 task=0 / scan_task=1；红线 5 文件 diff 为空

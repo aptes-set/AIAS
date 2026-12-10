@@ -504,6 +504,26 @@ powershell -File scripts\acceptance.ps1 -Stage GLOBAL   -> 9/9（G-02 后端全�
 带多会话状态机（`sessions` / `reconcileServerLabels` / `useScreen`），在没有页面级回归的情况下
 硬塞一个跨任务下拉风险大于收益。所以 N-36 记 **部分关闭**，写清楚差的是哪一块。
 
+### 四之补 13 · N-36 **完全关闭**（UI 选择器补上了）
+
+上一轮只做到"后端接口 + API client"，这一轮把 `AuthPanel.vue` 的复用入口补上：
+
+```text
+AuthPanel.vue
+- import fetchLoginHandoffScreens；onMounted 里 loadRemoteLabels()（best-effort，接口挂了整块隐藏，不弹错）
+- 会话面板底部出现「其它任务用过：[下拉]」，选项来自 /login-handoff/screens（过滤掉已在列表里的、
+  已失效的 label，按 label 去重）；选中 -> adoptRemoteLabel() -> addSession(label) 多出一个登录位
+- data-test 标记：session-remote / session-remote-select（便于回归）
+
+tests/auth-panel.test.js
+- mock 补 fetchLoginHandoffScreens，beforeEach 默认返回空（避免干扰既有 10 条）
+- 新增 1 条：「跨任务 label 出现在会话面板并可被复用」—— 断言调用参数是 {limit: 50}、
+  面板出现 session-remote、触发 change 后 session-row 数量 +1
+- 实测：npx vitest run tests/auth-panel.test.js -> 11 passed（原 10 + 新 1）
+```
+
+GLOBAL 9/9（G-05a 前端单测 + G-05b 构建都过）。N-36 从"部分关闭"改为**关闭**。
+
 ## 五、已知限制与缺陷全表
 
 | 编号 | 原状态 | 现在状态 | 依据 |

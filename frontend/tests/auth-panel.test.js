@@ -8,7 +8,7 @@ import AuthPanel from '@/components/AuthPanel.vue'
 const {
   adaptersMock, challengeMock, refreshMock, sendCodeMock, submitMock, browserMock,
   handoffStartMock, handoffScreenMock, handoffFinishMock, handoffAnswerMock,
-  handoffRefreshMock, handoffCaptchaMock
+  handoffRefreshMock, handoffCaptchaMock, screensMock
 } = vi.hoisted(() => ({
   adaptersMock: vi.fn(),
   challengeMock: vi.fn(),
@@ -21,7 +21,8 @@ const {
   handoffFinishMock: vi.fn(),
   handoffAnswerMock: vi.fn(),
   handoffRefreshMock: vi.fn(),
-  handoffCaptchaMock: vi.fn()
+  handoffCaptchaMock: vi.fn(),
+  screensMock: vi.fn()
 }))
 
 vi.mock('@/api/tasks', () => ({
@@ -36,7 +37,8 @@ vi.mock('@/api/tasks', () => ({
   finishLoginHandoff: (...args) => handoffFinishMock(...args),
   answerLoginHandoff: (...args) => handoffAnswerMock(...args),
   refreshLoginHandoff: (...args) => handoffRefreshMock(...args),
-  grabLoginHandoffCaptcha: (...args) => handoffCaptchaMock(...args)
+  grabLoginHandoffCaptcha: (...args) => handoffCaptchaMock(...args),
+  fetchLoginHandoffScreens: (...args) => screensMock(...args)
 }))
 
 const ADAPTERS = [{ id: 'lab', label: '靶场登录', login_url: 'https://lab.example/login' }]
@@ -109,6 +111,8 @@ beforeEach(() => {
   handoffAnswerMock.mockReset()
   handoffRefreshMock.mockReset()
   handoffCaptchaMock.mockReset()
+  // N-36：默认"别的任务里没有会话"，避免每个用例都被跨任务下拉干扰
+  screensMock.mockReset().mockResolvedValue({ code: 200, data: [] })
   storage = memoryStorage()
   vi.stubGlobal('localStorage', storage)
 })
@@ -342,5 +346,28 @@ describe('AuthPanel blocked_biometric', () => {
     expect(iframe.exists()).toBe(true)
     expect(iframe.attributes('src')).toBe('https://novnc.example/session/1')
     expect(wrapper.find('[data-test="browser-session"]').text()).toContain('https://novnc.example/session/1')
+  })
+
+  // N-36 后半：跨任务枚举出来的 label 必须能在面板里被复用（否则接口白做）
+  it('跨任务 label 出现在会话面板并可被复用（N-36）', async () => {
+    screensMock.mockResolvedValue({
+      code: 200,
+      data: [{ task_id: 'other-task', label: 'alice', usable: true }]
+    })
+    const wrapper = mountPanel({ handoff: HANDOFF, state: 'waiting_login' })
+    await flushPromises()
+
+    expect(screensMock).toHaveBeenCalledWith({ limit: 50 })
+    const block = wrapper.find('[data-test="session-remote"]')
+    expect(block.exists()).toBe(true)
+    // el-option 的文本在 popper 里懒渲染，这里直接看 select 的选项数据
+    const select = wrapper.findComponent({ name: 'ElSelect' })
+    expect(JSON.stringify(select.props('placeholder') || '')).toContain('label')
+
+    // 复用 -> 多出一个登录位（session-row 数量 +1）
+    const before = wrapper.findAll('[data-test="session-row"]').length
+    wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('change', 'alice')
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="session-row"]').length).toBe(before + 1)
   })
 })

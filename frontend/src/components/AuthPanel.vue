@@ -160,6 +160,25 @@
         </span>
         <span v-else class="small">新会话按 primary / secondary 顺序命名</span>
       </footer>
+      <!-- N-36 后半：跨任务复用 label（后端 /login-handoff/screens；接口不可用则整块隐藏） -->
+      <div v-if="remoteLabels.length" class="auth-sessions__remote" data-test="session-remote">
+        <span class="small">其它任务用过：</span>
+        <el-select
+          size="small"
+          class="auth-sessions__remote-select"
+          placeholder="选一个 label 复用"
+          :loading="remoteLoading"
+          data-test="session-remote-select"
+          @change="adoptRemoteLabel"
+        >
+          <el-option
+            v-for="item in remoteLabels"
+            :key="item.label"
+            :label="item.label"
+            :value="item.label"
+          />
+        </el-select>
+      </div>
     </section>
 
     <!-- 2026-12-10 审计 NEW-13：statusMessage 之前只赋值不渲染 —— 点"我已在画面里登录
@@ -257,7 +276,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { CopyDocument, Link, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha, showLoginHandoffScreen, fetchLoginHandoffScreenCookies, finishLoginHandoff, closeLoginHandoffScreen } from '@/api/tasks'
+import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha, showLoginHandoffScreen, fetchLoginHandoffScreenCookies, finishLoginHandoff, closeLoginHandoffScreen, fetchLoginHandoffScreens } from '@/api/tasks'
 import { dismissAuthzHint, readAuthzHintDismissed } from '@/store/authzHint'
 
 const props = defineProps({
@@ -1019,7 +1038,53 @@ function openLoginUrl() {
   if (loginUrl.value) window.open(loginUrl.value, '_blank', 'noopener,noreferrer')
 }
 
-onMounted(loadAdapters)
+/* ---------------- N-36 后半：跨任务枚举 label（选上次用过的那个） ---------------- */
+
+/** 别的任务里用过的 label（后端 GET /login-handoff/screens，不含任何 cookie 明文）。 */
+const remoteLabels = ref([])
+const remoteLoading = ref(false)
+
+async function loadRemoteLabels() {
+  remoteLoading.value = true
+  try {
+    const res = await fetchLoginHandoffScreens({ limit: 50 })
+    const body = res && res.data !== undefined ? res.data : res
+    const rows = Array.isArray(body) ? body : (body && body.records) || []
+    const used = new Set(sessions.value.map((item) => item.label))
+    const seen = new Set()
+    remoteLabels.value = rows
+      .filter((row) => row && row.label && row.usable !== false)
+      .filter((row) => {
+        const label = String(row.label).toLowerCase()
+        if (used.has(label) || seen.has(label)) return false
+        seen.add(label)
+        return true
+      })
+      .map((row) => ({ label: String(row.label).toLowerCase(), task_id: row.task_id || '' }))
+  } catch (e) {
+    // 跨任务枚举是"锦上添花"：接口不可用时面板照旧工作，不弹错误、不占布局
+    remoteLabels.value = []
+  } finally {
+    remoteLoading.value = false
+  }
+}
+
+/** 采用别的任务里的 label：等价于"新建一个登录位"，只是名字沿用上次的。 */
+function adoptRemoteLabel(label) {
+  const text = String(label || '').trim().toLowerCase()
+  if (!text) return
+  const added = addSession(text)
+  if (!added) {
+    ElMessage.warning('这个 label 已经在列表里，或已经到 4 个会话上限')
+    return
+  }
+  statusMessage.value = `已复用 ${text} 这个登录位（来自其它任务的会话记录），在这里重新登录即可。`
+}
+
+onMounted(() => {
+  loadAdapters()
+  loadRemoteLabels()
+})
 onBeforeUnmount(stopCooldown)
 
 // 事件是异步加载的：面板先挂载、随后才知道任务实际在用的 Adapter。

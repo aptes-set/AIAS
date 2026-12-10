@@ -120,8 +120,11 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
   （状态机拒绝 waiting_user 时退化成 finalize 明确失败）。
 - 证据：BYOK-04 `[PASS] got=state=stopped`；`--all` cases=4 failed=0；L5 signoff `BYOK-l5-20261210_221722.json`。
 
-## N-36（部分关闭，2026-12-10 22:33）
+## N-36（已关闭，2026-12-10 22:40）
 
 - 已补：`GET /api/v1/login-handoff/screens`（跨任务枚举 label，无明文；limit ≤ 200）+
   前端 `fetchLoginHandoffScreens()`；单测 2 条、GLOBAL 9/9。
 - 未做：`AuthPanel.vue` 的跨任务 label 选择器 UI（只差这一块）。
+
+- 2026-12-10 22:40 追记：`AuthPanel.vue` 的跨任务 label 复用下拉已补（session-remote），
+  前端单测 11 passed（含新增 1 条），GLOBAL 9/9 -> N-36 关闭。

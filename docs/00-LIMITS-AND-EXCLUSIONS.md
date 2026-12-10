@@ -160,12 +160,11 @@ N-35  【批 2A 登记】T3 的验收链依赖 auth-lab 的调试开关（`AUTH_
       邮箱码、依赖 Redis 里的一次性图形码原文；真实站点走人工填码。这条只是验收便利，
       不是产品依赖（产品里验证码由人看着图输入）。
 
-N-36  【批 2A 登记，2026-12-10 部分关闭】`/login-handoff/*` 的 label 已透传到前端；
-      **跨任务枚举的后端接口已补**：`GET /api/v1/login-handoff/screens`
-      （按当前用户汇总 task_id + label + usable，不含任何 cookie 明文；limit 上限 200），
-      单测 2 条 + GLOBAL 9/9。**仍未做**：前端 `AuthPanel.vue` 的"跨任务挑 label / 删 label"选择器 UI
-      （只加了 `fetchLoginHandoffScreens()` API client）。
-      同 label 的"重复打开页面"是幂等复用，只有 `create=true` 才判重复 label（409）。
+N-36  【批 2A 登记，2026-12-10 **关闭**】`/login-handoff/*` 的 label 已透传到前端；
+      跨任务枚举：后端 `GET /api/v1/login-handoff/screens`（按当前用户汇总 task_id + label + usable，
+      不含 cookie 明文；limit 上限 200），前端 `AuthPanel` 底部「其它任务用过」下拉可复用 label，
+      选中即 `addSession(label)` 多一个登录位。单测：后端 2 条 + 前端 1 条（vitest 11 passed），
+      GLOBAL 9/9。同 label 的"重复打开页面"是幂等复用，只有 `create=true` 才判重复 label（409）。
 
 ```
 
