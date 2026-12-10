@@ -1,0 +1,6 @@
+﻿feat(⑨ B1): 独立网络 aias-b1-net（避免服务别名串到主栈）
+
+- overlay 新增 networks.sentinel-net.name = aias-b1-net
+- 实测：容器内 backend -> 172.26.0.8（只有 B1 的）、redis -> 172.26.0.2
+- 之前共用 aias-net 时，backend/redis 等别名会同时解析到两套容器，容器内脚本可能打到主栈
+- 配合 AIAS_AI_CONTAINER=aias-ai-2：B1 上 MCP 5/5、PIVOT 4/4 跑绿（evidence 带 ai container=aias-ai-2）

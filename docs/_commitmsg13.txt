@@ -1,0 +1,1 @@
+﻿chore: 移除误入的 tmp_read_resume.py（别的任务的临时脚本，引用了用户桌面路径）
