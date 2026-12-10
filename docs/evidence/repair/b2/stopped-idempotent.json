@@ -1,0 +1,36 @@
+{
+  "timestamp": "2026-12-11T07:15:06+0800",
+  "scan_task_id": "83",
+  "payload": {
+    "confidence": 0.92,
+    "vuln_name": "B2 SSRF fixture",
+    "level": "high",
+    "target": "http://10.0.0.1:18100/ssrf",
+    "evidence": {
+      "param": "url",
+      "payload": "http://127.0.0.1:6379",
+      "response_snippet": "b2 fixture"
+    }
+  },
+  "publish_first": {
+    "rc": 0,
+    "msg": "Message published"
+  },
+  "after_first": {
+    "scan_task": "STOPPED\t0",
+    "report_count": "1",
+    "report_name": "????-83-1796944494703?????",
+    "vuln_count": "1",
+    "vuln_names": "B2 SSRF fixture"
+  },
+  "publish_second": {
+    "rc": 0,
+    "msg": "Message published"
+  },
+  "after_second": {
+    "scan_task": "STOPPED\t0",
+    "report_count": "1",
+    "vuln_count": "1"
+  },
+  "expect": "STOPPED + result_json 保留 + 报告 1 行（名字含未完成）+ 漏洞 1 条；第二次投递不新增报告/漏洞"
+}

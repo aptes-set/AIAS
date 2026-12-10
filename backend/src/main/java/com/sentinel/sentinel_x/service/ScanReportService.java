@@ -11,6 +11,10 @@ public interface ScanReportService {
     void deleteReport(Long id, Long userId);
 
     Long generateReport(Long taskId, Long userId);
+
+    /** B2：该任务是否已有报告（停止任务补结果时作为幂等键，避免重复入库/重复出报告）。 */
+    boolean hasReport(Long taskId);
+
     String getReportContent(Long reportId, Long userId);
     byte[] exportReportPdf(Long reportId, Long userId);
 }

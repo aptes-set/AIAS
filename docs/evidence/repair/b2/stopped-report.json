@@ -1,0 +1,32 @@
+{
+  "timestamp": "2026-12-11T07:14:37+0800",
+  "scan_task_id": "82",
+  "create": {
+    "code": 200,
+    "data": "82",
+    "message": "success"
+  },
+  "stop": {
+    "code": 200,
+    "data": "任务已停止",
+    "message": "success"
+  },
+  "publish_first": {
+    "rc": 0,
+    "msg": "Message published"
+  },
+  "after_first": {
+    "scan_task": "STOPPED\t0",
+    "reports": "4\t????-82-1796944468190?????",
+    "vulns": "0"
+  },
+  "publish_second": {
+    "rc": 0,
+    "msg": "Message published"
+  },
+  "after_second": {
+    "scan_task": "STOPPED\t0",
+    "reports": "4\t????-82-1796944468190?????",
+    "vulns": "0"
+  }
+}

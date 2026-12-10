@@ -155,16 +155,26 @@ public class ScanTaskConsumer {
         Object resultObj = resultMap.get("result");
         String resultJson = resultObj != null ? objectMapper.writeValueAsString(resultObj) : null;
 
-        // 终态保护：任务已被用户停止或已完成时，丢弃迟到的结果消息，
-        // 防止停止任务后引擎的迟到结果把状态改回 FAILED/FINISHED
+        // 终态保护：
+        // - FINISHED：保持原行为，丢弃迟到消息（结果已入库、报告已生成）。
+        // - STOPPED（B2）：不再一律丢弃。用户停止后引擎回执里往往带着"已经扫到的部分结果"，
+        //   丢弃就等于停止任务永远没有报告。改为走 handleStoppedResult：补结果 → 入库 →
+        //   生成未完成报告，状态仍保持 STOPPED（不会被改回 FINISHED）。
         ScanTask current = scanTaskMapper.selectById(taskId);
         if (current == null) {
             log.warn("结果消息对应的任务不存在，丢弃: taskId={}", taskId);
             return;
         }
-        if (TaskStatus.STOPPED.getCode().equals(current.getStatus())
-                || TaskStatus.FINISHED.getCode().equals(current.getStatus())) {
-            log.info("任务 {} 已处于终态({})，丢弃迟到的结果消息(status={})", taskId, current.getStatus(), status);
+        if (TaskStatus.FINISHED.getCode().equals(current.getStatus())) {
+            log.info("任务 {} 已完成，丢弃迟到的结果消息(status={})", taskId, status);
+            return;
+        }
+        if (TaskStatus.STOPPED.getCode().equals(current.getStatus())) {
+            String stoppedStatus = status == null ? "" : status.trim().toUpperCase();
+            switch (stoppedStatus) {
+                case "SUCCESS", "COMPLETED", "PARTIAL", "STOPPED" -> handleStoppedResult(taskId, resultJson);
+                default -> log.info("任务 {} 已停止，丢弃迟到的 {} 结果消息", taskId, status);
+            }
             return;
         }
 
@@ -210,7 +220,16 @@ public class ScanTaskConsumer {
     private void handleScanSuccess(Long taskId, String resultJson) {
         ScanTask task = scanTaskMapper.selectById(taskId);
         if (task == null) return;
+        importResults(task, resultJson);
+        maybeGenerateReport(task);
+    }
 
+    /**
+     * B2：结果入库段（资产 / 漏洞 / 爬虫），FINISHED 与「已停止后补回执」共用。
+     * 只做入库，不改任务状态、不生成报告——这两件事由调用方决定。
+     */
+    private void importResults(ScanTask task, String resultJson) {
+        Long taskId = task.getId();
         // ========== 调整顺序：先资产入库，再漏洞入库，保证漏洞可关联资产 ==========
         // 1. 资产自动入库（仅 auto_scan_asset）
         if ("auto_scan_asset".equals(task.getScanType()) && resultJson != null) {
@@ -253,16 +272,47 @@ public class ScanTaskConsumer {
             }
         }
 
-        // 3. 自动生成报告（异步执行）
-        if (Boolean.TRUE.equals(task.getAutoReport())) {
-            reportExecutor.execute(() -> {
-                try {
-                    scanReportService.generateReport(taskId, task.getUserId());
-                } catch (Exception e) {
-                    log.error("自动生成报告失败, taskId={}", taskId, e);
-                }
-            });
+    }
+
+    /** B2：自动生成报告（异步执行）；STOPPED 补结果路径复用同一入口。 */
+    private void maybeGenerateReport(ScanTask task) {
+        if (!Boolean.TRUE.equals(task.getAutoReport())) {
+            return;
         }
+        Long taskId = task.getId();
+        Long userId = task.getUserId();
+        reportExecutor.execute(() -> {
+            try {
+                scanReportService.generateReport(taskId, userId);
+            } catch (Exception e) {
+                log.error("自动生成报告失败, taskId={}", taskId, e);
+            }
+        });
+    }
+
+    /**
+     * B2 / A2：任务已被用户停止后，引擎迟到的终态回执不再丢弃，而是
+     * 「补结果 → 入库 → 生成未完成报告」，任务状态保持 STOPPED。
+     *
+     * <p>幂等键 = scan_report 是否已存在：已存在就只补 result_json，
+     * 不重复入库、不重复出报告（连投两次只入库一次）。</p>
+     */
+    private void handleStoppedResult(Long taskId, String resultJson) {
+        ScanTask task = scanTaskMapper.selectById(taskId);
+        if (task == null) {
+            return;
+        }
+        boolean reportExists = scanReportService.hasReport(taskId);
+        if (resultJson != null && !resultJson.isBlank()) {
+            scanTaskService.updateTaskStatusAndResult(taskId, TaskStatus.STOPPED.getCode(),
+                    task.getErrorMsg(), resultJson);
+        }
+        if (reportExists) {
+            log.info("任务 {} 已停止且已有报告，只补结果、不重复入库", taskId);
+            return;
+        }
+        importResults(task, resultJson);
+        maybeGenerateReport(task);
     }
 
     private void importVulnsFromAutoScan(Long taskId, Long userId, String resultJson) {

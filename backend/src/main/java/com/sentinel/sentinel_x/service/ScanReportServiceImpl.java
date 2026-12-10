@@ -11,6 +11,7 @@ import com.sentinel.sentinel_x.dto.ScanReportDTO;
 import com.sentinel.sentinel_x.dto.ScanReportQueryDTO;
 import com.sentinel.sentinel_x.entity.ScanReport;
 import com.sentinel.sentinel_x.entity.ScanTask;
+import com.sentinel.sentinel_x.common.TaskStatus;
 import com.sentinel.sentinel_x.entity.VulnEvidence;
 import com.sentinel.sentinel_x.entity.Vulnerability;
 import com.sentinel.sentinel_x.mapper.ScanReportMapper;
@@ -150,11 +151,15 @@ public class ScanReportServiceImpl implements ScanReportService {
         // 3. 获取结果 JSON；AI 渗透任务可能只有漏洞记录没有 result_json，
         //    此时仍允许出报告（只渲染"漏洞"章节），避免“有漏洞却导不出报告”。
         String resultJson = task.getResultJson();
+        boolean stopped = TaskStatus.STOPPED.getCode().equals(task.getStatus());
         if (resultJson == null || resultJson.isBlank()) {
             Long vulnCount = vulnerabilityMapper.selectCount(new QueryWrapper<Vulnerability>()
                     .eq("task_id", taskId).eq("user_id", userId));
             if (vulnCount == null || vulnCount == 0) {
-                throw new BusinessException(ErrorCode.PARAM_ERROR, "任务无结果，无法生成报告");
+                // B2：停止任务 0 结果时给出可执行的明确文案（前端展示同一句）
+                throw new BusinessException(ErrorCode.PARAM_ERROR, stopped
+                        ? "任务已停止且没有产生任何结果，无法生成报告"
+                        : "任务无结果，无法生成报告");
             }
             resultJson = null;
         }
@@ -163,15 +168,26 @@ public class ScanReportServiceImpl implements ScanReportService {
         String css = reportTemplateService.getDefaultCss();
         String htmlContent = buildHtmlReport(task, resultJson, css != null ? css : DEFAULT_CSS);
 
-        // 5. 保存报告
+        // 5. 保存报告；停止任务出的报告名带「（未完成）」后缀，避免被当成完整交付
         ScanReport report = new ScanReport();
-        report.setReportName("扫描报告-" + taskId + "-" + System.currentTimeMillis());
+        report.setReportName("扫描报告-" + taskId + "-" + System.currentTimeMillis()
+                + (stopped ? "（未完成）" : ""));
         report.setTaskId(taskId);
         report.setReportContent(htmlContent);
         report.setUserId(userId);
         report.setCreateTime(LocalDateTime.now());
         scanReportMapper.insert(report);
         return report.getId();
+    }
+
+    @Override
+    public boolean hasReport(Long taskId) {
+        if (taskId == null) {
+            return false;
+        }
+        Long count = scanReportMapper.selectCount(
+                new QueryWrapper<ScanReport>().eq("task_id", taskId));
+        return count != null && count > 0;
     }
 
     @Override

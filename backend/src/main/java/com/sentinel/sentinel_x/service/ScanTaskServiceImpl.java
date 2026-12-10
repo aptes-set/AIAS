@@ -204,6 +204,12 @@ public class ScanTaskServiceImpl implements ScanTaskService {
         if (TaskStatus.FINISHED.getCode().equals(status)) {
             task.setProgress(100);
             task.setResultJson(resultJson);
+        } else if (TaskStatus.STOPPED.getCode().equals(status)) {
+            // B2：停止任务不再无条件清空结果。停止前/停止瞬间引擎已产出的部分结果
+            // 是出"未完成报告"的唯一依据，清空它等于让停止任务永远没有报告。
+            if (resultJson != null && !resultJson.isBlank()) {
+                task.setResultJson(resultJson);
+            }
         } else {
             task.setResultJson(null);
         }
