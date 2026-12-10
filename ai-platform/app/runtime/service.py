@@ -7,6 +7,7 @@ appended to task_event, and the state transition is explicit.
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 from typing import Any
@@ -17,6 +18,7 @@ from .models import AttemptRecord, DecisionFrame, TaskContext
 from .reasoner import Reasoner
 from .scope import normalize_scope
 from .target_model import extract_target_model
+from . import action_memory as action_memory_module
 from . import compile_args as compile_module
 from . import critic as critic_module
 from . import pause as pause_module
@@ -483,6 +485,11 @@ class ReasoningRuntime:
         tree = await self.client.get_tree(task_id)
         # P4.5：停滞计数落 task_context.context（重启后仍有效），这里先读回来。
         runtime_context = await self._load_runtime_context(task_id)
+        # L6 ⑦ 改动 1：结构化动作记忆（同样落在 task_context.context，按 fingerprint 去重）。
+        # 读回来的是一行一条的历史动作，进 payload 让模型看到"哪些动作已经试过、结果如何"，
+        # 而不是只看到最近 20 条 observation（N-39 的根因）。
+        tried_actions = action_memory_module.load_state(runtime_context)
+        step_index = action_memory_module.next_step(tried_actions)
         stagnation_state = stagnation_module.load_state(runtime_context)
         limit = stagnation_module.stagnation_limit()
         context = self._build_context(
@@ -503,7 +510,7 @@ class ReasoningRuntime:
             stagnation_state=stagnation_state,
             stagnation_limit=limit,
         )
-        frame = await self.reasoner.decide(context)
+        frame = await self._decide(context, tried_actions)
         # 1B（任务书 ⑤b）：连续 3 次 invalid_args 的工具在本任务内熔断，不再进路由。
         disabled_tools = {str(x) for x in (runtime_context.get("disabled_tools") or []) if x}
         outcome = self.router.route_detailed(frame, context, history=_history(tree),
@@ -554,6 +561,12 @@ class ReasoningRuntime:
         )
         if duplicate:
             duplicate_id = str(duplicate.get("id") or "")
+            # L6 ⑦ 改动 2：拒绝重复时要回答"跟哪一步重复、为什么重复、差在哪"。
+            # 历史动作来自结构化动作记忆（task_context.context.tried_actions），
+            # 不在记忆里时退化成 None —— 这时仍然照旧拒绝，只是不给 closest。
+            duplicate_note = action_memory_module.duplicate_note(
+                tried_actions, fingerprint, args
+            )
             attempt = AttemptRecord(
                 task_id=task_id,
                 hypothesis_id=frame.current_hypothesis,
@@ -577,7 +590,9 @@ class ReasoningRuntime:
                 "duplicate_attempt",
                 {"frame_id": frame.frame_id, "tool": chosen,
                  "fingerprint": fingerprint, "attempt_id": duplicate.get("id"),
-                 "duplicate_of": attempt.duplicate_of},
+                 "duplicate_of": attempt.duplicate_of,
+                 # L6 ⑦ 改动 2：事件里也带上"跟哪一步重复、差在哪"，UI/审计能直接读。
+                 "closest": duplicate_note},
             )
             await self.client.append_event(task_id, "attempt", attempt.model_dump(mode="json"))
             # 重复动作没有新证据：推进停滞计数（只记事件 + 提示，不终止任务）。
@@ -585,7 +600,27 @@ class ReasoningRuntime:
                 task_id, runtime_context, stagnation_state, limit=limit,
                 evidence_ids=[], tool=chosen, observation={"ok": False},
                 tree=tree, critic_outcome=critic_outcome,
+                # 重复调用也要进记忆（累加 repeats），否则模型看不到"这一步又撞了一次"。
+                action_entry={
+                    "step": step_index,
+                    "action": action_memory_module.action_text(chosen, args),
+                    "result": (duplicate_note or {}).get("result") or "duplicate",
+                    "fingerprint": fingerprint,
+                    "ok": False,
+                    "args": args,
+                },
             )
+            observation_out = {"ok": False, "error": "duplicate fingerprint",
+                               "summary": "同一动作已执行过，已拒绝重复"}
+            if duplicate_note:
+                # 任务书 B3 改动 2：不再只给一句"已拒绝重复"，而是给出最接近的历史动作 + 差在哪 + 怎么换。
+                observation_out["duplicate_of"] = {
+                    "step": duplicate_note["step"],
+                    "action": duplicate_note["action"],
+                    "result": duplicate_note["result"],
+                    "diff": duplicate_note["diff"],
+                }
+                observation_out["hint"] = duplicate_note["hint"]
             return {
                 "task_id": task_id,
                 "frame": frame.model_dump(mode="json"),
@@ -594,8 +629,7 @@ class ReasoningRuntime:
                 "filtered_reasons": list(outcome.filtered_reasons),
                 "tool": chosen,
                 "attempt": attempt.model_dump(mode="json"),
-                "observation": {"ok": False, "error": "duplicate fingerprint",
-                                "summary": "同一动作已执行过，已拒绝重复"},
+                "observation": observation_out,
                 "duplicate": True,
             }
 
@@ -836,6 +870,15 @@ class ReasoningRuntime:
             task_id, runtime_context, stagnation_state, limit=limit,
             evidence_ids=tool_evidence_ids, tool=chosen, observation=observation,
             tree=tree, critic_outcome=critic_outcome,
+            # L6 ⑦ 改动 1：本步动作进结构化记忆（按 fingerprint 去重、超 30 条按最近 20+失败 10 裁剪）。
+            action_entry={
+                "step": step_index,
+                "action": action_memory_module.action_text(chosen, args),
+                "result": action_memory_module.result_text(observation),
+                "fingerprint": fingerprint,
+                "ok": bool(observation.get("ok")),
+                "args": args,
+            },
         )
 
         if task.get("state") == "planning":
@@ -867,6 +910,25 @@ class ReasoningRuntime:
         }
 
     # ---------------------------------------------------------------- P4.5 护栏
+
+    async def _decide(self, context: TaskContext,
+                      tried_actions: list[dict[str, Any]] | None) -> DecisionFrame:
+        """调用 Reasoner，并把结构化动作记忆传进去。
+
+        `tried_actions` 是 L6 ⑦ 改动 1 新增的**可选**入参：Reasoner 不认识它时（测试桩、
+        老实现）退回原来的一参调用，绝不让"给模型多一点上下文"这件事把整个 step 打断。
+        这里用签名探测而不是 try/except TypeError —— 后者会把 Reasoner 内部真正的 TypeError
+        也一起吞掉，排障时会找不到根因。
+        """
+        method = self.reasoner.decide
+        accepts = False
+        try:
+            accepts = "tried_actions" in inspect.signature(method).parameters
+        except (TypeError, ValueError):
+            accepts = False
+        if accepts:
+            return await method(context, tried_actions=tried_actions)
+        return await method(context)
 
     async def _load_runtime_context(self, task_id: str) -> dict[str, Any]:
         """读 task_context.context（V26）；测试桩没有这个接口时按空处理。"""
@@ -1103,10 +1165,14 @@ class ReasoningRuntime:
         observation: dict[str, Any] | None = None,
         tree: dict[str, Any] | None = None,
         critic_outcome: Any | None = None,
+        action_entry: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """推进停滞计数 + 机制/证据摘要，并落 task_context.context。
 
         只写事件与上下文，**不做任何终止动作**（不 finalize、不转 waiting_user）。
+
+        ``action_entry``：本步动作进结构化动作记忆（L6 ⑦ 改动 1）。和停滞计数走同一次
+        put_context，避免两次写互相覆盖。
         """
         state, event = stagnation_module.observe(stagnation_state, evidence_ids, limit=limit)
         if event:
@@ -1150,6 +1216,15 @@ class ReasoningRuntime:
 
         if critic_outcome is not None and getattr(critic_outcome, "checked", False):
             merged["critic_last"] = {} if critic_outcome.allowed else critic_outcome.note()
+
+        # L6 ⑦ 改动 1：动作记忆（去重 + 上限裁剪在模块内做，这里只追加一条）。
+        if action_entry:
+            merged = action_memory_module.merge(
+                merged,
+                action_memory_module.record(
+                    action_memory_module.load_state(merged), action_entry
+                ),
+            )
 
         await self._save_runtime_context(task_id, merged)
         return merged

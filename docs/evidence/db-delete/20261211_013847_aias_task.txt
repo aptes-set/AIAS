@@ -1,0 +1,10 @@
+# db-safe-delete
+time       : 2026-12-11T01:38:48.0931368+08:00
+database   : aias
+table      : task
+where      : id IN ('451032b5-9cf3-4b23-a9e6-cde1fb270518','b86ce184-05e7-4e51-8945-a3fe27628ba6','10c61df6-0be1-4238-8903-1f9c778a1ab5','1d76ea0e-8ece-4ea6-b5f5-7d2c65c8a675')
+precheck   : 4
+expect     : 4
+execute    : True
+deleted    : 4
+remaining  : 0

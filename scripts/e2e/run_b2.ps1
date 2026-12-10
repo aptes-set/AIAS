@@ -1,4 +1,4 @@
-# B2 跨环境跑批（Windows）：起 aias-b2 栈 -> 跑 GLOBAL + 容器类阶段 -> 拆栈
+﻿# B2 跨环境跑批（Windows）：起 aias-b2 栈 -> 跑 GLOBAL + 容器类阶段 -> 拆栈
 # ASCII only on purpose (PowerShell 5.1 + BOM/quoting pitfalls).
 #
 # 前置：docker network create aias-b2-net（幂等，已存在会报错忽略）

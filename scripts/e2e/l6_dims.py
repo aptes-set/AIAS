@@ -39,7 +39,7 @@ import httpx  # noqa: E402
 
 from _lab_auth import login_with_bootstrap  # noqa: E402
 
-BACKEND = "http://127.0.0.1:18082"
+BACKEND = os.environ.get("AIAS_BACKEND_BASE", "http://127.0.0.1:18082")
 MYSQL = ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", "-plocal_root_123", "-N", "-B", "-e"]
 SIGNOFF = ROOT / "docs" / "evidence" / "signoff"
 CREATED_TASKS: list[str] = []
@@ -129,6 +129,16 @@ def run_once(client: httpx.Client, token: str, target: str, steps: int, timeout:
     metrics["task_id"] = task_id
     state = sql(f"SELECT state FROM aias.task WHERE id='{task_id}';").splitlines()
     metrics["state"] = state[0] if state else ""
+    # 2026-12-11（B2 基线）：测完就停任务。
+    # 为什么：worker 是有限并发的，前几轮任务不停会继续吃步数，第 4 轮开始明显饥饿
+    # （实测第 4 轮 22 分钟只出 1 步），wait_steps 会带着 <10 步的样本返回 → 比值失真。
+    # 停任务只影响"谁在跑"，不改模型配置（温度/anti-repeat/回落策略），所以基线口径不变。
+    try:
+        client.post(f"/api/v1/tasks/{task_id}/stop",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"reason": "L6 stability measurement finished"})
+    except Exception as exc:  # noqa: BLE001 - 停不下来也不该打断测量
+        print(f"[run] stop {task_id} failed: {exc}", flush=True)
     return metrics
 
 
@@ -178,7 +188,8 @@ def main() -> int:
             print(f"[run {index}] steps={metrics.get('steps')} "
                   f"effective={metrics.get('effective_steps')} "
                   f"ratio={metrics.get('effective_ratio')} "
-                  f"tokens/step={metrics.get('tokens_per_step')} state={metrics.get('state')}")
+                  f"tokens/step={metrics.get('tokens_per_step')} state={metrics.get('state')} "
+                  f"task={metrics.get('task_id')}", flush=True)
         cleanup(client, token)
 
     if any(not r.get("task_id") for r in runs):
@@ -188,11 +199,22 @@ def main() -> int:
     if args.dim == "stability":
         ratios = [r["effective_ratio"] for r in runs if r["steps"]]
         avg = round(statistics.mean(ratios), 4) if ratios else 0.0
+        # 2026-12-11（B2）：任务书要求"中位数 + 标准差"，不是只看平均。
+        median = round(statistics.median(ratios), 4) if ratios else 0.0
+        stdev = round(statistics.stdev(ratios), 4) if len(ratios) > 1 else 0.0
+        span = round(max(ratios) - min(ratios), 4) if ratios else 0.0
         ok = bool(ratios) and avg >= EFFECTIVE_RATIO
         print(f"[{'PASS' if ok else 'FAIL'}] stability avg_effective_ratio={avg} "
-              f"threshold={EFFECTIVE_RATIO}")
+              f"median={median} stdev={stdev} span={span} runs={len(ratios)} "
+              f"threshold={EFFECTIVE_RATIO}", flush=True)
         payload = {"dim": "L6-7-stability", "level": "PASS" if ok else "FAIL",
-                   "avg_effective_ratio": avg, "threshold": EFFECTIVE_RATIO,
+                   "avg_effective_ratio": avg, "median": median, "stdev": stdev,
+                   "span": span, "threshold": EFFECTIVE_RATIO,
+                   "config": {"LLM_TEMPERATURE": os.environ.get("LLM_TEMPERATURE", "0.1"),
+                              "REASONER_ANTI_REPEAT": os.environ.get("REASONER_ANTI_REPEAT", "0"),
+                              "fallback": "reasoner._probe_action（回落换真路径，当前默认）",
+                              "runs": args.runs, "steps": args.steps,
+                              "target": args.target, "backend": BACKEND},
                    "runs": runs, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     else:
         per_step = [r["tokens_per_step"] for r in runs if r["steps"]]

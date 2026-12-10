@@ -1,4 +1,6 @@
 [cleanup] 后端无 DELETE 任务接口（405），以下 task 需要 db-safe-delete 清理：
-  545ca582-4baf-493d-bd03-60400add78db
-  324ea7e2-db59-468b-bed7-76f5faf0610e
-  a7e14e86-f144-4274-a2ce-0460a52b934a
+  5806b691-7628-49bd-b77b-f0f1fba2695e
+  70dc84b6-e08c-40e3-b39e-31f4e7be1f90
+  e8e0eb78-302f-448f-8b54-2161ee7f1a64
+  3271fb88-fc5c-4973-968a-45034f092c81
+  ff0b4238-482e-455a-98c4-e951795a2885

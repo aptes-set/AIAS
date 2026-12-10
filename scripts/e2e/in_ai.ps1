@@ -1,4 +1,4 @@
-# Run a command inside the AI container, honouring AIAS_AI_CONTAINER.
+﻿# Run a command inside the AI container, honouring AIAS_AI_CONTAINER.
 # ASCII only (BOM/quoting pitfalls, see check_main_db_clean.ps1).
 #
 # 2026-12-10 (L6 ⑨): matrix items used to hardcode `docker exec ... aias-ai`.

@@ -1,4 +1,4 @@
-# G-07 wrapper: run the in-container code self-check against a configurable AI container.
+﻿# G-07 wrapper: run the in-container code self-check against a configurable AI container.
 # ASCII only on purpose (see the BOM/quoting notes in the other gate scripts).
 #
 # 2026-12-10 (L6 ⑨): the matrix used to hardcode `docker exec ... aias-ai`, which made

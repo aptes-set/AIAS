@@ -1,0 +1,76 @@
+{
+  "dim": "L6-7-stability",
+  "level": "FAIL",
+  "avg_effective_ratio": 0.68,
+  "median": 0.7,
+  "stdev": 0.1789,
+  "span": 0.5,
+  "threshold": 0.9,
+  "config": {
+    "LLM_TEMPERATURE": "0.1",
+    "REASONER_ANTI_REPEAT": "0",
+    "fallback": "reasoner._probe_action（回落换真路径，当前默认）",
+    "runs": 5,
+    "steps": 10,
+    "target": "http://aias-backend:8080/actuator/health",
+    "backend": "http://127.0.0.1:18082"
+  },
+  "runs": [
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 7,
+      "effective_steps": 7,
+      "effective_ratio": 0.7,
+      "tokens": 30565,
+      "tokens_per_step": 3056.5,
+      "task_id": "5806b691-7628-49bd-b77b-f0f1fba2695e",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 9,
+      "effective_steps": 9,
+      "effective_ratio": 0.9,
+      "tokens": 28694,
+      "tokens_per_step": 2869.4,
+      "task_id": "70dc84b6-e08c-40e3-b39e-31f4e7be1f90",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 7,
+      "effective_steps": 7,
+      "effective_ratio": 0.7,
+      "tokens": 34848,
+      "tokens_per_step": 3484.8,
+      "task_id": "e8e0eb78-302f-448f-8b54-2161ee7f1a64",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 4,
+      "effective_steps": 4,
+      "effective_ratio": 0.4,
+      "tokens": 33980,
+      "tokens_per_step": 3398.0,
+      "task_id": "3271fb88-fc5c-4973-968a-45034f092c81",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 7,
+      "effective_steps": 7,
+      "effective_ratio": 0.7,
+      "tokens": 39338,
+      "tokens_per_step": 3933.8,
+      "task_id": "ff0b4238-482e-455a-98c4-e951795a2885",
+      "state": "running"
+    }
+  ],
+  "timestamp": "2026-12-11T01:44:13+0800"
+}

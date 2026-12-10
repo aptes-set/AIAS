@@ -1,4 +1,4 @@
-# G-06 gate: main database must not keep acceptance leftovers.
+﻿# G-06 gate: main database must not keep acceptance leftovers.
 # ASCII only (PowerShell 5.1 + UTF-8/BOM + nested quotes have burned us twice).
 # Prints "task_rows=<n>"; exit 0 only when it is 0.
 #

@@ -117,21 +117,39 @@ try {
         if ($LASTEXITCODE -eq 0) { $rabbitReady = $true; break }
         Start-Sleep -Seconds 2
     }
-    Check "临时 RabbitMQ 就绪" $rabbitReady
-    if (-not $rabbitReady) { $script:aborted = $true }
+    # 2026-12-11（B1 批次实测）：`rabbitmq-diagnostics ping` 通了不代表 rabbitmqadmin 可用
+    # （management 插件还要几秒），原来这里 declare 的 stdout/stderr 全被丢进 $null，
+    # 于是队列没建成也看不出来，backend 的 passive declare 直接 404 把上下文打挂：
+    #   NOT_FOUND - no queue 'scan_result_queue' in vhost '/'
+    # 机器有空闲时只是"运气好赢了竞态"；跑 GLOBAL 时并发高就复现。
+    # 修法：把"声明队列 + 回读确认"并进同一个就绪判定（仍是一条 Check，不改变 16 项计数）。
+    $queues = @("scan_task_queue", "scan_result_queue")
+    $queuesReady = $rabbitReady
+    if ($rabbitReady) {
+        foreach ($q in $queues) {
+            $declared = $false
+            for ($i = 1; $i -le 30; $i++) {
+                docker exec $rabbitName rabbitmqadmin -u guest -p guest declare queue name=$q durable=true *> $null
+                $listed = (docker exec $rabbitName rabbitmqadmin -u guest -p guest list queues name 2>$null | Out-String)
+                if ($listed -match [regex]::Escape($q)) { $declared = $true; break }
+                Start-Sleep -Seconds 2
+            }
+            if (-not $declared) {
+                Write-Host "[FAIL] 临时 RabbitMQ 队列声明失败：$q（backend 的 passive declare 会 404）"
+                $queuesReady = $false
+            }
+        }
+    }
+    Check "临时 RabbitMQ 就绪（含 scan_task_queue / scan_result_queue 声明）" $queuesReady
+    if (-not $queuesReady) { $script:aborted = $true }
 
     if (-not $script:aborted) {
         $before = Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$dbName';"
         Check "初始库是空的（Flyway 之前 0 张表）" ($before -eq "0") "tables=$before"
     }
 
-    # 真实栈里 scan_task_queue / scan_result_queue 由 engine 声明；这里没有 engine，
-    # 先手工声明，避免 backend listener 的 passive declare 报错干扰健康判定。
-    if (-not $script:aborted) {
-        foreach ($q in @("scan_task_queue", "scan_result_queue")) {
-            docker exec $rabbitName rabbitmqadmin -u guest -p guest declare queue name=$q durable=true *> $null
-        }
-    }
+    # 队列声明已在上面「临时 RabbitMQ 就绪」那一步做完（带回读确认），
+    # 这里不再重复声明 —— 重复声明会把"声明失败"藏进 $null，正是 B1 批次踩过的坑。
 
     # ---------- 2. backend 启动（Flyway + admin 自举） ----------
     if (-not $script:aborted) {

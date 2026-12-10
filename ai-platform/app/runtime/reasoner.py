@@ -38,6 +38,8 @@ PAYLOAD_KEYS: tuple[str, ...] = (
     "critic_note",
     # 2A/T1：被熔断的工具（含原因与恢复办法），只在非空时出现
     "disabled_tools",
+    # L6 ⑦ 改动 1：结构化动作记忆（一行一条：步号 + 动作 + 结果），只在非空时出现
+    "tried_actions",
 )
 # Hard caps so one long task cannot blow the prompt budget.
 PAYLOAD_LIMITS = {
@@ -96,6 +98,9 @@ Rules:
 - payload.disabled_tools lists tools that were disabled for THIS task after 3 invalid_args.
   They still exist; they come back automatically once their prerequisite exists
   (see rearm_hint). Prefer doing the prerequisite step over inventing another tool.
+- payload.tried_actions lists actions this task already executed (step, action, result).
+  An action that already failed must not be repeated: change the attack surface, the
+  method or the identity instead of appending a parameter to the same request.
 """
 
 RETRY_NOTE = (
@@ -253,6 +258,30 @@ def _disabled_item(items: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     return out
 
 
+def _tried_actions_item(items: list[dict[str, Any]] | None) -> list[str]:
+    """L6 ⑦ 改动 1：动作记忆段 —— 一行一条（步号 + 动作 + 结果），最多 30 条。
+
+    prompt 里要"能扫"，所以压成字符串列表；原始参数不进 prompt（只用于 diff 描述）。
+    """
+    out: list[str] = []
+    for item in (items or [])[:30]:
+        if not isinstance(item, dict):
+            continue
+        action = _text(item.get("action"), 160)
+        if not action:
+            continue
+        step = item.get("step")
+        result = _text(item.get("result"), 80) or "no-result"
+        try:
+            step_text = str(int(step or 0))
+        except (TypeError, ValueError):
+            step_text = "?"
+        repeats = int(item.get("repeats") or 0) if str(item.get("repeats") or 0).isdigit() else 0
+        suffix = "（已重复）" if repeats else ""
+        out.append(f"{step_text}. {action} → {result}{suffix}")
+    return out
+
+
 def guard_note(context: TaskContext) -> str:
     """停滞/critic 的系统提示补充（无提示时返回空串，保持原 prompt 结构）。"""
     parts: list[str] = []
@@ -291,7 +320,8 @@ def _target_model_summary(model: dict[str, Any] | None) -> dict[str, Any]:
     return summary
 
 
-def build_prompt_payload(context: TaskContext) -> dict[str, Any]:
+def build_prompt_payload(context: TaskContext,
+                         tried_actions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Assemble the only thing the Reasoner is allowed to send (P3-09).
 
     Only frontier / evidence / recent decisions / tree digest / target model
@@ -345,6 +375,11 @@ def build_prompt_payload(context: TaskContext) -> dict[str, Any]:
     disabled = _disabled_item(getattr(context, "disabled_tools", None))
     if disabled:
         payload["disabled_tools"] = disabled
+    # L6 ⑦ 改动 1：结构化动作记忆。由 service 从 task_context.context 读出后传入
+    # （models.py 是红线文件，所以不新增 TaskContext 字段），这里只做有界化。
+    tried = _tried_actions_item(tried_actions)
+    if tried:
+        payload["tried_actions"] = tried
     return {key: payload[key] for key in PAYLOAD_KEYS if key in payload}
 
 
@@ -416,9 +451,11 @@ class Reasoner:
         # runtime stripped and whether a retry happened.
         self.last_call: dict[str, Any] = {}
 
-    async def decide(self, context: TaskContext) -> DecisionFrame:
+    async def decide(self, context: TaskContext,
+                     tried_actions: list[dict[str, Any]] | None = None) -> DecisionFrame:
         self.last_call = {"retried": False, "stripped": [], "fallback": False}
         self.last_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        self._tried_actions = list(tried_actions or [])
         frame = await self._from_provider(context)
         if frame is None:
             frame = self._fallback(context, avoid=context.previous_next_action)
@@ -457,7 +494,11 @@ class Reasoner:
         if self.llm is None or not getattr(self.llm, "available", False):
             return None
         try:
-            payload = build_prompt_payload(context)
+            tried = getattr(self, "_tried_actions", None) or []
+            # 没有动作记忆时保持旧的调用形态（一参），这样既有桩/单测里的
+            # build_prompt_payload 替身不会被多出来的关键字打断。
+            payload = (build_prompt_payload(context, tried_actions=tried) if tried
+                       else build_prompt_payload(context))
             self.last_call["payload_bytes"] = payload_bytes(payload)
             extra = anti_repeat_note(context) if anti_repeat_enabled() else ""
             raw = await self.llm.chat_json(

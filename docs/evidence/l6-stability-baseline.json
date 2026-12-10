@@ -1,0 +1,33 @@
+{
+  "batch": "B2",
+  "dim": "L6-7-stability-baseline",
+  "measured_at": "2026-12-11T01:38:55+08:00",
+  "what": "同配置跑 5 次，每次一个 10 步任务（5 个不同 task_id），记录有效步占比",
+  "config": {
+    "LLM_TEMPERATURE": "0.1（默认）",
+    "REASONER_ANTI_REPEAT": "0（默认关）",
+    "fallback_strategy": "reasoner._probe_action 回落换真路径（当前默认，四组对照里最好的一组）",
+    "steps_per_run": 10,
+    "runs": 5,
+    "target": "http://aias-backend:8080/actuator/health",
+    "backend": "http://127.0.0.1:18082（主栈 aias-ai）",
+    "task_lifecycle": "每轮测完 POST /tasks/{id}/stop（只改“谁在跑”，不改模型配置）"
+  },
+  "effective_step_definition": "有真实 http_exchange 且 tool_call.args 非空 → effective=min(args非空步数, http证据条数)；ratio=effective/steps",
+  "runs": [
+    {"run": 1, "task_id": "5806b691-7628-49bd-b77b-f0f1fba2695e", "steps": 10, "effective_steps": 7, "effective_ratio": 0.7, "tokens_per_step": 3056.5},
+    {"run": 2, "task_id": "70dc84b6-e08c-40e3-b39e-31f4e7be1f90", "steps": 10, "effective_steps": 9, "effective_ratio": 0.9, "tokens_per_step": 2869.4},
+    {"run": 3, "task_id": "e8e0eb78-302f-448f-8b54-2161ee7f1a64", "steps": 10, "effective_steps": 7, "effective_ratio": 0.7, "tokens_per_step": 3484.8},
+    {"run": 4, "task_id": "3271fb88-fc5c-4973-968a-45034f092c81", "steps": 10, "effective_steps": 4, "effective_ratio": 0.4, "tokens_per_step": 3398.0},
+    {"run": 5, "task_id": "ff0b4238-482e-455a-98c4-e951795a2885", "steps": 10, "effective_steps": 7, "effective_ratio": 0.7, "tokens_per_step": 3933.8}
+  ],
+  "ratios": [0.7, 0.9, 0.7, 0.4, 0.7],
+  "median": 0.7,
+  "mean": 0.68,
+  "stdev": 0.1789,
+  "span": 0.5,
+  "variance_note": "跨度 0.5 > 0.15：按任务书 B2 验收④标注“波动大，可能是 LLM 抽奖”，并进入 B4 的 C 分支预案",
+  "signoff_file": "docs/evidence/signoff/L6-stability-20261211_013855.json",
+  "log": "docs/evidence/b2/stability-baseline-5runs.log",
+  "method_note": "首轮基线曾因 worker 串行饥饿失败（第 4 轮 22 分钟只出 1 步，wait_steps 带 <10 步样本返回）。修正：每轮测完停任务，脚本落盘 flush，5 轮均在 steps=10 取样。"
+}
