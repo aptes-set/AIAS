@@ -74,6 +74,7 @@ B3  N-39 跨步占位符落 task_context，重启可续                         
 B4  N-33 login-handoff close 支持 revoke                             2h
 B5  可用性四项：N-14 / N-15 / N-18 / N-37                            4.5h
 B6  文档口径更正 9 条 + D-012 + CI 决断 + B5 重放脚本                3h
+B7  部署与证据刷新：前端重建、P9-01 重跑、STATE-MASTER、测试基建三小条  2h
 ```
 
 ---
@@ -141,6 +142,7 @@ fix(修复 B0): 任务页错态与空态互斥；起栈自动补建 aias 用户�
      - 数据源：新增 `frontend/src/api/taskReports.js`（list / content / download / pdf）
   4. 「生成报告」按钮只在扫描 tab 显示（AI 报告由 finalize 自动生成，不允许手工补）
   5. 两个 tab 的载/错/空三态各自独立
+  6. **改完必须重建前端容器**：`cd D:\projects\AIAS\frontend; npm run build` → `cd D:\projects\AIAS-docker; docker compose up -d --build frontend`；不重建则线上仍是旧 dist，A1-5~A1-11 全部看不到
 
 ### 5.3 下拉 C
 
@@ -250,6 +252,40 @@ fix(修复 B0): 任务页错态与空态互斥；起栈自动补建 aias 用户�
 5. **N-35 补一句**：`/auth-lab` 前端页已删（2026-12-11），靶站与 `AUTH_LAB_DEBUG` 保留，T3 验收链不受影响
 
 提交：`docs(修复 B6): N 系列 9 条过期条目更正 + D-012 + CI 决断 + B5 重放脚本`
+
+---
+
+## 10.5 B7 · 部署与证据刷新（2h）
+
+前六批改的是代码与文档，这一批保证**运行环境和证据跟得上**，否则"修了但线上没变"。
+
+### B7-1 前端重建并确认线上生效
+
+- `cd D:\projects\AIAS\frontend; npm run build`
+- `cd D:\projects\AIAS-docker; docker compose up -d --build frontend`
+- 打开 `http://127.0.0.1/`：菜单里**没有**「登录适配」；报告页有**两个 tab**
+- 证据：`docs/evidence/repair/b7/menu-reports.png`
+
+### B7-2 P9-01 走查重跑（证据已过期）
+
+- 现状：`docs/evidence/p9/20261211_034334/` 是删 `/auth-lab` **之前**的，仍是 19 条路由
+- 跑 `python scripts/e2e/verify_p9_ui.py --only P9-01`，确认 `routes=18`、`FAIL=0`
+- 新证据落 `docs/evidence/p9/<新时间戳>/`，旧目录保留不删（历史对照）
+
+### B7-3 STATE-MASTER 更新
+
+- `docs/STATE-MASTER.md` 顶部「当前」块改成修复后的实测数字（日期、批次、关键指标），旧快照下沉为历史块
+- 不许写"已全部修复"，要写清 PASS/BLOCKED 计数
+
+### B7-4 测试基建三小条（改文档或一行代码即可）
+
+| 条目 | 做什么 | 期望 |
+|---|---|---|
+| N-31 | `local_server()` 启动后加 ready 探测（拿掉"重试一次"这个补丁）或明确保留并写清触发条件 | 连续跑 3 次 G-04 无 `g04-retry` 告警；仍偶发则保留并记 BLOCKED |
+| N-41 | 容器内 21 条 skip：把 `labs/` 靶场树只读挂载进 `aias-ai`（compose 加一行），或明确写"容器内不跑这 4 个文件" | 挂载后容器内 skip 数下降；不挂则文档写死口径 |
+| N-17 | `tests/test_bench_p6.py` 里指向旧靶场 `sx-lab-web` 的用例改成指向现役 `labs/L1`，或标记 `@pytest.mark.skip` 并写明原因 | `pytest -q` 无 "fixture not found" 类噪声 |
+
+提交：`chore(修复 B7): 前端重建、P9-01 证据刷新、STATE-MASTER 更新、测试基建三小条`
 
 ---
 

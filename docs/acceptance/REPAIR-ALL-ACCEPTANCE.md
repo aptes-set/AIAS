@@ -63,6 +63,7 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 | A1-9 | 下拉出错有提示 | 断开 `/api/scan-tasks`（改错 token）后打开生成对话框 | 出现 inline-error + 重试；**不再**是空下拉 |
 | A1-10 | 下拉分页 | 任务 >20 条时滚动 | 能加载第 2 页；选项带中文状态 |
 | A1-11 | 生成按钮只在扫描 tab | 切到 AI tab | 「生成报告」按钮不可见 |
+| A1-12 | 线上已是新包 | 浏览器强刷后打开 `/reports` | 两个 tab 都在；菜单无「登录适配」（截图） |
 
 证据：`docs/evidence/repair/b1/`（接口 JSON、4 张 tab 截图、2 份 PDF、vitest 输出尾部）
 
@@ -122,6 +123,7 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 | A5-5 | 镜像瘦身 | `docker images --format "{{.Repository}}:{{.Tag}} {{.Size}}" | findstr engine` | ≤1.5GB（基线 3.35GB） |
 | A5-6 | 有库能扫 / 无库降级 | 分别带库与不带库跑一次 image scan | 有库 `[PASS]`；无库 `[DEGRADED]` 且 `ok=false`、不计通过 |
 | A5-7 | 措辞同步 | 读 `00-LIMITS` N-20/N-37 | 两条不互相矛盾 |
+| A5-8 | 降级 PDF 字体前提 | `docker exec aias-backend sh -c "fc-list \| grep -ci noto"` | ≥1（当前实测 30）；为 0 则 N-14 降级会中文乱码，必须先装字体再判 PASS |
 
 证据：`docs/evidence/repair/b5/`（PDF 文件 + 请求头、镜像体积、两次 scan 结果 JSON）
 
@@ -140,6 +142,22 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 | A6-7 | 收尾报告存在 | 读 `docs/REPORT-2026-12-11-REPAIR.md` | §1 七批结果表、§2 每条 N 终态、§3 修复前后对比、§4 剩余风险 |
 
 证据：`docs/evidence/repair/b6/`（文档 diff、重放输出）
+
+---
+
+## 8.5 A7 · 部署与证据刷新
+
+| ID | 检查 | 命令 / 操作 | 期望 |
+|---|---|---|---|
+| A7-1 | 前端镜像含新代码 | `cd D:\projects\AIAS-docker; docker compose up -d --build frontend` 后强刷 | 菜单无「登录适配」、报告页两 tab（截图） |
+| A7-2 | 走查路由数已更新 | `python scripts/e2e/verify_p9_ui.py --only P9-01` | 输出 `routes=18`，`FAIL=0`，新证据目录生成 |
+| A7-3 | 旧证据保留 | `ls docs/evidence/p9` | 旧时间戳目录仍在（不删历史） |
+| A7-4 | STATE-MASTER 已更新 | 读 `docs/STATE-MASTER.md` 顶部 | 日期 ≥ 2026-12-11、含 PASS/BLOCKED 计数，不写"已全部修复" |
+| A7-5 | G-04 抖动处置 | 连跑 3 次 `python scripts/check-matrix-rules.py` | 三次都 `PASS=7 FAIL=0`；若仍出现 `g04-retry` 则记 BLOCKED 并保留补丁说明 |
+| A7-6 | 容器内 skip 口径 | `docker exec aias-ai python -m pytest -q` | skip 数比基线（21）下降，或文档明确写死"容器内不跑这 4 个文件" |
+| A7-7 | 旧靶场引用清理 | `python -m pytest -q tests/test_bench_p6.py` | 无 "fixture not found"/"no such host" 噪声 |
+
+证据：`docs/evidence/repair/b7/`（菜单+报告页截图、P9-01 输出尾部、三次矩阵输出）
 
 ---
 
@@ -181,6 +199,7 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 | A4 | | revoke 401 实测, 列数 __ | `repair/b4/` | |
 | A5 | | 镜像 __GB, PDF degraded 实测 | `repair/b5/` | |
 | A6 | | 更正 __ 条, 重放 delta=__ | `repair/b6/` | |
+| A7 | | 走查 routes=__, 镜像新包已生效 | `repair/b7/` | |
 
 统计口径：`PASS __ / BLOCKED __ / FAIL 0`，并写一句"剩余风险"。
 
