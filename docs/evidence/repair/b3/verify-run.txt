@@ -1,0 +1,54 @@
+[1/6] worker 暂停=True
+[2/6] task=35b0d86d-6026-44e6-b5f7-02c3713af08e
+[3/6] fill 完成：steps=[200, 200, 200, 200, 200]
+[4/6] A3-2：step_history 条数=5 步号=[1, 2, 3, 4, 5] 单条最大=180B
+[5/6] docker restart aias-ai -> code=0
+{
+  "task_id": "35b0d86d-6026-44e6-b5f7-02c3713af08e",
+  "checks": {
+    "a3_2_step_history_present": true,
+    "a3_2_count_within_20": true,
+    "a3_2_each_entry_le_2kb": true,
+    "a3_2_tried_actions_coexist": true,
+    "a3_3_restart_healthy": true,
+    "a3_3_step4_url_recorded": true,
+    "a3_3_placeholder_resolved": true,
+    "a3_3_request_hit_that_url": true,
+    "a3_3_no_undefined": true,
+    "a3_4_overflow_is_undefined": true,
+    "a3_4_overflow_has_available": true
+  },
+  "resume": {
+    "error": "",
+    "data_url": "http://aias-backend:8080/actuator/health?b3=4",
+    "placeholders_resolved": [
+      {
+        "arg": "url",
+        "expr": "{{step4.url}}",
+        "placeholder": "step4.url",
+        "source": "step4.url",
+        "value": "http://aias-backend:8080/actuator/health?b3=4"
+      }
+    ]
+  },
+  "overflow": {
+    "error": "placeholder_undefined",
+    "available": [
+      "step6.status",
+      "step6.url",
+      "step6.headers",
+      "step6.body_preview",
+      "step6.links",
+      "step6.forms",
+      "step6.title",
+      "step6.body.groups",
+      "step6.body.status",
+      "last.url",
+      "last.status",
+      "last.title",
+      "last.body.groups",
+      "last.body.status"
+    ]
+  }
+}
+[PASS] B3 evidence -> D:/projects/AIAS/docs/evidence/repair/b3/restart-resume.json

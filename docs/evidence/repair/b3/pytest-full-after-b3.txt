@@ -1,0 +1,45 @@
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+...........................................s..s...........ss............ [ 19%]
+............................................sss......................... [ 23%]
+........................................................................ [ 27%]
+........................................................................ [ 31%]
+........................................................................ [ 35%]
+.............................................s....ssssssssssssssssssss.. [ 39%]
+........................................................................ [ 43%]
+........................................................................ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 55%]
+........................................................................ [ 59%]
+........................................................................ [ 63%]
+........................................................................ [ 67%]
+........................................................................ [ 71%]
+........................................................................ [ 75%]
+..ss.....s.............................................................. [ 79%]
+........................................................................ [ 83%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 95%]
+...................sssss................................................ [ 99%]
+.............                                                            [100%]
+============================== warnings summary ===============================
+tests/test_ad_endpoint_tools.py::test_ldap_search_requires_host_and_base
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\ldap3\utils\asn1.py:50: DeprecationWarning: tagMap is deprecated. Please use TAG_MAP instead.
+    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder
+
+tests/test_ad_endpoint_tools.py::test_ldap_search_requires_host_and_base
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\ldap3\utils\asn1.py:50: DeprecationWarning: typeMap is deprecated. Please use TYPE_MAP instead.
+    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder
+
+tests/test_pivot_post.py::test_post_raw_body_is_echoed
+tests/test_pivot_post.py::test_put_json_body_is_echoed
+tests/test_pivot_post.py::test_patch_form_body_is_echoed
+tests/test_pivot_post.py::test_post_without_body_is_allowed
+tests/test_pivot_post.py::test_get_is_still_supported
+  D:\projects\AIAS\ai-platform\app\runtime\pivot.py:663: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    resp = await client.request(verb, request_url, **request_kwargs)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1777 passed, 36 skipped, 7 warnings in 251.19s (0:04:11)

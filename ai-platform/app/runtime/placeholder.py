@@ -46,6 +46,10 @@ import json
 import re
 from typing import Any, Iterable
 
+# B3（N-39）：错误信息里要说清"这一步为什么取不到" —— 落在 task_context 的摘要只保留
+# 最近 MAX_ENTRIES 步，窗口外的引用就是这一种情况（单一事实来源在 step_history）。
+from .step_history import MAX_ENTRIES as STEP_WINDOW_STEPS
+
 CODE_UNDEFINED = "placeholder_undefined"
 CODE_CYCLE = "placeholder_cycle"
 CODE_BAD_SYNTAX = "placeholder_bad_syntax"
@@ -327,8 +331,15 @@ def _resolve_expression(
             )
         found, value, hit = _step_lookup(history[index - 1], tail)
         if not found:
+            # B3（N-39）：空步位说明"这一步没有可用记录"，最常见的原因是它已经滑出
+            # 最近 N 步的落盘窗口（service 只回读最近 20 步的摘要，见
+            # runtime/step_history.py）。把原因说出来，模型才会换引用而不是改字段名。
+            slot = history[index - 1]
+            outside = "" if isinstance(slot, dict) and slot else \
+                f"（该步没有留下可用记录：可能在最近 {STEP_WINDOW_STEPS} 步窗口之外）"
             raise PlaceholderError(
-                f"{{{{{expr}}}}} 未定义：第 {index} 步里没有 {' '.join(tail) or '(整个 observation)'}",
+                f"{{{{{expr}}}}} 未定义：第 {index} 步里没有 "
+                f"{' '.join(tail) or '(整个 observation)'}{outside}",
                 expression=expr,
                 available=available_keys(history, session),
             )

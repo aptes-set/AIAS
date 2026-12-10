@@ -1,0 +1,605 @@
+{
+  "batch": "B3",
+  "what": "N-39 跨步占位符摘要落 task_context + 重启可续",
+  "started": "2026-12-11T07:04:45+0800",
+  "checks": {
+    "a3_2_step_history_present": true,
+    "a3_2_count_within_20": true,
+    "a3_2_each_entry_le_2kb": true,
+    "a3_2_tried_actions_coexist": true,
+    "a3_3_restart_healthy": true,
+    "a3_3_step4_url_recorded": true,
+    "a3_3_placeholder_resolved": true,
+    "a3_3_request_hit_that_url": true,
+    "a3_3_no_undefined": true,
+    "a3_4_overflow_is_undefined": true,
+    "a3_4_overflow_has_available": true
+  },
+  "task_id": "35b0d86d-6026-44e6-b5f7-02c3713af08e",
+  "before_restart": {
+    "task_id": "35b0d86d-6026-44e6-b5f7-02c3713af08e",
+    "mode": "fill",
+    "steps": [
+      {
+        "tool": "http_request",
+        "duplicate": null,
+        "ok": true,
+        "error": "",
+        "summary": "{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}",
+        "data_url": "http://aias-backend:8080/actuator/health?b3=1",
+        "status": 200,
+        "placeholders_resolved": null,
+        "available": null,
+        "requested_url": "http://aias-backend:8080/actuator/health?b3=1"
+      },
+      {
+        "tool": "http_request",
+        "duplicate": null,
+        "ok": true,
+        "error": "",
+        "summary": "{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}",
+        "data_url": "http://aias-backend:8080/actuator/health?b3=2",
+        "status": 200,
+        "placeholders_resolved": null,
+        "available": null,
+        "requested_url": "http://aias-backend:8080/actuator/health?b3=2"
+      },
+      {
+        "tool": "http_request",
+        "duplicate": null,
+        "ok": true,
+        "error": "",
+        "summary": "{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}",
+        "data_url": "http://aias-backend:8080/actuator/health?b3=3",
+        "status": 200,
+        "placeholders_resolved": null,
+        "available": null,
+        "requested_url": "http://aias-backend:8080/actuator/health?b3=3"
+      },
+      {
+        "tool": "http_request",
+        "duplicate": null,
+        "ok": true,
+        "error": "",
+        "summary": "{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}",
+        "data_url": "http://aias-backend:8080/actuator/health?b3=4",
+        "status": 200,
+        "placeholders_resolved": null,
+        "available": null,
+        "requested_url": "http://aias-backend:8080/actuator/health?b3=4"
+      },
+      {
+        "tool": "http_request",
+        "duplicate": null,
+        "ok": true,
+        "error": "",
+        "summary": "{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}",
+        "data_url": "http://aias-backend:8080/actuator/health?b3=5",
+        "status": 200,
+        "placeholders_resolved": null,
+        "available": null,
+        "requested_url": "http://aias-backend:8080/actuator/health?b3=5"
+      }
+    ],
+    "step_history": [
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=1",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 1,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=2",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 2,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=3",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 3,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=4",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 4,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=5",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 5,
+        "method": "GET",
+        "status": 200
+      }
+    ],
+    "step_history_steps": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "tried_actions_count": 5,
+    "context_keys": [
+      "invalid_args_streak",
+      "mechanism",
+      "recent_evidence",
+      "stagnation",
+      "step_history",
+      "tree",
+      "tried_actions"
+    ]
+  },
+  "a3_2_sql": {
+    "query": "SELECT context FROM task_context WHERE task_id='35b0d86d-6026-44e6-b5f7-02c3713af08e'",
+    "raw_len": 3370,
+    "step_history": {
+      "count": 5,
+      "steps": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "max_entry_bytes": 180,
+      "entries": [
+        {
+          "url": "http://aias-backend:8080/actuator/health?b3=1",
+          "keys": [
+            "body_preview",
+            "forms",
+            "headers",
+            "links",
+            "status",
+            "title",
+            "url"
+          ],
+          "step": 1,
+          "method": "GET",
+          "status": 200
+        },
+        {
+          "url": "http://aias-backend:8080/actuator/health?b3=2",
+          "keys": [
+            "body_preview",
+            "forms",
+            "headers",
+            "links",
+            "status",
+            "title",
+            "url"
+          ],
+          "step": 2,
+          "method": "GET",
+          "status": 200
+        },
+        {
+          "url": "http://aias-backend:8080/actuator/health?b3=3",
+          "keys": [
+            "body_preview",
+            "forms",
+            "headers",
+            "links",
+            "status",
+            "title",
+            "url"
+          ],
+          "step": 3,
+          "method": "GET",
+          "status": 200
+        },
+        {
+          "url": "http://aias-backend:8080/actuator/health?b3=4",
+          "keys": [
+            "body_preview",
+            "forms",
+            "headers",
+            "links",
+            "status",
+            "title",
+            "url"
+          ],
+          "step": 4,
+          "method": "GET",
+          "status": 200
+        },
+        {
+          "url": "http://aias-backend:8080/actuator/health?b3=5",
+          "keys": [
+            "body_preview",
+            "forms",
+            "headers",
+            "links",
+            "status",
+            "title",
+            "url"
+          ],
+          "step": 5,
+          "method": "GET",
+          "status": 200
+        }
+      ]
+    },
+    "sizes_ok": true
+  },
+  "restart": {
+    "command": "docker restart aias-ai",
+    "exit": 0,
+    "health": "healthy"
+  },
+  "after_restart": {
+    "task_id": "35b0d86d-6026-44e6-b5f7-02c3713af08e",
+    "mode": "resume",
+    "steps": [
+      {
+        "tool": "http_request",
+        "duplicate": null,
+        "ok": true,
+        "error": "",
+        "summary": "{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}",
+        "data_url": "http://aias-backend:8080/actuator/health?b3=4",
+        "status": 200,
+        "placeholders_resolved": [
+          {
+            "arg": "url",
+            "expr": "{{step4.url}}",
+            "placeholder": "step4.url",
+            "source": "step4.url",
+            "value": "http://aias-backend:8080/actuator/health?b3=4"
+          }
+        ],
+        "available": null
+      },
+      {
+        "tool": "http_request",
+        "duplicate": null,
+        "ok": false,
+        "error": "placeholder_undefined",
+        "summary": "{{step99.url}} 未定义：当前只有 6 步历史（step99 不存在）",
+        "data_url": null,
+        "status": null,
+        "placeholders_resolved": [],
+        "available": [
+          "step6.status",
+          "step6.url",
+          "step6.headers",
+          "step6.body_preview",
+          "step6.links",
+          "step6.forms",
+          "step6.title",
+          "step6.body.groups",
+          "step6.body.status",
+          "last.url",
+          "last.status",
+          "last.title",
+          "last.body.groups",
+          "last.body.status"
+        ]
+      }
+    ],
+    "step_history": [
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=1",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 1,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=2",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 2,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=3",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 3,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=4",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 4,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=5",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 5,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=4",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 6,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "",
+        "keys": [],
+        "step": 7,
+        "method": "GET",
+        "status": null
+      }
+    ],
+    "step_history_steps": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "tried_actions_count": 7,
+    "context_keys": [
+      "invalid_args_streak",
+      "mechanism",
+      "recent_evidence",
+      "stagnation",
+      "step_history",
+      "tree",
+      "tried_actions"
+    ]
+  },
+  "a3_2_sql_after": {
+    "count": 7,
+    "steps": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "max_entry_bytes": 180,
+    "entries": [
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=1",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 1,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=2",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 2,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=3",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 3,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=4",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 4,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=5",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 5,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "http://aias-backend:8080/actuator/health?b3=4",
+        "keys": [
+          "body_preview",
+          "forms",
+          "headers",
+          "links",
+          "status",
+          "title",
+          "url"
+        ],
+        "step": 6,
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "",
+        "keys": [],
+        "step": 7,
+        "method": "GET",
+        "status": null
+      }
+    ]
+  },
+  "step4_url": "http://aias-backend:8080/actuator/health?b3=4",
+  "resume": {
+    "tool": "http_request",
+    "duplicate": null,
+    "ok": true,
+    "error": "",
+    "summary": "{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}",
+    "data_url": "http://aias-backend:8080/actuator/health?b3=4",
+    "status": 200,
+    "placeholders_resolved": [
+      {
+        "arg": "url",
+        "expr": "{{step4.url}}",
+        "placeholder": "step4.url",
+        "source": "step4.url",
+        "value": "http://aias-backend:8080/actuator/health?b3=4"
+      }
+    ],
+    "available": null
+  },
+  "overflow": {
+    "tool": "http_request",
+    "duplicate": null,
+    "ok": false,
+    "error": "placeholder_undefined",
+    "summary": "{{step99.url}} 未定义：当前只有 6 步历史（step99 不存在）",
+    "data_url": null,
+    "status": null,
+    "placeholders_resolved": [],
+    "available": [
+      "step6.status",
+      "step6.url",
+      "step6.headers",
+      "step6.body_preview",
+      "step6.links",
+      "step6.forms",
+      "step6.title",
+      "step6.body.groups",
+      "step6.body.status",
+      "last.url",
+      "last.status",
+      "last.title",
+      "last.body.groups",
+      "last.body.status"
+    ]
+  },
+  "finished": "2026-12-11T07:05:13+0800"
+}

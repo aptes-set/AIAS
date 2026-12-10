@@ -1,0 +1,29 @@
+# B3 真栈探针留下的任务（收尾清理用）
+
+2026-12-11 B3 真栈验收（A3-2/A3-3/A3-4）建了一个**真**任务，已 `stop`，未做 DB 硬删
+（保留给 lead 复核 evidence 与 DB 后再按 R6 三步法清理）。后端没有 `DELETE /api/v1/tasks`
+（405），只能走 `scripts/db-safe-delete.ps1`。
+
+- task_id: `35b0d86d-6026-44e6-b5f7-02c3713af08e`
+- target: `http://aias-backend:8080/actuator/health`
+- 证据：`docs/evidence/repair/b3/restart-resume.json`、`task-context-*.json`
+
+```powershell
+cd D:\projects\AIAS
+$id = "35b0d86d-6026-44e6-b5f7-02c3713af08e"
+$tables = @(
+  "approval_request","attack_state","auth_session","http_exchange","http_exchange_archive",
+  "http_exchange_v2","operation_log","scan_report","target_profile","task_attempt","task_claim",
+  "task_context","task_event","task_evidence","task_experiment","task_finding","task_poc",
+  "task_report","task_scope","task_transition","task_tree","vulnerability","task"
+)
+foreach ($t in $tables) {
+  $where = if ($t -eq "task") { "id='$id'" } else { "task_id='$id'" }
+  # ① 预检（默认不执行）
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\db-safe-delete.ps1 -Table $t -Where $where
+  # ② 把上一步打印的"命中行数 = N"填进 -ExpectCount 后执行
+  # powershell -NoProfile -ExecutionPolicy Bypass -File scripts\db-safe-delete.ps1 -Table $t -Where $where -ExpectCount N -Execute
+}
+# 复验：主库 task=0
+docker exec aias-mysql mysql -uroot -p"$env:MYSQL_ROOT_PASSWORD" -N -B -e "select count(*) from aias.task;"
+```

@@ -24,6 +24,7 @@ from . import critic as critic_module
 from . import pause as pause_module
 from . import projection as projection_module
 from . import stagnation as stagnation_module
+from . import step_history as step_history_module
 from app.agent.manifest import manifest_for
 from app.security.egress import task_targets
 from .tool_router import ToolRouter
@@ -464,9 +465,12 @@ class ReasoningRuntime:
         self.executor = executor or Executor()
         self.client = client or TaskRuntimeClient()
         # 批 2：跨步骤占位符（{{stepN.field}} / {{last.body.x}}）要引用"前几步的 observation"。
-        # 这里只保留最近 20 步的 observation（进程内），重启后从空开始 —— 这是已知边界，
-        # 记录在 docs/00-LIMITS-AND-EXCLUSIONS.md；不为了它新增一张表。
-        self._step_history: dict[str, list[dict[str, Any]]] = {}
+        # B3（N-39）：这里是**内存缓存**（task_id → {step: 完整 observation}）——
+        # 完整 observation 才有 body_preview，进程内跨步骤取 body 字段靠它；
+        # 进程重启后缓存为空，由 step_history.load_state 从
+        # task_context.context.step_history 回读摘要重建（落盘的是摘要，见
+        # app/runtime/step_history.py 的 docstring：不落响应体全文）。
+        self._step_history: dict[str, dict[int, dict[str, Any]]] = {}
 
     async def step(
         self,
@@ -490,6 +494,9 @@ class ReasoningRuntime:
         # 而不是只看到最近 20 条 observation（N-39 的根因）。
         tried_actions = action_memory_module.load_state(runtime_context)
         step_index = action_memory_module.next_step(tried_actions)
+        # B3（N-39）：跨步骤占位符的落盘摘要（上限 20 条、单条 ≤2KB、按 step 覆盖）。
+        # 与 tried_actions 是**两个不同的 key**，各写各的，互不覆盖。
+        persisted_steps = step_history_module.load_state(runtime_context)
         stagnation_state = stagnation_module.load_state(runtime_context)
         limit = stagnation_module.stagnation_limit()
         context = self._build_context(
@@ -691,7 +698,9 @@ class ReasoningRuntime:
                 available=available,
                 # 2A 批 2：跨步骤占位符（{{stepN.field}} / {{last.body.x}}）需要"前几步的
                 # observation"和"当前会话"；两者都从已有的树/上下文里取，不新增状态。
-                history=list(self._step_history.get(task_id, [])),
+                # B3（N-39）：内存缓存 miss（进程重启/换 worker）时由
+                # task_context.context.step_history 回读重建，重启后 {{step4.url}} 仍可解析。
+                history=self._placeholder_history(task_id, persisted_steps),
                 session=context.session or {},
             )
         placeholders = observation.get("placeholders_resolved") or []
@@ -711,12 +720,19 @@ class ReasoningRuntime:
                     "args_hint_keys": sorted((frame.args_hint or {}).keys()),
                 },
             )
-        # 批 2：把这一步的 observation 记进"最近 20 步"，下一步的 {{stepN.x}} / {{last.x}} 用它。
+        # 批 2 + B3（N-39）：把这一步的 observation 记进"最近 20 步"（下一步的
+        # {{stepN.x}} / {{last.x}} 用它）：内存缓存留**完整** observation（body 可取），
+        # task_context.context.step_history 留**摘要**（重启后仍能解析 url/method/status）。
         if isinstance(observation, dict):
-            history = self._step_history.setdefault(task_id, [])
-            history.append(observation)
-            if len(history) > 20:
-                del history[:-20]
+            cache = self._step_history.setdefault(task_id, {})
+            cache[step_index] = observation
+            # 缓存只留最近 20 步（步号最大的 20 个），与落盘窗口保持一致。
+            for stale in sorted(cache)[:-step_history_module.MAX_ENTRIES]:
+                del cache[stale]
+            persisted_steps = step_history_module.record(
+                persisted_steps,
+                step_history_module.summarize(observation, step=step_index, args=args),
+            )
         # 1B：连续 3 次 invalid_args → 本任务内熔断（写 tool_disabled_for_task）
         await self._track_invalid_args(task_id, chosen, observation, runtime_context)
         # 2A/T1：前置条件后来满足了（新 channel / 新会话）→ 解禁相关工具，写 circuit_rearm
@@ -879,6 +895,9 @@ class ReasoningRuntime:
                 "ok": bool(observation.get("ok")),
                 "args": args,
             },
+            # B3（N-39）：跨步占位符摘要（另一个 key，和 tried_actions 并存），
+            # 与停滞计数/动作记忆共用同一次 put_context，避免两次写互相覆盖。
+            step_entries=persisted_steps,
         )
 
         if task.get("state") == "planning":
@@ -942,6 +961,19 @@ class ReasoningRuntime:
             return {}
         context = data.get("context") if isinstance(data, dict) else {}
         return dict(context) if isinstance(context, dict) else {}
+
+    def _placeholder_history(self, task_id: str,
+                             persisted: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+        """B3（N-39）：重建跨步占位符用的 history（下标 = 步号 - 1）。
+
+        内存缓存（`_step_history`，完整 observation，带 body_preview）优先；
+        缓存 miss（进程重启 / 换 worker / 别的进程跑过前面的步）时用
+        `task_context.context.step_history` 的摘要补位。窗口外的步位留空，
+        引用它会得到 `placeholder_undefined`，而不是第 N 步的错值。
+        """
+        return step_history_module.history_for_placeholders(
+            persisted, cache=self._step_history.get(task_id) or {}
+        )
 
     async def _save_runtime_context(self, task_id: str, context: dict[str, Any]) -> None:
         """只写 context，不动 steps/seconds/tokens（那是 worker 的账）。"""
@@ -1166,6 +1198,7 @@ class ReasoningRuntime:
         tree: dict[str, Any] | None = None,
         critic_outcome: Any | None = None,
         action_entry: dict[str, Any] | None = None,
+        step_entries: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """推进停滞计数 + 机制/证据摘要，并落 task_context.context。
 
@@ -1173,6 +1206,9 @@ class ReasoningRuntime:
 
         ``action_entry``：本步动作进结构化动作记忆（L6 ⑦ 改动 1）。和停滞计数走同一次
         put_context，避免两次写互相覆盖。
+
+        ``step_entries``：本步 observation 摘要写进 ``context.step_history``（B3/N-39），
+        同样是同一次 put_context；与 ``tried_actions`` 是两个不同的 key。
         """
         state, event = stagnation_module.observe(stagnation_state, evidence_ids, limit=limit)
         if event:
@@ -1225,6 +1261,10 @@ class ReasoningRuntime:
                     action_memory_module.load_state(merged), action_entry
                 ),
             )
+
+        # B3（N-39）：跨步占位符摘要（上限 20 条 / 单条 ≤2KB / 按 step 覆盖）。
+        if step_entries is not None:
+            merged = step_history_module.merge(merged, step_entries)
 
         await self._save_runtime_context(task_id, merged)
         return merged
