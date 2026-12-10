@@ -713,6 +713,7 @@ def p9_01(browser, no_shots: bool) -> bool:
     ok &= real_three_states(browser, page, no_shots)
 
     # --- 真实报告阅读器（真实数据，非 shim）---------------------------------
+    # 干净栈上没有报告行 -> 先按产品路径造一条（任务 + /report），跑完删掉（G-06）。
     try:
         page.set_viewport_size(DESKTOP)
         page.goto(f"{FRONTEND}/reports", wait_until="domcontentloaded", timeout=30000)

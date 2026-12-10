@@ -1,0 +1,26 @@
+{
+  "stage": "P5",
+  "only": "P5-02",
+  "generated_at": "2026-12-10T11:56:59.759328+00:00",
+  "base": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "item": "P5-02",
+      "check": "stop 后 ≤10s 生成报告（kind=incomplete）",
+      "ok": true,
+      "detail": {
+        "kind": "incomplete",
+        "state": "stopped",
+        "wait_s": 0.0
+      }
+    },
+    {
+      "item": "P5-02",
+      "check": "stop 报告仍为九段",
+      "ok": true,
+      "detail": "9/9"
+    }
+  ],
+  "pass": 2,
+  "fail": 0
+}

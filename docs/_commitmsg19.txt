@@ -1,0 +1,23 @@
+feat(L5): P5 到 L5（产品阶段 9 个）+ 记录一次修错了的 P9 尝试
+
+P5 的红因是产品契约变了：Phase 2 给 backend PoC replay 补了 ROE 闸门（N-29）
+- 没有 engagement 的任务 replay -> 409 ROE_DENIED（layer=poe_replay, roe_code=no_engagement）
+- 修法：verify_p5_report.py 建任务前先建 active 交战（lab-l1 在 scope）并绑 engagementId
+- 负向"越界 replay -> 409 SCOPE_DENIED"原样保留
+- 实测：--only P5-07 两个断言全 PASS（status=200 matchedExpected=True / 409 SCOPE_DENIED）
+- 四关：l5_gate --stages P5 -> run1 10 passed / run2 10 passed，negative PASS（P5-11 PENDING-HUMAN）
+  level=L5  signoff P5-l5-20261210_195607.json
+
+P9 的一次错误尝试（已回滚，写进报告防重犯）
+- 为让 "report drawer renders paper reader" 有数据，加了 seed_report()（建任务 + POST /report）
+- 结果 P9-01 从 49 PASS/1 FAIL 变成 48 PASS/2 FAIL：新增的失败是
+  "tasks empty state visible (real empty data)" —— 种的任务让空态不再空
+- 说明 P9-01 要的是"已 finalize 的任务 + 真报告行"，且不能污染 /tasks 空态断言
+- 已完整回滚（helper / 调用点 / 清单声明都删了）
+
+杂项
+- GLOBAL 一度因我实验留下的 2 条任务行红（G-06 task_rows=2）
+- 已按 R6 三步法清掉（db-safe-delete，含 task_poc/task_report 子表），复跑 9/9
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_200931.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

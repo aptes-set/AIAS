@@ -44,6 +44,7 @@ BASE = os.getenv("AIAS_BASE", "http://127.0.0.1:18082")
 
 RESULTS: list[dict[str, Any]] = []
 CREATED_TASKS: list[str] = []
+CREATED_ENGAGEMENTS: list[int] = []
 LAYERS = [
     "task_evidence", "task_attempt", "task_tree", "task_finding", "task_poc",
     "task_claim", "task_experiment", "task_report", "task_event",
@@ -138,12 +139,41 @@ class Api:
         return None
 
 
-def create_task(api: Api, target: str) -> str:
-    status, body = api.post("/api/v1/tasks", {
+def create_engagement(api: Api, targets: list[str]) -> int:
+    """建一条 active 的交战记录。
+
+    2026-12-10：Phase 2 的 ROE 闸门补上了 backend PoC replay 路径（N-29），
+    没有 engagement 的任务 replay 会 409 ROE_DENIED（P5-07 正向断言就是这么红的）。
+    所以 P5 的任务必须绑一条合法交战，负向的"越界 replay 409"另有用例覆盖。
+    """
+    from datetime import datetime, timedelta
+
+    now = datetime.now()
+    status, body = api.post("/api/engagements", {
+        "name": f"P5 report e2e {int(time.time())}",
+        "authorizationRef": f"E2E-P5-{uuid.uuid4().hex[:6]}",
+        "status": "active",
+        "targets": [{"type": "host", "value": item, "in_scope": True} for item in targets],
+        "windowStart": (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S"),
+        "windowEnd": (now + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%S"),
+        "riskProfile": "standard",
+    })
+    data = api.data((status, body)) or {}
+    engagement_id = int(data.get("id") or 0)
+    if engagement_id:
+        CREATED_ENGAGEMENTS.append(engagement_id)
+    return engagement_id
+
+
+def create_task(api: Api, target: str, engagement_id: int | None = None) -> str:
+    payload = {
         "target": target,
         "mode": "recon",
         "scope": {"allow_hosts": ["lab-l1", "lab-l1:18100"], "e2e": "AIAS-P5"},
-    })
+    }
+    if engagement_id:
+        payload["engagementId"] = engagement_id
+    status, body = api.post("/api/v1/tasks", payload)
     if status >= 300 or not isinstance(body, dict) or body.get("code") != 200:
         raise RuntimeError(f"create task failed: {status} {body}")
     task_id = body["data"]["taskId"]
@@ -190,7 +220,9 @@ def add_evidence(api: Api, task_id: str) -> str:
 
 
 def run(api: Api, only: str) -> None:
-    task_id = create_task(api, "http://lab-l1:18100/healthz")
+    # 2026-12-10：replay 现在受 ROE 闸门约束（N-29 补的 backend 路径），任务必须绑合法交战
+    engagement_id = create_engagement(api, ["lab-l1", "lab-l1:18100"])
+    task_id = create_task(api, "http://lab-l1:18100/healthz", engagement_id=engagement_id)
 
     # ---------------------------------------------------------------- P5-03 手动出报告
     if only in ("ALL", "P5-03"):
@@ -387,7 +419,8 @@ def main() -> int:
     args = parser.parse_args()
 
     api = Api()
-    api.login(env_value("ADMIN_USERNAME", "admin"), env_value("ADMIN_PASSWORD", ""))
+    api.login(env_value("ADMIN_USERNAME", "admin"),
+              env_value("ADMIN_PASSWORD", "Sentinel@Test2026"))
     only = args.only.upper() if args.only != "all" else "ALL"
     try:
         run(api, only)
