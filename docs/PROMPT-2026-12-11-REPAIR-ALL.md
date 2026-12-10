@@ -14,6 +14,8 @@
 主栈        aias-backend(18082) aias-ai aias-engine aias-engine-tools aias-mysql(3307)
             aias-redis aias-rabbitmq aias-qdrant aias-sandbox aias-frontend(80) 全 healthy
 DB          root / local_root_123，主库 aias，端口 127.0.0.1:3307
+部署形态    一台内网机器跑这套服务，同内网其它机器浏览器登录访问；**不对公网开放**
+            **单租户**：一个部署一份数据，不做多租户、不做行级隔离（见 §2 红线）
 已完成      25 项判定 25 PASS；L5 14/14；L6 五维全过、阶段数 14；/auth-lab 前端页已删
 ```
 
@@ -60,6 +62,8 @@ AI 侧测试       cd D:\projects\AIAS\ai-platform →  python -m pytest -q
 ⑥ 不动 Python 3.12 基线（ai-platform 镜像保持 3.12）
 ⑦ 不删 AuthLabController（/auth-lab/login、/auth-lab/captcha 是 T3 验收靶站）
 ⑧ 不把"没做"写成"做了"：做不到就记 BLOCKED 并说明，这是唯一被允许的失败方式
+⑨ 不做多租户：不加 tenant_id、不加行级隔离拦截器、不改唯一键（本项目单租户设计）
+⑩ 不做 pivot 真隧道 / SOCKS / 端口转发（产品定位 = 渗透测试与漏洞验证）
 ```
 
 ---
@@ -67,19 +71,20 @@ AI 侧测试       cd D:\projects\AIAS\ai-platform →  python -m pytest -q
 ## 3. 批次总览
 
 ```text
-B0  两个 1 小时级小修：错态/空态互斥 + 新环境补建 aias 用户        2h
-B1  报告面 A（两 tab）+ 报告下拉 C                                   5h
-B2  停止的扫描任务能出报告（未完成）                                 4h
-B3  N-39 跨步占位符落 task_context，重启可续                         6h
-B4  N-33 login-handoff close 支持 revoke                             2h
-B5  可用性四项：N-14 / N-15 / N-18 / N-37                            4.5h
-B6  文档口径更正 9 条 + D-012 + CI 决断 + B5 重放脚本                3h
-B7  部署与证据刷新：前端重建、P9-01 重跑、STATE-MASTER、测试基建三小条  2h
+B0  三个小修：错态/空态互斥 + 补建 aias 用户 + 身份可信（actor 服务端覆盖）  5h
+B1  报告面 A（两 tab）+ 报告下拉 C + 欢迎页内容充实                        6.5h
+B2  停止的扫描任务能出报告（未完成）                                       4h
+B3  N-39 跨步占位符落 task_context，重启可续                               6h
+B4  N-33 login-handoff close 支持 revoke                                   2h
+B5  可用性四项：N-14 / N-15 / N-18 / N-37                                  4.5h
+B6  文档口径更正 9 条 + D-012 + CI 决断 + B5 重放脚本                      3h
+B7  部署与证据刷新：前端重建、P9-01 重跑、STATE-MASTER、测试基建三小条      2h
+合计 33h ≈ 4 个工作日
 ```
 
 ---
 
-## 4. B0 · 错态互斥 + 补建用户（2h）
+## 4. B0 · 错态互斥 + 补建用户 + 身份可信（5h）
 
 ### B0-1 N-28② 错态与空态同时渲染
 
@@ -108,15 +113,31 @@ B7  部署与证据刷新：前端重建、P9-01 重跑、STATE-MASTER、测试�
   - 证据：两次起的脚本输出落 `docs/evidence/repair/b0/ensure-user-*.log`
 - 回滚：脚本改动，`git revert`
 
+### B0-3 身份可信：`actor` 由服务端决定（3h）
+
+- 现状：`auth_session.actor`、`task_event.payload.actor`、`operation_log` 里的操作人，是**请求体传什么就写什么**。已登录的普通用户可以在请求里写 `actor: "admin"`，审计会记成 admin 干的。这是单机内网部署下唯一真实存在的身份风险（多租户不做，见 §2 ⑨）。
+- 步骤：
+  1. `AuthLoginController` 写 `auth_session` 前，`actor` 一律取 `SecurityContext.getAuthentication().getName()`，忽略请求体同名字段
+  2. `TaskRuntimeServiceImpl.appendEvent`（及内部 `appendExternalEvent`）写事件前同样覆盖 `actor`
+  3. `operation_log` 落库处同样覆盖
+  4. 前端**不用改**（继续传也无害，后端不采信）
+  5. 不引入 `tenant_id`、不改表结构；`tenant` 字段保持现状（单租户部署下无隔离语义）
+- 落盘：单测 3 条（伪造 actor 被覆盖 / 未登录拒绝 / 正常身份原样通过）+ 1 条端到端
+- 验收：
+  - 用普通账号发一个 `actor: "admin"` 的请求 → `SELECT actor FROM auth_session WHERE id=<id>` 得到的是**该账号用户名**
+  - `SELECT payload FROM task_event ORDER BY seq DESC LIMIT 1` 里 `actor` 同样是真身份
+  - 证据：`docs/evidence/repair/b0/identity-trust.json`（请求体、库里实际值、单测输出）
+- 回滚：`git revert`
+
 ### B0 提交
 
 ```text
-fix(修复 B0): 任务页错态与空态互斥；起栈自动补建 aias 用户（N-28②/N-45②）
+fix(修复 B0): 任务页错态与空态互斥；起栈自动补建 aias 用户；actor 改为服务端身份（N-28②/N-45②/身份可信）
 ```
 
 ---
 
-## 5. B1 · 报告面 A + 下拉 C（5h）
+## 5. B1 · 报告面 A + 下拉 C + 欢迎页（6.5h）
 
 ### 5.1 后端：新增 AI 任务报告列表接口
 
@@ -153,15 +174,31 @@ fix(修复 B0): 任务页错态与空态互斥；起栈自动补建 aias 用户�
   3. 选项带中文状态（`FINISHED→已完成 / STOPPED→已停止 / FAILED→失败`）
   4. 选中 `STOPPED` 且无结果的任务 → 前端先提示"已停止且没有产生结果，等引擎回执后再试"，不再让用户点了才报错
 
+### 5.4 欢迎页内容充实（1.5h）
+
+- 现状：`frontend/src/views/WelcomeView.vue` 只有 nav / hero / 工作台 3 卡 / 任务预览 / 证据 3 卡 / footer（1–96 行），**风格保留不动**，缺的是"这是什么、能干什么、边界在哪、怎么接进来"。
+- 只加内容，不改视觉基调（沿用现有 CSS 变量与 `welcome-section` / `welcome-card` 结构）：
+  1. **流程 4 步**：授权 → 建任务 → 推理与证据 → 出报告；每步一句"用户看到什么"
+  2. **能力清单**：6–8 项，用真实能力名（SQL 注入、XSS、SSRF、越权/IDOR、业务逻辑、源码审计、占位符链、flag 探测），每项一句边界说明（例如"IDOR 需身份基线，缺基线判 inconclusive"）
+  3. **边界与授权声明**：只对授权目标动作；不做真实内网隧道；报告为未完成时明确标注 incomplete
+  4. **部署与访问**：一台内网机器部署、同内网浏览器访问、不对公网开放、BYOK（模型 key 在本地配置）
+  5. 页脚补一行：版本号 + 构建日期（从 `package.json` 读，别手写死）
+- 不做：不引入新依赖、不加动效库、不放虚构客户 logo/数据
+- 验收：
+  - 新增 4 个 section 在 1440×900 与 390×844 下都无横向溢出（截图各 1 张）
+  - 页面文字里不出现占位串（`TODO`/`lorem`/`示例文案`）
+  - `A1-13~A1-17` 全绿
+
 ### B1 验收
 
 ```text
 后端  mvnw -B test 通过（新增 2 条）
-前端  npm test 通过（新增 4 条：两 tab 三态、下拉错误态、状态文案）
+前端  npm test 通过（新增 4 条：两 tab 三态、下拉错误态、状态文案；欢迎页 +1 条断言 4 个 section 存在）
 手工  扫描报告 iframe 出纸；AI 报告 markdown 出正文；两者 PDF 都能下
+      欢迎页 1440 / 390 两张截图，无横向溢出、无占位文本
 矩阵  check-matrix-rules.py → PASS=7 FAIL=0
 证据  docs/evidence/repair/b1/*.png + *.json
-提交  feat(修复 B1): 报告页两 tab（扫描/AI 任务）+ 下拉错误态与分页
+提交  feat(修复 B1): 报告页两 tab（扫描/AI 任务）+ 下拉错误态与分页；欢迎页补流程/能力/边界/部署
 ```
 
 回滚：单 commit revert，无 DDL。
@@ -294,9 +331,9 @@ fix(修复 B0): 任务页错态与空态互斥；起栈自动补建 aias 用户�
 必须包含：
 
 ```text
-1. 七批结果表：批次 / 状态(PASS|BLOCKED) / 关键数字 / 证据路径 / commit
+1. 八批结果表：批次 / 状态(PASS|BLOCKED) / 关键数字 / 证据路径 / commit
 2. 每条 N 的最终状态：修复 / 口径更正 / 仍 BLOCKED（附原因）
-3. 与修复前对比：矩阵、单测条数、镜像体积、PDF 可用性、停止任务出报告
+3. 与修复前对比：矩阵、单测条数、镜像体积、PDF 可用性、停止任务出报告、欢迎页
 4. 一句话结论 + 剩余风险
 ```
 
@@ -304,13 +341,15 @@ fix(修复 B0): 任务页错态与空态互斥；起栈自动补建 aias 用户�
 
 ---
 
-## 12. 明确不做
+## 12. 明确不做（永久，不是本轮跳过）
 
 ```text
-- 合并 scan_report 与 task_report 两张表
-- 多租户 tenant 来源（N-23，产品决策）
-- pivot 真隧道 / SOCKS（N-25，能力边界）
-- 模拟靶场换真实靶机（N-38，口径已定）
+- 合并 scan_report 与 task_report 两张表 —— 入口问题已由 B1 的两 tab 解决，重构不划算
+- 多租户：不做 tenant_id、不做行级隔离、不改唯一键、不往 JWT 塞租户
+  本项目定位 = 单机内网部署、单租户、同内网多用户登录；N-23 以"身份可信"（B0-3）替代
+- pivot 真隧道 / SOCKS / 端口转发 —— 产品定位是渗透测试与漏洞验证，不碰内网渗透平台
+- 模拟靶场换真实靶机 —— 环境不含 PHP 运行时，且属于使用者自备范围
+- 开源准备（默认密钥轮换、内部痕迹抹除、LICENSE/SECURITY）—— 你自行处理，不进本计划
 - 改 L6 ⑦ 判据、改 25 项判定口径、动 B1–B6 既有证据
-- 任何新增表/新增列
+- 任何新增表 / 新增列
 ```

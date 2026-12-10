@@ -1,8 +1,9 @@
-# 验收文档 · 2026-12-11 全量修复（B0–B6）
+# 验收文档 · 2026-12-11 全量修复（B0–B7 / A0–A7）
 
 > 配套任务书：`docs/PROMPT-2026-12-11-REPAIR-ALL.md`
 > 用法：每批做完，按本表逐条跑命令、贴证据；**表里没有的"我觉得修好了"一律不算**
 > 判定只有三种：`PASS` / `BLOCKED`（附卡点与已试方案） / `FAIL`（不许出现，出现即返工）
+> 部署形态：单机内网、单租户、不对公网开放。多租户/行级隔离**不在本表**，属明确不做。
 
 ---
 
@@ -43,8 +44,12 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 | A0-4 | 空卷起栈自动补用户 | `cd D:\projects\AIAS-docker; docker compose down -v; .\deploy.ps1` | 输出含 `ensure_app_user` 成功行；`aias-backend` 变 healthy |
 | A0-5 | 老卷幂等 | 再次 `.\deploy.ps1` | 输出 `ensure_app_user: already ok`，且未重复授权 |
 | A0-6 | 补建后仍全绿 | `check-matrix-rules.py` | `PASS=7 FAIL=0` |
+| A0-7 | 伪造 actor 被覆盖（会话） | 普通账号请求体带 `actor: "admin"` → `SELECT actor FROM auth_session WHERE id=<id>` | 值为**该账号用户名**，不是 admin |
+| A0-8 | 伪造 actor 被覆盖（事件） | 同上任务 → `SELECT payload FROM task_event ORDER BY seq DESC LIMIT 1` | `payload.actor` 为真身份 |
+| A0-9 | 身份可信单测 | `.mvnw.cmd -B test -Dtest=*Identity*Test` | 3 条通过（覆盖/未登录拒绝/正常通过） |
+| A0-10 | 未引入租户 | `SHOW COLUMNS FROM auth_session LIKE 'tenant_id'`；`grep -r "tenant_id" backend/src/main/java` | 前者空结果；后者仅在 N-23 相关注释出现，无拦截器/无 DDL |
 
-证据：`docs/evidence/repair/b0/`（两段 deploy 输出、故障注入截图、DB `SHOW GRANTS` 摘录）
+证据：`docs/evidence/repair/b0/`（两段 deploy 输出、故障注入截图、`SHOW GRANTS` 摘录、identity-trust.json）
 
 ---
 
@@ -64,8 +69,13 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 | A1-10 | 下拉分页 | 任务 >20 条时滚动 | 能加载第 2 页；选项带中文状态 |
 | A1-11 | 生成按钮只在扫描 tab | 切到 AI tab | 「生成报告」按钮不可见 |
 | A1-12 | 线上已是新包 | 浏览器强刷后打开 `/reports` | 两个 tab 都在；菜单无「登录适配」（截图） |
+| A1-13 | 欢迎页有流程段 | 打开 `/welcome` | 存在流程 4 步（授权→任务→证据→报告），每步一句话 |
+| A1-14 | 欢迎页有能力清单 | 同上 | ≥6 项真实能力名，每项带一句边界说明 |
+| A1-15 | 欢迎页有边界与部署说明 | 同上 | 含"仅授权目标""不对公网开放""模型 key 本地配置"三项 |
+| A1-16 | 欢迎页无占位文本 | `grep -nE "TODO\|lorem\|示例文案" frontend/src/views/WelcomeView.vue` | 无匹配 |
+| A1-17 | 欢迎页响应式 | 1440×900 与 390×844 各截一张 | 两张都无横向溢出；版式与现有风格一致（无新配色/新字体） |
 
-证据：`docs/evidence/repair/b1/`（接口 JSON、4 张 tab 截图、2 份 PDF、vitest 输出尾部）
+证据：`docs/evidence/repair/b1/`（接口 JSON、4 张 tab 截图、2 份 PDF、欢迎页两张截图、vitest 输出尾部）
 
 ---
 
@@ -172,6 +182,9 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 ⑥ 删了 AuthLabController（T3 靶站）
 ⑦ 报告面写第二套 markdown 渲染（应复用 TaskReportPanel）
 ⑧ 停止任务靠"人点两下"才出报告（必须由 ingest 路径自动完成）
+⑨ 请求体里的 actor 仍被采信（身份可信回退）
+⑩ 引入 tenant_id / 行级隔离拦截器 / 多租户改造（本项目单租户，见任务书 §2 ⑨）
+⑪ 欢迎页引入新配色/新字体/动效库（只加内容，不改视觉基调）
 ```
 
 ---
@@ -192,8 +205,8 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 
 | 批次 | 结论 | 关键数字 | 证据目录 | commit |
 |---|---|---|---|---|
-| A0 | | 前端 tests=__, deploy 两次 | `repair/b0/` | |
-| A1 | | 新增单测 __ 条, 两 tab 截图 __ 张 | `repair/b1/` | |
+| A0 | | 前端 tests=__, deploy 两次, 伪造 actor 覆盖 __/__ | `repair/b0/` | |
+| A1 | | 新增单测 __ 条, 两 tab 截图 __ 张, 欢迎页 __ 屏 | `repair/b1/` | |
 | A2 | | 停止任务报告 __ 份, 幂等投递 __ 次 | `repair/b2/` | |
 | A3 | | step_history __ 条, 重启后续跑 | `repair/b3/` | |
 | A4 | | revoke 401 实测, 列数 __ | `repair/b4/` | |
