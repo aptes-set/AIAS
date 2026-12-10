@@ -1,0 +1,141 @@
+{
+  "alice": {
+    "code": 200,
+    "data": {
+      "items": [
+        {
+          "createdAt": "2026-12-11T07:14:27.779",
+          "finalReason": "manual",
+          "kind": "incomplete",
+          "reportId": "8066dfde-76ad-4d90-b8ef-a9223497f0e8",
+          "targetUrl": "http://b0-identity.lab",
+          "taskId": "9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8",
+          "title": "incomplete · http://b0-identity.lab"
+        },
+        {
+          "createdAt": "2026-12-11T07:14:23.571",
+          "finalReason": "manual",
+          "kind": "incomplete",
+          "reportId": "eff255dc-2042-4e9c-8d87-6c9e0e29e506",
+          "targetUrl": "http://b0-identity.lab",
+          "taskId": "17a397e1-5e06-4d03-acef-38f8b3ac5162",
+          "title": "incomplete · http://b0-identity.lab"
+        }
+      ],
+      "total": "2",
+      "page": 1,
+      "size": 5
+    },
+    "message": "success"
+  },
+  "bob": {
+    "code": 200,
+    "data": {
+      "items": [],
+      "total": "0",
+      "page": 1,
+      "size": 5
+    },
+    "message": "success"
+  },
+  "task_id": "9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8",
+  "report_response": {
+    "code": 200,
+    "data": {
+      "report_id": "8066dfde-76ad-4d90-b8ef-a9223497f0e8",
+      "task_id": "9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8",
+      "kind": "incomplete",
+      "markdown": "# 渗透测试报告\n\n- 任务：9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8\n- 目标：http://b0-identity.lab\n- 模式：auto\n- 状态：planning\n- 报告类型：incomplete\n- 生成时间：2026-12-11 07:14:27\n\n> 本报告由 TaskRuntime 持久化数据确定性生成（不调用 LLM）：证据 0 条 / 发现 0 条 / PoC 0 条 / 断言 0 条 / 实验 0 条。\n\n## 一、执行摘要\n\n- 判定：未完成结论（incomplete）\n- 原因：manual\n- 任务状态：planning；停止请求：否\n- 已确认发现：0 条；PoC：0 条（verified 0 条）\n- 证据 / 尝试：0 / 0\n\n## 二、范围与授权\n\n- 授权参考（authorization_ref）：REPAIR-ALL-20261211\n- 只读模式：否\n- 范围快照（task_scope.scope）：\n\n```json\n{\n  \"allow_hosts\" : [ \"b0-identity.lab\" ],\n  \"authorization_ref\" : \"REPAIR-ALL-20261211\"\n}\n```\n\n- RunPolicy 快照（task_context.context.run_policy）：\n\n```text\ninsufficient_data（worker 未上报 run_policy；预算见第三段）\n```\n\n- 模式与工具锁：mode=auto；tool_lock=；read_only=false\n\n## 三、运行策略与预算\n\ninsufficient_data（task_context 尚未写入）\n\n## 四、攻击面与目标模型\n\n- 目标模型：insufficient_data（task_tree.target 为空）\n\n### 已开假设（open / verifying，0 条）\n\ninsufficient_data\n\n## 五、发现详情\n\ninsufficient_data（task_finding 为空；未验证假设不写成 confirmed）\n\n## 六、攻击链\n\ninsufficient_data（task_tree.edges 中没有 status=confirmed 的攻击链边）\n\n## 七、证据链附录\n\n### 尝试（task_attempt，共 0 条）\n\ninsufficient_data\n\n### 证据（task_evidence，共 0 条）\n\ninsufficient_data\n\n## 八、风险与修复建议\n\ninsufficient_data（没有 finding，无法给出按严重度的修复建议）\n\n## 九、结论与后续动作\n\n- 判定：incomplete\n- 原因：manual\n- 结论：证据链未闭合（未完成 / 预算耗尽 / 用户停止），报告只反映已落库事实，不把未验证假设写成 confirmed。\n- 后续动作：\n  - 当前没有 verified=1 的 PoC：需要真实复现一次并把 verified 置 1\n\n",
+      "content": "# 渗透测试报告\n\n- 任务：9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8\n- 目标：http://b0-identity.lab\n- 模式：auto\n- 状态：planning\n- 报告类型：incomplete\n- 生成时间：2026-12-11 07:14:27\n\n> 本报告由 TaskRuntime 持久化数据确定性生成（不调用 LLM）：证据 0 条 / 发现 0 条 / PoC 0 条 / 断言 0 条 / 实验 0 条。\n\n## 一、执行摘要\n\n- 判定：未完成结论（incomplete）\n- 原因：manual\n- 任务状态：planning；停止请求：否\n- 已确认发现：0 条；PoC：0 条（verified 0 条）\n- 证据 / 尝试：0 / 0\n\n## 二、范围与授权\n\n- 授权参考（authorization_ref）：REPAIR-ALL-20261211\n- 只读模式：否\n- 范围快照（task_scope.scope）：\n\n```json\n{\n  \"allow_hosts\" : [ \"b0-identity.lab\" ],\n  \"authorization_ref\" : \"REPAIR-ALL-20261211\"\n}\n```\n\n- RunPolicy 快照（task_context.context.run_policy）：\n\n```text\ninsufficient_data（worker 未上报 run_policy；预算见第三段）\n```\n\n- 模式与工具锁：mode=auto；tool_lock=；read_only=false\n\n## 三、运行策略与预算\n\ninsufficient_data（task_context 尚未写入）\n\n## 四、攻击面与目标模型\n\n- 目标模型：insufficient_data（task_tree.target 为空）\n\n### 已开假设（open / verifying，0 条）\n\ninsufficient_data\n\n## 五、发现详情\n\ninsufficient_data（task_finding 为空；未验证假设不写成 confirmed）\n\n## 六、攻击链\n\ninsufficient_data（task_tree.edges 中没有 status=confirmed 的攻击链边）\n\n## 七、证据链附录\n\n### 尝试（task_attempt，共 0 条）\n\ninsufficient_data\n\n### 证据（task_evidence，共 0 条）\n\ninsufficient_data\n\n## 八、风险与修复建议\n\ninsufficient_data（没有 finding，无法给出按严重度的修复建议）\n\n## 九、结论与后续动作\n\n- 判定：incomplete\n- 原因：manual\n- 结论：证据链未闭合（未完成 / 预算耗尽 / 用户停止），报告只反映已落库事实，不把未验证假设写成 confirmed。\n- 后续动作：\n  - 当前没有 verified=1 的 PoC：需要真实复现一次并把 verified 置 1\n\n",
+      "five_lens": {
+        "attack_surface": {
+          "verdict": "insufficient_data",
+          "evidence_ids": [],
+          "confidence": 0.3
+        },
+        "dataflow": {
+          "verdict": "insufficient_data",
+          "evidence_ids": [],
+          "confidence": 0.25
+        },
+        "code_audit": {
+          "verdict": "insufficient_data",
+          "evidence_ids": [],
+          "confidence": 0.2
+        },
+        "business": {
+          "verdict": "insufficient_data",
+          "evidence_ids": [],
+          "confidence": 0.2
+        },
+        "evidence_chain": {
+          "verdict": "insufficient_data",
+          "evidence_ids": [],
+          "confidence": 0.2
+        }
+      },
+      "sections": [
+        {
+          "no": 1,
+          "title": "一、执行摘要",
+          "chars": 120,
+          "present": true
+        },
+        {
+          "no": 2,
+          "title": "二、范围与授权",
+          "chars": 356,
+          "present": true
+        },
+        {
+          "no": 3,
+          "title": "三、运行策略与预算",
+          "chars": 52,
+          "present": true
+        },
+        {
+          "no": 4,
+          "title": "四、攻击面与目标模型",
+          "chars": 113,
+          "present": true
+        },
+        {
+          "no": 5,
+          "title": "五、发现详情",
+          "chars": 66,
+          "present": true
+        },
+        {
+          "no": 6,
+          "title": "六、攻击链",
+          "chars": 73,
+          "present": true
+        },
+        {
+          "no": 7,
+          "title": "七、证据链附录",
+          "chars": 107,
+          "present": true
+        },
+        {
+          "no": 8,
+          "title": "八、风险与修复建议",
+          "chars": 59,
+          "present": true
+        },
+        {
+          "no": 9,
+          "title": "九、结论与后续动作",
+          "chars": 164,
+          "present": true
+        }
+      ],
+      "report_version": 100,
+      "final_reason": "manual",
+      "created_at": "2026-12-11T07:14:27.779032817",
+      "updated_at": "2026-12-11T07:14:27.779032817",
+      "regenerated": true
+    },
+    "message": "success"
+  }
+}

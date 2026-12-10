@@ -1,0 +1,30 @@
+﻿# 时间: 2026-12-11T07:05:00+08:00
+# 命令: cd D:\projects\AIAS\frontend; npm test   (package.json scripts.test = "vitest run")
+# 退出码: 0
+# 新增用例: tests/tasks-view-states.test.js (4) / tests/reports-tabs.test.js (7) / tests/welcome-view.test.js (2) = 13 条
+# 基线对照: 既有 19 个文件 83 条全绿（原样保留）；全量 22 文件 96 条全绿
+
+ ✓ tests/scan-new.test.js (3 tests) 1396ms
+     ✓ starts from an empty form and offers all 24 engine scan types  642ms
+     ✓ shows the port range control for asset scan and posts options.ports  558ms
+ ✓ tests/auth-panel.test.js (11 tests) 1612ms
+     ✓ adapter 模式只渲染进度与说明，不再有账号密码输入框  462ms
+     ✓ 提交第一步 → answer 返回 step_advanced → 面板自动出现第二步字段且保留已填值  308ms
+ ✓ tests/authz-hint.test.js (12 tests) 1398ms
+     ✓ 没有探测会话（无 handoff）时点「加一个对比账号」也能长出第二位  355ms
+ ✓ tests/task-flow.test.js (7 tests) 1461ms
+     ✓ renders paged tasks, total count and page size controls  494ms
+     ✓ requests the next page from the pager  386ms
+ ✓ tests/reports-view.test.js (6 tests) 1497ms
+     ✓ generates a report for the selected scan task  393ms
+ ✓ tests/reports-tabs.test.js (7 tests) 1963ms
+     ✓ 扫描 tab 默认可见；AI tab 的载态与错态独立，不与扫描 tab 串台  372ms
+     ✓ AI tab 预览复用 TaskReportPanel 渲染 markdown（出现 report-body）  373ms
+     ✓ PDF 响应头 degraded 时页面标注 degraded（A1-8 / N-14 口径）  310ms
+     ✓ 下拉接口失败时出 inline-error + 重试，重试成功后出中文状态（A1-9 / A1-10）  392ms
+
+ Test Files  22 passed (22)
+      Tests  96 passed (96)
+   Start at  07:04:51
+   Duration  9.72s (transform 14.97s, setup 0ms, import 100.73s, tests 19.51s, environment 42.77s)
+

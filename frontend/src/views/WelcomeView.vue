@@ -9,6 +9,8 @@
         <a href="#workspace">工作台</a>
         <a href="#tasks">任务</a>
         <a href="#evidence">证据</a>
+        <a href="#capabilities">能力</a>
+        <a href="#deploy">部署</a>
       </nav>
       <div class="welcome-actions">
         <router-link class="welcome-login" to="/login">登录</router-link>
@@ -94,14 +96,147 @@
           </article>
         </div>
       </section>
+
+      <section id="flow" class="welcome-section welcome-section--quiet">
+        <p class="welcome-kicker">流程</p>
+        <h2>四步，从授权到报告。</h2>
+        <p class="welcome-section__lead">每一步都有明确产出：你能看到任务停在哪一步、为什么停。</p>
+        <ol class="welcome-flow">
+          <li class="welcome-card">
+            <span class="welcome-card__index">01 授权</span>
+            <h3>先写清授权范围</h3>
+            <p>你看到：目标地址、允许的主机、只读开关，以及"只对授权目标动作"的确认项。</p>
+          </li>
+          <li class="welcome-card">
+            <span class="welcome-card__index">02 建任务</span>
+            <h3>登记一条任务</h3>
+            <p>你看到：任务进入队列，状态从已创建变成运行中，自动/引导/深度模式写在任务详情里。</p>
+          </li>
+          <li class="welcome-card">
+            <span class="welcome-card__index">03 推理与证据</span>
+            <h3>看它怎么想、怎么试</h3>
+            <p>你看到：按时间排列的推理、动作和观察，以及每条发现对应的请求、响应与截图。</p>
+          </li>
+          <li class="welcome-card">
+            <span class="welcome-card__index">04 出报告</span>
+            <h3>拿一份可复现的报告</h3>
+            <p>你看到：任务结束后自动生成的报告，可预览、下载 markdown 或导出 PDF。</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="capabilities" class="welcome-section">
+        <p class="welcome-kicker">能力</p>
+        <h2>八类能力，每类都带一句边界。</h2>
+        <p class="welcome-section__lead">能力名与引擎里的检测插件对齐；边界写在这里，是为了让你知道什么情况下结论会降级。</p>
+        <div class="welcome-grid">
+          <article class="welcome-card">
+            <h3>SQL 注入</h3>
+            <p>只在授权目标上做检测与验证；命中要有可复现的请求与响应，不靠报错关键字猜结论。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>XSS</h3>
+            <p>区分反射点与存储点；只验证到可证明执行的位置，不往目标留长期 payload。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>SSRF</h3>
+            <p>优先用带 token 的回连确认；内网地址只作为证据记录，不做真实隧道。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>越权 / IDOR</h3>
+            <p>IDOR 需身份基线（两个账号的会话）；缺基线时判 inconclusive，不写成"确认越权"。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>业务逻辑</h3>
+            <p>按范围说明里的边界验证（例如只测 /api，不碰支付）；范围之外的一律不动。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>源码审计</h3>
+            <p>静态扫描给出可疑点与依据；没有运行时证据的条目只作线索，不进"已确认发现"。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>占位符链</h3>
+            <p>跨步引用只保留摘要（url / status / keys）；解析不到时显式报错，不拿错值往下走。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>flag 探测</h3>
+            <p>用于靶场或比赛环境确认目标达成；它只是证据条目，不替代漏洞本身的判定。</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="boundaries" class="welcome-section welcome-section--quiet">
+        <p class="welcome-kicker">边界与授权</p>
+        <h2>能做什么写在能力里，不能做什么写在这里。</h2>
+        <p class="welcome-section__lead">这不是免责声明，是运行时限制：下面每一条都在系统里生效。</p>
+        <ul class="welcome-list">
+          <li>
+            <strong>只对授权目标动作。</strong>
+            <span>登记任务时必须写目标与范围说明；范围外的接口不测、不改、不压测。</span>
+          </li>
+          <li>
+            <strong>不做真实内网隧道。</strong>
+            <span>没有 SOCKS、端口转发和 pivot 通道；定位是渗透测试与漏洞验证，不是内网渗透平台。</span>
+          </li>
+          <li>
+            <strong>报告未完成时明确标注 incomplete。</strong>
+            <span>停止的任务出的是「（未完成）」报告，不会被当成完整结论使用。</span>
+          </li>
+          <li>
+            <strong>不确定就写不确定。</strong>
+            <span>缺身份基线、缺回连证据的判断记为 inconclusive，不猜成"确认"。</span>
+          </li>
+        </ul>
+      </section>
+
+      <section id="deploy" class="welcome-section">
+        <p class="welcome-kicker">部署与访问</p>
+        <h2>一台内网机器，浏览器直接用。</h2>
+        <p class="welcome-section__lead">没有 SaaS 版本，也没有把数据送出内网的路径。</p>
+        <div class="welcome-grid">
+          <article class="welcome-card">
+            <h3>一台内网机器</h3>
+            <p>后端、AI 中台、引擎、数据库跑在同一台机器的容器里，一条部署命令起全套。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>同内网浏览器访问</h3>
+            <p>同一内网的其它机器用浏览器登录即可，不需要装客户端或插件。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>不对公网开放</h3>
+            <p>部署形态是单机内网、单租户；不做公网暴露，也不做多租户隔离。</p>
+          </article>
+          <article class="welcome-card">
+            <h3>BYOK：模型 key 本地配置</h3>
+            <p>模型 key 在本地配置里填、不外发；没有可用 key 时任务停在等待输入，等你补齐。</p>
+          </article>
+        </div>
+      </section>
     </main>
 
     <footer class="welcome-footer">
       <span>AIAS · 安全运营工作台</span>
-      <span>本地部署 · 8.0</span>
+      <span data-test="welcome-version">版本 v{{ appVersion }} · 构建 {{ buildDate }}</span>
     </footer>
   </div>
 </template>
+
+<script setup>
+import pkg from '../../package.json'
+
+// 版本号只从 package.json 读，不在页面里手写；构建日期由 vite define 注入，
+// 本地（未注入 define 时）回落到当天日期，仅用于页脚展示，不参与任何判断。
+const appVersion = pkg?.version || 'dev'
+const injectedBuildDate = typeof __AIAS_BUILD_DATE__ === 'string' ? __AIAS_BUILD_DATE__ : ''
+const buildDate = injectedBuildDate || localDate()
+
+function localDate() {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}
+</script>
 
 <style scoped>
 .welcome {
@@ -312,6 +447,42 @@
   margin: 0;
   color: var(--text);
 }
+.welcome-flow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.welcome-flow .welcome-card {
+  min-height: 0;
+}
+.welcome-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.welcome-list li {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.welcome-list strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.welcome-list span {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
 .welcome-footer {
   display: flex;
   justify-content: space-between;
@@ -321,6 +492,14 @@
   border-top: 1px solid var(--line);
   color: var(--text-3);
   font-size: 11px;
+}
+@media (max-width: 1080px) {
+  .welcome-flow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .welcome-list {
+    grid-template-columns: 1fr;
+  }
 }
 @media (max-width: 800px) {
   .welcome-nav {
@@ -337,6 +516,9 @@
     padding: 52px 20px;
   }
   .welcome-grid {
+    grid-template-columns: 1fr;
+  }
+  .welcome-flow {
     grid-template-columns: 1fr;
   }
   .welcome-card {
