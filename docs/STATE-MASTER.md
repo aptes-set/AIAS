@@ -94,3 +94,10 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
 3. Phase 5 的 24h 项挂定时窗口，按 RUNBOOK 判据验收（日志无 `Access denied for user 'sentinel'` 等）。
 4. 改 AI 代码后必须 `docker compose build ai-platform && docker compose up -d ai-platform`，
    否则容器内跑的还是旧代码（G-07 / P8-04 / MCP / PIVOT / PROTO 都是容器形态）。
+
+## L5 口径更正（2026-12-10 18:49）
+
+- **产品阶段**（任务书 §6.1 的 15 个）：P8 / P12A / P12B / P12C 已到 L5；P7 在 `down -v` 后
+  P7-01..05 全红（BELOW-L5，依赖前置状态）；其余 10 个未做四关。
+- **新增能力 stage**：14 个到 L5（AUTHZ/LAB-*/PH/EXP/TREE/P3B/MCP/PIVOT/PROTO/BYOK/ROE/TRIVY）。
+- 早先写的 "14/15" 是新能力口径，不能当产品阶段口径用。

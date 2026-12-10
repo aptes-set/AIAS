@@ -103,8 +103,9 @@ networks:
   default:
     name: aias-lab-l2_default
   sentinel-net:
+    # Phase 5.1：真实网络名已改成 aias-net（键仍是 sentinel-net，服务引用不用改）
     external: true
-    name: sentinel-net
+    name: aias-net
   # 内网段：固定子网，app/db 用来源 IP 判定"是不是内网来的"
   lab-l2-internal:
     name: aias-lab-l2-internal

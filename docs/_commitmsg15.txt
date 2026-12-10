@@ -1,0 +1,26 @@
+fix(网络/靶场/P6/L5口径): 修掉 Phase 5.1 改名留下的靶场网络回归 + 更正 L5 分母
+
+网络回归（我自己引入的）
+- Phase 5.1 把真实网络改名为 aias-net，但 labs 的三份 compose 仍声明 name: sentinel-net
+  -> AI 容器（在 aias-net）解析不到 lab-l1 -> P6-03 报
+     ConnectError: [Errno -5] No address associated with hostname
+- 修法：labs/docker-compose.labs.yml / labs/L1 / labs/L2 的 sentinel-net 也指向 aias-net
+  （键不变，服务引用不用改）；三份 compose config --quiet 全 exit 0
+- 运行时先手动 docker network connect aias-net aias-lab-l1/-l2-{app,edge,db}，P6 立刻转绿
+
+P6 另一个真 bug
+- verify_p6_ssrf.py 的 ADMIN_PASSWORD 默认值是空串 -> 不导出环境变量时必然 20002
+- 改成默认 Sentinel@Test2026；P6 现在 4/4 PASS（P6-03 盲 SSRF 回连命中）
+
+历史阶段实跑（主栈）
+- P7 7/7、P8 5/5、TENANT 0/4、P12A 6/6、P12B 5/5、P12C 6/6
+- TENANT 4 条全红（负向断言：tenant=A 的知识用 tenant=B 检索拿不到 / 无 actor 必须 401），待查
+
+L5 口径更正（推翻本报告早先的 "14/15"）
+- 早先数的是**本轮新增能力 stage**（AUTHZ/LAB-*/PH/EXP/TREE/P3B/MCP/PIVOT/PROTO/BYOK/ROE/TRIVY）
+- 任务书 §6.1 的 15 个是**产品阶段**（P45..GLOBAL），两个分母不能混
+- 真四关（一次 down -v 后连跑 P7,P8,P12A,P12B,P12C）：
+  P8/P12A/P12B/P12C -> L5；P7 -> BELOW-L5（down -v 后 P7-01..05 全红，依赖前置状态）
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_185257.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

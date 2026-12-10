@@ -1,0 +1,66 @@
+{
+  "stage": "P6-03",
+  "generated_at": "2026-12-10T10:47:40.479359+00:00",
+  "base": "http://127.0.0.1:18082",
+  "lab": "http://lab-l1:18100",
+  "results": [
+    {
+      "check": "P6-03 创建 OOB 验收任务",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "check": "P6-03 oob_probe 分配 token 并注入靶场",
+      "ok": true,
+      "detail": {
+        "ssrf": {
+          "status": 200,
+          "body": "{\"ok\":true,\"fetched\":true}"
+        },
+        "token_len": 32
+      }
+    },
+    {
+      "check": "P6-03 靶场盲 SSRF 收到 OOB 回连（hit=true）",
+      "ok": true,
+      "detail": {
+        "count": 1,
+        "callbacks": [
+          {
+            "protocol": "http",
+            "method": "GET",
+            "path": "/oob/http/b4d7fbfdff4412c77f5f3cd5649b4985",
+            "source_ip": "172.25.0.11",
+            "body_preview": "",
+            "received_at": 1796899658.4249709
+          }
+        ]
+      }
+    },
+    {
+      "check": "P6-03 oob_poll 写入 task_evidence",
+      "ok": true,
+      "detail": {
+        "evidence_ids": [
+          "c743a5a0-5057-492c-81b8-07c081e5729a"
+        ],
+        "rc": 0,
+        "verdict": "confirmed"
+      }
+    },
+    {
+      "check": "P6-03 库中证据行真实存在（evidence_type=oob_callback）",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "check": "P6-03 靶场侧记录到服务端真实 fetch",
+      "ok": true,
+      "detail": {
+        "count": 1
+      }
+    }
+  ],
+  "pass": 6,
+  "fail": 0
+}

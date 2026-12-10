@@ -29,8 +29,9 @@ services:
 
 networks:
   sentinel-net:
+    # Phase 5.1：真实网络名已改成 aias-net（键仍是 sentinel-net，服务引用不用改）
     external: true
-    name: sentinel-net
+    name: aias-net
   sx-egress-net:
     external: true
     name: sx-egress-net

@@ -115,7 +115,9 @@ def run_runner(task_id: str) -> tuple[int, dict]:
 
 def main() -> int:
     api = Api()
-    api.login(env_value("ADMIN_USERNAME", "admin"), env_value("ADMIN_PASSWORD", ""))
+    # 2026-12-10：原来默认值是空串，未导出 ADMIN_PASSWORD 时一定 20002（P6-03 长期红的真因之一）
+    api.login(env_value("ADMIN_USERNAME", "admin"),
+              env_value("ADMIN_PASSWORD", "Sentinel@Test2026"))
     task_id = ""
     try:
         response = api.client.post("/api/v1/tasks", headers=api.headers(), json={

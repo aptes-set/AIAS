@@ -93,6 +93,40 @@ matrix：31 个 stage / 171 条 item（本轮新增 14 个 stage / 58 条 item�
 
 **L5 合计 14/15（≥10 达标）**；L6 五维：⑤盲测 **PASS 3/3**；⑥破坏性 **PASS 3/3**（kill / 断网 30s / 整栈 restart 后都能继续，无重复证据）；⑦稳定性 **PASS**（3×10 步，有效步占比 0.9667 ≥ 0.90）；⑧成本 **PASS**（3118.3 tokens/step ≤ 基线 3070×1.2=3684）；⑨ **B1 过 GLOBAL 9/9** + **B1 上有 4 个 L5 阶段真跑绿**（TRIVY/MCP/PIVOT/PROTO；容器名 codemod 26 文件 79 处 + matrix 48 条改走 in_ai.ps1，并用"指向不存在容器必须失败"反向验证过）；未完成：matrix 里 MCP/PIVOT/PROTO 的 command 仍写死 aias-ai、URL hostname 写死、B2 = BLOCKED（registry 不可达 + build 阶段无代理；Dockerfile 已参数化）→ ⑨ 记 FAIL。（L6 阶段数仍是 0：五维必须全过，⑨ 未做。另注：⑦⑧ 六次合起来有效步占比恰好 0.9000，属阈值边缘，见 PHASE-7 §3.3。）
 
+## 四之补 · L5 口径更正（重要，推翻本报告早先的"14/15"）
+
+早先写的 "L5 合计 14/15" 数的是**本轮新增能力 stage**（AUTHZ / LAB-IDOR / LAB-PH / LAB-RL /
+PH / EXP / TREE / P3B / MCP / PIVOT / PROTO / BYOK / ROE / TRIVY）。而任务书 §6.1 的
+"15 个阶段"指的是**产品阶段**：P45 / P5 / P6 / P7 / P8 / P9 / P10 / P11 / P12A / P12B /
+P12C / P12D / P13 / TENANT / GLOBAL。两个分母不是一回事，之前混用了。
+
+2026-12-10 18:49 对产品阶段做了一次真正的四关（一次 `down -v` 后连跑）：
+
+```text
+python scripts/e2e/l5_gate.py --stages P7,P8,P12A,P12B,P12C
+[PASS] clean_env(multi) method=down_-v（四容器 healthy）
+P8    run1 5 passed / run2 5 passed  negative PASS  -> L5
+P12A  run1 6 passed / run2 6 passed  negative PASS  -> L5
+P12B  run1 5 passed / run2 5 passed  negative PASS  -> L5
+P12C  run1 6 passed / run2 6 passed                -> L5
+P7    run1 2 passed / 5 FAIL（P7-01..05）negative FAIL -> BELOW-L5
+signoff: docs/evidence/signoff/{P8,P12A,P12B,P12C,P7}-l5-20261210_184948.json
+```
+
+结论（诚实版）：
+
+```text
+产品阶段 L5：3 个已确认（P8 / P12A / P12B / P12C = 4 个，见 signoff）+ P7 = BELOW-L5
+  其余 10 个产品阶段（P45/P5/P6/P9/P10/P11/P12D/P13/TENANT/GLOBAL）本轮没做四关
+新增能力 stage L5：14 个（都在 down -v 后真跑过，signoff 在 docs/evidence/signoff/）
+```
+
+所以任务书 §6.4 的 "≥10 个阶段到 L5（目标 15/15）" **按产品阶段口径还没达标**；
+按新增能力 stage 口径是 14/14。报告从这版起统一用这个双口径表述。
+
+另外 P7 暴露的真发现：它在"热栈"上 7/7，但 `down -v` 后 P7-01..05 全红 ——
+说明 P7 的验收依赖一次前置状态（pivot 通道/靶场回显服务），不是干净的 L5。
+
 ## 五、已知限制与缺陷全表
 
 | 编号 | 原状态 | 现在状态 | 依据 |

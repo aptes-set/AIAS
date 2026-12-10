@@ -1,0 +1,108 @@
+{
+  "stage": "P12C",
+  "level": "L5",
+  "timestamp": "2026-12-10T18:52:44+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P12C-01",
+        "P12C-02",
+        "P12C-03",
+        "P12C-04",
+        "P12C-05",
+        "P12C-06"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "business rules: normal flow must produce zero findings",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_business_rules.py",
+      "cwd": "ai-platform",
+      "ok": true,
+      "exit": 0,
+      "output_tail": "...............                                                          [100%]\n15 passed in 1.10s"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P12C-20261210_185223.json",
+        "docs\\evidence\\acceptance\\P12C-20261210_185233.json"
+      ],
+      "failed": 0,
+      "passed": 6,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 6,
+    "passed": 6
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 0,
+      "elapsed_s": 9.8,
+      "evidence": "docs\\evidence\\acceptance\\P12C-20261210_185223.json",
+      "passed": [
+        "P12C-01",
+        "P12C-02",
+        "P12C-03",
+        "P12C-04",
+        "P12C-05",
+        "P12C-06"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 6,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 0,
+      "elapsed_s": 9.3,
+      "evidence": "docs\\evidence\\acceptance\\P12C-20261210_185233.json",
+      "passed": [
+        "P12C-01",
+        "P12C-02",
+        "P12C-03",
+        "P12C-04",
+        "P12C-05",
+        "P12C-06"
+      ],
+      "failed": [],
+      "other": [],
+      "summary": {
+        "pass": 6,
+        "fail": 0,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}

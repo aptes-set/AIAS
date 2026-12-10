@@ -1,0 +1,108 @@
+{
+  "stage": "P7",
+  "level": "BELOW-L5",
+  "timestamp": "2026-12-10T18:51:33+0800",
+  "gate": {
+    "clean_env": {
+      "method": "down_-v",
+      "ok": true,
+      "containers": {
+        "aias-ai": "healthy",
+        "aias-backend": "healthy",
+        "aias-mysql": "healthy",
+        "aias-browser-browser-handoff-1": "healthy"
+      },
+      "scan_task_dump": true,
+      "scan_task_restored": true,
+      "db_before": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "db_after": {
+        "task": 0,
+        "scan_task": 1
+      },
+      "detail": ""
+    },
+    "reproducible": {
+      "runs": 2,
+      "items_equal": true,
+      "failed_equal": true,
+      "passed": [
+        "P7-06",
+        "P7-07"
+      ],
+      "differences": []
+    },
+    "negative": {
+      "case": "pivot_exec must reject DELETE (write methods stay refused)",
+      "command": "C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\python.exe -m pytest -q --no-header tests/test_pivot_tools.py::test_exec_channel_rejects_write_methods",
+      "cwd": "ai-platform",
+      "ok": false,
+      "exit": 4,
+      "output_tail": "no tests ran in 0.29s\nERROR: not found: D:\\projects\\AIAS\\ai-platform\\tests\\test_pivot_tools.py::test_exec_channel_rejects_write_methods\n(no match in any of [<Module test_pivot_tools.py>])"
+    },
+    "acceptance": {
+      "json": [
+        "docs\\evidence\\acceptance\\P7-20261210_185028.json",
+        "docs\\evidence\\acceptance\\P7-20261210_185102.json"
+      ],
+      "failed": 10,
+      "passed": 2,
+      "other": 0
+    }
+  },
+  "items": {
+    "total": 7,
+    "passed": 2
+  },
+  "notes": "",
+  "runs": [
+    {
+      "exit": 1,
+      "elapsed_s": 34.7,
+      "evidence": "docs\\evidence\\acceptance\\P7-20261210_185028.json",
+      "passed": [
+        "P7-06",
+        "P7-07"
+      ],
+      "failed": [
+        "P7-01",
+        "P7-02",
+        "P7-03",
+        "P7-04",
+        "P7-05"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 5,
+        "todo": 0,
+        "manual": 0
+      }
+    },
+    {
+      "exit": 1,
+      "elapsed_s": 30.6,
+      "evidence": "docs\\evidence\\acceptance\\P7-20261210_185102.json",
+      "passed": [
+        "P7-06",
+        "P7-07"
+      ],
+      "failed": [
+        "P7-01",
+        "P7-02",
+        "P7-03",
+        "P7-04",
+        "P7-05"
+      ],
+      "other": [],
+      "summary": {
+        "pass": 2,
+        "fail": 5,
+        "todo": 0,
+        "manual": 0
+      }
+    }
+  ]
+}
