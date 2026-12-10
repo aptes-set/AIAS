@@ -1,0 +1,31 @@
+fix(DEF-01 关闭): reasoner 不再吞 401 —— BYOK 错 key 从 DEGRADED 变 PASS
+
+真根因（上一轮只补了 worker，没修到点上）
+- reasoner._from_provider() 用 `except Exception: return None` 把 provider 401 吞掉，
+  回落成确定性帧 -> runtime.step() 正常返回 -> worker 的 except 分支根本没机会跑
+  -> 任务继续 running 还产出 evidence（用户以为在跑，其实每步都用错 key）
+
+修法（三处）
+1) 新增 ai-platform/app/runtime/llm_errors.py
+   - LLMCredentialsInvalid(RuntimeError)
+   - is_credentials_error()：认 401/403、SDK 错误类名、文本标记；**不认**网络/5xx/超时
+   - worker._is_llm_auth_error 改为转调它（判据只有一份）
+2) reasoner：凭据类错误 raise LLMCredentialsInvalid（不再回落）；其它异常保持原行为
+3) worker._handoff_invalid_credentials：先试 waiting_user；若状态机拒绝（planning 不允许
+   直接问用户，P2 合同），退化成 finalize 明确失败 —— 不许停在 planning/running 假装在跑
+
+实测
+- 改前：verify_byok.py --case 4 -> [DEGRADED] got=state=running
+- 改后：verify_byok.py --case 4 -> [PASS] got=state=stopped,
+        events=['state_changed','llm_credentials_invalid','state_changed','report_finalized','state_changed']
+- verify_byok.py --all -> SUMMARY cases=4 failed=0
+- l5_gate --stages BYOK -> run1/run2 各 1 passed，negative PASS，level=L5
+  signoff BYOK-l5-20261210_221722.json
+- 单测 14 passed（新增 2 条：401 必抛 / 503 仍回落，防过度修复）
+
+顺带修一个我自己造成的问题
+- verify_byok.py 原来"留任务给人工复核"，一次 --all 留 8 条 task 行，直接把 GLOBAL 的 G-06 打红
+- 改成默认删（deleted=N/N），要复核时用 --keep；已清掉残留并复跑 GLOBAL 9/9
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_222636.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

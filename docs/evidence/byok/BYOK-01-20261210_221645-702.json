@@ -1,0 +1,26 @@
+{
+  "case": "BYOK-01",
+  "tag": "PASS",
+  "ok": true,
+  "expect": "无 key：state=waiting_user 且 llm_credentials_missing 事件存在",
+  "got": "before=planning,warm=running(1 ticks),after=waiting_user,missing_events=1",
+  "degraded": "",
+  "extra": {
+    "task_id": "c4a89c7b-c945-4494-90ea-13789f7b795f",
+    "event_types": [
+      "decision_frame",
+      "tool_route",
+      "compiled_args",
+      "tool_call",
+      "evidence",
+      "target_model",
+      "hypotheses_seeded",
+      "observation",
+      "attempt",
+      "state_changed",
+      "llm_credentials_missing",
+      "state_changed"
+    ],
+    "env_key_present_in_process": false
+  }
+}

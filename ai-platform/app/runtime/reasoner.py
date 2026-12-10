@@ -432,6 +432,15 @@ class Reasoner:
             clean["task_id"] = context.task_id
             return DecisionFrame.model_validate(clean)
         except Exception as exc:  # provider failure is not a task failure
+            # DEF-01：凭据类错误（401/403/错 key）**不许**回落成确定性推理 ——
+            # 以前这里一律 return None，worker 看不到异常，任务就停在 running 且继续产出
+            # evidence（用户以为在跑，其实每一步都用错 key）。这里抛给 worker 去交还用户；
+            # 其余异常（网络抖动/5xx/超时）保持原行为：记日志 + 用确定性帧继续。
+            from app.runtime.llm_errors import LLMCredentialsInvalid, is_credentials_error
+
+            if is_credentials_error(exc):
+                logger.warning("reasoner provider credentials rejected: %s", exc)
+                raise LLMCredentialsInvalid(f"LLM 凭据被拒绝：{exc}") from exc
             logger.warning("reasoner provider failed, using deterministic frame: %s", exc)
             return None
 

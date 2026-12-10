@@ -96,26 +96,13 @@ def _is_llm_auth_error(exc: BaseException) -> bool:
     key left the task in ``running`` while every step failed (BYOK-04). Only
     authentication/authorisation signals count as credential problems — network
     errors, 5xx and timeouts must keep retrying.
-    """
-    import httpx
 
-    if isinstance(exc, httpx.HTTPStatusError):
-        status = getattr(exc.response, "status_code", 0)
-        if status in (401, 403):
-            return True
-    name = type(exc).__name__.lower()
-    if any(token in name for token in ("autherror", "authentication", "unauthorized",
-                                       "permissiondenied", "invalidapikey")):
-        return True
-    text = str(exc).lower()
-    markers = (
-        "invalid api key", "incorrect api key", "invalid_api_key", "api key not valid",
-        "api key is invalid", "invalid key", "authentication fails",
-        "unauthorized", "authentication failed", "authenticationerror",
-        "error code: 401", "error code: 403",
-        "401 client error", "403 client error", "permission denied for model",
-    )
-    return any(marker in text for marker in markers)
+    2026-12-10：判据搬到 `app/runtime/llm_errors.py`，因为 reasoner 也要用同一套
+    （provider 401 在 reasoner 里被吞掉，worker 根本看不到，这才是 BYOK-04 的真根因）。
+    """
+    from app.runtime.llm_errors import is_credentials_error
+
+    return is_credentials_error(exc)
 
 
 class RuntimeWorker:
@@ -539,6 +526,16 @@ class RuntimeWorker:
         except Exception as transition_exc:  # noqa: BLE001
             logger.warning("runtime pause for invalid credentials %s failed: %s",
                            task_id, transition_exc)
+            # 状态机不允许 planning -> waiting_user（P2 合同：planning 阶段不许直接问用户）。
+            # 但"错 key"如果发生在 planning，任务会永远停在 planning —— 比失败更糟：
+            # 用户以为还在规划，其实一步都跑不动。这里退化成"明确失败"，并在事件里说清原因。
+            try:
+                await self.client.finalize(
+                    task_id, "llm_credentials_invalid: AI Key 无效或无权限（请改 Key 后新建任务）")
+                payload["fallback"] = "finalize"
+            except Exception as finalize_exc:  # noqa: BLE001
+                logger.warning("runtime finalize for invalid credentials %s failed: %s",
+                               task_id, finalize_exc)
         self.credentials_pending.add(task_id)
         await self._release(task_id)
         self.steps.pop(task_id, None)

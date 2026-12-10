@@ -112,3 +112,10 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
   `python:3.13-slim` 上 `pycryptodome>=3.20` 装不上；3.13 镜像 build 的 apt 阶段 25 分钟没结束。
 - 交付物已就绪：`AIAS-docker/docker-compose.env-b2.local.yml`（config 已验证 exit 0）+
   `AIAS/scripts/e2e/run_b2.ps1`（起栈/跑 stage/拆栈一条命令）。
+
+## DEF-01（已关闭，2026-12-10 22:17）
+
+- 根因：reasoner 把 provider 401 吞掉回落确定性帧 -> worker 看不到异常 -> 任务停在 running。
+- 修法：`app/runtime/llm_errors.py` + reasoner 抛 `LLMCredentialsInvalid` + worker 交还用户
+  （状态机拒绝 waiting_user 时退化成 finalize 明确失败）。
+- 证据：BYOK-04 `[PASS] got=state=stopped`；`--all` cases=4 failed=0；L5 signoff `BYOK-l5-20261210_221722.json`。

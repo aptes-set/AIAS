@@ -1,0 +1,11 @@
+{
+  "case": "BYOK-04",
+  "tag": "PASS",
+  "ok": true,
+  "expect": "错 key 后 state != running（waiting_user 或明确失败态）",
+  "got": "state=stopped,events=['state_changed', 'llm_credentials_invalid', 'state_changed', 'report_finalized', 'state_changed']",
+  "degraded": "",
+  "extra": {
+    "task_id": "aac5ff16-da78-41b3-94f5-8c3354b8fba1"
+  }
+}

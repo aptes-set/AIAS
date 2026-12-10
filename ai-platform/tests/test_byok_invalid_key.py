@@ -56,3 +56,52 @@ class _AuthError(Exception):
 
 def test_error_class_name_counts():
     assert _is_llm_auth_error(_AuthError("boom")) is True
+
+# ---------------------------------------------------------------- DEF-01 真修点（reasoner 层）
+
+@pytest.mark.asyncio
+async def test_reasoner_reraises_credentials_invalid_instead_of_falling_back(monkeypatch):
+    """provider 401 不许被 reasoner 吞掉：必须抛 LLMCredentialsInvalid 让 worker 交还用户。
+
+    修之前：`_from_provider` 一律 `return None` -> 上层用确定性帧继续跑，任务停在 running
+    且还在产出 evidence（BYOK-04 的 DEGRADED 就是这么来的）。
+    """
+    from app.runtime.llm_errors import LLMCredentialsInvalid
+    from app.runtime.reasoner import Reasoner
+
+    class _Llm:
+        available = True
+
+        async def chat_json(self, *_args, **_kwargs):
+            raise _status_error(401)
+
+    class _Ctx:
+        task_id = "t-def01"
+        previous_next_action = None
+
+    reasoner = Reasoner(_Llm())  # type: ignore[arg-type]
+    monkeypatch.setattr('app.runtime.reasoner.build_prompt_payload', lambda _ctx: {})
+    monkeypatch.setattr('app.runtime.reasoner.guard_note', lambda _ctx: '')
+    with pytest.raises(LLMCredentialsInvalid):
+        await reasoner._from_provider(_Ctx())  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_reasoner_still_falls_back_on_transient_errors(monkeypatch):
+    """网络/5xx 仍是"回落确定性帧"，不能因为 DEF-01 把瞬时故障也变成交还用户。"""
+    from app.runtime.reasoner import Reasoner
+
+    class _Llm:
+        available = True
+
+        async def chat_json(self, *_args, **_kwargs):
+            raise _status_error(503)
+
+    class _Ctx:
+        task_id = "t-def01b"
+        previous_next_action = None
+
+    reasoner = Reasoner(_Llm())  # type: ignore[arg-type]
+    monkeypatch.setattr('app.runtime.reasoner.build_prompt_payload', lambda _ctx: {})
+    monkeypatch.setattr('app.runtime.reasoner.guard_note', lambda _ctx: '')
+    assert await reasoner._from_provider(_Ctx()) is None  # noqa: SLF001

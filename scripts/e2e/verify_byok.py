@@ -50,6 +50,7 @@ EVIDENCE_DIR = ROOT / "docs" / "evidence" / "byok"
 TARGET = os.getenv("BYOK_TARGET", "http://127.0.0.1:18182/")
 PAUSE_FILE = "/tmp/runtime.pause"
 CREATED_TASKS: list[str] = []
+KEEP_TASKS = False
 
 
 def env_value(key: str, default: str = "") -> str:
@@ -125,6 +126,11 @@ class Api:
             data = data.get("items") or data.get("events") or []
         return [item for item in (data or []) if isinstance(item, dict)]
 
+    def delete(self, task_id: str) -> bool:
+        """删任务（含子表，走后端级联）。G-06 要求主库 task=0，所以收尾必须清。"""
+        resp = self.client.delete(f"/api/v1/tasks/{task_id}", headers=self.headers())
+        return resp.status_code < 300
+
 
 def _worker_client(task_id: str):
     """真 TaskRuntimeClient，但 list_tasks 只放行**本脚本创建的那个任务**。
@@ -177,9 +183,26 @@ def _event_types(events: list[dict]) -> list[str]:
 
 
 def cleanup(api: Api | None) -> None:
-    """留任务不删：waiting_user 的任务是给前端看的状态证据。只打印 id 方便人工复核。"""
-    if CREATED_TASKS:
+    """删掉本脚本造的任务（G-06 要求主库 task=0）。
+
+    2026-12-10 改：原来"留任务不删"是给前端看状态证据，但它和 GLOBAL 的 G-06 直接冲突
+    （一次 --all 留下 8 条 task 行，GLOBAL 立刻红）。证据已经在 `docs/evidence/byok/*.json`
+    里落盘，不需要靠库里的残留行来证明；需要人眼看状态时用 `--keep`。
+    """
+    if not CREATED_TASKS:
+        return
+    if KEEP_TASKS:
         print(f"[cleanup] pause_file_removed=yes tasks_left_for_review={CREATED_TASKS}")
+        return
+    removed = 0
+    if api is not None:
+        for task_id in CREATED_TASKS:
+            try:
+                api.delete(f"/api/v1/tasks/{task_id}")
+                removed += 1
+            except Exception:  # noqa: BLE001 删除失败不阻断收尾
+                pass
+    print(f"[cleanup] pause_file_removed=yes deleted={removed}/{len(CREATED_TASKS)}")
 
 
 # --------------------------------------------------------------------------- #
@@ -447,10 +470,14 @@ CASES = ("1", "2", "3", "4")
 
 
 def main() -> int:
+    global KEEP_TASKS
     parser = argparse.ArgumentParser()
     parser.add_argument("--case", choices=CASES, default=None)
     parser.add_argument("--all", action="store_true")
+    parser.add_argument("--keep", action="store_true",
+                        help="留任务行给人工复核（默认删掉：G-06 要求主库 task=0）")
     args = parser.parse_args()
+    KEEP_TASKS = bool(args.keep)
     if not args.all and not args.case:
         parser.error("pass --case N or --all")
     selected = [args.case] if args.case else list(CASES)

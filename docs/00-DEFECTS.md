@@ -170,7 +170,7 @@ task / scan_task / auth_session / http_exchange / vulnerability 等业务表：�
 
 | 编号 | 严重度 | 现象（可复现） | 根因 | 状态 |
 |---|---|---|---|---|
-| DEF-01 | 高（能力谎报） | `python scripts/e2e/verify_byok.py --all` → `[DEGRADED] BYOK-04 got=state=running`。错 key（`sk-invalid-…`）跑一步后任务仍是 `running`，还产出 evidence | provider 侧把 LLM 401 吞掉并回落成确定性推理，异常冒不到 worker；worker 的 `except` 只记日志 | 部分：worker 级兜底已加（`_is_llm_auth_error` + `_handoff_invalid_credentials`，12 条单测），真栈仍 DEGRADED → 真修在 provider/runner 边界 |
+| DEF-01 | 高（能力谎报） | `python scripts/e2e/verify_byok.py --case 4` → 改前 `[DEGRADED] got=state=running`，改后 `[PASS] got=state=stopped,events=[...,'llm_credentials_invalid',...]`；`--all` → `SUMMARY cases=4 failed=0` | reasoner 把 provider 401 吞掉并回落确定性帧，异常冒不到 worker；worker 的 except 只记日志 | **关闭（2026-12-10）**：新增 `app/runtime/llm_errors.py`（`LLMCredentialsInvalid` + `is_credentials_error`），reasoner 对凭据类错误改为抛出，worker 交还用户（状态机拒绝 waiting_user 时退化成 finalize 明确失败）；单测 14 passed，L5 四关 signoff `BYOK-l5-20261210_221722.json` |
 | DEF-02 | 中（工具入口不可达） | `pivot_exec(mode="proto")` 从工具入口报参数不存在（能力只在 `runtime.pivot.exec_channel` 上） | `app/agent/pivot_tools.py` 没转发 mode/proto/body | 已修（本轮补 12 行转发 + `mode=proto` 不再要求 channel_id） |
 | DEF-03 | 低（元数据缺失） | agent 工具的 `container_image_scan` 结果里没有 `db_age_days` / `warning` | 没调用 `trivy_db.decorate()` | 已修 |
 | DEF-04 | 中（假阳性风险） | 判定器首版在"字节完全相同"时把 alice 读自己的资源误判成 confirmed | 只比较响应差异，缺"B 的身份出现在 A 的响应里"这一条 | 已修（DECISIONS D-007），并有 false-positive guard 条目 AUTHZ-05 |

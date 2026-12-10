@@ -1,0 +1,8 @@
+﻿feat(⑨ B2): 可跑的 B2 overlay + 一键盘 B2 跑批脚本
+
+- docker-compose.env-b2.local.yml（-p aias-b2、aias-*-b2、mysql 3309、backend 18084、
+  独立网络 aias-b2-net、ai-platform 直接用 3.13 镜像不再 build）；config --quiet exit 0
+- 修了两个坑：sandbox 服务键名应为 sandbox-runner；depends_on 与基础 compose 形成
+  ai-platform -> backend -> ai-platform 依赖环，已去掉
+- AIAS/scripts/e2e/run_b2.ps1：起栈 -> 导出 AIAS_*_CONTAINER -> 跑 stage -> 拆栈
+- B2 仍 BLOCKED：python:3.12-slim 拉不到、mysql:8.4 本地没有、py3.13 装不上 pycryptodome
