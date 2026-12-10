@@ -1,0 +1,49 @@
+{
+  "timestamp": "2026-12-11T07:15:19+0800",
+  "task_id": "9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8",
+  "screen": {
+    "code": 200,
+    "data": {
+      "ok": false,
+      "error": "screen_failed",
+      "reason": "Error: Page.goto: net::ERR_NAME_NOT_RESOLVED at http://aias-lab-l1:18100/\nCall log:\n  - navigating to \"http://aias-lab-l1:18100/\", waiting until \"domcontentloaded\"\n"
+    },
+    "message": "success"
+  },
+  "session": {
+    "code": 200,
+    "data": {
+      "id": "276f609a-a3f4-4e61-824a-1540872596e7",
+      "task_id": "9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8",
+      "user_id": "4",
+      "label": "screen-a4",
+      "role_tag": "user",
+      "created_at": "2026-12-11T07:15:19.587095581",
+      "expires_at": "2026-12-11T08:15:19.587095581",
+      "revoked_at": null,
+      "source_evidence_id": null,
+      "active": true,
+      "usable": true,
+      "cookies_count": 1,
+      "headers_count": 0,
+      "cookie_names": [
+        "sid"
+      ],
+      "replaced": false
+    },
+    "message": "success"
+  },
+  "close_default": {
+    "code": 200,
+    "data": {
+      "ok": true,
+      "label": "screen-a4",
+      "closed": true,
+      "storage_removed": false,
+      "storage_state": "/tmp/aias_screen_state_screen-a4.json",
+      "labels": []
+    },
+    "message": "success"
+  },
+  "revoked_at_is_null_after_default": "1"
+}

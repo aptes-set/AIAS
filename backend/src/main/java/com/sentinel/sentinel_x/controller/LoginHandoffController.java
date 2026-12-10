@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.service.AiServiceClient;
+import com.sentinel.sentinel_x.service.AuthSessionService;
 import com.sentinel.sentinel_x.service.UserAccountService;
 import com.sentinel.sentinel_x.task.TaskRuntimeService;
 import lombok.RequiredArgsConstructor;
@@ -12,6 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -36,6 +38,7 @@ public class LoginHandoffController {
     private final TaskRuntimeService taskRuntimeService;
     private final UserAccountService userAccountService;
     private final AiServiceClient aiServiceClient;
+    private final AuthSessionService authSessionService;
     private final ObjectMapper objectMapper;
 
     /** 给一个 URL：渲染并列出登录面，任务进入"等人"。 */
@@ -124,22 +127,64 @@ public class LoginHandoffController {
         return Result.success(dataMap(node));
     }
 
-    /** 2A/T4：删除一个画面会话（释放 context + 删除该 label 的 storage_state）。 */
+    /**
+     * 2A/T4：删除一个画面会话（释放 context + 删除该 label 的 storage_state）。
+     *
+     * <p>B4 / N-33：新增 {@code revoke} 参数（默认 false，保持兼容）。{@code revoke=true}
+     * 时同时把该 label 的 {@code auth_session} 置失效（{@code revoked_at}，无 DDL），
+     * 并落一条 {@code session_revoked} 事件（payload 含 label 与 actor）。</p>
+     */
     @PostMapping("/screen/close")
     public Result<Map<String, Object>> screenClose(@PathVariable String taskId,
+                                                   @RequestParam(value = "revoke", required = false) Boolean revoke,
                                                    @RequestBody(required = false) Map<String, Object> body) {
-        taskRuntimeService.get(uid(), taskId);
+        Long userId = uid();
+        taskRuntimeService.get(userId, taskId);
         Map<String, Object> safe = body == null ? Map.of() : body;
         String label = text(safe.get("label"));
         if (label == null || label.isBlank()) {
             throw new com.sentinel.sentinel_x.common.BusinessException(
                     com.sentinel.sentinel_x.common.ErrorCode.PARAM_ERROR, "label 必填");
         }
+        boolean revokeSession = Boolean.TRUE.equals(revoke) || Boolean.TRUE.equals(safe.get("revoke"));
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("label", label);
-        JsonNode node = aiServiceClient.postForJson(
-                "/api/v1/runtime/tasks/" + taskId + "/login-handoff/screen/close", payload);
-        return Result.success(dataMap(node));
+        Map<String, Object> data = new LinkedHashMap<>();
+        boolean aiClosed = true;
+        try {
+            JsonNode node = aiServiceClient.postForJson(
+                    "/api/v1/runtime/tasks/" + taskId + "/login-handoff/screen/close", payload);
+            data.putAll(dataMap(node));
+        } catch (RuntimeException e) {
+            // 释放浏览器 context 失败不能阻塞"吊销会话"：吊销是安全语义，必须落地。
+            // 不带 revoke 时保持原行为（失败照旧抛出）。
+            if (!revokeSession) {
+                throw e;
+            }
+            aiClosed = false;
+            log.warn("screen/close 释放浏览器上下文失败，继续吊销会话 task={} label={}: {}",
+                    taskId, label, e.toString());
+        }
+        if (!revokeSession) {
+            return Result.success(data);
+        }
+
+        List<Map<String, Object>> revoked = authSessionService.revokeByLabel(taskId, userId, label);
+        String actor = com.sentinel.sentinel_x.util.ActorResolver.currentActorOr("user");
+        data.put("closed", aiClosed);
+        data.put("revoked", true);
+        data.put("revoked_sessions", revoked.size());
+        data.put("revoked_session_ids", revoked.stream().map(row -> row.get("id")).toList());
+
+        Map<String, Object> event = new LinkedHashMap<>();
+        event.put("label", label);
+        event.put("actor", actor);
+        event.put("session_ids", revoked.stream().map(row -> row.get("id")).toList());
+        event.put("task_id", taskId);
+        taskRuntimeService.appendExternalEvent(taskId, "session_revoked", event);
+        log.info("login-handoff close revoke: task={} label={} sessions={} actor={}",
+                taskId, label, revoked.size(), actor);
+        return Result.success(data);
     }
 
     /** 抓真实画面里的 cookie（人已在 noVNC 里登录完成时用）。 */

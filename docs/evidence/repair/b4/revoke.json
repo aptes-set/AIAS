@@ -1,0 +1,50 @@
+{
+  "timestamp": "2026-12-11T07:14:38+0800",
+  "close_default": {
+    "code": 40002,
+    "data": null,
+    "details": {},
+    "message": "helper /screen/close: session 不存在或已过期（容器重启/TTL 到期），请重新探测登录页",
+    "trace_id": "6358b34c-d724-4346-8253-07e84f7f6deb"
+  },
+  "before_revoke": "2afcf52d-65a0-48bc-aa62-81b9306fd4e3\t1",
+  "close_revoke": {
+    "code": 200,
+    "data": {
+      "closed": false,
+      "revoked": true,
+      "revoked_sessions": 1,
+      "revoked_session_ids": [
+        "2afcf52d-65a0-48bc-aa62-81b9306fd4e3"
+      ]
+    },
+    "message": "success"
+  },
+  "after_revoke": "2afcf52d-65a0-48bc-aa62-81b9306fd4e3\t1",
+  "last_event": "session_revoked\t{\"actor\": \"repair_alice\", \"label\": \"forged-actor\", \"task_id\": \"9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8\", \"session_ids\": [\"2afcf52d-65a0-48bc-aa62-81b9306fd4e3\"]}",
+  "sessions_list": {
+    "code": 200,
+    "data": [
+      {
+        "id": "2afcf52d-65a0-48bc-aa62-81b9306fd4e3",
+        "task_id": "9a566ee8-6a6a-4dcf-a44c-1dd23057c1a8",
+        "user_id": "4",
+        "label": "forged-actor",
+        "role_tag": "user",
+        "created_at": "2026-12-11T07:14:27.461",
+        "expires_at": "2026-12-11T08:14:27.461",
+        "revoked_at": "2026-12-11T07:14:37.701",
+        "source_evidence_id": null,
+        "active": false,
+        "usable": false,
+        "cookies_count": 1,
+        "headers_count": 0,
+        "cookie_names": [
+          "sid"
+        ]
+      }
+    ],
+    "message": "success"
+  },
+  "auth_session_columns": "id\tchar(36)\tNO\tPRI\tNULL\t\ntask_id\tchar(36)\tNO\tMUL\tNULL\t\nuser_id\tbigint\tNO\t\tNULL\t\nlabel\tvarchar(128)\tNO\t\tNULL\t\nrole_tag\tvarchar(32)\tNO\t\tanonymous\t\ncookies_enc\tmediumtext\tYES\t\tNULL\t\nheaders_enc\tmediumtext\tYES\t\tNULL\t\ncreated_at\tdatetime(3)\tNO\t\tNULL\t\nexpires_at\tdatetime(3)\tYES\t\tNULL\t\nrevoked_at\tdatetime(3)\tYES\t\tNULL\t\nsource_evidence_id\tchar(36)\tYES\t\tNULL"
+}
