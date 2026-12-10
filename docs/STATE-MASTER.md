@@ -72,10 +72,14 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
   之后任务都能继续（steps 不回退、证据不丢、无重复 fingerprint）；另记一条环境事实：
   这台 docker daemon 上 `restart: unless-stopped` 不会把被 kill 的容器自动拉起
   （aias-redis 复测同样），容器由编排层拉起后 30s 内恢复。
-- ⑦ 稳定性 **PASS**：3×10 步，有效步占比 1.0 / 0.9 / 1.0，平均 0.9667 ≥ 0.90
-  （`l6_dims.py --dim stability`，signoff `L6-stability-20261210_160921.json`）。
-- ⑧ 成本 **PASS**：基线 3070 tokens/step（3 次中位数），候选 3118.3 ≤ 3684
-  （`L6-cost-20261210_161644.json`）。**口径**：⑦⑧ 六次合起来有效步占比正好 0.9000，属阈值边缘。
+- ⑦ 稳定性 **FAIL（2026-12-10 23:30 推翻早先 PASS）**：同日两次复测 avg_effective_ratio
+  = 0.6667 / 0.8333，均 < 0.90。早先那次 0.9667（signoff `L6-stability-20261210_160921.json`）
+  不是假数据但**不可复现**；根因是模型重复同一 next_action -> 运行时确定性回落 ->
+  该步不产生新证据（`reasoner next_action repeated ... falling back to deterministic frame`）。
+  修的方向是**降方差**（更强的防重复提示 / 换动作策略），不是再跑一次碰运气。
+- ⑧ 成本 **PASS**：同日复测 tokens/step 2917.3（三次 3021.0/2823.1/2917.3）≤ 3684（3070×1.2）。
+  注意 `l6_dims.py` 未给 baseline 时会用本轮值当基线（日志 baseline=2917.3），所以这里同时用
+  FINAL 记录的 3070×1.2=3684 独立判过一次。
 - ⑨ 跨环境：**B1 过 GLOBAL 9/9 + 4 个 L5 阶段在 B1 上跑绿（TRIVY/MCP/PIVOT/PROTO；evidence 带 ai container=aias-ai-2）**（容器名 codemod：26 文件/79 处；
   用 `AIAS_AI_CONTAINER=aias-ai-NOPE` 反向验证过 TRIVY PASS=0 FAIL=4，证明 env 真生效）。
   未完成：matrix 里 MCP/PIVOT/PROTO 仍写死 `aias-ai`、URL hostname 写死、B2 = BLOCKED（registry 不可达 +
@@ -134,3 +138,9 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
 - 一条命令、一次 down -v：`l5_gate --stages P4.5,P5,P6,P7,P8,P9,P10,P11,P12A,P12B,P12C,P12D,P13,TENANT`
   -> **L5=14/14**（log `docs/evidence/l5-all-stages-20261210.log`）
 - 同一套栈上紧接着 GLOBAL 9/9（`GLOBAL-20261210_230616.json`），主库 task=0（各阶段自清）
+
+## L6 ⑦ 稳定性（推翻早先 PASS，2026-12-10 23:30）
+
+- 两次复测 avg_effective_ratio=0.6667 / 0.8333，均 < 0.90 阈值 -> **FAIL**
+- 根因：模型重复同一 next_action -> 运行时确定性回落 -> 该步不产生新证据（日志可见）
+- ⑥ 破坏性 3/3 PASS、⑧ 成本 2917.3 ≤ 3684 PASS（同日复测）

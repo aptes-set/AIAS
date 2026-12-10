@@ -1,0 +1,30 @@
+fix(L6 ⑦): 推翻"稳定性 PASS" —— 今天两次复测都没到 0.9；顺带修 l6_dims 不清理任务
+
+一、⑦ 稳定性：从 PASS 改 FAIL（拿数据和日志说话）
+- 第一次复测：ratio 0.7 / 1.0 / 0.3 -> avg 0.6667（< 0.90）
+  log docs/evidence/l6-stability-20261210-r2.log
+- 第二次复测：ratio 1.0 / 1.0 / 0.5 -> avg 0.8333（< 0.90）
+  log docs/evidence/l6-stability-20261210-r3.log
+- 根因（容器日志可见）：
+  reasoner next_action repeated ('POST .../login ...'); requesting a different action once
+  reasoner retry still repeated; falling back to deterministic frame
+  -> 回落那一步不产生新证据 -> 有效步下降；单次波动在 0.3~1.0
+- 早先那次 0.9667 不是假数据，但不可复现；按"不把 DEGRADED 写成 PASS"的口径改成 FAIL，
+  并写明下一步是"降方差"而不是再跑一次碰运气
+
+二、同日复测的另外两维（留档）
+- ⑥ 破坏性 PASS 3/3：kill 1->6 steps / 断网 30s 6->7 / 整栈 restart 7->9，duplicate_fingerprints=0
+- ⑧ 成本 PASS：tokens/step 2917.3（3021.0/2823.1/2917.3）≤ 3684（3070×1.2）
+  注意 l6_dims 未给 baseline 时会拿本轮值当基线（日志 baseline=2917.3），所以额外用 3684 独立判过一次
+
+三、顺手修一个测量卫生问题
+- l6_dims.py 原来不删自己造的任务：一次 stability(3)+cost(3) 留 6 条，
+  再跑 GLOBAL 必红（实测 task_rows=10）
+- 改为 main 结束时 cleanup(client, token)，打印 deleted=N/N；已清残留并复跑 GLOBAL 9/9
+
+文档
+- FINAL 新增 §四之补 15 并同步 §4.3 五维现状块（⑦ 改 FAIL）
+- PHASE-7 追加同段；STATE-MASTER 把 ⑦ 从 PASS 改成 FAIL（写明根因与修法方向）
+
+闸门
+- GLOBAL 9/9（GLOBAL-20261210_234932.json）；主库 task=0 / scan_task=1；红线 5 文件 diff 为空

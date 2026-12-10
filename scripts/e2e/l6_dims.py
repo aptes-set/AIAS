@@ -42,6 +42,7 @@ from _lab_auth import login_with_bootstrap  # noqa: E402
 BACKEND = "http://127.0.0.1:18082"
 MYSQL = ["docker", "exec", AIAS_MYSQL_CONTAINER, "mysql", "-uroot", "-plocal_root_123", "-N", "-B", "-e"]
 SIGNOFF = ROOT / "docs" / "evidence" / "signoff"
+CREATED_TASKS: list[str] = []
 DEFAULT_TARGET = "http://aias-backend:8080/actuator/health"
 EFFECTIVE_RATIO = 0.90
 COST_MARGIN = 1.2
@@ -123,11 +124,32 @@ def run_once(client: httpx.Client, token: str, target: str, steps: int, timeout:
     task_id = str((((resp.json() or {}).get("data") or {}).get("taskId")) or "")
     if not task_id:
         return {"task_id": "", "error": (resp.text or "")[:200]}
+    CREATED_TASKS.append(task_id)
     metrics = wait_steps(task_id, steps, timeout)
     metrics["task_id"] = task_id
     state = sql(f"SELECT state FROM aias.task WHERE id='{task_id}';").splitlines()
     metrics["state"] = state[0] if state else ""
     return metrics
+
+
+def cleanup(client: httpx.Client, token: str) -> int:
+    """删掉本轮造的任务（G-06 要求主库 task=0）。
+
+    2026-12-10：l6_dims 原来不清理，一次 stability(3) + cost(3) 会留 6 条 task 行，
+    紧接着跑 GLOBAL 就一定 G-06 红（实测 task_rows=10）。
+    """
+    removed = 0
+    for task_id in CREATED_TASKS:
+        try:
+            resp = client.delete(f"/api/v1/tasks/{task_id}",
+                                 headers={"Authorization": f"Bearer {token}"})
+            if resp.status_code < 300:
+                removed += 1
+        except Exception:  # noqa: BLE001
+            pass
+    if CREATED_TASKS:
+        print(f"[cleanup] deleted={removed}/{len(CREATED_TASKS)}")
+    return removed
 
 
 def main() -> int:
@@ -156,6 +178,7 @@ def main() -> int:
                   f"effective={metrics.get('effective_steps')} "
                   f"ratio={metrics.get('effective_ratio')} "
                   f"tokens/step={metrics.get('tokens_per_step')} state={metrics.get('state')}")
+        cleanup(client, token)
 
     if any(not r.get("task_id") for r in runs):
         print("[BLOCKED] task creation failed for at least one run")

@@ -1,0 +1,44 @@
+{
+  "dim": "L6-8-cost",
+  "level": "PASS",
+  "tokens_per_step": 2917.3,
+  "baseline": 2917.3,
+  "threshold": 3500.8,
+  "runs": [
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 5,
+      "effective_steps": 5,
+      "effective_ratio": 0.5,
+      "tokens": 30210,
+      "tokens_per_step": 3021.0,
+      "task_id": "05c104a7-bbb0-4f98-9066-4d2aee3632b8",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 10,
+      "http_evidence": 10,
+      "effective_steps": 10,
+      "effective_ratio": 1.0,
+      "tokens": 28231,
+      "tokens_per_step": 2823.1,
+      "task_id": "97e6efa3-8ec4-4dab-8496-6f9d0d63ac50",
+      "state": "running"
+    },
+    {
+      "steps": 10,
+      "steps_with_args": 9,
+      "http_evidence": 8,
+      "effective_steps": 8,
+      "effective_ratio": 0.8,
+      "tokens": 29173,
+      "tokens_per_step": 2917.3,
+      "task_id": "869ead52-be63-4267-b2dd-707d67deaece",
+      "state": "running"
+    }
+  ],
+  "note": "baseline measured in this run (median of the 3 runs) — a real cost gate needs a separate candidate run against that baseline",
+  "timestamp": "2026-12-10T23:43:07+0800"
+}
