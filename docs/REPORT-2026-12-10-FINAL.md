@@ -664,6 +664,45 @@ temperature=0          0.5909   <-- 更差
 所以 `l6_dims.cleanup()` 不再假装删除成功 —— 改成把 id 写进
 `docs/evidence/l6-leftover-tasks.txt`，由收尾按 R6 的 `db-safe-delete` 三步法清理。
 
+### 四之补 18 · ⑦ 方案②（反重复：最近 N 个动作入 prompt + 回落轮换工具族）也否掉了
+
+实现（带开关，默认关，不改变产品行为）：
+
+```text
+ai-platform/app/runtime/reasoner.py
++ ANTI_REPEAT_FAMILIES = recon.http / authz.idor / web.sqli / web.xss / web.upload / web.ssrf
++ anti_repeat_enabled()   REASONER_ANTI_REPEAT=1 才生效
++ anti_repeat_note()      把最近 5 个已试动作整段塞进 prompt，并明确"必须换工具族"
++ anti_repeat_family()    回落时按 recent_decisions 条数轮换工具族（不是换 URL）
++ _from_provider 拼 note；_fallback 用轮换族替换 _infer_capability
+tests/test_reasoner_anti_repeat.py  5 条（开关默认关 / note 带已试动作 / 空历史 / 族轮换 / 回落用轮换族）
+实测：5 passed
+```
+
+打开开关后复测：
+
+```text
+REASONER_ANTI_REPEAT=1 docker compose up -d ai-platform   -> 容器内 REASONER_ANTI_REPEAT=1
+python scripts/e2e/l6_dims.py --dim stability --runs 3 --steps 10
+[run 1] 0.6   [run 2] 0.9   [run 3] 0.4   ->  avg 0.6333  (< 0.90)
+log: docs/evidence/l6-stability-20261211-antirepeat.log
+```
+
+### 四组对照（同一台机器、同一晚）
+
+```text
+① 原样（默认 0.1、回落=换变体后缀）              0.6667 / 0.8333
+② 回落改为"轮流探不同路径"（默认 0.1）            0.80        <- 目前最好
+③ LLM_TEMPERATURE=0                              0.5909      <- 更差（确定性重复）
+④ REASONER_ANTI_REPEAT=1（更长的反重复 prompt）   0.6333      <- 更差（prompt 变长，模型仍重复）
+```
+
+**结论**：这三个旋钮都不是 ⑦ 的解法；②是其中最好的（0.80），保留它但**不宣称通过**。
+⑦ 剩下的差距不在"提示词/采样参数"这一层，而在**长程规划本身**（跨步记忆、换机制的真实决策）——
+按任务书的说法这属于"产品级投入"，不是本轮再调参能解决的。⑦ 仍记 **FAIL**。
+
+容器已恢复默认（`LLM_TEMPERATURE=0.1`、`REASONER_ANTI_REPEAT=0`），主库清回 task=0。
+
 ## 五、已知限制与缺陷全表
 
 | 编号 | 原状态 | 现在状态 | 依据 |

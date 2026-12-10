@@ -160,3 +160,10 @@ BYOK / ROE / TRIVY（signoff：`docs/evidence/signoff/*-l5-*.json`；clean_env �
 - 趋势对照：默认 0.1 -> 0.6667/0.8333；回落换真路径 -> 0.80；temperature=0 -> 0.5909。
 - ⑦ 仍 FAIL；下一步只剩方案②（最近 N 个动作入 prompt + 强制换动作族），会牵动 ⑧ 成本。
 - l6_dims.cleanup() 修正：后端无 DELETE 任务接口（405），改为写 l6-leftover-tasks.txt 交收尾清理。
+
+## ⑦ 四组对照（2026-12-11 00:32，同机同晚）
+
+- ①原样 0.6667/0.8333  ②回落换真路径 **0.80（最好）**  ③temperature=0 0.5909  ④anti-repeat 0.6333
+- 结论：三个旋钮都不是解法；②保留但不宣称通过；⑦ 记 FAIL，差距在长程规划（产品级投入）
+- 开关与配置项都保留且默认关闭：LLM_TEMPERATURE=0.1、REASONER_ANTI_REPEAT=0
+- 反重复有 5 条单测（tests/test_reasoner_anti_repeat.py），默认关不影响既有行为

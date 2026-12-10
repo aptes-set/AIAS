@@ -373,6 +373,42 @@ def normalize_action(action: Any) -> str:
     return " ".join(str(action or "").split()).strip().lower()
 
 
+# ---------------------------------------------------------------- L6 ⑦ 方案②：反重复（默认关）
+
+# 运行时"换动作"的粒度：换**工具族**而不是换 URL —— 换 URL 只是同一类请求多打一次，
+# 换族才会换到不同机制（例如从 recon.http 换到 authz.idor），才可能产生新证据。
+ANTI_REPEAT_FAMILIES = ("recon.http", "authz.idor", "web.sqli", "web.xss", "web.upload", "web.ssrf")
+
+
+def anti_repeat_enabled() -> bool:
+    """REASONER_ANTI_REPEAT=1 时启用（默认关：不改产品既有行为）。"""
+    import os
+
+    return (os.getenv("REASONER_ANTI_REPEAT", "0") or "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def anti_repeat_note(context) -> str:
+    """把"已经试过的动作"整段塞进 prompt，并明确要求换族。"""
+    recent = [
+        normalize_action(item.get("next_action"))
+        for item in (context.recent_decisions or [])[-5:]
+    ]
+    recent = [item for item in recent if item]
+    if not recent:
+        return ""
+    tried = " | ".join(recent)
+    return (
+        "\nANTI-REPEAT: the following actions were already tried and MUST NOT be repeated: "
+        f"{tried}\nPick a DIFFERENT tool family (not merely a different URL or a variant suffix)."
+    )
+
+
+def anti_repeat_family(context) -> str:
+    """回落时按 recent_decisions 条数轮换工具族。"""
+    index = len(context.recent_decisions or []) % len(ANTI_REPEAT_FAMILIES)
+    return ANTI_REPEAT_FAMILIES[index]
+
+
 class Reasoner:
     def __init__(self, llm: Any | None = None):
         self.llm = llm
@@ -423,7 +459,9 @@ class Reasoner:
         try:
             payload = build_prompt_payload(context)
             self.last_call["payload_bytes"] = payload_bytes(payload)
-            raw = await self.llm.chat_json(SYSTEM_PROMPT + guard_note(context) + note, payload)
+            extra = anti_repeat_note(context) if anti_repeat_enabled() else ""
+            raw = await self.llm.chat_json(
+                SYSTEM_PROMPT + guard_note(context) + note + extra, payload)
             self._accumulate_usage()
             clean, stripped = strip_reasoning_fields(raw)
             if stripped:
@@ -484,7 +522,8 @@ class Reasoner:
         }
         forbidden.add(normalize_action(avoid))
         forbidden.discard("")
-        capability = self._infer_capability(context)
+        capability = (anti_repeat_family(context) if anti_repeat_enabled()
+                      else self._infer_capability(context))
         frontier = context.frontier[0] if context.frontier else None
         hypothesis = str((frontier or {}).get("id") or "H1")
         claim = str((frontier or {}).get("claim") or f"{context.target} 存在可验证的授权边界问题")
