@@ -8,6 +8,13 @@
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-green)
 ![Python](https://img.shields.io/badge/Python-3.12-blue)
 ![Vue](https://img.shields.io/badge/Vue-3-42b883)
+![Deploy](https://img.shields.io/badge/deploy-one%20command-brightgreen)
+
+> **EN (5-line summary).** AIAS is a self-hosted LLM agent platform for *authorized* web/API security testing.
+> An LLM plans and calls 97 tools through native function calling; every step is persisted so long tasks can resume after a restart.
+> Agents run on an explicit state machine with idempotent event handling, and reports are generated from evidence rather than from memory.
+> The project ships its own evaluation gates (5-sample median/σ criteria, 14-stage acceptance, matrix rules) so "it works" is always backed by a file.
+> Stack: Java 17 / Spring Boot · Python 3.12 / FastAPI · Vue 3 · MySQL · Redis · RabbitMQ · Qdrant · Docker Compose.
 
 > ## ⚠️ 授权范围 / Authorized use only
 >
@@ -17,6 +24,17 @@
 >
 > This project is for **authorized testing only** — targets you own or have written permission to test.
 > Use against systems without authorization is illegal in most jurisdictions. You are responsible for your use.
+
+## 速览
+
+| | |
+|---|---|
+| 代码规模 | 约 **19.3 万行**（后端 / AI 中台 / 前端 / 引擎 / 脚本），5,500+ 文件 |
+| 工具与知识 | 97 个工具 schema · 40 万+ 结构化知识实体（CVE / CPE / KEV / EPSS） |
+| 测试 | AI 侧 1,777 条 · 前端 96 条 · 矩阵规则 9 条 · 14 阶段验收 |
+| 部署 | 一条命令，10 个容器；首次 10–20 分钟 |
+| 证据 | 3,500+ 份验收 / signoff / 截图，每条结论可回溯到命令与时间戳 |
+| 许可 | Apache-2.0，商用与二次分发均可 |
 
 ---
 
@@ -46,25 +64,33 @@ AIAS（原 Sentinel-X）把"一次安全测试"建模成**可回溯的 Agent 任
 
 ## 架构
 
-```text
-Vue 3 控制台
-   │ HTTP(S) / SSE
-   ▼
-aias-frontend   Nginx（80/443，兼反向代理）
-   │ /api
-   ▼
-aias-backend    Spring Boot 4.1.2 / Java 17
-   ├─ JWT + RBAC + 任务 / 证据 / Finding / 报告
-   ├─ MySQL · Redis · RabbitMQ
-   └─ X-Internal-Token ──► aias-ai   FastAPI / Python 3.12
-                              ├─ LLM-Core：Function Calling + tool_search
-                              ├─ TargetModel / Hypothesis / Attempt 树突控制面
-                              ├─ 请求引擎 · 会话 · 浏览器（Playwright）
-                              └─ 证据 / Finding / finalizing 报告
-                              │
-                              ▼
-                         aias-engine  Python 扫描引擎（RabbitMQ 解耦）
+```mermaid
+flowchart TD
+    UI["Vue 3 控制台<br/>任务 / 证据 / 报告 / 会话"]
+    FE["aias-frontend<br/>Nginx 80/443 + 反向代理"]
+    BE["aias-backend<br/>Spring Boot 4.1.2 · Java 17<br/>JWT · RBAC · 任务状态机 · 报告"]
+    AI["aias-ai<br/>FastAPI · Python 3.12<br/>LLM-Core · Function Calling · 假设树"]
+    ENG["aias-engine<br/>Python 扫描引擎"]
+    BR["Playwright 浏览器<br/>HAR / JS / 截图"]
+    DB[("MySQL 8.0")]
+    RD[("Redis 7")]
+    MQ[("RabbitMQ 3")]
+    QD[("Qdrant 1.12")]
+
+    UI -->|HTTP / SSE| FE
+    FE -->|/api| BE
+    BE --> DB
+    BE --> RD
+    BE -->|任务下发| MQ
+    MQ --> ENG
+    BE -->|X-Internal-Token| AI
+    AI --> QD
+    AI -->|采集证据| BR
+    AI -->|写入 task_event / evidence| BE
+    ENG -->|结果回投| MQ
 ```
+
+**一次任务的路径**：用户建任务 → backend 落 `task` 并派发 → ai 中台按状态机推进，逐步调用工具、采集请求与截图 → 每步写 `task_event` 与证据 → 进入 `finalizing` 时由报告定稿服务从证据生成九段报告 → 前端只读展示。
 
 数据与中间件：MySQL 8.0、Redis 7、RabbitMQ 3、Qdrant v1.12.4；另有 sandbox、engine-tools 与按需拉起的靶场容器。
 
