@@ -70,9 +70,18 @@ public class AdminAccountInitializer implements ApplicationRunner {
         try {
             String hash = resolvePasswordHash();
             if (hash == null) {
-                hash = passwordEncoder.encode(randomPassword());
-                log.warn("未提供 ADMIN_PASSWORD_HASH / ADMIN_PASSWORD：已为 admin 生成随机密码并哈希落库，"
-                        + "明文不入日志；请执行 reset-admin-password 设置管理员密码。");
+                // 没有任何密码来源（典型场景：只 docker compose up，没走 deploy 脚本）。
+                // 必须把明文交出去一次，否则用户永远登不进来 —— 只在启动日志里出现这一行，
+                // 并且提示立即保存 / 改密。这不是长期密码存储，落库的仍是 BCrypt 摘要。
+                String generated = randomPassword();
+                hash = passwordEncoder.encode(generated);
+                log.warn("未提供 ADMIN_PASSWORD_HASH / ADMIN_PASSWORD：已为 admin 生成随机密码。");
+                log.warn("==================================================");
+                log.warn("  管理员账号 : admin");
+                log.warn("  初始密码   : {}", generated);
+                log.warn("  （仅本次启动打印一次，请立即保存；首次登录会强制改密）");
+                log.warn("  想换密码   : 运行 reset-admin-password 脚本");
+                log.warn("==================================================");
             }
 
             UserAccount admin = new UserAccount();

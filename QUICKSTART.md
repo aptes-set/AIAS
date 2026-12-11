@@ -113,7 +113,43 @@ cd AIAS-docker
 
 ---
 
-## 5. 配置模型（BYOK）
+## 5. 账号与权限（谁登录、密码从哪来）
+
+系统**只有一个初始账号**：`admin`。部署完成时密码会出现在三个地方，任选一个：
+
+| 位置 | 说明 |
+|---|---|
+| 终端最后一段输出 | `初始密码 : xxxxx` |
+| **桌面文件** | `AIAS-管理员凭据.txt`（Windows）/ `~/Desktop/AIAS-管理员凭据.txt`（Linux） |
+| `.env` | `ADMIN_PASSWORD=xxx` |
+
+任何时候想再看一遍：
+
+```powershell
+cd AIAS-docker
+.\show-admin-password.ps1        # Linux: ./show-admin-password.sh
+```
+
+**首次登录会强制改密。**
+
+同事也要用？不是再发密码，而是：
+
+```
+admin 登录 → 左侧「设置 → 访问」→ 新建用户 → 分配角色（权限按角色走）
+```
+
+**忘记密码 / 升级后登不进去：**
+
+```powershell
+cd AIAS-docker
+.\reset-admin-password.ps1              # 随机 18 位，重建 backend 生效
+.\reset-admin-password.ps1 -Password '你的新密码'
+```
+
+> 为什么升级后原来的密码不起作用：后端**只在 admin 不存在时创建**，已存在的账号密码不会被 `.env` 覆盖。
+> 所以部署脚本在升级场景会明确提示"沿用数据库里的密码"，而不是把 `.env` 里的旧值当成真密码打印出来。
+
+## 6. 配置模型（BYOK）
 
 不配也能跑：系统进入确定性离线模式，能走完流程但分析质量明显下降。要真跑，配一个模型 Key：
 
@@ -135,7 +171,7 @@ docker compose up -d --force-recreate ai-platform
 
 ---
 
-## 6. 第一次跑通（建议按这个顺序）
+## 7. 第一次跑通（建议按这个顺序）
 
 ```
 1. 登录 → 概览页有数据
@@ -149,7 +185,7 @@ docker compose up -d --force-recreate ai-platform
 
 ---
 
-## 7. 开放给内网访问（默认只本机）
+## 8. 开放给内网访问（默认只本机）
 
 默认只绑 `127.0.0.1` 的是数据库和后端管理端口；前端 `80/443` 本来就对内网开放。
 如果要让**别的机器**访问，需要**同时**改这三处，少改一处就会失败：
@@ -170,7 +206,7 @@ docker compose up -d --force-recreate backend frontend
 
 ---
 
-## 8. 排错
+## 9. 排错
 
 ### 中文乱码 / 数据库存进去是问号
 
@@ -224,7 +260,7 @@ docker exec -it aias-mysql mysql -uroot -p -e "USE sentinel_x; SHOW TABLES;" | M
 
 ---
 
-## 9. 停栈与重来
+## 10. 停栈与重来
 
 ```powershell
 cd AIAS-docker
@@ -241,7 +277,7 @@ docker compose down           # 停服务，保留数据
 
 ---
 
-## 10. 验证装对了没有
+## 11. 验证装对了没有
 
 ```powershell
 # 容器是否都 healthy
