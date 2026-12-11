@@ -205,6 +205,16 @@ Windows 控制台把 `[PASS]` 打成乱码属已知现象，**只认 summary 行
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 技术决议（D-001..D-012） |
 | [docs/evidence/](docs/evidence/) | 真栈证据：验收、signoff、各批次 |
 
+## 参与贡献
+
+欢迎任何形式的贡献：文档、测试、bug 修复、功能建议。
+
+- 先读 [CONTRIBUTING.md](CONTRIBUTING.md)：怎么跑测试、PR 规范、提交信息格式
+- 想练手的话看 [good first issues](docs/good-first-issues.md)，5 个任务从"补英文 README"到"前端 e2e 冒烟"都有
+- 功能类改动请先开 issue 对齐，尤其是涉及**数据库结构**或**验收判据**的
+
+响应时间：一般 48 小时内。
+
 ## License
 
 Apache License 2.0 — 见 [LICENSE](LICENSE)。商用、修改、再分发均可，保留声明即可。

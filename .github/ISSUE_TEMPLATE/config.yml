@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 部署问题 / 起不来
+    url: https://github.com/aptes-set/AIAS/blob/main/QUICKSTART.md
+    about: 先看 QUICKSTART 的「排错」一节，80% 的部署问题在那里
+  - name: 安全漏洞上报
+    url: https://github.com/aptes-set/AIAS/blob/main/SECURITY.md
+    about: 涉及安全的问题请走私密渠道，不要开公开 issue

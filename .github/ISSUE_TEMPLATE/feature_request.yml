@@ -1,0 +1,46 @@
+name: 功能建议
+description: 提一个改进想法（动手前先在这里对齐）
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        功能类改动请**先在这里对齐再写代码**——尤其是涉及数据库结构、验收判据、控制面接口的。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想解决什么问题
+      description: 先说场景，再说方案。避免直接给结论。
+      placeholder: 现在停止任务只能整单停止，我想只停某一个假设分支……
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你建议怎么做
+      placeholder: 在 task_tree 上加 paused 状态，frontier 跳过 paused 节点……
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 有没有考虑过别的做法
+      description: 说清你排除了什么，评审会问这个
+    validations:
+      required: false
+
+  - type: dropdown
+    id: impact
+    attributes:
+      label: 影响面
+      options:
+        - 只影响文档
+        - 只影响前端展示
+        - 需要改后端逻辑
+        - 需要改数据库结构（要先讨论）
+        - 需要改验收判据（要先讨论）
+    validations:
+      required: true

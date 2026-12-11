@@ -1,0 +1,61 @@
+name: Bug 报告
+description: 报告一个可以复现的问题
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。为了让问题能复现，请尽量填完整。
+        如果是**部署失败**，请附上 `deploy` 脚本输出的最后 30 行。
+
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 现象是什么？你期望是什么？
+      placeholder: 任务停止后重新变成 running，期望保持 stopped
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 新建任务，目标 http://127.0.0.1:18100（自带靶场）
+        2. 任务跑到第 3 步时点「停止」
+        3. 等 10 分钟，刷新页面
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: tag 或 commit（`git rev-parse --short HEAD`）
+      placeholder: v8.0.1 / 178f93c
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      options:
+        - backend（Java）
+        - ai-platform（Python）
+        - engine（扫描引擎）
+        - frontend（Vue）
+        - deploy（Docker / 脚本）
+        - docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 报错
+      description: 相关日志，请先去掉密钥、token、内网地址
+      render: shell
+    validations:
+      required: false
