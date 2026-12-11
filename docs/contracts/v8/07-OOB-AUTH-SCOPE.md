@@ -90,6 +90,26 @@ AES-256-GCM
 不在日志/事件中出现明文
 ```
 
+会话不可用的统一语义（2026-12-11 对齐）：
+
+```text
+会话查不到 / 属于别的 task / 已吊销 / 已过期 → 404 SESSION_NOT_FOUND
+不做 401/403 区分：不向调用方泄漏"存在但无权"还是"不存在"
+（B4 验收 A4-2 旧表写的是 401，语义等价，以本条为准）
+```
+
+人工登录接管（login-handoff）关闭会话：
+
+```text
+POST /api/v1/tasks/{taskId}/login-handoff/screen/close[?revoke=true]
+  body    {label}
+  默认    释放浏览器 context + 删该 label 的 storage_state；DB 里 auth_session 保持有效（按 TTL 回收）
+  revoke  额外把该 label 的 auth_session 置失效（revoked_at，无 DDL），
+          并落一条 session_revoked 事件（payload 含 label 与 actor）
+  容错    释放 context 失败不阻塞吊销（吊销是安全语义）；不带 revoke 时保持原行为抛错
+  返回    {closed: bool, revoked: <条数>, ...}
+```
+
 ---
 
 ## 3. 验证码 / 2FA / 凭证

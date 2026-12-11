@@ -198,10 +198,11 @@ N-32  【2026-12-10 批 2A 登记】`args_hint` **保留**，依据是真实测�
       `from_hint 13~28 条/次`。**下一会话不要再按"从不出现"去删它。**
       证据：`docs/REPORT-2026-12-10-BATCH-2A.md` §2、`docs/evidence/batch2a/T2-frames-*.json`。
 
-N-33  【批 2A 登记】多会话的 label 上限 4 是常量（`AUTH_HELPER_MAX_LABELS` 可覆盖）；
-      `POST /login-handoff/screen/close` 只释放浏览器 context + 删该 label 的
+N-33  【批 2A 登记；2026-12-11 B4 补齐】多会话的 label 上限 4 是常量（`AUTH_HELPER_MAX_LABELS` 可覆盖）；
+      `POST /login-handoff/screen/close` 默认只释放浏览器 context + 删该 label 的
       storage_state 文件，**不删** DB 里的 auth_session（按 28800s TTL / 任务清理回收）。
-      越权判定器（批 2B）如果需要"删 label 即失效"，要在那一批里补一条会话作废通道。
+      会话作废通道已于 B4 补齐：`?revoke=true` 时把该 label 的 auth_session 置 `revoked_at`
+      （无 DDL）并落 `session_revoked` 事件；默认行为不变，保持兼容。
 
 N-34  【批 2A 登记】多步登录的"第几步"由 `auth_step` / `step_advanced` 事件回读得出
       （不落独立表），容器重启后仍可续算；但同一登录面若被 `/probe` 重新探测
@@ -277,6 +278,12 @@ N-45  应用用户 aias 在**新库**上跑 Flyway 需要 schema 级 DDL；而"�
       显式跑 scripts/migrate/phase5_grants.ps1（B1/B2 两个变体都踩过这条）。
 N-39  **部分缓解**：改动 1 的 tried_actions 把"失败过的动作"持久化进 task_context.context，
       不再只依赖进程内最近 20 步；但 observation 本身（含响应体）仍是最近 20 步，上限未变。
+N-46  【2026-12-11 修复批次登记】容器内 `tests/test_mcp_layers.py` 有 **3 条失败**，
+      修复前后计数一致（1809 passed / 2 skipped / 3 failed），**非本批引入**：
+      与 MCP fail-closed 的口径（N-21）无关，属容器内既有问题。
+      处置：**不塞进 known-red**（避免把真失败洗白），下一轮单独定位；
+      在定位清楚之前，任何人跑容器全量看到这 3 条 red 都按"已知、待查"处理，不要当成新回归。
+      宿主侧同一批次的 AI 全量为 1777 passed / 36 skipped / 0 failed。
 ```
 
 ## 4. 已知风险与缓解

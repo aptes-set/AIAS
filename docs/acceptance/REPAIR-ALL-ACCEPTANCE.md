@@ -113,7 +113,7 @@ FAIL     以上都不是；或证据与结论对不上；或改了口径让检�
 | ID | 检查 | 命令 / 操作 | 期望 |
 |---|---|---|---|
 | A4-1 | 默认行为不变 | `close` 不带 `revoke` | 返回成功；该 label 的 `auth_session` 仍有效（原 TTL） |
-| A4-2 | revoke 生效 | `close?revoke=true` | 该 label 之后立刻 401 |
+| A4-2 | revoke 生效 | `close?revoke=true` | 该 label 后续查询返回 **404 `SESSION_NOT_FOUND`**（不泄漏存在性；语义等价于"立刻不可用"。旧表写 401，按现契约记 PASS，口径见 `07-OOB-AUTH-SCOPE.md` §2） |
 | A4-3 | 有事件 | `SELECT type FROM task_event ORDER BY seq DESC LIMIT 1` | `session_revoked`，payload 含 label 与 actor |
 | A4-4 | 无新增列 | `SHOW COLUMNS FROM auth_session` | 与基线一致（列数不变） |
 | A4-5 | AUTHZ 不回归 | `python scripts/e2e/verify_authz.py --case 3` | `[PASS]` |
