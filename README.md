@@ -20,6 +20,8 @@
 
 ---
 
+![AIAS 欢迎页](docs/assets/ui-welcome.png)
+
 ## 这是什么
 
 AIAS（原 Sentinel-X）把"一次安全测试"建模成**可回溯的 Agent 任务**：
@@ -65,6 +67,10 @@ aias-backend    Spring Boot 4.1.2 / Java 17
 ```
 
 数据与中间件：MySQL 8.0、Redis 7、RabbitMQ 3、Qdrant v1.12.4；另有 sandbox、engine-tools 与按需拉起的靶场容器。
+
+![任务详情：假设树与待验证队列](docs/assets/ui-task-tree.png)
+
+> 任务详情页：左边是 frontier（待验证队列，带 confidence / impact / cost 打分），下面是假设树（待验证 → 验证中 → 已确认）。右侧固定展示任务状态、树版本、报告类型与范围。
 
 ## 快速开始
 
