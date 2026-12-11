@@ -60,6 +60,14 @@ cd D:\work\AIAS-docker
 .\deploy.ps1
 ```
 
+> 如果报「无法加载文件…未对文件进行数字签名」（默认执行策略是 Restricted），用这条等价命令：
+>
+> ```powershell
+> powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1
+> ```
+>
+> 或者只对当前窗口放开：`Set-ExecutionPolicy -Scope Process Bypass`
+
 **Linux / macOS：**
 
 ```bash
@@ -242,7 +250,7 @@ docker logs aias-mysql --tail 50
 
 ```powershell
 docker logs aias-backend 2>&1 | Select-String "Flyway|Migrating"
-docker exec -it aias-mysql mysql -uroot -p -e "USE sentinel_x; SHOW TABLES;" | Measure-Object
+docker exec -it aias-mysql mysql -uroot -p -e "USE aias; SHOW TABLES;" | Measure-Object
 ```
 
 ### 改了代码但没生效

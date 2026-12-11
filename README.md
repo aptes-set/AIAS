@@ -110,7 +110,7 @@ cd AIAS-docker
 | `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `LLM_MODEL` | 模型接入（BYOK） | 留空则进入确定性离线模式；也可在页面里按用户配置 |
 | `CORS_ALLOWED_ORIGINS` | 允许的前端来源 | **开放内网访问时必须加内网地址** |
 | `TZ` | 时区 | 默认 `Asia/Shanghai` |
-| `MYSQL_DATABASE` / `MYSQL_USER` | 库名 / 应用用户 | 默认沿用历史命名 `sentinel_x` / `sentinel`，不影响运行 |
+| `MYSQL_DATABASE` / `MYSQL_USER` | 库名 / 应用用户 | 默认 `aias`（8.0 起统一；旧部署可用 `-MigrateLegacyDb` 迁移） |
 
 ## 仓库结构
 
