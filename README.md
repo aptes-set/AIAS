@@ -213,6 +213,11 @@ Windows 控制台把 `[PASS]` 打成乱码属已知现象，**只认 summary 行
 - 想练手的话看 [good first issues](docs/good-first-issues.md)，5 个任务从"补英文 README"到"前端 e2e 冒烟"都有
 - 功能类改动请先开 issue 对齐，尤其是涉及**数据库结构**或**验收判据**的
 
+**反馈与讨论**
+
+- 长期反馈帖（bug / 建议 / 路线图）：[Issues](https://github.com/aptes-set/AIAS/issues)
+- 使用问题与开放讨论：[Discussions](https://github.com/aptes-set/AIAS/discussions)
+
 响应时间：一般 48 小时内。
 
 ## License
