@@ -215,7 +215,8 @@ Windows 控制台把 `[PASS]` 打成乱码属已知现象，**只认 summary 行
 
 **反馈与讨论**
 
-- 长期反馈帖（bug / 建议 / 路线图）：[Issues](https://github.com/aptes-set/AIAS/issues)
+- 长期反馈帖（bug / 建议 / 路线图）：[#6 长期反馈与路线图](https://github.com/aptes-set/AIAS/issues/6) ← 有问题直接回这里
+- 所有 issue 列表：[Issues](https://github.com/aptes-set/AIAS/issues)
 - 使用问题与开放讨论：[Discussions](https://github.com/aptes-set/AIAS/discussions)
 
 响应时间：一般 48 小时内。
