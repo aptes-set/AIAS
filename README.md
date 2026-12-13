@@ -1,7 +1,9 @@
 # AIAS 8.0
 
-**An LLM agent platform for authorized security testing.**
-面向**授权范围内** Web/API 安全测试的 LLM Agent 平台：原生工具调用、长任务状态机、RAG 知识库、评测门禁与一键私有化部署。
+**让 LLM Agent 在长时间、多步骤的授权安全测试里跑得住、停得下、说得清。**
+
+给它一个已授权的 Web/API 目标，它自己定计划、调工具、留证据，最后交出一份
+**每个结论都能回溯到具体请求与截图**的报告——而不是让模型凭记忆编测试结论。
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Java](https://img.shields.io/badge/Java-17-orange)
@@ -18,14 +20,36 @@
 
 > ## ⚠️ 授权范围 / Authorized use only
 >
-> 本项目**只允许**用于你已获得书面授权的目标，或你自己的实验环境。
+> 本项目**只允许**用于你已获得书面授权的目标，或你自己的实验环境。项目自带模拟靶场（`labs/`）与本地夹具，不需要真实目标也能完整跑通。
 > 未授权访问他人系统在大多数司法辖区违法，责任由使用者承担。
-> 项目自带模拟靶场（`labs/`）与本地测试夹具，不需要真实目标也能完整跑通。
->
-> This project is for **authorized testing only** — targets you own or have written permission to test.
-> Use against systems without authorization is illegal in most jurisdictions. You are responsible for your use.
+> This project is for **authorized testing only** — targets you own or have written permission to test. Unauthorized access is illegal in most jurisdictions; you are responsible for your use.
 
-## 速览
+## 30 秒：它解决的是哪三个问题
+
+| 你会遇到的事 | AIAS 里对应的机制 |
+|---|---|
+| 任务跑到一半进程挂了、或用户点了停止，之前的活全丢 | **长任务状态机**：`CREATED → RUNNING → WAITING_* → FINALIZING → DONE/STOPPED/FAILED`，迁移统一校验并写事件表，终态不可逆；停止时先用已有证据出一份「未完成」报告再落 `STOPPED`；迟到消息幂等丢弃 |
+| 报告说"存在越权"，但你没法证明它是真的 | **证据链**：工具调用 / HTTP 交换 / 截图按任务隔离落库，审计事件哈希链留痕，每条结论可回溯到命令与时间戳 |
+| 改了 agent 之后，不知道它变好还是变差 | **评测门禁**：同配置独立采样 5 次取 median/σ（判据在跑之前固定），14 阶段验收 + 9 条矩阵规则，全绿才允许合并 |
+
+## 一次真实运行长什么样
+
+![任务详情：假设树、待验证队列与人工门禁](docs/assets/ui-task-tree.png)
+
+<p align="center"><sub>
+截图来自一次真实任务，目标为本地夹具 <code>p9-fixture.local</code>（非真实站点）。<br>
+看三处：右上角 <b>等待输入</b>——高危动作被门禁挂起，人不点它就不往下走；
+中间 <b>frontier 待验证队列</b>——假设按 confidence / impact / cost 排序，取队首；
+下方 <b>树</b>——同一棵树上「已确认」与「验证中」并存，每次迁移写事件表。
+</sub></p>
+
+## 为什么不是"把现有扫描器接进 Claude 就够了"
+
+- **可控**：状态迁移统一校验并写事件表，模型不能自己宣布"任务完成"。
+- **可恢复**：断点续跑不依赖模型记忆，重启后从事件表重建上下文，而不是重跑一遍。
+- **可验证**：结论来自 evidence，不来自模型复述；能力变化有门禁可测，红了不许合。
+
+## 规模与验证（给想深挖的人）
 
 | | |
 |---|---|
@@ -38,8 +62,6 @@
 | 许可 | Apache-2.0，商用与二次分发均可 |
 
 ---
-
-![AIAS 欢迎页](docs/assets/ui-welcome.png)
 
 ## 这是什么
 
