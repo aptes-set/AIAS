@@ -781,3 +781,40 @@ True True True True True
 MCP 启停（复用 app.mcp.state）。按 473 接口分母折 +5%（60%→65%，+471 加权点）。
 **边界**：LLM profile 的 API key 以本机 JSON 明文保存、对外视图脱敏；MCP 只管理内置清单的启停，
 不新建/删除 catalog 条目；工具启停只影响 `ToolRouter` 的 manifest 视图，不改变已缓存实例。
+
+---
+
+## A2-02 批量任务控制 + task LLM 故障转移（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A2-02 批量控制/LLM 链** | DONE | `A2-02 PASS batch control normalize/dedupe/cap + pause/resume with engine barriers + quota-strict LLM chain failover audit` | `b2e3826` | `runtime/task_control.py` 137 行；`runtime/task_llm.py` 196 行；`routers/runtime.py` 3 条路由；`task_orchestrator.py` `set_active_llm_profile`；`test_task_control_llm.py` 220 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A2-02
+A2-02    RED(ok)    missing ai-platform/app/runtime/task_control.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A2-02 WIRING SAFE_RMTREE
+A2-02    PASS       batch control normalize/dedupe/cap + pause/resume with engine barriers + quota-strict LLM chain failover audit
+WIRING   PASS       21 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_control_llm.py -q
+8 passed in 1.32s
+
+$ cd ai-platform && python -m pytest tests/test_task_control_llm.py tests/test_task_orchestrator.py tests/test_engine_control.py tests/test_broadcast.py -q
+50 passed in 2.22s
+```
+
+**上调依据**：A2 权重 3 333；`task_control.py` 137 + `task_llm.py` 196 + 测试 220 行，覆盖 ARTEX
+`task_control.go` 的 100 条批量上限、trim/去重/无效 id 保留、暂停/恢复共享实现、engine 屏障同步；
+以及 `task_llm.go` 的严格额度判定（普通 429/401/5xx 不换链）、active 推进/耗尽审计。按新增约 10 个
+已接线符号折 +5%（60%→65%，+167 加权点）。
+**边界**：任务链推进目前由 `POST /api/v1/runtime/tasks/{id}/llm-failover` 显式触发，尚未包进
+LLMClient 的每次请求异常回调；ordinary 429 仍由 provider 池自己的重试/冷却处理。
