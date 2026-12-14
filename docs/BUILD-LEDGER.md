@@ -1599,6 +1599,43 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full13'; python -m pytes
 
 ---
 
+## A8-02 旁路会话历史记忆（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A8-02 side history** | DONE | `A8-02 PASS side-question opt-in bounded same-asker history memory injected into isolated prompt; HTTP include_history flag` | `1f8472b` | `sidequestion/side_question.py` 历史构建/提示注入；`routers/sidequestion_api.py` 2 字段；`test_sidequestion_history.py` 3 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A8-02
+A8-02    RED(ok)    missing ai-platform/tests/test_sidequestion_history.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A8-02 WIRING SAFE_RMTREE
+A8-02    PASS       side-question opt-in bounded same-asker history memory injected into isolated prompt; HTTP include_history flag
+WIRING   PASS       32 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_sidequestion_history.py -q
+3 passed in 1.41s
+
+$ cd ai-platform && python -m pytest tests/test_sidequestion_history.py tests/test_side_question.py tests/test_chat_mentions_upload.py -q
+55 passed in 2.46s
+```
+
+**上调依据**：A8 权重 950；`_history_for_prompt` 只从 `SideStore` 取同 asker 已回答条目（上限
+`history_limit`，问题/答案各截断），`ask(include_history=True)` 才把 `[旁路历史]` 拼进隔离 prompt；
+`build_side_prompt` 支持可选 history；HTTP `SideQuestionIn` 新增 `include_history`/`history_limit`
+（1..20），管理器默认关闭保持旧行为。按新增约 4 个已接线符号折 +10%（75%→85%，+95 加权点）。
+**边界**：历史只来自旁路 store，不是主上下文事实；只取同 asker；默认关闭；不做跨 task 合并；
+prompt 历史只取最近 N 条且截断，不额外做 token 预算压缩。
+
+---
+
 ## 收尾门禁快照（2026-12-15 02:00，HANDOFF 同刻）
 
 ```text
