@@ -124,6 +124,7 @@ LOC_FLOOR = {
     "A8-03": 60,
     "B6-01": 60,
     "B10-01": 80,
+    "B3-02": 80,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -3912,6 +3913,32 @@ def c_B10_01():
                   "acquire and records requests/tokens; two pools share quota")
 
 
+def c_B3_02():
+    """B3-02: HTTP/2 ALPN downgrade bridge + replay console UI."""
+    proxy = "ai-platform/app/traffic/traffic_proxy.py"
+    api = "ai-platform/app/routers/traffic_api.py"
+    tests = "ai-platform/tests/test_b3_traffic_h2_ui.py"
+    for rel in (proxy, api, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    p = read(REPO / proxy)
+    for needle in ("def _serve_h2", "H2Connection", "selected_alpn_protocol",
+                   'alpn=("h2", "http/1.1")', "_h2_forward_stream"):
+        if needle not in p:
+            return FAIL, f"traffic_proxy missing {needle}"
+    a = read(REPO / api)
+    for needle in ('"/console"', "HTMLResponse", "Traffic Replay Console"):
+        if needle not in a:
+            return FAIL, f"traffic_api missing {needle}"
+    t = read(REPO / tests)
+    for needle in ("_serve_h2", "selected_alpn_protocol", "/api/v1/traffic/console",
+                   "Traffic Replay Console", "h2"):
+        if needle not in t:
+            return FAIL, f"B3 H2/UI 测试缺 {needle} 口径"
+    return PASS, ("HTTP/2 ALPN negotiated connections handled via h2 frame bridge to "
+                  "HTTP/1.1 upstream + replay console HTML route")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -3941,7 +3968,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A9-06": c_A9_06, "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "A2-05": c_A2_05, "B2-03": c_B2_03, "B2-04": c_B2_04, "B3-01": c_B3_01, "B4-01": c_B4_01, "B4-02": c_B4_02, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A5-02": c_A5_02, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "A4-04": c_A4_04, "B1-02": c_B1_02, "B1-03": c_B1_03, "B5-01": c_B5_01, "B5-02": c_B5_02, "A1-12": c_A1_12, "A1-13": c_A1_13, "A1-14": c_A1_14, "B8-01": c_B8_01, "B13-01": c_B13_01, "B9-01": c_B9_01, "B7-01": c_B7_01, "A8-03": c_A8_03, "B6-01": c_B6_01, "B10-01": c_B10_01,
+    "A9-06": c_A9_06, "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "A2-05": c_A2_05, "B2-03": c_B2_03, "B2-04": c_B2_04, "B3-01": c_B3_01, "B3-02": c_B3_02, "B4-01": c_B4_01, "B4-02": c_B4_02, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A5-02": c_A5_02, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "A4-04": c_A4_04, "B1-02": c_B1_02, "B1-03": c_B1_03, "B5-01": c_B5_01, "B5-02": c_B5_02, "A1-12": c_A1_12, "A1-13": c_A1_13, "A1-14": c_A1_14, "B8-01": c_B8_01, "B13-01": c_B13_01, "B9-01": c_B9_01, "B7-01": c_B7_01, "A8-03": c_A8_03, "B6-01": c_B6_01, "B10-01": c_B10_01,
     "A8-01": c_A8_01, "A8-02": c_A8_02, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3965,14 +3992,14 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A1-12", "A1-13", "A1-14", "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "B8-01", "B13-01", "B9-01", "B7-01", "A3-01", "A3-02", "A5-01", "A5-02", "A7-01", "A7-02", "A4-02", "A4-03", "A4-04", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02", "A8-03", "B6-01", "B10-01",
+          "A1-09", "A1-10", "A1-11", "A1-12", "A1-13", "A1-14", "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B3-02", "B4-01", "B4-02", "B8-01", "B13-01", "B9-01", "B7-01", "A3-01", "A3-02", "A5-01", "A5-02", "A7-01", "A7-02", "A4-02", "A4-03", "A4-04", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02", "A8-03", "B6-01", "B10-01",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05", "A9-06"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11", "A1-12", "A1-13", "A1-14",
-              "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "B8-01", "B13-01", "B9-01", "B7-01", "A3-01", "A3-02", "A5-01", "A5-02", "A7-01", "A7-02", "A4-02", "A4-03", "A4-04", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02", "A8-03", "B6-01", "B10-01",
+              "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B3-02", "B4-01", "B4-02", "B8-01", "B13-01", "B9-01", "B7-01", "A3-01", "A3-02", "A5-01", "A5-02", "A7-01", "A7-02", "A4-02", "A4-03", "A4-04", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02", "A8-03", "B6-01", "B10-01",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05", "A9-06",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }

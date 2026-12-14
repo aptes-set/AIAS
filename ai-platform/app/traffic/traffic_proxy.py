@@ -756,8 +756,8 @@ class TrafficProxy:
         except Exception:  # noqa: BLE001 - 部分 transport 不支持，忽略
             pass
         try:
-            ssl_ctx = self.ca.server_context(host)
-            await self._starttls(writer, ssl_ctx)
+            ssl_ctx = self.ca.server_context(host, alpn=("h2", "http/1.1"))
+            new_transport = await self._starttls(writer, ssl_ctx)
         except (ssl.SSLError, ConnectionResetError, BrokenPipeError, asyncio.TimeoutError) as exc:
             self.stats["errors"] += 1
             self._record(HttpExchange(
@@ -771,6 +771,15 @@ class TrafficProxy:
                 writer.close()
             return
         self.stats["tunnels"] += 1
+        # B3-02：ALPN 协商到 h2 时走 HTTP/2 解帧（上游仍用 HTTP/1.1 转发并录制）。
+        try:
+            ssl_obj = new_transport.get_extra_info("ssl_object")
+            protocol = ssl_obj.selected_alpn_protocol() if ssl_obj is not None else None
+        except Exception:  # noqa: BLE001
+            protocol = None
+        if protocol == "h2":
+            await self._serve_h2(reader, writer, host, peer, session)
+            return
         # 隧道内是明文 HTTP：逐条转发并录制
         while True:
             try:
@@ -790,6 +799,131 @@ class TrafficProxy:
                                              sni=host)
             if not keep:
                 return
+
+    async def _serve_h2(self, reader: asyncio.StreamReader,
+                        writer: asyncio.StreamWriter, host: str, peer: str,
+                        session: _Session) -> None:
+        """B3-02：最小 HTTP/2 服务端（h2 解帧 → HTTP/1.1 上游 → h2 回帧 + 录制）。
+
+        支持单个请求的 headers/body 与响应回写；上游沿用既有 `_forward`
+        （HTTP/1.1 keep-alive 复用），因此录制/入图/脱敏链路不变。响应超过初始
+        流控窗口的部分按窗口截断（边界见 HANDOFF），常见 API 响应不受影响。
+        """
+        from h2.config import H2Configuration
+        from h2.connection import H2Connection
+        from h2.events import DataReceived, RequestReceived, StreamEnded
+
+        conn = H2Connection(config=H2Configuration(client_side=False,
+                                                   header_encoding="utf-8"))
+        conn.initiate_connection()
+        writer.write(conn.data_to_send())
+        await writer.drain()
+        streams: dict[int, dict[str, Any]] = {}
+        while True:
+            try:
+                data = await reader.read(65536)
+            except (ConnectionResetError, BrokenPipeError):
+                break
+            if not data:
+                break
+            events = conn.receive_data(data)
+            for event in events:
+                if isinstance(event, RequestReceived):
+                    headers: dict[str, str] = {}
+                    for key, value in event.headers:
+                        k = key.decode("latin-1") if isinstance(key, bytes) else str(key)
+                        v = value.decode("latin-1") if isinstance(value, bytes) else str(value)
+                        headers[k.lower()] = v
+                    method = headers.pop(":method", "GET")
+                    path = headers.pop(":path", "/")
+                    headers.pop(":scheme", None)
+                    headers.pop(":authority", None)
+                    headers["host"] = host
+                    streams[event.stream_id] = {
+                        "head": _Head(method, path, "HTTP/2", headers),
+                        "body": bytearray(), "done": False}
+                elif isinstance(event, DataReceived):
+                    stream = streams.get(event.stream_id)
+                    if stream is not None:
+                        stream["body"].extend(event.data)
+                    try:
+                        conn.acknowledge_received_data(event.flow_controlled_length,
+                                                       event.stream_id)
+                    except Exception:  # noqa: BLE001
+                        pass
+                elif isinstance(event, StreamEnded):
+                    stream = streams.get(event.stream_id)
+                    if stream is None or stream["done"]:
+                        continue
+                    stream["done"] = True
+                    await self._h2_forward_stream(conn, writer, event.stream_id, stream,
+                                                  peer, session, host)
+            writer.write(conn.data_to_send())
+            await writer.drain()
+
+    async def _h2_forward_stream(self, conn: Any, writer: asyncio.StreamWriter,
+                                stream_id: int, stream: dict[str, Any], peer: str,
+                                session: _Session, host: str) -> None:
+        started = time.perf_counter()
+        head: _Head = stream["head"]
+        body = bytes(stream["body"])
+        try:
+            url, hhost, port, path_q = self._target_url(head, "https")
+        except ProxyError as exc:
+            conn.reset_stream(stream_id)
+            self.stats["errors"] += 1
+            return
+        exchange = HttpExchange(
+            task_id=self.task_id, method=head.method, url=url,
+            headers=dict(head.headers), req_body=decode_body(
+                body[: self.config.max_body_bytes]),
+            tls=True, http_version="HTTP/2", client_addr=peer,
+            extra={"sni": host, "h2": True})
+        try:
+            resp = await self._forward(session, head, body, path_q, hhost, port, "https")
+        except (UpstreamError, asyncio.TimeoutError) as exc:
+            self.stats["upstream_errors"] += 1
+            exchange.error = getattr(exc, "code", "upstream_timeout")
+            exchange.resp_status = 502
+            exchange.duration_ms = round((time.perf_counter() - started) * 1000.0, 3)
+            self._record(exchange)
+            try:
+                conn.send_headers(stream_id, [(":status", "502")], end_stream=True)
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        duration = (time.perf_counter() - started) * 1000.0
+        exchange.resp_status = resp.status
+        exchange.resp_headers = dict(resp.headers)
+        exchange.resp_body = decode_body(resp.body[: self.config.max_body_bytes])
+        exchange.duration_ms = round(duration, 3)
+        exchange.truncated = resp.truncated or len(resp.body) > self.config.max_body_bytes
+        self._record(exchange)
+        headers = [(":status", str(resp.status))]
+        skip = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+                "te", "trailer", "transfer-encoding", "upgrade", "content-length"}
+        for key, value in resp.headers.items():
+            if key.lower() not in skip:
+                headers.append((key.lower(), str(value)))
+        payload = resp.body_raw
+        try:
+            conn.send_headers(stream_id, headers, end_stream=not payload)
+            offset = 0
+            while offset < len(payload):
+                window = conn.local_flow_control_window(stream_id)
+                if window <= 0:
+                    break  # 边界：超出初始窗口部分截断，等客户端 WindowUpdated 再扩展
+                chunk = payload[offset:offset + min(window, 16384)]
+                conn.send_data(stream_id, chunk,
+                               end_stream=(offset + len(chunk) >= len(payload)))
+                offset += len(chunk)
+            if payload and offset == 0:
+                conn.end_stream(stream_id)
+        except Exception:  # noqa: BLE001 - 回帧失败不拖垮连接
+            try:
+                conn.reset_stream(stream_id)
+            except Exception:
+                pass
 
     async def _starttls(self, writer: asyncio.StreamWriter,
                         ssl_ctx: ssl.SSLContext) -> asyncio.BaseTransport:

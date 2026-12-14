@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import HTMLResponse
 
 from app.traffic.traffic_boot import get_active_traffic_store
 from app.traffic.traffic_record import CrossTaskAccessError
@@ -17,6 +18,24 @@ def _store_or_503():
     if store is None:
         raise HTTPException(status_code=503, detail="traffic recorder is not running")
     return store
+
+
+@router.get("/console", response_class=HTMLResponse,
+            summary="B3-02 流量回放控制台（静态页面，调用 exchanges/replay API）")
+def traffic_console() -> str:
+    return """<!doctype html><html><head><meta charset="utf-8"><title>Traffic Replay</title></head>
+<body><h1>Traffic Replay Console</h1>
+<p>输入 task_id 查看录制的交换并重放（不写回录制）。</p>
+<input id="task" value="1"><button onclick="load()">加载</button>
+<pre id="out"></pre>
+<script>
+async function load(){const t=document.getElementById('task').value;
+ const r=await fetch('/api/v1/traffic/tasks/'+encodeURIComponent(t)+'/exchanges');
+ const j=await r.json(); document.getElementById('out').textContent=JSON.stringify(j,null,2);}
+async function replay(id){const t=document.getElementById('task').value;
+ const r=await fetch('/api/v1/traffic/tasks/'+encodeURIComponent(t)+'/exchanges/'+id+'/replay',{method:'POST'});
+ document.getElementById('out').textContent=await r.text();}
+</script></body></html>"""
 
 
 @router.get("/tasks/{task_id}/exchanges", summary="任务流量交换列表")
