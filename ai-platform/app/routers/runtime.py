@@ -43,7 +43,8 @@ from app.runtime.runtime_settings import (
     get_runtime_settings,
     redact_secrets,
 )
-from app.runtime import graph_registry, rerun, task_constraints, task_control, task_llm, task_views
+from app.runtime import (graph_registry, rerun, task_constraints, task_control,
+                         task_goals, task_llm, task_views)
 from app.runtime.service import ReasoningRuntime
 from app.providers.pool_control import (
     PoolControlError,
@@ -82,6 +83,17 @@ class LocalLoginRequest(BaseModel):
 class WaitRequest(BaseModel):
     state: str
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class GoalCreateIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4096)
+    status: str = Field("open", max_length=32)
+    origin: str = Field("manual", max_length=32)
+
+
+class GoalPatchIn(BaseModel):
+    text: str | None = Field(None, min_length=1, max_length=4096)
+    status: str | None = Field(None, max_length=32)
 
 class LoginHandoffRequest(BaseModel):
     """给 URL 让 helper 渲染并列出登录面；随后把任务置为"等人"。"""
@@ -1184,6 +1196,49 @@ async def get_task_coverage(task_id: str) -> dict[str, Any]:
 async def get_task_coverage_graph(task_id: str) -> dict[str, Any]:
     await _ensure_control_record(task_id)
     return task_views.coverage_graph(task_id)
+
+
+@router.get("/tasks/{task_id}/goals")
+async def list_task_goals(task_id: str) -> dict[str, Any]:
+    try:
+        rows = task_goals.get_task_goal_store().list_goals(task_id)
+    except task_goals.GoalError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"task_id": task_id, "goals": [g.to_dict() for g in rows],
+            "count": len(rows)}
+
+
+@router.post("/tasks/{task_id}/goals", status_code=201)
+async def create_task_goal(task_id: str, body: GoalCreateIn) -> dict[str, Any]:
+    try:
+        goal = task_goals.get_task_goal_store().add_goal(
+            task_id, body.text, status=body.status, origin=body.origin)
+    except task_goals.GoalError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return goal.to_dict()
+
+
+@router.patch("/tasks/{task_id}/goals/{goal_id}")
+async def patch_task_goal(task_id: str, goal_id: int, body: GoalPatchIn) -> dict[str, Any]:
+    try:
+        goal = task_goals.get_task_goal_store().update_goal(
+            task_id, goal_id, text=body.text, status=body.status)
+    except task_goals.GoalNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except task_goals.GoalError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return goal.to_dict()
+
+
+@router.delete("/tasks/{task_id}/goals/{goal_id}")
+async def delete_task_goal(task_id: str, goal_id: int) -> dict[str, Any]:
+    try:
+        removed = task_goals.get_task_goal_store().delete_goal(task_id, goal_id)
+    except task_goals.GoalError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"goal {goal_id} not found")
+    return {"deleted": goal_id, "ok": True}
 
 
 @router.get("/tasks/{task_id}/assets")
