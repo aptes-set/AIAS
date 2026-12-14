@@ -1408,6 +1408,45 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full10'; python -m pytes
 
 ---
 
+## B2-03 planner 操作约束注入（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B2-03 planner constraints** | DONE | `B2-03 PASS planner prompt injects task constraints through task_constraints.render_for_task with planner switch; run_agent accepts task_id` | `171bebb` | `agent/planner.py` +`planner_constraints_message`/`task_id`/注入；`test_planner_constraints.py` 2 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red B2-03
+B2-03    RED(ok)    missing ai-platform/tests/test_planner_constraints.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py B2-03 WIRING SAFE_RMTREE
+B2-03    PASS       planner prompt injects task constraints through task_constraints.render_for_task with planner switch; run_agent accepts task_id
+WIRING   PASS       30 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_planner_constraints.py -q
+2 passed in 0.37s
+
+$ cd ai-platform && python -m pytest tests/test_planner_constraints.py tests/test_planner_limits.py tests/test_planner_loop.py tests/test_task_constraints.py tests/test_agent_solver.py -q
+39 passed in 1.72s
+```
+
+**上调依据**：B2 权重 7 437；`planner_constraints_message()` 按 `task_id`/`agent_id` 调
+`task_constraints.render_for_task(key, "planner")`，尊重 `constraints_inject_planner`，无约束/开关
+关闭时消息列表不变；`run_agent` 新增 `task_id` 参数，`run_agent_in_background` 传入真实 task_id；
+测试覆盖 allow/deny 文案、两次开关独立（worker 关闭不影响 planner）、空 task 与 agent_id 回退。
+按新增约 4 个已接线符号折 B2 +3%（90%→93%，+223 加权点）；planner 开关真正接线补 A9 +1%
+（91%→92%，+44 加权点）。
+**边界**：约束仍是提示上下文，不是授权；只注入 planner 首轮消息，不覆盖 roe/scope；agent 侧
+只有 `run_agent` 接收 task_id，未改 chat/worker 的其它调用路径。
+
+---
+
 ## 收尾门禁快照（2026-12-15 01:05，HANDOFF 同刻）
 
 ```text
