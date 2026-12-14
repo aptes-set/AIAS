@@ -2551,6 +2551,45 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## A1-12 任务目标管理（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-12 task goals** | DONE | `A1-12 PASS per-task goals JSON store + GET/POST/PATCH/DELETE HTTP; status open/done/abandoned; 404/400 mapping` | `6d2eb83` | `runtime/task_goals.py` 200 行；`routers/runtime.py` 4 路由 + 2 模型；`test_task_goals_api.py` 2 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-12
+A1-12    RED(ok)    missing ai-platform/app/runtime/task_goals.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-12 WIRING SAFE_RMTREE
+A1-12    PASS       per-task goals JSON store + GET/POST/PATCH/DELETE HTTP; status open/done/abandoned; 404/400 mapping
+WIRING   PASS       35 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_goals_api.py -q
+2 passed in 1.57s
+
+$ cd ai-platform && python -m pytest tests/test_task_goals_api.py tests/test_task_views.py tests/test_task_constraints.py tests/test_task_llm_profiles.py -q
+14 passed in 2.01s
+```
+
+**上调依据**：A1 权重 9 426；ARTEX `server.go` 的 goals 管理（列出/新增/修改/硬删除）在 AIAS
+此前无实现/无路由。新增 `TaskGoalStore`（per-task JSON 原子持久化，`AIAS_TASK_GOALS_PATH`，
+线程锁，id 递增，任务隔离；状态 open/done/abandoned；空文本/非法状态/上限 200 拦截）+
+runtime 四条路由 `GET/POST /tasks/{id}/goals`、`PATCH/DELETE /tasks/{id}/goals/{gid}`；
+测试覆盖 CRUD、持久化重载、校验、404/400。按新增约 4 个已接线符号折 A1 +5%
+（85%→90%，+471 加权点）。
+**边界**：目标只持久化事实，不自动复活任务（ARTEX 新增/修改会复活任务）；`status` 变更不写
+audit；`origin` 仅截断 32 字符记录；不做跨任务查询。
+
+---
+
 ## 收尾门禁快照（2026-12-15 05:45，HANDOFF 同刻）
 
 ```text
