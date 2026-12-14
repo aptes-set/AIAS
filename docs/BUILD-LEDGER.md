@@ -857,6 +857,41 @@ $ cd ai-platform && python -m pytest tests/test_pool_control.py tests/test_provi
 
 ---
 
+## A9-03 日志汇聚 + /api/v1/logs（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A9-03 logsink** | DONE | `A9-03 PASS LogSink ring/seq/subscribers + /api/v1/logs + SSE stream + main install` | `d1b42b1` | `logsink.py` 189 行；`routers/observability_api.py` 83 行；`main.py` lifespan 安装 + 挂载；`test_logsink.py` 122 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A9-03
+A9-03    RED(ok)    missing ai-platform/app/logsink.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A9-03 WIRING SAFE_RMTREE
+A9-03    PASS       LogSink ring/seq/subscribers + /api/v1/logs + SSE stream + main install
+WIRING   PASS       23 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_logsink.py -q
+4 passed in 1.76s
+
+$ cd ai-platform && python -m pytest tests/test_logsink.py tests/test_broadcast.py tests/test_engine_control.py -q
+29 passed in 2.36s
+```
+
+**上调依据**：A9 权重 4 420；`logsink.py` 189 + observability router 83 + 测试 122 行；覆盖 ARTEX
+`logsink.go` 的日志 ring、seq 游标、tag/level 过滤、非阻塞订阅、`/api/v1/logs` 与 SSE；生产在
+lifespan 安装。按新增约 5 个已接线符号折 +2%（82%→84%，+88 加权点）。
+**边界**：ring 为进程内、重启清空；不落库；SSE 200ms 短轮询。
+
+---
+
 ## 收尾门禁快照（2026-12-14 21:10，HANDOFF 同刻）
 
 ```text
