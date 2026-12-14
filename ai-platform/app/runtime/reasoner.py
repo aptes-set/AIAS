@@ -14,6 +14,7 @@ from typing import Any
 
 from . import coldgraph
 from .engine_control import EMPTY_TURN_NUDGE, get_engine_control
+from .prompt_registry import get_prompt_registry
 # 门禁 #60 WIRING 的 import 文本扫描是 `(from|import)\s+[\w.]*\bMOD\b`：
 # `from . import coldgraph, compaction` 的逗号名字列表不匹配（逗号后既不是 import 也不是
 # 模块路径），于是 compaction 在门禁眼里仍是孤儿。这里单独一行显式 import，文本可见；
@@ -119,6 +120,10 @@ Rules:
   An action that already failed must not be repeated: change the attack surface, the
   method or the identity instead of appending a parameter to the same request.
 """
+
+# A1-03：内置默认登记到全局版本库；运营可保存新版本/恢复默认，render_current 每次走当前版本。
+_PROMPT_REGISTRY = get_prompt_registry()
+_PROMPT_REGISTRY.register_agent("reasoner", SYSTEM_PROMPT, wrapup_max_turns=2, task_timeout_wrapup_max_turns=1)
 
 RETRY_NOTE = (
     "\nIMPORTANT RETRY: your previous next_action duplicated the previous frame. "
@@ -1264,7 +1269,12 @@ class Reasoner:
                        else build_prompt_payload(context))
             self.last_call["payload_bytes"] = payload_bytes(payload)
             extra = anti_repeat_note(context) if anti_repeat_enabled() else ""
-            system_prompt = SYSTEM_PROMPT + guard_note(context) + note + extra
+            try:
+                base_prompt = get_prompt_registry().render_current("reasoner", sample={"TaskId": context.task_id})
+            except Exception as exc:  # noqa: BLE001 - 版本库坏不拖垮推理
+                logger.warning("prompt registry render failed, keep builtin prompt: %s", exc)
+                base_prompt = SYSTEM_PROMPT
+            system_prompt = base_prompt + guard_note(context) + note + extra
             raw = await self.llm.chat_json(system_prompt, payload)
             self._accumulate_usage()
             # A1-01：模型只思考/返回空 JSON 时补一条"直接执行"的提醒再请求一次；

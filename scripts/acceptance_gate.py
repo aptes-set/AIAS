@@ -74,6 +74,7 @@ LOC_FLOOR = {
     # A1 引擎核心：新单按代码 + 测试的实交新增行计下限（2026-12-14）
     "A1-01": 400,
     "A1-02": 400,
+    "A1-03": 350,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -586,6 +587,8 @@ CORE_FILES = [
     "runtime/engine_control.py",
     # A1-02：manager 级任务编排（生命周期/队列/删除/触发事件）
     "runtime/task_orchestrator.py",
+    # A1-03：prompt 版本管理 + 收尾词覆盖
+    "runtime/prompt_registry.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -1972,6 +1975,61 @@ def c_A1_02():
                   "+ two-phase safe file delete + triggers; wired worker + HTTP control")
 
 
+def c_A1_03():
+    """A1-03: prompt version lifecycle + wrapup/timeout overrides (ARTEX server_mgmt.go)."""
+    mod = "ai-platform/app/runtime/prompt_registry.py"
+    reasoner = "ai-platform/app/runtime/reasoner.py"
+    router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_prompt_registry.py"
+    for rel in (mod, reasoner, router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class PromptRegistry", "PromptRegistry"),
+        ("class PromptVersion", "PromptVersion"),
+        ("class PromptVariable", "PromptVariable"),
+        ("def save_prompt", "save_prompt"),
+        ("def reset_prompt", "reset_prompt"),
+        ("def list_versions", "list_versions"),
+        ("def prompt_vars", "prompt_vars"),
+        ("def validate_template", "validate_template"),
+        ("def preview", "preview"),
+        ("def render_current", "render_current"),
+        ("def save_wrapup", "save_wrapup"),
+        ("def reset_wrapup", "reset_wrapup"),
+        ("def save_task_timeout_wrapup", "save_task_timeout_wrapup"),
+        ("def reset_task_timeout_wrapup", "reset_task_timeout_wrapup"),
+    ):
+        if needle not in s:
+            return FAIL, f"prompt_registry missing {label}"
+    r = read(REPO / reasoner)
+    for needle, label in (
+        ("prompt_registry", "reasoner import"),
+        ('register_agent("reasoner"', "reasoner registration"),
+        ('render_current("reasoner"', "reasoner current prompt render"),
+    ):
+        if needle not in r:
+            return FAIL, f"reasoner 没有接 prompt registry: {label}"
+    rt = read(REPO / router)
+    for needle, label in (
+        ("get_prompt_registry", "router import"),
+        ("/prompts", "prompt route"),
+        ("save_prompt(", "save prompt route"),
+        ("preview(", "preview route"),
+        ("save_wrapup(", "wrapup route"),
+    ):
+        if needle not in rt:
+            return FAIL, f"runtime router 没有接 prompt registry: {label}"
+    t = read(REPO / tests)
+    for needle in ("save_prompt", "reset_prompt", "PromptVersion", "unknown variable",
+                   "preview", "save_wrapup", "save_task_timeout_wrapup", "render_current"):
+        if needle not in t:
+            return FAIL, f"prompt registry 测试缺 {needle} 口径"
+    return PASS, ("prompt versions + variable whitelist + preview + reset-to-default + wrapup/"
+                  "task-timeout overrides; wired reasoner + HTTP")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -1998,7 +2056,7 @@ CHECKS = {
     "B1-04": c_B1_04, "B2-01": c_B2_01, "B17-01": c_B17_01,
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
-    "A1-01": c_A1_01, "A1-02": c_A1_02,
+    "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -2019,12 +2077,12 @@ PHASES = {
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
-          "A4-01", "A6-01", "A1-01", "A1-02"],
+          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02",
+              "A1-01", "A1-02", "A1-03",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

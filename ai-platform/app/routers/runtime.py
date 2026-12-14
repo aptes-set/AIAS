@@ -16,6 +16,12 @@ from app.llm import LLMClient
 from app.runtime.client import TaskRuntimeClient
 from app.runtime.engine_control import get_engine_control
 from app.runtime.local_login import fetch_captcha, login as local_login
+from app.runtime.prompt_registry import (
+    PromptError,
+    PromptNotFound,
+    PromptValidationError,
+    get_prompt_registry,
+)
 from app.runtime.reasoner import Reasoner
 from app.runtime.service import ReasoningRuntime
 from app.runtime.task_orchestrator import (
@@ -1025,3 +1031,104 @@ async def dequeue_task_control(task_id: str) -> dict[str, Any]:
     except TaskNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"ok": True, "task": record.to_dict()}
+
+
+# ---------------------------------------------------------------- A1-03 prompt 版本管理
+class PromptSaveRequest(BaseModel):
+    template: str = ""
+    note: str = ""
+
+
+class PromptPreviewRequest(BaseModel):
+    template: str | None = None
+    sample: dict[str, str] = Field(default_factory=dict)
+
+
+class WrapupSaveRequest(BaseModel):
+    prompt: str = ""
+    max_turns: int | None = None
+
+
+def _prompt_http_error(exc: PromptError) -> HTTPException:
+    status = 404 if isinstance(exc, PromptNotFound) else 400
+    return HTTPException(status_code=status, detail=str(exc))
+
+
+def _require_prompt_agent(agent_key: str):
+    registry = get_prompt_registry()
+    if not registry.has_agent(agent_key):
+        raise HTTPException(status_code=404, detail=f"unknown prompt agent: {agent_key}")
+    return registry
+
+
+@router.get("/prompts")
+async def list_prompts() -> dict[str, Any]:
+    registry = get_prompt_registry()
+    return {"agents": registry.list_agents(), "global_variables": [
+        v.to_dict() for v in registry.prompt_vars(next(iter(registry.agent_keys()), ""))
+    ] if registry.agent_keys() else []}
+
+
+@router.get("/prompts/{agent_key}")
+async def get_prompt(agent_key: str) -> dict[str, Any]:
+    registry = _require_prompt_agent(agent_key)
+    return registry.get_agent_snapshot(agent_key)
+
+
+@router.put("/prompts/{agent_key}")
+async def save_prompt(agent_key: str, request: PromptSaveRequest) -> dict[str, Any]:
+    registry = _require_prompt_agent(agent_key)
+    try:
+        version = registry.save_prompt(agent_key, request.template, note=request.note)
+    except PromptError as exc:
+        raise _prompt_http_error(exc) from exc
+    return {"version": version, **registry.get_agent_snapshot(agent_key)}
+
+
+@router.post("/prompts/{agent_key}/reset")
+async def reset_prompt(agent_key: str) -> dict[str, Any]:
+    registry = _require_prompt_agent(agent_key)
+    try:
+        version = registry.reset_prompt(agent_key)
+    except PromptError as exc:
+        raise _prompt_http_error(exc) from exc
+    return {"version": version, **registry.get_agent_snapshot(agent_key)}
+
+
+@router.post("/prompts/{agent_key}/preview")
+async def preview_prompt(agent_key: str, request: PromptPreviewRequest) -> dict[str, Any]:
+    registry = _require_prompt_agent(agent_key)
+    return registry.preview(agent_key, request.template, request.sample)
+
+
+@router.put("/prompts/{agent_key}/wrapup")
+async def save_prompt_wrapup(agent_key: str, request: WrapupSaveRequest) -> dict[str, Any]:
+    registry = _require_prompt_agent(agent_key)
+    try:
+        view = registry.save_wrapup(agent_key, request.prompt, request.max_turns)
+    except (PromptError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "wrapup": view}
+
+
+@router.post("/prompts/{agent_key}/wrapup/reset")
+async def reset_prompt_wrapup(agent_key: str) -> dict[str, Any]:
+    registry = _require_prompt_agent(agent_key)
+    return {"ok": True, "wrapup": registry.reset_wrapup(agent_key)}
+
+
+@router.put("/prompts/{agent_key}/task-timeout-wrapup")
+async def save_task_timeout_wrapup(agent_key: str, request: WrapupSaveRequest) -> dict[str, Any]:
+    registry = _require_prompt_agent(agent_key)
+    try:
+        view = registry.save_task_timeout_wrapup(agent_key, request.prompt, request.max_turns)
+    except (PromptError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "task_timeout_wrapup": view}
+
+
+@router.post("/prompts/{agent_key}/task-timeout-wrapup/reset")
+async def reset_task_timeout_wrapup(agent_key: str) -> dict[str, Any]:
+    registry = _require_prompt_agent(agent_key)
+    return {"ok": True,
+            "task_timeout_wrapup": registry.reset_task_timeout_wrapup(agent_key)}
