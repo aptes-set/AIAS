@@ -1,0 +1,117 @@
+{
+ "tool": "scripts/audit_payload_corpus.py",
+ "card": "P4-05",
+ "generated_at": "2026-12-14T12:17:13+08:00",
+ "corpus": "data/payload-corpus/corpus-20261214.json",
+ "total": 1500,
+ "verified": 681,
+ "negative": 211,
+ "seeded": 608,
+ "suspects": [],
+ "negative_reason_mismatch": [],
+ "precondition_coverage": {
+  "ratio": 1.0,
+  "full": 1500,
+  "total": 1500,
+  "by_dim": {
+   "sink": 1500,
+   "quote": 1500,
+   "error_visible": 1500,
+   "waf": 1500,
+   "bypass_hint": 1500
+  },
+  "sink_matches_class": 1500,
+  "deficient_total": 0,
+  "deficient_sample": [],
+  "min_ratio": 0.95,
+  "ok": true
+ },
+ "index_by_class": {
+  "cmdi": 150,
+  "deserialization": 150,
+  "lfi": 150,
+  "open_redirect": 150,
+  "sqli": 150,
+  "ssrf": 150,
+  "ssti": 150,
+  "upload": 150,
+  "xss": 150,
+  "xxe": 150
+ },
+ "lookup_probe": {
+  "class": "cmdi",
+  "context": {
+   "sink": "exec",
+   "quote": "none"
+  },
+  "hits": 130,
+  "sample_ids": [
+   "cmdi-0001",
+   "cmdi-0002",
+   "cmdi-0003"
+  ],
+  "all_classes": {
+   "cmdi": 130,
+   "deserialization": 150,
+   "lfi": 150,
+   "open_redirect": 150,
+   "sqli": 101,
+   "ssrf": 150,
+   "ssti": 90,
+   "upload": 150,
+   "xss": 90,
+   "xxe": 150
+  },
+  "zero_classes": []
+ },
+ "pass": true,
+ "thresholds": {
+  "min_verified": 300,
+  "min_negative": 100,
+  "min_five_dim_coverage": 0.95
+ },
+ "checks": {
+  "verified_ge_min": true,
+  "negative_ge_min": true,
+  "no_suspects": true
+ },
+ "states": {
+  "seeded": 608,
+  "verified": 681,
+  "negative": 211,
+  "candidate": 0
+ },
+ "suspects_total": 0,
+ "negative_reason_mismatch_total": 0,
+ "negative_reason_match": true,
+ "seeded_failures": [],
+ "seeded_failures_total": 0,
+ "flag_state_conflicts": [],
+ "flag_state_conflicts_total": 0,
+ "rechecked": {
+  "verified": 681,
+  "negative": 211,
+  "seeded": 608
+ },
+ "validator_table": {
+  "sqli": "_v_sqli",
+  "xss": "_v_xss",
+  "cmdi": "_v_cmdi",
+  "lfi": "_v_lfi",
+  "ssrf": "_v_ssrf",
+  "upload": "_v_upload",
+  "ssti": "_v_ssti",
+  "xxe": "_v_xxe",
+  "deserialization": "_v_deser",
+  "open_redirect": "_v_open_redirect"
+ },
+ "index": {
+  "total_in_index": 1500,
+  "matches_item_count": true,
+  "absent_classes": [],
+  "drift_vs_coverage_by_class": {}
+ },
+ "warnings": [],
+ "corpus_sha256": "7852040402f824632787349942e360ca3c085865afebe74d2dcfa0c4cd360c73",
+ "corpus_bytes": 1059207
+}
