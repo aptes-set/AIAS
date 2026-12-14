@@ -94,6 +94,7 @@ LOC_FLOOR = {
     "A9-05": 250,
     "A1-11": 200,
     "B2-03": 40,
+    "B4-01": 100,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -636,6 +637,8 @@ CORE_FILES = [
     "runtime/usage_views.py",
     # A1-11：MCP tool discovery/cache
     "mcp/discover.py",
+    # B4-01：notify 模板预览
+    "notify/notify_preview.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2960,6 +2963,50 @@ def c_B2_03():
                   "with planner switch; run_agent accepts task_id")
 
 
+def c_B4_01():
+    """B4-01: notify template preview + existing channels/templates/silence/priority/external queue."""
+    prev = "ai-platform/app/notify/notify_preview.py"
+    api = "ai-platform/app/routers/notify_api.py"
+    tests = "ai-platform/tests/test_notify_preview.py"
+    for rel in (prev, api, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    p = read(REPO / prev)
+    for needle, label in (
+        ("def preview_template", "preview_template"),
+        ("def _preview_context", "default context"),
+        ("default_body_template", "body template"),
+        ("default_subject_template", "subject template"),
+        ("TemplateError", "template error"),
+        ("render(", "render call"),
+    ):
+        if needle not in p:
+            return FAIL, f"notify_preview missing {label}"
+    a = read(REPO / api)
+    for needle, label in (
+        ('"/notify/templates/preview"', "preview route"),
+        ("preview_template(", "preview call"),
+        ("class TemplatePreviewIn", "request model"),
+    ):
+        if needle not in a:
+            return FAIL, f"notify_api missing {label}"
+    channels = read(REPO / "ai-platform/app/notify/notify_channels.py")
+    notifier = read(REPO / "ai-platform/app/notify/notifier.py")
+    for needle in ("WEBHOOK", "EMAIL", "WECOM", "DINGTALK", "FEISHU"):
+        if needle not in channels and needle not in "".join(channels):
+            return FAIL, f"notify_channels missing {needle}"
+    for needle in ("SilenceWindow", "priority_on", "_open_queue_from_env", "drain("):
+        if needle not in notifier:
+            return FAIL, f"notifier missing {needle}"
+    t = read(REPO / tests)
+    for needle in ("preview_template", "notify/templates/preview", "TemplateError",
+                   "SilenceWindow", "PriorityScheduler", "default_body_template"):
+        if needle not in t:
+            return FAIL, f"notify preview 测试缺 {needle} 口径"
+    return PASS, ("notify template preview (safe defaults + body/subject) wired to HTTP; "
+                  "channels/templates/silence/priority/external queue verified present")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2989,7 +3036,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "B2-03": c_B2_03, "A4-02": c_A4_02,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "B2-03": c_B2_03, "B4-01": c_B4_01, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3013,14 +3060,14 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "B2-03", "A4-02", "A8-01",
+          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "B2-03", "B4-01", "A4-02", "A8-01",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11",
-              "A2-01", "A2-02", "A2-03", "B2-03", "A4-02", "A8-01",
+              "A2-01", "A2-02", "A2-03", "B2-03", "B4-01", "A4-02", "A8-01",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }

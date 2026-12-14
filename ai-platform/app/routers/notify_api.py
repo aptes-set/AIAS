@@ -34,6 +34,7 @@ from app.notify.notify_models import (
     Delivery,
     NotifyEvent,
 )
+from app.notify.notify_preview import preview_template
 from app.notify.notify_store import (
     DeliveryStore,
     MemoryDeliveryStore,
@@ -243,6 +244,26 @@ def create_event(body: EventIn) -> dict[str, Any]:
             for item in deliveries
         ],
     }
+
+
+class TemplatePreviewIn(BaseModel):
+    kind: str = Field("webhook", min_length=1, max_length=32)
+    template: str = Field(default="", max_length=16000)
+    subject_template: str = Field(default="", max_length=2000)
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post(
+    "/notify/templates/preview",
+    tags=["notify"],
+    summary="预览通知模板渲染（不投递、不落库）",
+)
+def preview_notify_template(body: TemplatePreviewIn) -> dict[str, Any]:
+    try:
+        return preview_template(body.kind, body.template,
+                                body.subject_template, body.context)
+    except (ConfigError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post(
