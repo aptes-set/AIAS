@@ -58,6 +58,7 @@ from .selfupdate_swap import (
     update_state,
     write_state,
 )
+from .selfupdate_signature import verify_signature_chain
 from .selfupdate_version import (
     InvalidVersion,
     UNKNOWN_VERSION,
@@ -299,6 +300,7 @@ class SelfUpdateService:
         start_server: "Callable[[], Any] | None" = None,
         python: "str | None" = None,
         clock: "Callable[[], Any] | None" = None,
+        signature_public_keys: "tuple[str, ...] | list[str] | None" = None,
     ) -> None:
         self.current = Path(current)
         self.fetcher = fetcher
@@ -315,6 +317,11 @@ class SelfUpdateService:
         self.start_server = start_server
         self.python = python
         self.clock = clock
+        self.signature_public_keys = tuple(str(k) for k in (signature_public_keys or ()))
+
+    def verify_release_signature(self, payload: bytes, signature: "str | bytes") -> bool:
+        """B6-01：用配置的发布渠道可信公钥链验证分离签名。"""
+        return verify_signature_chain(payload, [signature], self.signature_public_keys)
 
     # ------------------------------------------------------------ 基础信息
     def current_version(self) -> str:
@@ -394,6 +401,10 @@ class SelfUpdateService:
         if not checked.asset:
             raise MissingAsset(str(checked.latest))
         sums_text = fetcher.fetch_text(checked.sums_url)
+        if self.signature_public_keys:
+            signature_text = fetcher.fetch_text(checked.sums_url + ".sig")
+            if not self.verify_release_signature(sums_text.encode("utf-8"), signature_text):
+                raise FetcherError(f"发布清单签名校验失败：{checked.sums_url}.sig")
         sums = parse_sums(sums_text)
         if not sums:
             raise ManifestError(f"{checked.sums_url} 内容为空或格式无法识别")
