@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Protocol
 
+from app.broadcast import get_broadcaster
 from app.common.fs import safe_rmtree
 
 logger = logging.getLogger(__name__)
@@ -866,6 +867,11 @@ class TaskOrchestrator:
             record = self._require(task_id)
             event = {"task_id": record.task_id, "ts": float(self._clock()), **event}
             self._triggers.setdefault(record.task_id, []).append(event)
+        # A9-02：同一个事件同时推给 SSE 订阅者（非阻塞，丢包计数）；存储账在 _triggers。
+        try:
+            get_broadcaster().publish(record.task_id, event)
+        except Exception as exc:  # noqa: BLE001 - 直播故障不得破坏主流程
+            logger.warning("broadcast publish failed for %s: %s", record.task_id, exc)
 
     def notify_done(self, task_id: str, intent_id: Any = None, summary: str = "") -> None:
         if intent_id in (None, "", 0):

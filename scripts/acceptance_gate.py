@@ -79,6 +79,7 @@ LOC_FLOOR = {
     "A8-01": 400,
     "A9-01": 500,
     "A2-01": 400,
+    "A9-02": 250,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -599,6 +600,8 @@ CORE_FILES = [
     "scopesentry.py",
     # A2-01：会话线程 + 消息历史 + 回答回合
     "conversations.py",
+    # A9-02：任务级 live broadcaster + SSE
+    "broadcast.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2244,6 +2247,51 @@ def c_A2_01():
                   "wired into /api/v1/conversations")
 
 
+def c_A9_02():
+    """A9-02: per-task live event broadcaster + SSE stream (ARTEX broadcast.go)."""
+    mod = "ai-platform/app/broadcast.py"
+    router = "ai-platform/app/routers/runtime.py"
+    orch = "ai-platform/app/runtime/task_orchestrator.py"
+    tests = "ai-platform/tests/test_broadcast.py"
+    for rel in (mod, router, orch, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class Subscription", "Subscription"),
+        ("class Broadcaster", "Broadcaster"),
+        ("def subscribe", "subscribe"),
+        ("def unsubscribe", "unsubscribe"),
+        ("def publish", "publish"),
+        ("def stats", "stats"),
+        ("get_broadcaster", "singleton"),
+        ("dropped", "drop counter"),
+    ):
+        if needle not in s:
+            return FAIL, f"broadcast missing {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("get_broadcaster", "router import"),
+        ("/events/stream", "SSE route"),
+        ("StreamingResponse", "streaming response"),
+        ("text/event-stream", "sse media type"),
+    ):
+        if needle not in r:
+            return FAIL, f"runtime router 没有接 broadcaster: {label}"
+    o = read(REPO / orch)
+    for needle, label in (
+        ("broadcaster", "orchestrator import"),
+        ("publish(", "orchestrator publish"),
+    ):
+        if needle not in o:
+            return FAIL, f"orchestrator 没有发布事件: {label}"
+    t = read(REPO / tests)
+    for needle in ("Broadcaster", "subscribe", "publish", "dropped", "events/stream", "max_events"):
+        if needle not in t:
+            return FAIL, f"broadcast 测试缺 {needle} 口径"
+    return PASS, "per-task broadcaster (non-blocking publish, dropped counter, unsubscribe) + SSE wired in orchestrator/router"
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2271,7 +2319,7 @@ CHECKS = {
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
-    "A2-01": c_A2_01, "A8-01": c_A8_01, "A9-01": c_A9_01,
+    "A2-01": c_A2_01, "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -2292,12 +2340,12 @@ PHASES = {
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
-          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A2-01", "A8-01", "A9-01"],
+          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A2-01", "A8-01", "A9-01", "A9-02"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A2-01", "A8-01", "A9-01",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A2-01", "A8-01", "A9-01", "A9-02",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

@@ -5,11 +5,21 @@ worker/orchestrator layer, not to an unbounded HTTP request.
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import queue
+import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+
+from app.broadcast import (
+    DEFAULT_SSE_HEARTBEAT_SEC,
+    DEFAULT_SSE_POLL_SEC,
+    get_broadcaster,
+)
 
 from app.captcha import helper_client as captcha_helper
 from app.llm import LLMClient
@@ -1194,6 +1204,59 @@ async def update_llm_retry_policy(request: RetryPolicyRequest) -> dict[str, Any]
     except RuntimeSettingsError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"retry_policy": manager.retry_policy()}
+
+
+# ---------------------------------------------------------------- A9-02 任务事件 SSE
+@router.get("/tasks/{task_id}/events/stream")
+async def stream_task_events(
+    task_id: str,
+    request: Request,
+    max_events: int = Query(0, ge=0, le=10000),
+    timeout: float = Query(30.0, gt=0, le=3600),
+) -> StreamingResponse:
+    """任务级 live activity stream（SSE）；订阅任务编排器发布的触发事件。
+
+    非阻塞发布 + 短轮询取队列：worker/路由在同步路径 publish，SSE 在事件循环里
+    只做 ``get_nowait`` + ``sleep(0.2)``。``max_events`` 用于客户端/测试有界收流；
+    超时或无事件时按 ``timeout`` 收尾，不会把连接永久挂住。
+    """
+    broadcaster = get_broadcaster()
+    subscription = broadcaster.subscribe(task_id)
+
+    async def _events():
+        sent = 0
+        deadline = time.monotonic() + float(timeout)
+        last_heartbeat = time.monotonic()
+        try:
+            yield ": connected\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    event = subscription.get_nowait()
+                except queue.Empty:
+                    event = None
+                if event is not None:
+                    yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+                    sent += 1
+                    if max_events and sent >= max_events:
+                        break
+                    continue
+                now = time.monotonic()
+                if now >= deadline:
+                    break
+                if now - last_heartbeat >= DEFAULT_SSE_HEARTBEAT_SEC:
+                    yield ": heartbeat\n\n"
+                    last_heartbeat = now
+                await asyncio.sleep(DEFAULT_SSE_POLL_SEC)
+        finally:
+            subscription.close()
+
+    return StreamingResponse(
+        _events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/settings/llm-pool")
