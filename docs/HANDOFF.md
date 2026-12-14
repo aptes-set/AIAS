@@ -1,4 +1,4 @@
-# HANDOFF · 2026-12-15 04:30 · 真实 92.2% / 59 887 加权点
+# HANDOFF · 2026-12-15 04:45 · 真实 92.7% / 60 236 加权点
 
 > 本轮按 `docs/PROMPT-FINISH-100.md` 推进；工作树干净（未跟踪的 `docs/PROMPT-FINISH-100.md`、
 > `docs/blog/` 为会话开始前已存在，未提交）。**未 git push、未改 G-MANUAL**。
@@ -6,12 +6,12 @@
 ## 0. 一行进度
 
 ```
-【进度】真实 92.2% ｜ 名义 92.2% ｜ 接线 12/12 ｜ 门禁 105/108 PASS ｜ 剩余 ≈ 8 天
+【进度】真实 92.7% ｜ 名义 92.7% ｜ 接线 12/12 ｜ 门禁 106/109 PASS ｜ 剩余 ≈ 8 天
 ```
 
-- 真实完成度：`59 887 / 64 970 = 92.2%`（`python scripts/coverage_report.py --brief`）
-- 门禁：108 个键；105 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
-- 全量测试：`4019 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
+- 真实完成度：`60 236 / 64 970 = 92.7%`（`python scripts/coverage_report.py --brief`）
+- 门禁：109 个键；106 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
+- 全量测试：`4021 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
 - 接线：`WIRING PASS 34 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
 - 环境注意：本机系统代理 `http://127.0.0.1:7897` 会让 localhost HTTP 测试返回 502；
   跑全量 pytest 前设置 `$env:NO_PROXY='127.0.0.1,localhost'`（本次 3995 绿是在此之下取得）。
@@ -20,7 +20,7 @@
 
 - **批 1 · A1 引擎核心：85%**（45% → 85%，+A1-01..A1-11；账面剩余 15% ≈ 1 410 加权点）
 - A7 LLM 工具：100%（63% → 100%，A1-11 mcpdiscover、A7-01 llmretry、A7-02 platform/custom/usage 核对）
-- B4 notify：90%（75% → 90%，B4-01 模板预览 + 既有队列/静默/优先级核对）；A6 通知：90%（75% → 90%）
+- B4 notify：100%（75% → 100%，B4-01 模板预览 + B4-02 渠道配置 upsert/toggle/delete）；A6 通知：100%
 - B3 traffic：83%（75% → 83%，B3-01 列表/回放 API；HTTP/2 仍缺）
 - A3 归档恢复：100%（78% → 100%，A3-01 tar.zst + A3-02 依赖字段核对）
 - A5 资产发现：95%（82% → 95%，A5-01 traffic→finding 自动关联；retest 既有 S8-05 复核）
@@ -73,24 +73,26 @@
 | A4-03 | A4 人工在环审批 HTTP | 65→80 | `A4-03` | `f8b60cc` | `routers/approval_api.py` 4 条路由 + `main.py` 挂载 + 测试 2 条 |
 | B1-02 | B1 其余 db 表 | 94→97 | `B1-02` | `def51e6` | sqlite `scan_result`/`asset_snapshot` DDL + `b1_tables.py` + 4 HTTP + 测试 4 条 |
 | A7-02 | A7 平台工具/usage 核对 | 83→100 | `A7-02` | `b4f4e22` | `test_a7_platform_wiring.py` 3 条门禁用例 |
+| B4-02 | B4 通知渠道配置 HTTP | B4/A6 90→100 | `B4-02` | `cbf4408` | `notifier.remove_channel` + `notify_api.py` upsert/keep-secret/toggle/delete + 测试 2 条 |
 
 本轮所有新 gate 的 RED 证据与 GREEN 原文已逐单贴进 `docs/BUILD-LEDGER.md`；
 checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据」。
 
 ## 3. 下一步第一件事
 
-继续 **批 3**：开 `B4-02`，补通知渠道配置的读写/启停 HTTP（B4/A6 当前 90%；已有
-GET /notify/channels 与模板预览，但缺 channel 配置 upsert/delete/toggle 路由）。
+继续 **批 3**：开 `B5-02`，补「记住/忘记同类动作」的 HTTP 面（B5 当前 95%；
+`InterceptGate.remember/forget/remembered_patterns/is_remembered` 已有，但无路由）。
 
-1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` B4/A6 行与 `app/notify/notifier.py`、
-   `notify_models.py`、`routers/notify_api.py`，确认 ChannelConfig 必填字段、掩码与 secret 处理；
-2. 落点建议：在 `notify_api.py` 增加 `POST /notify/channels`（按 channel_id upsert，校验 kind/
-   target/secret/template；配置仅进程内/由 Notifier 持有）、`PATCH /notify/channels/{id}/enabled`、
-   `DELETE /notify/channels/{id}`，复用 `Notifier.register_channel/set_enabled`，不把 secret 回显；
-3. 先加 `B4-02` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
-   跑 `--expect-red B4-02` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
+1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` B5 行与 `app/intercept/intercept_gate.py` 的
+   `remember/forget/remembered_patterns/is_remembered` 签名，确认 pattern/task/args 语义；
+2. 新建 `routers/intercept_gate_api.py`（或扩展现有 intercept_api）：
+   `GET /api/v1/intercept/remembered?task_id=`、`POST /api/v1/intercept/remembered`
+   （remember pattern/task/actor）、`POST /api/v1/intercept/remembered/forget`（forget），
+   复用 `get_intercept_gate()` 单例，不另写记忆表；
+3. 先加 `B5-02` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
+   跑 `--expect-red B5-02` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
    checklist / PROGRESS；
-4. 之后按 §4 推进 `B3 HTTP/2`、`A6/A9` 残余、`B2` 剩余、`A1` 残余等行。
+4. 之后按 §4 推进 `B3 HTTP/2`、`A9/A2/A1` 残余、`B2` 剩余、`B1` 残余等行。
 
 ## 4. 未解决阻塞与注意项
 
@@ -159,6 +161,8 @@ GET /notify/channels 与模板预览，但缺 channel 配置 upsert/delete/toggl
      总数/cursor；asset_snapshot data 只接受对象；不写触发器/跨任务查询。
    - A7-02 门禁核对的是 platform_tools 注册/清单/基础统计，不实际启动 trivy/kube-bench/MCP
      子进程；自定义工具清单默认为空时结果不变；usage 统计由装配决定。
+   - B4-02 渠道配置只存在当前 Notifier 进程内存（不持久化 DB）；空 secret 保留旧值但空模板
+     会覆盖旧模板；不提供 secret 读取接口；不校验目标 URL 可达性。
 6. **依赖/环境**：Windows 控制台仍须 `$env:PYTHONIOENCODING='utf-8'`；并行 pytest 用
    `AIAS_PYTEST_LOCK` 分锁（本轮锁文件已清理）。
 
@@ -166,21 +170,21 @@ GET /notify/channels 与模板预览，但缺 channel 配置 upsert/delete/toggl
 
 ```text
 $ python scripts/coverage_report.py --brief
-26 行总账 92.2% （server 87.9% / 独立模块 94.8%）；加权 59887/64970 行；满分行 8/26；0% 行 0: []
+26 行总账 92.7% （server 88.3% / 独立模块 95.4%）；加权 60236/64970 行；满分行 10/26；0% 行 0: []
 
 $ python scripts/acceptance_gate.py --all
 TRUTH    PASS       5 repo anchors ok
 ARTEX    PASS       11 ARTEX anchors exact
 WIRING   PASS       34 files + 16 packages wired
 SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
-A1-01..A1-11 / A2-01..A2-04 / B2-03 / B3-01 / B4-01 / A3-01..A3-02 / A5-01 / A7-01..A7-02 / A4-02..A4-03 / B1-02 / B5-01 / A8-01..A8-02 / A9-01..A9-05  PASS
-G-GIT    PASS       77 cards committed above floor
+A1-01..A1-11 / A2-01..A2-04 / B2-03 / B3-01 / B4-01..B4-02 / A3-01..A3-02 / A5-01 / A7-01..A7-02 / A4-02..A4-03 / B1-02 / B5-01 / A8-01..A8-02 / A9-01..A9-05  PASS
+G-GIT    PASS       78 cards committed above floor
 G-MANUAL FAIL       0/4 items signed
 G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
-（108 键：105 PASS / 1 FAIL / 2 SKIPPED）
+（109 键：106 PASS / 1 FAIL / 2 SKIPPED）
 
-$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full24'; python -m pytest tests -q
-4019 passed, 39 skipped, 339 warnings in 290.33s (0:04:50)
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full25'; python -m pytest tests -q
+4021 passed, 39 skipped, 342 warnings in 290.12s (0:04:50)
 ```
 
 ## 6. 开工三步
