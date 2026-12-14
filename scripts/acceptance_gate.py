@@ -104,6 +104,7 @@ LOC_FLOOR = {
     "A3-02": 40,
     "A2-04": 60,
     "A4-03": 80,
+    "B1-02": 100,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -652,6 +653,8 @@ CORE_FILES = [
     "traffic/traffic_replay.py",
     # A7-01：LLM retry policy
     "providers/retry_policy.py",
+    # B1-02：sqlite scan_result / asset_snapshot
+    "db/b1_tables.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -3305,6 +3308,43 @@ def c_A4_03():
                   "InterceptGate and sweeps timeouts; errors 404/409")
 
 
+def c_B1_02():
+    """B1-02: sqlite scan_result + asset_snapshot tables, store and HTTP."""
+    schema = "ai-platform/app/db/schema_b1.sql"
+    store = "ai-platform/app/db/b1_tables.py"
+    api = "ai-platform/app/routers/b1_tables_api.py"
+    main = "ai-platform/app/main.py"
+    tests = "ai-platform/tests/test_b1_tables.py"
+    for rel in (schema, store, api, main, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / schema)
+    for needle in ("CREATE TABLE IF NOT EXISTS scan_result",
+                   "CREATE TABLE IF NOT EXISTS asset_snapshot"):
+        if needle not in s:
+            return FAIL, f"schema_b1 missing {needle}"
+    m = read(REPO / store)
+    for needle in ("def add_scan_result", "def list_scan_results",
+                   "def add_asset_snapshot", "def list_asset_snapshots"):
+        if needle not in m:
+            return FAIL, f"b1_tables missing {needle}"
+    a = read(REPO / api)
+    for needle in ('"/tasks/{task_id}/scan-results"',
+                   '"/tasks/{task_id}/asset-snapshots"',
+                   "add_scan_result(", "add_asset_snapshot("):
+        if needle not in a:
+            return FAIL, f"b1_tables_api missing {needle}"
+    if "b1_tables_api" not in read(REPO / main):
+        return FAIL, "main.py 没有注册 b1_tables_api"
+    t = read(REPO / tests)
+    for needle in ("scan_result", "asset_snapshot", "add_scan_result", "add_asset_snapshot",
+                   "/scan-results", "/asset-snapshots"):
+        if needle not in t:
+            return FAIL, f"b1 tables 测试缺 {needle} 口径"
+    return PASS, ("sqlite scan_result + asset_snapshot DDL/store/HTTP (task-scoped list/add) "
+                  "matching V39 columns")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -3334,7 +3374,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "B2-03": c_B2_03, "B3-01": c_B3_01, "B4-01": c_B4_01, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A4-02": c_A4_02, "A4-03": c_A4_03, "B5-01": c_B5_01,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "B2-03": c_B2_03, "B3-01": c_B3_01, "B4-01": c_B4_01, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A4-02": c_A4_02, "A4-03": c_A4_03, "B1-02": c_B1_02, "B5-01": c_B5_01,
     "A8-01": c_A8_01, "A8-02": c_A8_02, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3358,14 +3398,14 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A4-02", "A4-03", "B5-01", "A8-01", "A8-02",
+          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A4-02", "A4-03", "B1-02", "B5-01", "A8-01", "A8-02",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11",
-              "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A4-02", "A4-03", "B5-01", "A8-01", "A8-02",
+              "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A4-02", "A4-03", "B1-02", "B5-01", "A8-01", "A8-02",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }

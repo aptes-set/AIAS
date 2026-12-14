@@ -267,3 +267,25 @@ CREATE TABLE IF NOT EXISTS finding_status_history (
 );
 CREATE INDEX IF NOT EXISTS idx_finding_status_history_finding
     ON finding_status_history(finding_id, id);
+
+-- ------------------------------------------------ scan_result / asset_snapshot（B1-02）
+-- 对齐 backend V39__b1_state_machine_and_db_tables.sql；ARTEX 无同名表，列按 B1 约定。
+CREATE TABLE IF NOT EXISTS scan_result (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id    TEXT    NOT NULL,
+    target     TEXT    NOT NULL DEFAULT '',
+    tool       TEXT    NOT NULL DEFAULT '',
+    status     TEXT    NOT NULL DEFAULT '',
+    summary    TEXT,
+    created_at REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scan_result_task ON scan_result(task_id, id);
+
+CREATE TABLE IF NOT EXISTS asset_snapshot (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id    TEXT    NOT NULL,
+    asset_id   TEXT    NOT NULL,
+    data       TEXT    NOT NULL,
+    created_at REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_asset_snapshot_task ON asset_snapshot(task_id, asset_id);
