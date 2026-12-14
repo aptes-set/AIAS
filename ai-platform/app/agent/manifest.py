@@ -46,7 +46,14 @@ def manifest_for(name: str) -> dict[str, Any]:
 def all_manifests() -> list[dict[str, Any]]:
     from app.kernel.registry import registered_names
 
-    return [m for m in (manifest_for(n) for n in registered_names()) if m]
+    builtin = [m for m in (manifest_for(n) for n in registered_names()) if m]
+    # S8-08：把「启用中的自定义工具」接在内置清单之后。自定义工具是运行时数据
+    # （app.runtime.tool_custom），不在 kernel 注册表里，路由层只能从这里看到它们。
+    # 默认注册表为空时 custom_tool_manifests() 返回 []，本函数结果与改造前逐位相同；
+    # 这条「空注册表不改变任何一位」由 tests/test_custom_tools.py 快照钉住。
+    from app.runtime.tool_custom import custom_tool_manifests
+
+    return builtin + list(custom_tool_manifests())
 
 
 def search_manifests(query: str, limit: int = 40) -> list[dict[str, Any]]:

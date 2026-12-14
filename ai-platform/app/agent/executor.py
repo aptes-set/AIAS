@@ -70,6 +70,20 @@ async def execute_tool(name: str, args: dict, user_id: int = 0, task_id: str = "
         # P1：把"当前交战/已批准动作"从 contextvar 带进策略层（见 app.kernel.context）
         extra=current_extra(),
     )
+    # S8-08：自定义工具是运行时数据（不进 kernel 注册表），先在这里分流。用 to_thread
+    # 是因为执行器会起真实子进程/发 HTTP，直接跑会堵住事件循环。成功/失败/超时都记一条
+    # 用量；记账本身失败不影响返回（见 tool_usage_record 的旁路语义）。
+    from app.runtime.tool_custom import is_custom_tool, run_custom_tool
+
+    if is_custom_tool(name):
+        custom = await asyncio.to_thread(run_custom_tool, name, args or {})
+        from app.runtime.tool_usage import tool_usage_record
+
+        tool_usage_record(name, ok=bool(custom.get("ok")),
+                          elapsed_ms=float(custom.get("elapsed_ms") or 0.0),
+                          task_id=task_id, error=str(custom.get("error") or ""),
+                          kind=str(custom.get("kind") or ""))
+        return custom
     result = await invoke_tool(name, args, ctx)
     # 一次性审批：执行成功后才消费；失败/挂起不消费
     if isinstance(result, dict) and not result.get("blocked") and not result.get("pending_approval") \
