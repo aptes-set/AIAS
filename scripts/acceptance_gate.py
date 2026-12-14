@@ -93,6 +93,7 @@ LOC_FLOOR = {
     "A2-03": 120,
     "A9-05": 250,
     "A1-11": 200,
+    "B2-03": 40,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -2933,6 +2934,32 @@ def c_A1_11():
                   "cache/list/refresh HTTP routes mounted")
 
 
+def c_B2_03():
+    """B2-03: planner prompt receives task constraints (planner switch) from task_constraints store."""
+    planner = "ai-platform/app/agent/planner.py"
+    tests = "ai-platform/tests/test_planner_constraints.py"
+    for rel in (planner, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    p = read(REPO / planner)
+    for needle, label in (
+        ("def planner_constraints_message", "planner_constraints_message"),
+        ("render_for_task", "render_for_task call"),
+        ("task_constraints", "constraint store import"),
+        ("task_id: str = \"\"", "run_agent task_id param"),
+        ("planner_constraints_message(task_id", "run_agent injection"),
+    ):
+        if needle not in p:
+            return FAIL, f"planner missing {label}"
+    t = read(REPO / tests)
+    for needle in ("planner_constraints_message", "render_for_task", "constraints_inject_planner",
+                   "run_agent", "task_id", "get_task_constraint_store"):
+        if needle not in t:
+            return FAIL, f"planner constraints 测试缺 {needle} 口径"
+    return PASS, ("planner prompt injects task constraints through task_constraints.render_for_task "
+                  "with planner switch; run_agent accepts task_id")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2962,7 +2989,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A4-02": c_A4_02,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "B2-03": c_B2_03, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -2986,14 +3013,14 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "A4-02", "A8-01",
+          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "B2-03", "A4-02", "A8-01",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11",
-              "A2-01", "A2-02", "A2-03", "A4-02", "A8-01",
+              "A2-01", "A2-02", "A2-03", "B2-03", "A4-02", "A8-01",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }

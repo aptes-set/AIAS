@@ -678,6 +678,22 @@ async def _next_step_expansion(tree: dict, *, step: int = 0, budget: int = 0
         return _expand_next_step_legacy(tree)
 
 
+def planner_constraints_message(task_id: str, agent_id: str = "") -> dict | None:
+    """B2-03：按 planner 开关把任务操作约束渲染成 system 消息（无约束/关开关返回 None）。"""
+    key = str(task_id or agent_id or "").strip()
+    if not key:
+        return None
+    try:
+        from app.runtime.task_constraints import get_task_constraint_store
+
+        text = get_task_constraint_store().render_for_task(key, "planner")
+    except Exception:  # noqa: BLE001 - 约束面不可用不阻塞规划
+        return None
+    if not text:
+        return None
+    return {"role": "system", "content": text}
+
+
 async def run_agent(
     seed_url: str,
     user_hint: str = "",
@@ -685,6 +701,7 @@ async def run_agent(
     agent_id: str | None = None,
     user_id: int = 0,
     resume_context: dict | None = None,
+    task_id: str = "",
 ) -> AsyncGenerator[dict, None]:
     """
     Agent 主循环。yield SSE 事件：
@@ -752,6 +769,10 @@ async def run_agent(
     resume_memory = intent_memory_from_resume(resume_context)
     if resume_memory:
         messages.append({"role": "system", "content": recent_intents_block(resume_memory)})
+    # B2-03：planner 侧操作约束注入；无约束/开关关闭时消息列表逐字不变。
+    constraint_message = planner_constraints_message(task_id, agent_id)
+    if constraint_message:
+        messages.append(constraint_message)
     plan: dict = {}
     plan_line = ""
 
@@ -1370,6 +1391,7 @@ async def run_agent_in_background(registry, task, creds) -> None:
                 agent_id=task_id,
                 user_id=task.user_id,
                 resume_context=_resume_ctx,
+                task_id=task_id,
             ):
                 # 每条事件写入 registry（内部自动增量落盘）
                 registry.append_event(task_id, event)
