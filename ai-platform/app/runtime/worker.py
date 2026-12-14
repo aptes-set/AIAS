@@ -61,6 +61,166 @@ DEFAULT_MAX_STEPS = 400
 DEFAULT_MAX_SECONDS = 7200
 DEFAULT_MAX_TOKENS = 4_000_000
 
+# ---------------------------------------------------------------- 成本墙（S1-07）
+# 任务级 token 预算之外还有三道墙（对齐 ARTEX 语义）：
+#   · daily pool      ← TokenDailyAll(days)：全进程按 UTC 日期累计，跨天自动重置
+#   · intent quota    ← intentTokenRollup(intentID)：单个 intent 烧穿只停这个 intent
+#   · max_extensions  ← auto_extend 原来没有上界，可以无限续命
+#   · self.tokens     ← _load_state 的 tokens 本地兜底（steps 有本地缓存，tokens 原来没有）
+DEFAULT_DAILY_TOKEN_POOL = 20_000_000
+DEFAULT_INTENT_TOKEN_QUOTA = 1_000_000
+DEFAULT_MAX_EXTENSIONS = 2
+DAILY_TOKEN_PREFIX = "runtime:tokens:daily:"
+DAILY_TOKEN_TTL = 2 * 86_400  # key 里已经带日期，TTL 只负责清理残留
+INTENT_LABEL_MAX = 120
+
+
+def utc_day(ts: float | None = None) -> str:
+    """UTC 日期 key：日池按这个 key 分账，换一天就是新 key（自动重置）。"""
+    return time.strftime("%Y-%m-%d", time.gmtime(float(ts) if ts is not None else time.time()))
+
+
+def _env_int(name: str, default: int, *, minimum: int = 1) -> int:
+    """环境变量 → 有下界的整数；写错/越界不静默接受（告警后回落默认值）。"""
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        logger.warning("%s=%r is not an integer, fall back to %s", name, raw, default)
+        return default
+    if value < minimum:
+        logger.warning("%s=%r below minimum %s, fall back to %s", name, raw, minimum, default)
+        return default
+    return value
+
+
+def _non_negative(amount: object, what: str = "token amount") -> int:
+    """token 计数只接受非负整数；负值/非法值直接报错（不许把账目悄悄改小）。"""
+    if isinstance(amount, bool):
+        raise ValueError(f"{what} must be an int, got bool")
+    try:
+        value = int(amount)  # type: ignore[arg-type]
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{what} must be an int, got {amount!r}") from exc
+    if value < 0:
+        raise ValueError(f"{what} must be >= 0, got {value}")
+    return value
+
+
+class TokenDaily:
+    """按 UTC 日期累计 token 的日池（ARTEX ``TokenDailyAll(days)`` 的单日实现）。
+
+    - key 自带日期：``runtime:tokens:daily:2026-12-14`` → 次日读到的是新 key，
+      跨天自动重置，不需要任何清零任务；
+    - 计数走 worker 租约那同一个 redis 客户端（``RuntimeWorker._redis_client``），
+      没有 redis / 客户端不支持 incrby 时退化为进程内计数，接口不变；
+    - 进程内计数永远先记（redis 抖动不丢账），对外报告取 ``max(本地, 远端)``。
+    """
+
+    def __init__(self, pool: int | None = None, prefix: str = DAILY_TOKEN_PREFIX,
+                 clock=None):
+        raw = DEFAULT_DAILY_TOKEN_POOL if pool is None else pool
+        value = _non_negative(raw, "daily token pool")
+        if value <= 0:
+            raise ValueError(f"daily token pool must be positive, got {raw!r}")
+        self.pool = value
+        self.prefix = str(prefix or DAILY_TOKEN_PREFIX)
+        self._local: dict[str, int] = {}
+        self._clock = clock or time.time
+
+    # ------------------------------------------------------------ 本地（兜底）
+    def today(self) -> str:
+        return utc_day(self._clock())
+
+    def key_for(self, day: str | None = None) -> str:
+        return f"{self.prefix}{day or self.today()}"
+
+    def local_spent(self, day: str | None = None) -> int:
+        return int(self._local.get(str(day or self.today()), 0))
+
+    def local_add(self, amount: object, day: str | None = None) -> int:
+        value = _non_negative(amount)
+        d = str(day or self.today())
+        self._local[d] = self.local_spent(d) + value
+        for stale in [k for k in self._local if k != d]:
+            self._local.pop(stale, None)  # 只留当天：跨天即归零
+        return self._local[d]
+
+    # ------------------------------------------------------------ 远端（redis）
+    async def remote_spent(self, redis, day: str | None = None) -> int | None:
+        """远端当天已用量；None = 远端不可用（调用方要用本地值）。"""
+        if redis is None:
+            return None
+        try:
+            raw = await redis.get(self.key_for(day))
+        except Exception as exc:  # noqa: BLE001 redis 抖动 → 用本地计数
+            logger.warning("daily token pool get failed, fall back to local: %s", exc)
+            return None
+        if raw is None:
+            return 0
+        try:
+            return max(0, int(raw))
+        except (TypeError, ValueError):
+            logger.warning("daily token pool value %r unparsable, fall back to local", raw)
+            return None
+
+    async def remote_add(self, redis, amount: object, day: str | None = None) -> int | None:
+        if redis is None:
+            return None
+        value = _non_negative(amount)
+        key = self.key_for(day)
+        try:
+            incrby = getattr(redis, "incrby", None)
+            if callable(incrby):
+                total = int(await incrby(key, value))
+            else:  # 只实现 set/get 的客户端：读-加-写
+                raw = await redis.get(key)
+                total = max(0, int(raw or 0)) + value
+                if not await redis.set(key, total):
+                    return None
+            expire = getattr(redis, "expire", None)
+            if callable(expire):
+                await expire(key, DAILY_TOKEN_TTL)
+            return max(0, total)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("daily token pool incr failed, fall back to local: %s", exc)
+            return None
+
+    # ------------------------------------------------------------ 统一口径
+    async def spent(self, redis, day: str | None = None) -> int:
+        return max(self.local_spent(day), await self.remote_spent(redis, day) or 0)
+
+    async def add(self, redis, amount: object, day: str | None = None) -> int:
+        local_total = self.local_add(amount, day)  # 先记本地：redis 抖动也不丢账
+        remote_total = await self.remote_add(redis, amount, day)
+        return max(local_total, remote_total or 0)
+
+    def exhausted(self, spent: object) -> bool:
+        return _non_negative(spent, "daily spent") >= self.pool
+
+    async def state(self, redis=None, day: str | None = None) -> dict:
+        d = str(day or self.today())
+        remote = await self.remote_spent(redis, d)
+        spent = max(self.local_spent(d), remote or 0)
+        return {
+            "day": d,
+            "key": self.key_for(d),
+            "pool": self.pool,
+            "spent": spent,
+            "remaining": max(0, self.pool - spent),
+            "exhausted": spent >= self.pool,
+            "source": "redis" if remote is not None else "local",
+        }
+
+    async def detail(self, redis=None, day: str | None = None) -> str:
+        """耗尽时返回明确的「今日额度耗尽」判定；否则空串。"""
+        st = await self.state(redis, day)
+        if not st["exhausted"]:
+            return ""
+        return f"daily_token_pool({st['spent']}/{st['pool']} day={st['day']})"
+
 
 def enabled() -> bool:
     """RUNTIME_WORKER_ENABLED=1 时才在 ai 服务内跑 worker（默认 0，避免测试/演示意外起）。
@@ -125,6 +285,22 @@ class RuntimeWorker:
         )
         self.max_seconds = int(os.getenv("RUNTIME_MAX_SECONDS_PER_TASK", str(DEFAULT_MAX_SECONDS)))
         self.max_tokens = int(os.getenv("RUNTIME_MAX_TOKENS_PER_TASK", str(DEFAULT_MAX_TOKENS)))
+        # S1-07 成本墙：日池 / intent 配额 / 扩展次数上限 / tokens 本地兜底
+        self.max_extensions = _env_int("RUNTIME_MAX_EXTENSIONS", DEFAULT_MAX_EXTENSIONS, minimum=0)
+        self.intent_token_quota = _env_int(
+            "RUNTIME_INTENT_TOKEN_QUOTA", DEFAULT_INTENT_TOKEN_QUOTA, minimum=1)
+        self.token_daily = TokenDaily(
+            _env_int("RUNTIME_DAILY_TOKEN_POOL", DEFAULT_DAILY_TOKEN_POOL, minimum=1))
+        # task_id → 本地 token 计数（远端拿不到用量时的兜底，见 merge_tokens）
+        self.tokens: dict[str, int] = {}
+        # task_id → 已自动续额次数（auto_extend 的上界）
+        self.extensions: dict[str, int] = {}
+        # "task_id:intent" → token 累计（intent 级配额）
+        self.intent_tokens: dict[str, int] = {}
+        self._current_intent: dict[str, str] = {}
+        self._intent_closed: dict[str, set[str]] = {}
+        # (task_id, day) → 已因日池挂起过（避免每 tick 刷重复事件）
+        self._daily_paused: set[tuple[str, str]] = set()
         self.steps: dict[str, int] = {}
         self.active: set[str] = set()
         self.task: asyncio.Task | None = None
@@ -159,6 +335,39 @@ class RuntimeWorker:
         # 默认 continuous：目标没完成就一直跑；只有“token 耗尽 / 模型说没手段 / 用户停”才停
         return os.getenv("RUNTIME_BUDGET_MODE", "continuous").strip().lower()
 
+    @staticmethod
+    def _remote_tokens(data: object) -> int | None:
+        """远端用量；拿不到（没有 context API / 字段缺失 / 后端抖动）时返回 None。"""
+        raw = data.get("tokens_spent") if isinstance(data, dict) else None
+        if raw is None:
+            return None
+        try:
+            return max(0, int(raw))
+        except (TypeError, ValueError):
+            return None
+
+    def _restore_intent_state(self, task_id: str, context: dict | None) -> None:
+        """把 intent 账与关停标记从 task_context 捞回来（配额不能靠重启重置）。"""
+        ctx = context if isinstance(context, dict) else {}
+        saved = ctx.get("intent_tokens")
+        if isinstance(saved, dict):
+            for key, value in list(saved.items())[:50]:
+                try:
+                    amount = max(0, int(value))
+                except (TypeError, ValueError):
+                    continue
+                skey = str(key)[:200]
+                self.intent_tokens[skey] = max(self.intent_tokens.get(skey, 0), amount)
+        current = ctx.get("current_intent")
+        if isinstance(current, str) and current.strip():
+            self._current_intent[str(task_id)] = current.strip()[:INTENT_LABEL_MAX]
+        closed = ctx.get("intent_closed")
+        if isinstance(closed, list):
+            bucket = self._intent_closed.setdefault(str(task_id), set())
+            for item in closed[:50]:
+                if isinstance(item, str) and item.strip():
+                    bucket.add(item.strip()[:INTENT_LABEL_MAX])
+
     async def _load_state(self, task_id: str) -> dict[str, object]:
         """从 backend 读任务状态；没有 context API 的测试桩按 0 处理（不阻断）。"""
         data: dict = {}
@@ -173,7 +382,9 @@ class RuntimeWorker:
         last_ts = float(context.get("last_ts") or 0) or now
         steps = int(data.get("steps") or self.steps.get(task_id, 0) or 0)
         seconds = int(data.get("seconds_spent") or 0) + max(0, int(now - last_ts))
-        tokens = int(data.get("tokens_spent") or 0)
+        # tokens 与 steps 一样要有本地兜底：远端拿不到用量时不能当成 0（否则重启即无限额）
+        tokens = self.merge_tokens(task_id, self._remote_tokens(data))
+        self._restore_intent_state(task_id, context)
         return {"steps": steps, "seconds": seconds, "tokens": tokens,
                 "context": context, "last_ts": now}
 
@@ -196,6 +407,9 @@ class RuntimeWorker:
             return
         context = dict(state.get("context") or {})
         context["last_ts"] = time.time()
+        # S1-07：intent 账也落库，否则重启就把配额重置了（等于没有配额）
+        context.update(self._intent_context(task_id))
+        state["context"] = context
         try:
             await setter(
                 task_id,
@@ -239,8 +453,18 @@ class RuntimeWorker:
             spent = int(usage.get("total_tokens") or 0)
         except (TypeError, ValueError):
             spent = 0
+        if spent < 0:
+            # 负用量不是"省了一点"，是脏数据：明确告警并丢弃，不许把预算往回改
+            logger.warning("runtime negative usage for %s: %s (ignored)", task_id, spent)
+            spent = 0
         if spent > 0:
             state["tokens"] = int(state["tokens"]) + spent
+            # S1-07：本地计数跟远端取较大值（这一步远端还没写回，累加会算两遍）
+            self.tokens[str(task_id)] = max(self.local_tokens(task_id), int(state["tokens"]))
+            try:
+                await self.record_tokens(task_id, spent, self.intent_label(task_id, state, result))
+            except Exception as exc:  # noqa: BLE001 记账失败不能拖死推理
+                logger.warning("runtime cost wall record %s failed: %s", task_id, exc)
         frame = (result or {}).get("frame") or {}
         decision = str(frame.get("decision") or "").strip().lower()
         if decision == "blocked":
@@ -354,6 +578,11 @@ class RuntimeWorker:
         }
         if mode == "off":
             return False
+        # S1-07：intent 配额与日池各有自己的处置口径（不套用任务级预算的 4 种模式）
+        if detail.startswith("intent_token_quota"):
+            return await self._handle_intent_overrun(task_id, detail, usage)
+        if detail.startswith("daily_token_pool"):
+            return await self._handle_daily_overrun(task_id, detail, usage)
         if mode == "continuous":
             # 只有 token 耗尽才打扰用户；steps/seconds 只是长跑提示
             try:
@@ -369,15 +598,40 @@ class RuntimeWorker:
             self.steps.pop(task_id, None)
             return True
         if mode == "auto_extend":
+            # S1-07：续命必须有上界（原来 tokens_limit 每次耗尽都加一个 max_tokens，
+            # 等于可以无限续）。到顶就真的停，不许无限续命。
+            used = int(self.extensions.get(task_id, 0))
+            if used >= self.max_extensions:
+                payload = dict(usage)
+                payload.update({"reason": "budget_extensions_exhausted",
+                                "extensions": used, "max_extensions": self.max_extensions})
+                try:
+                    await self.client.append_event(task_id, "budget_extensions_exhausted", payload)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("runtime append extensions event %s failed: %s", task_id, exc)
+                try:
+                    await self.client.transition(
+                        task_id, "waiting_user", actor="runtime",
+                        reason=f"budget_extensions_exhausted:{detail}", metadata=payload)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("runtime pause for extensions %s failed: %s", task_id, exc)
+                await self._release(task_id)
+                self.steps.pop(task_id, None)
+                logger.info("runtime budget extensions exhausted task=%s used=%s",
+                            task_id, used)
+                return True
+            self.extensions[task_id] = used + 1
             budget = dict((state.get("context") or {}).get("budget") or {})
             budget["steps_limit"] = limits["steps"] + self.max_steps
             budget["seconds_limit"] = limits["seconds"] + self.max_seconds
             budget["tokens_limit"] = limits["tokens"] + self.max_tokens
+            budget["extensions_used"] = self.extensions[task_id]
             context = dict(state.get("context") or {})
             context["budget"] = budget
             state["context"] = context
             await self._save_state(task_id, state)
-            logger.info("runtime budget auto-extended task=%s -> %s", task_id, budget)
+            logger.info("runtime budget auto-extended task=%s (%s/%s) -> %s",
+                        task_id, self.extensions[task_id], self.max_extensions, budget)
             return False
         if os.getenv("RUNTIME_HARD_STOP", "0").strip() in ("1", "true", "True"):
             try:
@@ -399,6 +653,210 @@ class RuntimeWorker:
             logger.warning("runtime pause for budget %s failed: %s", task_id, exc)
         await self._release(task_id)
         self.steps.pop(task_id, None)
+        return True
+
+    # ---------------------------------------------------------------- S1-07 成本墙
+
+    def local_tokens(self, task_id: str) -> int:
+        return int(self.tokens.get(str(task_id), 0))
+
+    def merge_tokens(self, task_id: str, remote: int | None) -> int:
+        """本地 token 计数 vs 远端用量：取较大值（绝不重复累加）。
+
+        远端拿不到（None，例如没有 context API / 后端抖动 / 字段缺失）→ 用本地计数兜底
+        （steps 本来就有本地缓存，tokens 原来没有，重启即无限额）。
+        两边都只看得到一部分用量、且都只会低估，所以取大者不会把同一笔用量算两遍。
+        """
+        local = self.local_tokens(task_id)
+        if remote is None:
+            merged = local
+        else:
+            merged = max(local, _non_negative(remote, "remote token usage"))
+        self.tokens[str(task_id)] = merged
+        return merged
+
+    def _clip_intent(self, label: object) -> str:
+        text = str(label or "").strip()
+        return text[:INTENT_LABEL_MAX] if text else ""
+
+    def intent_label(self, task_id: str, state: dict[str, object] | None = None,
+                     result: dict | None = None) -> str:
+        """当前 intent 的标签：显式字段 > frame 的一步一分支 > 任务当前 intent。"""
+        frame = (result or {}).get("frame") if isinstance(result, dict) else None
+        sources = [
+            result if isinstance(result, dict) else {},
+            frame if isinstance(frame, dict) else {},
+            (state or {}).get("context") if isinstance(state, dict) else {},
+        ]
+        for src in sources:
+            if not isinstance(src, dict):
+                continue
+            for field in ("intent", "intentId", "intent_id", "intentName", "intent_name"):
+                label = self._clip_intent(src.get(field))
+                if label:
+                    return label
+        if isinstance(frame, dict):
+            # 一步一分支：DecisionFrame 里的 hypothesis 就是"这个 intent"
+            for field in ("current_hypothesis", "required_capability"):
+                label = self._clip_intent(frame.get(field))
+                if label:
+                    return label
+        return self._clip_intent(self._current_intent.get(str(task_id))) or "default"
+
+    def intent_key(self, task_id: str, label: str | None = None) -> str:
+        """intent 级计数的键：任务 + intent 标签（同一任务的不同分支各占各的额度）。"""
+        return f"{str(task_id)}:{self._clip_intent(label) or 'default'}"
+
+    def intent_spent(self, intent_key: str) -> int:
+        return int(self.intent_tokens.get(str(intent_key), 0))
+
+    def record_intent_tokens(self, task_id: str, amount: object,
+                             label: str | None = None) -> int:
+        """给某个 intent 记账（负值/非法值直接拒绝，不许把配额悄悄退回）。"""
+        value = _non_negative(amount, "intent token amount")
+        resolved = self._clip_intent(label) or self.intent_label(task_id)
+        key = self.intent_key(task_id, resolved)
+        if not value:
+            return self.intent_spent(key)
+        self.intent_tokens[key] = self.intent_spent(key) + value
+        self._current_intent[str(task_id)] = resolved
+        return self.intent_tokens[key]
+
+    def close_intent(self, task_id: str, label: str) -> None:
+        """停掉一个 intent（记录在案：后续 tick 不再为它推进，任务本身继续）。"""
+        label = self._clip_intent(label)
+        if label:
+            self._intent_closed.setdefault(str(task_id), set()).add(label)
+
+    def intent_closed(self, task_id: str, label: str) -> bool:
+        return self._clip_intent(label) in self._intent_closed.get(str(task_id), set())
+
+    def intent_over_quota(self, task_id: str, state: dict[str, object] | None = None,
+                          result: dict | None = None, label: str | None = None) -> str:
+        """单个 intent 是否烧穿自己的配额；返回明细（空串 = 没超）。"""
+        resolved = self._clip_intent(label) or self.intent_label(task_id, state, result)
+        if self.intent_closed(task_id, resolved):
+            return ""  # 已经停掉的 intent 不再重复判定（任务继续跑别的 intent）
+        spent = self.intent_spent(self.intent_key(task_id, resolved))
+        if spent <= self.intent_token_quota:
+            return ""
+        return f"intent_token_quota|{resolved}|{spent}/{self.intent_token_quota}"
+
+    def intent_quota_hint(self, task_id: str) -> str:
+        """已经停掉的 intent 提示（拼进下一步的 user_intent，别让模型继续烧同一个 intent）。"""
+        closed = sorted(self._intent_closed.get(str(task_id), ()))
+        if not closed:
+            return ""
+        return ("已达 token 配额、必须停掉的 intent：" + "/".join(closed[:5])
+                + "；不要再为它们花 token，换下一个 intent。")
+
+    def _intent_context(self, task_id: str) -> dict:
+        """要写进 task_context 的 intent 账（重启后配额不会被一键清零）。"""
+        prefix = f"{str(task_id)}:"
+        mine = {k: v for k, v in self.intent_tokens.items() if k.startswith(prefix)}
+        out: dict = {}
+        if mine:
+            out["intent_tokens"] = dict(
+                sorted(mine.items(), key=lambda kv: kv[1], reverse=True)[:10])
+        current = self._clip_intent(self._current_intent.get(str(task_id)))
+        if current:
+            out["current_intent"] = current
+        closed = sorted(self._intent_closed.get(str(task_id), ()))[:10]
+        if closed:
+            out["intent_closed"] = closed
+        return out
+
+    async def record_tokens(self, task_id: str, amount: object,
+                            label: str | None = None) -> dict:
+        """把一笔 LLM 用量同时记进日池与 intent 账（redis 优先，进程内兜底）。"""
+        value = _non_negative(amount)
+        intent_total = self.record_intent_tokens(task_id, value, label)
+        redis = await self._redis_client()
+        daily_total = await self.token_daily.add(redis, value)
+        return {
+            "tokens": value,
+            "daily_total": daily_total,
+            "daily_pool": self.token_daily.pool,
+            "intent": self.intent_label(task_id),
+            "intent_total": intent_total,
+            "intent_quota": self.intent_token_quota,
+        }
+
+    async def daily_pool_state(self) -> dict:
+        """今日日池状态（day/spent/pool/remaining/exhausted/source）。"""
+        return await self.token_daily.state(await self._redis_client())
+
+    async def daily_pool_detail(self) -> str:
+        """今日额度耗尽 → 返回明细；还有额度 → 空串。"""
+        return await self.token_daily.detail(await self._redis_client())
+
+    async def _cost_wall_detail(self, task_id: str, state: dict[str, object]) -> str:
+        """任务级 token 预算之外的两道墙：intent 配额（先）与日池。"""
+        if self.budget_mode() == "off":
+            return ""  # off = 完全不管预算（既有语义，别在这里偷偷开墙）
+        intent_detail = self.intent_over_quota(task_id, state)
+        if intent_detail:
+            return intent_detail
+        return await self.daily_pool_detail()
+
+    async def _handle_intent_overrun(self, task_id: str, detail: str, usage: dict) -> bool:
+        """单个 intent 烧穿配额：停该 intent，任务继续（不 transition、不 finalize）。"""
+        parts = detail.split("|")
+        label = self._clip_intent(parts[1]) if len(parts) > 1 else ""
+        label = label or self.intent_label(task_id)
+        self.close_intent(task_id, label)
+        payload = dict(usage)
+        payload.update({
+            "reason": "intent_token_quota_exceeded",
+            "intent": label,
+            "intent_key": self.intent_key(task_id, label),
+            "spent": self.intent_spent(self.intent_key(task_id, label)),
+            "quota": self.intent_token_quota,
+            "action": "skip_intent",
+        })
+        try:
+            await self.client.append_event(task_id, "intent_token_quota_exceeded", payload)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime intent quota event %s failed: %s", task_id, exc)
+        logger.info("runtime intent quota exceeded task=%s intent=%s detail=%s",
+                    task_id, label, detail)
+        # 只跳过这个 intent：任务状态、租约、步数都不动，下个 tick 继续别的 intent
+        return True
+
+    async def _handle_daily_overrun(self, task_id: str, detail: str, usage: dict) -> bool:
+        """日池烧穿：今日额度耗尽 → 任务转 waiting_user（次日/调额后 resume）。"""
+        state = await self.daily_pool_state()
+        payload = dict(usage)
+        payload.update({
+            "reason": "daily_token_pool_exhausted",
+            "day": state.get("day"),
+            "key": state.get("key"),
+            "pool": state.get("pool"),
+            "spent": state.get("spent"),
+            "source": state.get("source"),
+            "action": "resume_next_day_or_raise_pool",
+        })
+        first = (str(task_id), str(state.get("day"))) not in self._daily_paused
+        self._daily_paused.add((str(task_id), str(state.get("day"))))
+        if first:
+            try:
+                await self.client.append_event(task_id, "token_daily_pool_exhausted", payload)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("runtime daily pool event %s failed: %s", task_id, exc)
+            try:
+                await self.client.transition(
+                    task_id, "waiting_user", actor="runtime",
+                    reason=f"token_daily_pool_exhausted:{detail}", metadata=payload)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("runtime pause for daily pool %s failed: %s", task_id, exc)
+        if os.getenv("RUNTIME_HARD_STOP", "0").strip() in ("1", "true", "True"):
+            try:
+                await self.client.finalize(task_id, f"token_daily_pool_exhausted:{detail}")
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("runtime finalize daily pool %s failed: %s", task_id, exc)
+        await self._release(task_id)
+        self.steps.pop(task_id, None)
+        logger.info("runtime daily token pool exhausted task=%s detail=%s", task_id, detail)
         return True
 
     # ---------------------------------------------------------------- S5 BYOK
@@ -578,6 +1036,9 @@ class RuntimeWorker:
             state = await self._load_state(task_id)
             limits = self.budgets(state.get("context") if isinstance(state.get("context"), dict) else None)
             over = self._budget_exhausted(state, limits)
+            if not over:
+                # S1-07：任务预算还剩，但 intent 配额/日池可能已经烧穿
+                over = await self._cost_wall_detail(task_id, state)
             if over:
                 handled = await self._handle_budget_overrun(task_id, over, state, limits)
                 if handled:
@@ -591,6 +1052,7 @@ class RuntimeWorker:
                 # 检索与机制查询都在这个上下文里工作，缺上下文才 fail-closed。
                 with task_context(task_id, _engagement_of(task)):
                     with use_user_creds(user_creds):
+                        hint = self.intent_quota_hint(task_id)
                         result = await self.runtime.step(
                             task_id,
                             budget={**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
@@ -598,7 +1060,7 @@ class RuntimeWorker:
                             user_intent=os.getenv(
                                 "RUNTIME_USER_INTENT",
                                 "按树前沿验证；优先产出可复现证据；未完成目标不要停",
-                            ),
+                            ) + (f"\n{hint}" if hint else ""),
                         )
                 state["steps"] = int(state["steps"]) + 1
                 # 登录墙：转人工（命中则本 tick 不再推进这个任务）
