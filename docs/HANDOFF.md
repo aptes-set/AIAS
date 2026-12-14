@@ -1,4 +1,4 @@
-# HANDOFF · 2026-12-15 02:00 · 真实 89.1% / 57 869 加权点
+# HANDOFF · 2026-12-15 02:15 · 真实 89.2% / 57 964 加权点
 
 > 本轮按 `docs/PROMPT-FINISH-100.md` 推进；工作树干净（未跟踪的 `docs/PROMPT-FINISH-100.md`、
 > `docs/blog/` 为会话开始前已存在，未提交）。**未 git push、未改 G-MANUAL**。
@@ -6,12 +6,12 @@
 ## 0. 一行进度
 
 ```
-【进度】真实 89.1% ｜ 名义 89.1% ｜ 接线 12/12 ｜ 门禁 95/98 PASS ｜ 剩余 ≈ 12 天
+【进度】真实 89.2% ｜ 名义 89.2% ｜ 接线 12/12 ｜ 门禁 96/99 PASS ｜ 剩余 ≈ 12 天
 ```
 
-- 真实完成度：`57 869 / 64 970 = 89.1%`（`python scripts/coverage_report.py --brief`）
-- 门禁：98 个键；95 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
-- 全量测试：`3989 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
+- 真实完成度：`57 964 / 64 970 = 89.2%`（`python scripts/coverage_report.py --brief`）
+- 门禁：99 个键；96 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
+- 全量测试：`3992 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
 - 接线：`WIRING PASS 32 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
 
 ## 1. 停在哪一行
@@ -24,7 +24,7 @@
 - **B2 agent：93%**（90% → 93%，+B2-03 planner 约束注入）
 - **批 2 · A9 平台其他：92%**（72% → 92%，+A9-01..A9-05 与 planner 开关接线）
 - A4 人工干预：65%（55% → 65%，+A4-02 默认策略链注资）；B5 intercept：85%（75% → 85%）
-- A8 旁路会话：75%（55% → 75%，+A8-01）
+- A8 旁路会话：85%（55% → 85%，+A8-01 / A8-02）
 - 其余行未动；`A3/A5/A6/A7/B1...` 的旧缺口仍是后续批次。
 
 本轮停在 **A1 未清完、A2/A9 批 2 进行中**。没有半改名、语法错误或未提交源码改动。
@@ -57,22 +57,26 @@
 | B2-03 | B2 planner 约束注入 | B2 90→93 / A9 91→92 | `B2-03` | `5c296ab` | `agent/planner.py` `planner_constraints_message`/`task_id`/注入 + 测试 2 条用例 |
 | B4-01 | B4 notify 模板预览 | B4 75→90 / A6 75→90 | `B4-01` | `100b646` | `notify/notify_preview.py` 57 + `notify_api.py` 预览路由 + 测试 68 |
 | B3-01 | B3 traffic 列表/回放 | 75→83 | `B3-01` | `33e161b` | `traffic/traffic_replay.py` 95 + `traffic_api.py` 48 + 2 条路由 + 测试 104 |
+| A8-02 | A8 旁路历史记忆 | 75→85 | `A8-02` | `1f8472b` | `side_question.py` 同 asker 有界历史注入 + API 2 字段 + 测试 3 用例 |
 
 本轮所有新 gate 的 RED 证据与 GREEN 原文已逐单贴进 `docs/BUILD-LEDGER.md`；
 checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据」。
 
 ## 3. 下一步第一件事
 
-继续 **批 3**：开 `A8-02`，补 A8 旁路会话的剩余缺口（A8 当前 75%）。
+继续 **批 3**：开 `A3-01`，补 archive 的 tar.zst 归档格式（A3 当前 78%）。
 
-1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` A8 行与 `app/sidequestion/`、`routers/chat.py`、
-   `routers/sidequestion_api.py`，先列 A8 真正缺失项（已知 A8-01 已做 @mention 解析/附件上传）；
-2. 建议优先补旁路会话与主任务/聊天的真实接线：`ask_main`/`ChatAgent` 工具循环入口、
-   sidequestion 附件引用、会话历史分页；不要重造 A8-01 已完成的 mention/upload；
-3. 先加 `A8-02` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
-   跑 `--expect-red A8-02` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
+1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` A3 行与 `app/archive/` / archive 路由，确认现有
+   archive_package 的 zip 契约（manifest 先写、成员排序、sha256、大小上限、路径穿越防护）；
+   新增 tar.zst 作为可选格式，默认 zip 不变；
+2. 落点：`app/archive/archive_package.py` 或新 `archive_zst.py`，用 `zstandard` + `tarfile`
+   写确定性 tar.zst（mtime=0/uid=gid=0/mode=600、manifest+文件排序、compress 级别固定）；
+   读取时流式解压、校验 manifest/包 sha/成员上限/大小上限与路径安全；`peek_manifest` 支持
+   zst 魔数（0x28 B5 2F FD）分派；保留旧 zip 读写与测试逐字不变；
+3. 先加 `A3-01` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
+   跑 `--expect-red A3-01` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
    checklist / PROGRESS；
-4. 之后按 §4 推进 `A3`（tar.zst）、`A5`、`B5`、`A7`、`B1 剩余 db 表` 等行。
+4. 之后按 §4 推进 `A5`、`B5`、`A7`、`B1 剩余 db 表`、`A3` 依赖字段等行。
 
 ## 4. 未解决阻塞与注意项
 
@@ -121,6 +125,8 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
      既有投递/静默策略；B4/A6 的 90% 同时核对了仓库里已有的外部队列/优先级/静默实现。
    - B3-01 回放不做 scope 二次校验（路由层未前置范围策略）、不写回录制、不自动跟跳转、
      不做重试/并发；HTTP/2 仍是代理层缺口。
+   - A8-02 历史只来自旁路 store（不是主上下文事实）、只取同 asker、默认关闭、按最近 N 条截断；
+     不做跨 task 合并/token 预算压缩。
 6. **依赖/环境**：Windows 控制台仍须 `$env:PYTHONIOENCODING='utf-8'`；并行 pytest 用
    `AIAS_PYTEST_LOCK` 分锁（本轮锁文件已清理）。
 
@@ -128,21 +134,21 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
 
 ```text
 $ python scripts/coverage_report.py --brief
-26 行总账 89.1% （server 82.6% / 独立模块 93.0%）；加权 57869/64970 行；满分行 6/26；0% 行 0: []
+26 行总账 89.2% （server 83.0% / 独立模块 93.0%）；加权 57964/64970 行；满分行 6/26；0% 行 0: []
 
 $ python scripts/acceptance_gate.py --all
 TRUTH    PASS       5 repo anchors ok
 ARTEX    PASS       11 ARTEX anchors exact
 WIRING   PASS       32 files + 16 packages wired
 SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
-A1-01..A1-11 / A2-01..A2-03 / B2-03 / B3-01 / B4-01 / A4-02 / A8-01 / A9-01..A9-05  PASS
-G-GIT    PASS       67 cards committed above floor
+A1-01..A1-11 / A2-01..A2-03 / B2-03 / B3-01 / B4-01 / A4-02 / A8-01..A8-02 / A9-01..A9-05  PASS
+G-GIT    PASS       68 cards committed above floor
 G-MANUAL FAIL       0/4 items signed
 G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
-（98 键：95 PASS / 1 FAIL / 2 SKIPPED）
+（99 键：96 PASS / 1 FAIL / 2 SKIPPED）
 
-$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full14'; python -m pytest tests -q
-3989 passed, 39 skipped, 325 warnings in 297.43s (0:04:57)
+$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full15'; python -m pytest tests -q
+3992 passed, 39 skipped, 325 warnings in 291.07s (0:04:51)
 ```
 
 ## 6. 开工三步
