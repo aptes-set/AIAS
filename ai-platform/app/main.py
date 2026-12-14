@@ -502,5 +502,22 @@ def _register_routers(app: FastAPI):
 
             logger.exception("router not mounted: %s", _module_path)
 
+    # 第六批（2026-12-14 A2 接线）：会话线程 / 消息历史 / 回答回合
+    # （ARTEX conversations.go）。store 默认 data/conversations.json，文件不存在按空库
+    # 启动，写盘走原子替换；这层挂载失败不该把整个服务拖下水，同样单独 try。
+    for _module_path in ("app.routers.conversations_api",):
+
+        try:
+
+            _module = __import__(_module_path, fromlist=["router"])
+
+            app.include_router(_module.router)
+
+            logger.info("router mounted: %s", _module_path)
+
+        except Exception:
+
+            logger.exception("router not mounted: %s", _module_path)
+
 
 app = create_app()

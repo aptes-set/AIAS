@@ -78,6 +78,7 @@ LOC_FLOOR = {
     "A1-04": 350,
     "A8-01": 400,
     "A9-01": 500,
+    "A2-01": 400,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -596,6 +597,8 @@ CORE_FILES = [
     "runtime/runtime_settings.py",
     # A9-01：ScopeSentry 数据源同步
     "scopesentry.py",
+    # A2-01：会话线程 + 消息历史 + 回答回合
+    "conversations.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2195,6 +2198,52 @@ def c_A1_04():
                   "concurrency + LLM pool/record/retry switches wired to worker/LLM/HTTP")
 
 
+def c_A2_01():
+    """A2-01: conversation threads + message history + answer turn (ARTEX conversations.go)."""
+    mod = "ai-platform/app/conversations.py"
+    router = "ai-platform/app/routers/conversations_api.py"
+    main = "ai-platform/app/main.py"
+    tests = "ai-platform/tests/test_conversations.py"
+    for rel in (mod, router, main, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class Conversation", "Conversation"),
+        ("class ConversationMessage", "ConversationMessage"),
+        ("class ConversationStore", "ConversationStore"),
+        ("def create_conversation", "create"),
+        ("def append_message", "append_message"),
+        ("def messages_since", "since cursor"),
+        ("def delete_conversation", "delete"),
+        ("MAX_CONVERSATION_TITLE", "title cap"),
+        ("MAX_CONVERSATION_REQUEST_BYTES", "request cap"),
+        ("atomic", "atomic persistence"),
+    ):
+        if needle not in s:
+            return FAIL, f"conversations missing {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("APIRouter", "router"),
+        ("/api/v1/conversations", "prefix"),
+        ('"/{conversation_id}/messages"', "messages route"),
+        ("append_message", "message append call"),
+        ("messages_since", "message cursor"),
+    ):
+        if needle not in r:
+            return FAIL, f"conversations router missing {label}"
+    m = read(REPO / main)
+    if "conversations_api" not in m:
+        return FAIL, "main.py 没有挂载 conversations_api"
+    t = read(REPO / tests)
+    for needle in ("ConversationStore", "create_conversation", "append_message",
+                   "messages_since", "MAX_CONVERSATION_TITLE", "answer"):
+        if needle not in t:
+            return FAIL, f"conversations 测试缺 {needle} 口径"
+    return PASS, ("conversation entity + thread store + message CRUD/since cursor + answer turn "
+                  "wired into /api/v1/conversations")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2222,7 +2271,7 @@ CHECKS = {
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
-    "A8-01": c_A8_01, "A9-01": c_A9_01,
+    "A2-01": c_A2_01, "A8-01": c_A8_01, "A9-01": c_A9_01,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -2243,12 +2292,12 @@ PHASES = {
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
-          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A8-01", "A9-01"],
+          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A2-01", "A8-01", "A9-01"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A8-01", "A9-01",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A2-01", "A8-01", "A9-01",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
