@@ -1661,6 +1661,44 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full14'; python -m pytes
 
 ---
 
+## A3-01 archive tar.zst 格式（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A3-01 tar.zst** | DONE | `A3-01 PASS tar.zst deterministic write (fixed mtime/uid/mode, manifest first) + streamed bounded read + peek by zstd magic; zip path intact` | `d9b496d` | `archive/archive_package.py` 296 行；`test_archive_zst.py` 3 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A3-01
+A3-01    RED(ok)    missing ai-platform/tests/test_archive_zst.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A3-01 WIRING SAFE_RMTREE
+A3-01    PASS       tar.zst deterministic write (fixed mtime/uid/mode, manifest first) + streamed bounded read + peek by zstd magic; zip path intact
+WIRING   PASS       32 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_archive_zst.py -q
+3 passed in 0.49s
+
+$ cd ai-platform && python -m pytest tests/test_archive_zst.py tests/test_archive.py -q
+51 passed in 1.87s
+```
+
+**上调依据**：A3 权重 1 439；`archive_package.py` +296 行、测试 3 条；`write_package(..., archive_format="tar.zst")`
+写确定性 tar.zst（mtime=0/uid=gid=0/mode=600、manifest 先写、成员排序、zstd 固定 level），
+`_is_zstd_magic` 按魔数分派，`_read_tar_zst_members` 流式解压 + 成员数/大小/重名/长度上限，
+`read_package` 复用同一 manifest/sha256/必需成员校验，`peek_manifest` 支持 zst；旧 zip 用例
+全部通过且导出默认仍是 zip。按新增约 5 个已接线符号折 +10%（78%→88%，+144 加权点）。
+**边界**：zstandard 未安装时 tar.zst 明确报错（zip 不受影响）；tar 只接受普通文件，跳过目录/
+链接；压缩级别固定 3；未改 archive_service/路由默认格式（调用方显式传参）。
+
+---
+
 ## 收尾门禁快照（2026-12-15 02:15，HANDOFF 同刻）
 
 ```text
