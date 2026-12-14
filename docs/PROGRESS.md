@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 80.2% ｜ 名义 80.2% ｜ 接线 12/12 ｜ 门禁 74/77 PASS ｜ 剩余 ≈ 23 天
+【进度】真实 81.4% ｜ 名义 81.4% ｜ 接线 12/12 ｜ 门禁 77/80 PASS ｜ 剩余 ≈ 20 天
 ```
 
-上次更新：2026-12-14 19:00（A1-03 prompt 版本：版本库/变量白名单/预览/重置 + wrapup/timeout 覆盖；reasoner + 9 条 HTTP 接线；A1 55%→57%）
+上次更新：2026-12-14 19:40（A1-04 运行设置 + A8-01 chat 提及/附件 + A9-01 ScopeSentry 同步；A1 57%→60%、A8 55%→75%、A9 72%→79%；门禁 77/80）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -129,6 +129,8 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-14 A1-01** | **78.9%** | **78.9%** | **72/75**（G-MANUAL 人工 + 2 slow skip） | **A1-01 引擎控制面：`engine_control.py` 704 行；worker/reasoner 真接线；A1 45%→48%（+283 加权点）；WIRING 12 files + 16 packages** |
 | **12-14 A1-02** | **79.9%** | **79.9%** | **73/76**（G-MANUAL 人工 + 2 slow skip） | **A1-02 任务编排：`task_orchestrator.py` 989 行；worker 过滤/盖章 + 6 条 HTTP 控制端点；A1 48%→55%（+660 加权点）；WIRING 13 files + 16 packages** |
 | **12-14 A1-03** | **80.2%** | **80.2%** | **74/77**（G-MANUAL 人工 + 2 slow skip） | **A1-03 prompt 版本：`prompt_registry.py` 523 行；9 条 HTTP 端点 + reasoner 当前版本渲染；A1 55%→57%（+189 加权点）；WIRING 14 files + 16 packages** |
+| **12-14 A1-04** | **80.6%** | **80.6%** | **75/78**（A8/A9 在途） | **A1-04 运行设置：`runtime_settings.py` 461 行；worker 并发 + LLM 池/录制/重试 + 6 条 settings 端点；A1 57%→60%（+283）** |
+| **12-14 A8/A9** | **81.4%** | **81.4%** | **77/80**（G-MANUAL 人工 + 2 slow skip） | **A8-01 chat 提及/附件 2 158 行；A9-01 ScopeSentry 同步 2 236 行；A8 55%→75%（+190）、A9 72%→79%（+309）；WIRING 16 files + 16 packages** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 

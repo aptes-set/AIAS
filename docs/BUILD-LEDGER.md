@@ -533,3 +533,107 @@ $ cd ai-platform && python -m pytest tests/test_prompt_registry.py tests/test_en
 保存/重置，共约 10 个接口簇，按 473 接口分母折 +2%（55%→57%，+189 加权点）。生产调用点：
 `reasoner._from_provider` 每次拼系统提示前 `render_current("reasoner")`，保存的新版本立即生效；
 未保存过时渲染结果与 `SYSTEM_PROMPT` 完全一致（旧测试 35 条全过）。
+
+---
+
+## A1-04 运行设置 / LLM 策略（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-04 运行设置** | DONE | `A1-04 PASS runtime settings store (memory/sqlite) + proxy validation/redaction + workers/concurrency + LLM pool/record/retry switches wired to worker/LLM/HTTP` | `8d7ee34` | `runtime/runtime_settings.py` 461 行（新增）；`worker.py` 并发读设置；`llm.py` 池/录制/重试读设置；`routers/runtime.py` 6 条 settings 端点；`test_runtime_settings.py` 196 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-04
+A1-04    RED(ok)    missing ai-platform/app/runtime/runtime_settings.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-01 A1-02 A1-03 A1-04 WIRING SAFE_RMTREE
+A1-01    PASS       engine control + pause/delete barrier + heartbeat + FK/retryable classification + thinking-only nudge wired in worker/reasoner
+A1-02    PASS       task lifecycle/admission/queue + guarded terminal + first-run/deadline + LLM chain rev + two-phase safe file delete + triggers; wired worker + HTTP control
+A1-03    PASS       prompt versions + variable whitelist + preview + reset-to-default + wrapup/task-timeout overrides; wired reasoner + HTTP
+A1-04    PASS       runtime settings store (memory/sqlite) + proxy validation/redaction + workers/concurrency + LLM pool/record/retry switches wired to worker/LLM/HTTP
+WIRING   PASS       15 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_runtime_settings.py tests/test_engine_control.py tests/test_prompt_registry.py tests/test_task_orchestrator.py tests/test_byok_invalid_key.py tests/test_llm_core_runtime.py -q
+78 passed, 1 skipped in 2.14s
+```
+
+**上调依据**：A1 权重 9 426；`runtime_settings.py` 461 行 + 测试 196 行，覆盖 ARTEX manager settings / server_mgmt
+的 workers、task_concurrency、traffic/llm_record、websearch、global_proxy、LLM pool 开关、retry policy；
+全局代理凭据脱敏、并发/重试开关接进 worker/LLMClient/HTTP。约 6 个接口簇 + 4 个真实接线点，折 +3%
+（57%→60%，+283 加权点）。**未做**：把 `proxy_env()` 注入到所有工具子进程（执行层尚未统一消费）、
+LLM 池状态重置（当前只做开关，不伪造 provider 健康状态）。
+
+---
+
+## A8-01 chat 提及 / 附件（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A8-01 chat 提及/附件** | DONE | `A8-01 PASS @mention parser/snapshot/ref resolver + bounded multi-upload store/manifest wired into chat router` | `774000e` | `sidequestion/chat_mentions.py` 647 行；`sidequestion/chat_upload.py` 495 行；`routers/chat.py` 442 行；`test_chat_mentions_upload.py` 622 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A8-01
+A8-01    RED(ok)    missing ai-platform/app/sidequestion/chat_mentions.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A8-01 WIRING SAFE_RMTREE
+A8-01    PASS       @mention parser/snapshot/ref resolver + bounded multi-upload store/manifest wired into chat router
+WIRING   PASS       15 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_chat_mentions_upload.py -q
+37 passed in 2.43s
+```
+
+**上调依据**：A8 权重 950；`chat_mentions.py` 647 + `chat_upload.py` 495 + `routers/chat.py` 442 + 测试 622 行；
+覆盖 ARTEX `chat_mentions.go`（9 类 kind、去重、≤10、快照有界 JSON、注入防护）与 `chatupload.go`
+（task/session/staging、路径净化、唯一名、128MiB/256MiB 配额、消息附件清单），并接进 `POST /api/v1/chat`
+与两条 HTTP 端点。按 A8 组 27 个接口中新增约 10 个已接线符号折 +20%（55%→75%，+190 加权点）。
+**边界**：上传走 raw body + X-Filename（不引入 python-multipart）；默认 registry 接 AssetGraph +
+finding/company 只读查询，空库时按"查不到"返回 400，不静默丢引用。
+
+---
+
+## A9-01 ScopeSentry 数据源同步（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A9-01 ScopeSentry** | DONE | `A9-01 PASS ScopeSentry MCP datasource + status/projects/tasks + paged sync (subdomain/app/service, cap, company, errors) wired into router` | `a44f5bb` | `scopesentry.py` 1152 行；`routers/scopesentry_api.py` 198 行；`main.py` +17 行；`test_scopesentry_sync.py` 865 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A9-01
+A9-01    RED(ok)    missing ai-platform/app/scopesentry.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A9-01 WIRING TRUTH
+A9-01    PASS       ScopeSentry MCP datasource + status/projects/tasks + paged sync (subdomain/app/service, cap, company, errors) wired into router
+WIRING   PASS       15 files + 16 packages wired
+TRUTH    PASS       5 repo anchors ok
+
+$ cd ai-platform && python -m pytest tests/test_scopesentry_sync.py -q
+34 passed, 2 warnings in 2.58s
+```
+
+**上调依据**：A9 权重 4 420；`scopesentry.py` 1152 + router 198 + 测试 865 行，覆盖 ARTEX
+`sync_scopesentry.go` 的 status / datasource / projects / tasks / sync 五组能力：MCP JSON-RPC、
+X-API-Key、分页 `list_assets`、5000/类型上限、subdomain/app/service 映射、公司归并、错误/告警账。
+按 A9 166 个接口中约 12 个已接线符号折 +7%（72%→79%，+309 加权点）。
+**边界**：不发 MCP initialize/session；SSE 按整段挑 id；filter 形状与 Go 一致；app/ip 的公司归属沿用
+资产图现有规则（不做后置 RecomputeAttribution）。
