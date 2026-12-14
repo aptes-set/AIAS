@@ -715,3 +715,30 @@ $ cd ai-platform && python -m pytest tests/test_broadcast.py tests/test_task_orc
 `GET /api/v1/runtime/tasks/{id}/events/stream` SSE。按 A9 接口组约 4 个已接线符号折 +3%
 （79%→82%，+133 加权点）。**边界**：SSE 用 200ms 短轮询收线程安全队列（不是 async 原生 pubsub）；
 事件只覆盖编排器 trigger 事件，活动表实时流仍由既有事件接口承担。
+
+---
+
+## 收尾门禁快照（2026-12-14 20:25，HANDOFF 同刻）
+
+```text
+$ python scripts/coverage_report.py --brief
+26 行总账 82.0% （server 67.6% / 独立模块 90.7%）；加权 53268/64970 行；满分行 6/26；0% 行 0: []
+
+$ python scripts/acceptance_gate.py --all
+TRUTH    PASS       5 repo anchors ok
+ARTEX    PASS       11 ARTEX anchors exact
+WIRING   PASS       18 files + 16 packages wired
+SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+...
+A1-01/A1-02/A1-03/A1-04/A2-01/A8-01/A9-01/A9-02  PASS
+G-GIT    PASS       51 cards committed above floor
+G-MANUAL FAIL       0/4 items signed (need 'SIGNED: <name> <YYYY-MM-DD>'; AI must not fill these)
+G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
+NOTE: 2 slow check(s) skipped: ['S2-06', 'G-FINAL']
+（82 键：79 PASS / 1 FAIL / 2 SKIPPED）
+
+$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full3'; python -m pytest tests -q
+3913 passed, 39 skipped, 265 warnings in 288.59s (0:04:48)
+```
+
+**本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
