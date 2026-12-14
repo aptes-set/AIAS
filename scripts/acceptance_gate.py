@@ -75,6 +75,7 @@ LOC_FLOOR = {
     "A1-01": 400,
     "A1-02": 400,
     "A1-03": 350,
+    "A1-04": 350,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -589,6 +590,8 @@ CORE_FILES = [
     "runtime/task_orchestrator.py",
     # A1-03：prompt 版本管理 + 收尾词覆盖
     "runtime/prompt_registry.py",
+    # A1-04：manager 运行设置 + LLM 策略
+    "runtime/runtime_settings.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2030,6 +2033,164 @@ def c_A1_03():
                   "task-timeout overrides; wired reasoner + HTTP")
 
 
+def c_A9_01():
+    """A9-01: ScopeSentry MCP datasource sync (status/datasource/projects/tasks/sync)."""
+    mod = "ai-platform/app/scopesentry.py"
+    router = "ai-platform/app/routers/scopesentry_api.py"
+    main = "ai-platform/app/main.py"
+    tests = "ai-platform/tests/test_scopesentry_sync.py"
+    for rel in (mod, router, main, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class ScopeSentryClient", "MCP client"),
+        ("class ScopeSentryService", "sync service"),
+        ("class DataSourceStore", "datasource store"),
+        ("class JsonDataSourceStore", "json datasource"),
+        ("async def call_tool", "call_tool"),
+        ("async def list_tools", "list_tools"),
+        ("async def status", "status"),
+        ("async def sync", "sync"),
+        ("MAX_PER_TYPE", "per-type cap"),
+        ("DEFAULT_PAGE_SIZE", "page size"),
+        ("upsert_asset", "asset ingest"),
+        ("upsert_company", "company ingest"),
+    ):
+        if needle not in s:
+            return FAIL, f"scopesentry missing {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("APIRouter", "router"),
+        ("/api/v1/sync/scopesentry", "prefix"),
+        ('"/status"', "status route"),
+        ('"/datasource"', "datasource route"),
+        ('"/projects"', "projects route"),
+        ('"/tasks"', "tasks route"),
+        ('"/sync"', "sync route"),
+    ):
+        if needle not in r:
+            return FAIL, f"scopesentry router missing {label}"
+    m = read(REPO / main)
+    if "scopesentry_api" not in m:
+        return FAIL, "main.py 没有挂载 scopesentry_api"
+    t = read(REPO / tests)
+    for needle in ("ScopeSentryClient", "ScopeSentryService", "subdomain", "app",
+                   "service", "company", "MAX_PER_TYPE", "page"):
+        if needle not in t:
+            return FAIL, f"scopesentry 测试缺 {needle} 口径"
+    return PASS, ("ScopeSentry MCP datasource + status/projects/tasks + paged sync "
+                  "(subdomain/app/service, cap, company, errors) wired into router")
+
+
+def c_A8_01():
+    """A8-01: chat @mentions snapshots + attachment upload (ARTEX chat_mentions/chatupload)."""
+    mentions = "ai-platform/app/sidequestion/chat_mentions.py"
+    upload = "ai-platform/app/sidequestion/chat_upload.py"
+    chat = "ai-platform/app/routers/chat.py"
+    tests = "ai-platform/tests/test_chat_mentions_upload.py"
+    for rel in (mentions, upload, chat, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    m = read(REPO / mentions)
+    for needle, label in (
+        ("MAX_CHAT_MENTIONS", "mention cap"),
+        ("CHAT_MENTION_PATTERN", "mention regex"),
+        ("CHAT_MENTION_KINDS", "kind mapping"),
+        ("def parse_chat_mentions", "parser"),
+        ("def compose_chat_mention_message", "snapshot composer"),
+        ("def resolve_mention", "reference resolver"),
+        ("384", "snapshot byte cap"),
+    ):
+        if needle not in m:
+            return FAIL, f"chat_mentions missing {label}"
+    u = read(REPO / upload)
+    for needle, label in (
+        ("MAX_CHAT_UPLOAD", "upload cap"),
+        ("class ChatUploadStore", "upload store"),
+        ("def save_upload", "save upload"),
+        ("def compose_agent_message", "message manifest"),
+        ("def unique_upload_path", "unique filename"),
+        ("128", "128MiB cap"),
+    ):
+        if needle not in u:
+            return FAIL, f"chat_upload missing {label}"
+    c = read(REPO / chat)
+    for needle, label in (
+        ("chat_mentions", "mentions wiring"),
+        ("chat_upload", "upload wiring"),
+        ('"/api/v1/chat/mentions"', "mention search route"),
+        ('"/api/v1/chat/upload"', "upload route"),
+    ):
+        if needle not in c:
+            return FAIL, f"chat router 没有接 mentions/upload: {label}"
+    t = read(REPO / tests)
+    for needle in ("parse_chat_mentions", "compose_chat_mention_message", "ChatUploadStore",
+                   "compose_agent_message", "MAX_CHAT_MENTIONS", "MAX_CHAT_UPLOAD"):
+        if needle not in t:
+            return FAIL, f"chat mentions/upload 测试缺 {needle} 口径"
+    return PASS, ("@mention parser/snapshot/ref resolver + bounded multi-upload store/manifest "
+                  "wired into chat router")
+
+
+def c_A1_04():
+    """A1-04: manager runtime settings (proxy/flags/workers/LLM retry) wired to worker+LLM."""
+    mod = "ai-platform/app/runtime/runtime_settings.py"
+    worker = "ai-platform/app/runtime/worker.py"
+    llm = "ai-platform/app/llm.py"
+    router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_runtime_settings.py"
+    for rel in (mod, worker, llm, router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class RuntimeSettings", "RuntimeSettings"),
+        ("class RuntimeSettingsStore", "store protocol"),
+        ("class MemorySettingsStore", "memory store"),
+        ("class SQLiteSettingsStore", "sqlite store"),
+        ("def validate_proxy", "proxy validation"),
+        ("def proxy_env", "proxy env"),
+        ("def redact_secrets", "secret redaction"),
+        ("def retry_policy", "retry policy"),
+        ("def concurrency", "concurrency config"),
+        ("def get_runtime_settings", "singleton"),
+    ):
+        if needle not in s:
+            return FAIL, f"runtime_settings missing {label}"
+    w = read(REPO / worker)
+    for needle, label in (
+        ("runtime_settings", "worker import"),
+        ("task_concurrency_enabled", "worker concurrency setting"),
+    ):
+        if needle not in w:
+            return FAIL, f"worker 没有接 runtime settings: {label}"
+    l = read(REPO / llm)
+    for needle, label in (
+        ("runtime_settings", "llm import"),
+        ("llm_pool_enabled", "pool switch"),
+        ("llm_record", "record switch"),
+    ):
+        if needle not in l:
+            return FAIL, f"LLM 没有接 runtime settings: {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("get_runtime_settings", "router import"),
+        ('"/settings"', "settings route"),
+        ('"/settings/llm-retry-policy"', "retry policy route"),
+        ("redact_secrets", "redaction"),
+    ):
+        if needle not in r:
+            return FAIL, f"runtime router 没有接 settings: {label}"
+    t = read(REPO / tests)
+    for needle in ("RuntimeSettings", "validate_proxy", "redact_secrets", "retry_policy",
+                   "concurrency", "task_concurrency_enabled", "llm_pool_enabled"):
+        if needle not in t:
+            return FAIL, f"runtime settings 测试缺 {needle} 口径"
+    return PASS, ("runtime settings store (memory/sqlite) + proxy validation/redaction + workers/"
+                  "concurrency + LLM pool/record/retry switches wired to worker/LLM/HTTP")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2056,7 +2217,8 @@ CHECKS = {
     "B1-04": c_B1_04, "B2-01": c_B2_01, "B17-01": c_B17_01,
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
-    "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03,
+    "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
+    "A8-01": c_A8_01, "A9-01": c_A9_01,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -2077,12 +2239,12 @@ PHASES = {
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
-          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03"],
+          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A8-01", "A9-01"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A8-01", "A9-01",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

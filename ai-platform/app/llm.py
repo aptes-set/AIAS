@@ -30,6 +30,7 @@ import httpx
 
 
 from app.config import settings
+from app.runtime.runtime_settings import get_runtime_settings
 
 
 logger = logging.getLogger(__name__)
@@ -359,7 +360,10 @@ class LLMClient:
             return False
 
     def _pool_active(self) -> bool:
-        """池子是否真的参与本次路由：挂了池、注册了 provider、且没有 BYOK 上下文。"""
+        """池子是否真的参与本次路由：开关、池、provider、BYOK 四道闸。"""
+        # A1-04：manager 级开关；默认 True，关掉后回到"单 provider"旧路径。
+        if not get_runtime_settings().get_bool("llm_pool_enabled", True):
+            return False
         if self.pool is None or len(self.pool) == 0:
             return False
         if self._byok_active():
@@ -399,6 +403,9 @@ class LLMClient:
         return (str(intent_id).strip() if intent_id else "") or self.default_intent_id
 
     def _active_recorder(self) -> LlmRecorder | None:
+        # 录制开关默认 True；关掉只停"落库"，不影响已有的 replay 路径。
+        if not get_runtime_settings().get_bool("llm_record", True) and not self.replay_enabled:
+            return None
         if self.recorder is not None:
             return self.recorder
         if self.replay_enabled:
@@ -497,8 +504,10 @@ class LLMClient:
         last_error = None
         tried: set[str] = set()
         self.last_replayed = False
+        # A1-04：重试次数可被持久化策略覆盖；未设置时保留构造时的 self.retry。
+        retry_limit = get_runtime_settings().retry_max(self.retry)
 
-        for attempt in range(self.retry):
+        for attempt in range(retry_limit):
             route = None
             if use_pool:
                 acquired = self.pool.acquire(intent, exclude=tried)
@@ -509,7 +518,7 @@ class LLMClient:
                         f"LLM pool queued: eta={float(acquired.eta_seconds):.0f}s "
                         f"reason={acquired.reason}")
                     logger.warning("LLM pool QUEUED intent=%s attempt=%s/%s eta=%.0fs",
-                                   intent, attempt + 1, self.retry,
+                                   intent, attempt + 1, retry_limit,
                                    float(acquired.eta_seconds))
                     wait = min(max(float(acquired.eta_seconds or 0.0), 0.0),
                                float(self.timeout))
@@ -599,7 +608,7 @@ class LLMClient:
                             tried.add(route.label)
                             tried.add(route.key_id)
                 logger.warning("%s failed attempt=%s/%s error=%s detail=%s",
-                               label, attempt + 1, self.retry, e, detail[:500])
+                               label, attempt + 1, retry_limit, e, detail[:500])
                 await asyncio.sleep(2 ** attempt)
 
         raise RuntimeError(f"LLM unavailable: {last_error}")
@@ -862,7 +871,7 @@ class LLMClient:
 
         def _on_http_error(exc: httpx.HTTPStatusError, attempt: int) -> None:
             """400 时按既有策略激进裁剪 messages 再重试（与接线前一致）。"""
-            if exc.response.status_code == 400 and attempt + 1 < self.retry:
+            if exc.response.status_code == 400 and attempt + 1 < get_runtime_settings().retry_max(self.retry):
                 payload["messages"] = _fit_messages(messages, max_chars=90000)
                 logger.warning("LLM 400: retry with aggressive trim msgs=%s",
                                len(payload["messages"]))

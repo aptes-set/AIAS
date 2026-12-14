@@ -39,6 +39,7 @@ from .engine_control import (
 )
 from .intent_lease import INTENT_PREFIX, IntentLease
 from .reasoner import Reasoner
+from .runtime_settings import get_runtime_settings
 from .service import ReasoningRuntime
 from .task_orchestrator import TaskNotFound, get_task_orchestrator
 
@@ -1080,6 +1081,12 @@ class RuntimeWorker:
         与 ``FanOutConfig.max_concurrency`` 的区别：那个是**意图级**语义旋钮，
         错配会悄悄改变并行含义，所以越界就抛；这个只是"同时跑几个任务"，夹到边界即可。
         """
+        # A1-04：manager 设置优先；未启用时保持旧环境变量/默认值路径。
+        manager = get_runtime_settings()
+        if manager.get_bool("task_concurrency_enabled", False):
+            return max(1, min(MAX_CONCURRENT_TASKS,
+                              manager.get_int("task_concurrency_limit",
+                                              DEFAULT_MAX_CONCURRENT_TASKS)))
         raw = os.getenv("AIAS_RUNTIME_MAX_CONCURRENT_TASKS",
                         str(DEFAULT_MAX_CONCURRENT_TASKS))
         try:

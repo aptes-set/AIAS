@@ -23,6 +23,11 @@ from app.runtime.prompt_registry import (
     get_prompt_registry,
 )
 from app.runtime.reasoner import Reasoner
+from app.runtime.runtime_settings import (
+    RuntimeSettingsError,
+    get_runtime_settings,
+    redact_secrets,
+)
 from app.runtime.service import ReasoningRuntime
 from app.runtime.task_orchestrator import (
     InvalidQueueMode,
@@ -1132,3 +1137,81 @@ async def reset_task_timeout_wrapup(agent_key: str) -> dict[str, Any]:
     registry = _require_prompt_agent(agent_key)
     return {"ok": True,
             "task_timeout_wrapup": registry.reset_task_timeout_wrapup(agent_key)}
+
+
+# ---------------------------------------------------------------- A1-04 运行设置 / LLM 策略
+class SettingsUpdateRequest(BaseModel):
+    patch: dict[str, Any] = Field(default_factory=dict)
+
+
+class RetryPolicyRequest(BaseModel):
+    max_retries: int | None = None
+    backoff_base: float | None = None
+    backoff_cap: float | None = None
+    retry_statuses: list[int] | None = None
+
+
+@router.get("/settings")
+async def get_runtime_settings_api() -> dict[str, Any]:
+    manager = get_runtime_settings()
+    snapshot = manager.snapshot(redact=True)
+    return {
+        "settings": snapshot,
+        "redacted": redact_secrets(snapshot),
+        "concurrency": manager.concurrency(),
+        "retry_policy": manager.retry_policy(),
+        "proxy_configured": bool(manager.get("global_proxy", "")),
+    }
+
+
+@router.put("/settings")
+async def update_runtime_settings_api(request: SettingsUpdateRequest) -> dict[str, Any]:
+    manager = get_runtime_settings()
+    try:
+        manager.update(request.patch)
+    except RuntimeSettingsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await get_runtime_settings_api()
+
+
+@router.post("/settings/reset")
+async def reset_runtime_settings_api() -> dict[str, Any]:
+    get_runtime_settings().reset()
+    return await get_runtime_settings_api()
+
+
+@router.get("/settings/llm-retry-policy")
+async def get_llm_retry_policy() -> dict[str, Any]:
+    return {"retry_policy": get_runtime_settings().retry_policy()}
+
+
+@router.put("/settings/llm-retry-policy")
+async def update_llm_retry_policy(request: RetryPolicyRequest) -> dict[str, Any]:
+    patch = request.model_dump(exclude_unset=True)
+    manager = get_runtime_settings()
+    try:
+        manager.update({"llm_retry_policy": patch})
+    except RuntimeSettingsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"retry_policy": manager.retry_policy()}
+
+
+@router.get("/settings/llm-pool")
+async def get_llm_pool_control() -> dict[str, Any]:
+    manager = get_runtime_settings()
+    return {
+        "enabled": manager.get_bool("llm_pool_enabled", True),
+        "bind_fallback": manager.get_bool("llm_pool_bind_fallback", False),
+    }
+
+
+@router.put("/settings/llm-pool")
+async def update_llm_pool_control(request: dict[str, Any]) -> dict[str, Any]:
+    patch = {key: request[key] for key in ("llm_pool_enabled", "llm_pool_bind_fallback")
+             if key in request}
+    manager = get_runtime_settings()
+    try:
+        manager.update(patch)
+    except RuntimeSettingsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await get_llm_pool_control()
