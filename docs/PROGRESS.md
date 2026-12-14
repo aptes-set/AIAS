@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 82.0% ｜ 名义 82.0% ｜ 接线 12/12 ｜ 门禁 79/82 PASS ｜ 剩余 ≈ 19 天
+【进度】真实 82.7% ｜ 名义 82.7% ｜ 接线 12/12 ｜ 门禁 80/83 PASS ｜ 剩余 ≈ 18 天
 ```
 
-上次更新：2026-12-14 20:20（A9-02 任务级 broadcaster + SSE；A9 79%→82%；门禁 79/82）
+上次更新：2026-12-14 20:50（A1-05 agent/LLM profile/工具/MCP 管理 + 角色解析；A1 60%→65%；门禁 80/83）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -133,6 +133,7 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-14 A8/A9** | **81.4%** | **81.4%** | **77/80**（G-MANUAL 人工 + 2 slow skip） | **A8-01 chat 提及/附件 2 158 行；A9-01 ScopeSentry 同步 2 236 行；A8 55%→75%（+190）、A9 72%→79%（+309）；WIRING 16 files + 16 packages** |
 | **12-14 A2-01** | **81.8%** | **81.8%** | **78/81**（G-MANUAL 人工 + 2 slow skip） | **A2-01 会话线程：`conversations.py` 878 行 + 6 条 /api/v1/conversations 端点 + answer_turn；A2 52%→60%（+267 加权点）；WIRING 17 files + 16 packages** |
 | **12-14 A9-02** | **82.0%** | **82.0%** | **79/82**（G-MANUAL 人工 + 2 slow skip） | **A9-02 任务级 broadcaster + SSE：`broadcast.py` 189 行 + orchestrator trigger 发布 + 1 条 SSE 路由；A9 79%→82%（+133 加权点）；WIRING 18 files + 16 packages** |
+| **12-14 A1-05** | **82.7%** | **82.7%** | **80/83**（G-MANUAL 人工 + 2 slow skip） | **A1-05 管理面：`agent_registry.py` 693 行 + `agent_admin_api.py` 264 行 + ToolRouter 工具过滤；A1 60%→65%（+471 加权点）；WIRING 19 files + 16 packages** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 

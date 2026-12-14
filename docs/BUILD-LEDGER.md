@@ -742,3 +742,42 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full3'; python -m pytest
 ```
 
 **本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
+
+---
+
+## A1-05 agent / LLM profile / 工具 / MCP 管理（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-05 管理面** | DONE | `A1-05 PASS agent CRUD/config/visibility + LLM profiles/activation/role resolution + tool toggles (wired into ToolRouter) + MCP catalog toggles` | `12e3d23` | `runtime/agent_registry.py` 693 行；`routers/agent_admin_api.py` 264 行；`tool_router.py` 禁用工具过滤；`main.py` +17 行；`test_agent_registry.py` 300 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-05
+A1-05    RED(ok)    missing ai-platform/app/runtime/agent_registry.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-05 WIRING SAFE_RMTREE
+A1-05    PASS       agent CRUD/config/visibility + LLM profiles/activation/role resolution + tool toggles (wired into ToolRouter) + MCP catalog toggles
+WIRING   PASS       19 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_agent_registry.py -q
+8 passed in 1.56s
+
+$ cd ai-platform && python -m pytest tests/test_agent_registry.py tests/test_engine_tools.py tests/test_task_templates.py -q
+34 passed in 1.74s
+
+$ python -c "from app.main import app; p=app.openapi()['paths']; print('/api/v1/agents' in p, '/api/v1/llm-profiles' in p, '/api/v1/tools' in p, '/api/v1/mcp' in p, '/api/v1/tasks/{task_id}/llm-resolution' in p)"
+True True True True True
+```
+
+**上调依据**：A1 权重 9 426；`agent_registry.py` 693 + router 264 + 测试 300 行，覆盖 ARTEX `server_mgmt.go`
+的 agent CRUD/config/可见性、LLM profile CRUD/激活、task 角色解析、工具目录启停（ToolRouter 真过滤）、
+MCP 启停（复用 app.mcp.state）。按 473 接口分母折 +5%（60%→65%，+471 加权点）。
+**边界**：LLM profile 的 API key 以本机 JSON 明文保存、对外视图脱敏；MCP 只管理内置清单的启停，
+不新建/删除 catalog 条目；工具启停只影响 `ToolRouter` 的 manifest 视图，不改变已缓存实例。
