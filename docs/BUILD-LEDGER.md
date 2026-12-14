@@ -1344,6 +1344,44 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full9'; python -m pytest
 
 ---
 
+## A1-11 MCP tool discovery / cache（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-11 MCP discover/cache** | DONE | `A1-11 PASS MCP tool cache (ok/error TTL) + discover via StdioMcpClient with cap/normalize + cache/list/refresh HTTP routes mounted` | `3698351` | `mcp/discover.py` 244 行；`routers/mcp_tools_api.py` 3 条路由；`main.py` 挂载；`test_mcp_discover.py` 146 行 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-11
+A1-11    RED(ok)    missing ai-platform/app/mcp/discover.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-11 WIRING SAFE_RMTREE
+A1-11    PASS       MCP tool cache (ok/error TTL) + discover via StdioMcpClient with cap/normalize + cache/list/refresh HTTP routes mounted
+WIRING   PASS       30 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_mcp_discover.py -q
+5 passed in 1.48s
+
+$ cd ai-platform && python -m pytest tests/test_mcp_discover.py tests/test_mcp_client.py tests/test_mcp_layers.py -q
+47 passed in 2.63s
+```
+
+**上调依据**：A1 权重 9 426；`discover.py` 244 + 测试 146 行；覆盖 ARTEX `discoverAndCacheMCP` /
+`pgMCPTools`：真实 `StdioMcpClient` initialize + tools/list、工具 name/description/input_schema
+归一化、500 上限、成功 TTL 3600s / 错误 TTL 60s 的 JSON 原子缓存、force refresh、未知 server
+不缓存；HTTP `/api/v1/mcp/{server}/tools`、`/refresh`、`/mcp/tools-cache` 挂进 `main.py`。按新增
+约 4 个已接线符号折 +2%（83%→85%，+189 加权点）。
+**边界**：缓存是进程级 JSON 文件（跨机器需共享盘）；测试用注入 client_factory 绕开真实子进程；
+只做 tools/list，不执行 tools/call；HTTP detail 返回缓存的 input_schema。
+
+---
+
 ## 收尾门禁快照（2026-12-15 00:40，HANDOFF 同刻）
 
 ```text
