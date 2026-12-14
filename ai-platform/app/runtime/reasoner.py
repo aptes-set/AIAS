@@ -15,6 +15,7 @@ from typing import Any
 from . import coldgraph
 from .engine_control import EMPTY_TURN_NUDGE, get_engine_control
 from .prompt_registry import get_prompt_registry
+from .task_constraints import get_task_constraint_store
 # 门禁 #60 WIRING 的 import 文本扫描是 `(from|import)\s+[\w.]*\bMOD\b`：
 # `from . import coldgraph, compaction` 的逗号名字列表不匹配（逗号后既不是 import 也不是
 # 模块路径），于是 compaction 在门禁眼里仍是孤儿。这里单独一行显式 import，文本可见；
@@ -1275,6 +1276,15 @@ class Reasoner:
                 logger.warning("prompt registry render failed, keep builtin prompt: %s", exc)
                 base_prompt = SYSTEM_PROMPT
             system_prompt = base_prompt + guard_note(context) + note + extra
+            # A9-04：任务级 allow/deny 操作约束（受 constraints_inject_worker 开关控制）。
+            try:
+                constraint_block = get_task_constraint_store().render_for_task(
+                    context.task_id, role="worker")
+            except Exception as exc:  # noqa: BLE001 - 约束读取失败不影响推理
+                logger.warning("task constraints unavailable: %s", exc)
+                constraint_block = ""
+            if constraint_block:
+                system_prompt = system_prompt + "\n\n" + constraint_block
             raw = await self.llm.chat_json(system_prompt, payload)
             self._accumulate_usage()
             # A1-01：模型只思考/返回空 JSON 时补一条"直接执行"的提醒再请求一次；

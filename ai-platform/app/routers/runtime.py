@@ -38,7 +38,7 @@ from app.runtime.runtime_settings import (
     get_runtime_settings,
     redact_secrets,
 )
-from app.runtime import task_control, task_llm
+from app.runtime import task_constraints, task_control, task_llm
 from app.runtime.service import ReasoningRuntime
 from app.providers.pool_control import (
     PoolControlError,
@@ -1096,6 +1096,69 @@ async def task_llm_failover(task_id: str, request: LLMFailoverRequest) -> dict[s
     except (ValueError, task_llm.TaskLLMError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"audit": audit.to_dict()}
+
+
+# ---------------------------------------------------------------- A9-04 任务操作约束
+class ConstraintCreateRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=task_constraints.MAX_CONSTRAINT_TEXT)
+    kind: str = "deny"
+
+
+class ConstraintUpdateRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=task_constraints.MAX_CONSTRAINT_TEXT)
+    kind: str = "deny"
+
+
+def _constraint_http_error(exc: task_constraints.ConstraintError) -> HTTPException:
+    status = 404 if isinstance(exc, task_constraints.ConstraintNotFound) else 400
+    return HTTPException(status_code=status,
+                         detail={"code": exc.code, "message": str(exc)})
+
+
+@router.get("/tasks/{task_id}/constraints")
+async def list_task_constraints(task_id: str) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    manager = get_runtime_settings()
+    return {
+        "constraints": task_constraints.get_task_constraint_store().list_constraints(task_id),
+        "injection": {
+            "planner": manager.get_bool("constraints_inject_planner", True),
+            "worker": manager.get_bool("constraints_inject_worker", True),
+        },
+    }
+
+
+@router.post("/tasks/{task_id}/constraints", status_code=201)
+async def add_task_constraint(task_id: str, request: ConstraintCreateRequest) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    try:
+        constraint = task_constraints.get_task_constraint_store().add_constraint(
+            task_id, request.kind, request.text, origin="human")
+    except task_constraints.ConstraintError as exc:
+        raise _constraint_http_error(exc) from exc
+    return {"constraint": constraint}
+
+
+@router.put("/tasks/{task_id}/constraints/{constraint_id}")
+async def edit_task_constraint(task_id: str, constraint_id: int,
+                               request: ConstraintUpdateRequest) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    try:
+        constraint = task_constraints.get_task_constraint_store().update_constraint(
+            task_id, constraint_id, request.kind, request.text)
+    except task_constraints.ConstraintError as exc:
+        raise _constraint_http_error(exc) from exc
+    return {"constraint": constraint}
+
+
+@router.delete("/tasks/{task_id}/constraints/{constraint_id}")
+async def delete_task_constraint(task_id: str, constraint_id: int) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    try:
+        task_constraints.get_task_constraint_store().delete_constraint(task_id, constraint_id)
+    except task_constraints.ConstraintError as exc:
+        raise _constraint_http_error(exc) from exc
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- A1-03 prompt 版本管理

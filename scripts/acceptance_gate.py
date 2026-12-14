@@ -84,6 +84,7 @@ LOC_FLOOR = {
     "A2-02": 300,
     "A1-06": 250,
     "A9-03": 250,
+    "A9-04": 250,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -614,6 +615,8 @@ CORE_FILES = [
     "providers/pool_control.py",
     # A9-03：进程内日志 ring + /api/v1/logs
     "logsink.py",
+    # A9-04：任务操作约束 + planner/worker 注入
+    "runtime/task_constraints.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2509,6 +2512,60 @@ def c_A9_03():
     return PASS, ("LogSink ring/seq/subscribers + /api/v1/logs + SSE stream + main install")
 
 
+def c_A9_04():
+    """A9-04: task operation constraints CRUD + planner/worker prompt injection (ARTEX constraints_api)."""
+    mod = "ai-platform/app/runtime/task_constraints.py"
+    router = "ai-platform/app/routers/runtime.py"
+    reasoner = "ai-platform/app/runtime/reasoner.py"
+    settings = "ai-platform/app/runtime/runtime_settings.py"
+    tests = "ai-platform/tests/test_task_constraints.py"
+    for rel in (mod, router, reasoner, settings, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class Constraint", "Constraint"),
+        ("class ConstraintStore", "ConstraintStore"),
+        ("def list_constraints", "list"),
+        ("def add_constraint", "add"),
+        ("def update_constraint", "update"),
+        ("def delete_constraint", "delete"),
+        ("def render_for_task", "prompt render"),
+        ("def get_task_constraint_store", "singleton"),
+        ("allow", "allow kind"),
+        ("deny", "deny kind"),
+    ):
+        if needle not in s:
+            return FAIL, f"task_constraints missing {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("task_constraints", "router import"),
+        ("/constraints", "constraints route"),
+        ("add_constraint(", "add call"),
+        ("delete_constraint(", "delete call"),
+    ):
+        if needle not in r:
+            return FAIL, f"runtime router 没有接 constraints: {label}"
+    rz = read(REPO / reasoner)
+    for needle, label in (
+        ("task_constraints", "reasoner import"),
+        ("render_for_task(", "reasoner injection"),
+    ):
+        if needle not in rz:
+            return FAIL, f"reasoner 没有接 constraints: {label}"
+    st = read(REPO / settings)
+    for needle in ("constraints_inject_planner", "constraints_inject_worker"):
+        if needle not in st:
+            return FAIL, f"runtime settings 缺 {needle}"
+    t = read(REPO / tests)
+    for needle in ("ConstraintStore", "list_constraints", "add_constraint", "update_constraint",
+                   "delete_constraint", "render_for_task", "/constraints", "deny"):
+        if needle not in t:
+            return FAIL, f"constraints 测试缺 {needle} 口径"
+    return PASS, ("task constraints CRUD (allow/deny, human/agent origin, per-task store) + "
+                  "planner/worker injection switches wired into reasoner + HTTP")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2538,7 +2595,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06,
     "A2-01": c_A2_01, "A2-02": c_A2_02,
-    "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03,
+    "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -2560,13 +2617,13 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06",
-          "A2-01", "A2-02", "A8-01", "A9-01", "A9-02", "A9-03"],
+          "A2-01", "A2-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A2-01", "A2-02",
-              "A8-01", "A9-01", "A9-02", "A9-03",
+              "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
