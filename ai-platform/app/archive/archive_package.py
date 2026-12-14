@@ -48,14 +48,21 @@ sha256」判断每条 move 到底做没做，而不是数计数器——计数�
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
+import tarfile
 import threading
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+
+try:  # A3-01：tar.zst 可选依赖；没装也不影响既有 zip
+    import zstandard as zstd
+except Exception:  # noqa: BLE001
+    zstd = None  # type: ignore[assignment]
 
 from app.common.fs import safe_rmtree
 from app.archive.archive_models import (
@@ -392,8 +399,9 @@ def write_package(
     manifest: ArchiveManifest,
     *,
     overwrite: bool = False,
+    archive_format: str = "zip",
 ) -> PackageStats:
-    """把成员写成 zip：临时文件 + 原子 rename。
+    """把成员写成 zip 或确定性 tar.zst：临时文件 + 原子 rename。
 
     ``.partial`` 后缀不是装饰：``os.replace`` 之前任何时刻崩掉，目标路径上要么没有
     文件、要么还是旧的完整包。若直接往目标路径写，崩溃会留下一个能被
@@ -424,21 +432,54 @@ def write_package(
         try:
             if temporary.exists():
                 temporary.unlink()
-            with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED,
-                                 compresslevel=_ZIP_COMPRESSLEVEL,
-                                 strict_timestamps=False) as archive:
-                archive.writestr(_zip_info(MANIFEST_FILE, len(manifest_bytes)),
-                                 manifest_bytes)
+            fmt = str(archive_format or "zip").strip().lower()
+            if fmt == "zip":
+                with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED,
+                                     compresslevel=_ZIP_COMPRESSLEVEL,
+                                     strict_timestamps=False) as archive:
+                    archive.writestr(_zip_info(MANIFEST_FILE, len(manifest_bytes)),
+                                     manifest_bytes)
+                    for path in sorted(files):
+                        data = files[path]
+                        if len(data) > MAX_MEMBER_BYTES:
+                            raise ArchiveError(
+                                ERR_TOO_LARGE,
+                                f"单个成员超过 {MAX_MEMBER_BYTES} 字节：{path}",
+                                detail={"path": path, "size": len(data)},
+                            )
+                        archive.writestr(_zip_info(path, len(data)), data)
+            elif fmt in ("tar.zst", "tarzst", "zst", "taz"):
+                if zstd is None:
+                    raise ArchiveError(ERR_BAD_PACKAGE,
+                                       "tar.zst requires zstandard (not installed)")
                 for path in sorted(files):
-                    data = files[path]
-                    if len(data) > MAX_MEMBER_BYTES:
+                    if len(files[path]) > MAX_MEMBER_BYTES:
                         raise ArchiveError(
                             ERR_TOO_LARGE,
                             f"单个成员超过 {MAX_MEMBER_BYTES} 字节：{path}",
-                            detail={"path": path, "size": len(data)},
+                            detail={"path": path, "size": len(files[path])},
                         )
-                    archive.writestr(_zip_info(path, len(data)), data)
-            # 整包 sha256 必须等 zip 关掉（中央目录写完）之后才能算，
+                with open(temporary, "wb") as raw:
+                    cctx = zstd.ZstdCompressor(level=3)
+                    with cctx.stream_writer(raw, closefd=False) as writer:
+                        with tarfile.open(fileobj=writer, mode="w|") as archive:
+                            entries = [(MANIFEST_FILE, manifest_bytes)] + [
+                                (path, files[path]) for path in sorted(files)
+                            ]
+                            for name, data in entries:
+                                info = tarfile.TarInfo(name=name)
+                                info.size = len(data)
+                                info.mtime = 0
+                                info.mode = 0o600
+                                info.uid = 0
+                                info.gid = 0
+                                info.uname = ""
+                                info.gname = ""
+                                archive.addfile(info, io.BytesIO(data))
+            else:
+                raise ArchiveError(ERR_BAD_PACKAGE,
+                                   f"unsupported archive format: {archive_format!r}")
+            # 整包 sha256 必须等压缩流结束（zip 中央目录 / zstd frame 写完）之后才能算，
             # 所以这里是「写 → 关 → 再读一遍算哈希 → 改名」。
             digest = sha256_file(temporary)
             compressed = temporary.stat().st_size
@@ -470,6 +511,124 @@ def _zip_info(path: str, size: int) -> zipfile.ZipInfo:
 
 
 # --------------------------------------------------------------------- 读包
+
+_ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+
+
+def _is_zstd_magic(path: str | os.PathLike[str]) -> bool:
+    """按魔数识别 tar.zst（不依赖扩展名）。"""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(4) == _ZSTD_MAGIC
+    except OSError:
+        return False
+
+
+def _read_tar_zst_members(path: str | os.PathLike[str], *, max_expanded_bytes: int,
+                          max_entries: int) -> dict[str, bytes]:
+    if zstd is None:
+        raise ArchiveError(ERR_BAD_PACKAGE, "tar.zst requires zstandard (not installed)")
+    members: dict[str, bytes] = {}
+    expanded = 0
+    count = 0
+    try:
+        with open(path, "rb") as raw:
+            reader = zstd.ZstdDecompressor().stream_reader(raw)
+            try:
+                with tarfile.open(fileobj=reader, mode="r|") as archive:
+                    for member in archive:
+                        if not member.isfile():
+                            continue
+                        count += 1
+                        if count > int(max_entries):
+                            raise ArchiveError(
+                                ERR_TOO_LARGE,
+                                f"归档包成员数 {count} 超过上限 {max_entries}")
+                        name = str(member.name)
+                        if name in members:
+                            raise ArchiveError(ERR_BAD_PACKAGE,
+                                               f"归档包成员重名：{name}")
+                        size = int(member.size or 0)
+                        if size > MAX_MEMBER_BYTES:
+                            raise ArchiveError(ERR_TOO_LARGE,
+                                               f"成员过大：{name}")
+                        expanded += size
+                        if expanded > int(max_expanded_bytes):
+                            raise ArchiveError(
+                                ERR_TOO_LARGE,
+                                f"归档包解压后 {expanded} 字节超过上限 {max_expanded_bytes}")
+                        handle = archive.extractfile(member)
+                        data = handle.read() if handle is not None else b""
+                        if len(data) != size:
+                            raise ArchiveError(ERR_BAD_PACKAGE,
+                                               f"归档包成员长度不符：{name}")
+                        members[name] = data
+            finally:
+                closer = getattr(reader, "close", None)
+                if callable(closer):
+                    closer()
+    except ArchiveError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise ArchiveError(ERR_ZIP_CORRUPT, f"归档包 tar.zst 结构损坏：{exc}",
+                           detail={"path": str(path)}) from exc
+    return members
+
+
+def _read_tar_zst_content(path: Path, *, digest: str, expected_task_id: str,
+                          max_expanded_bytes: int, max_entries: int) -> PackageContent:
+    members = _read_tar_zst_members(
+        path, max_expanded_bytes=max_expanded_bytes, max_entries=max_entries)
+    names = ensure_unique_paths(members.keys())
+    if MANIFEST_FILE not in names:
+        raise ArchiveError(ERR_MISSING_MANIFEST, f"归档包缺少 {MANIFEST_FILE}",
+                           detail={"members": names[:20]})
+    for required in REQUIRED_MEMBERS:
+        if required not in names:
+            raise ArchiveError(ERR_BAD_PACKAGE, f"归档包缺少必需成员 {required}",
+                               detail={"members": names[:20]})
+    manifest = ArchiveManifest.from_dict(loads_json(members[MANIFEST_FILE],
+                                                   what=MANIFEST_FILE))
+    if expected_task_id:
+        want_task = normalize_task_id(expected_task_id)
+        if manifest.task_id != want_task:
+            raise ArchiveError(
+                ERR_BAD_PACKAGE,
+                f"包内任务 {manifest.task_id} 与期望任务 {want_task} 不一致",
+                detail={"expected": want_task, "actual": manifest.task_id})
+    payload: dict[str, bytes] = {}
+    warnings: list[str] = []
+    for entry in manifest.sorted_entries():
+        if entry.path not in names:
+            raise ArchiveError(ERR_BAD_PACKAGE,
+                               f"清单登记的成员不在包内：{entry.path}",
+                               detail={"path": entry.path})
+        data = members[entry.path]
+        if not entry.matches(data):
+            raise ArchiveError(
+                ERR_CHECKSUM,
+                f"成员 {entry.path} 校验失败（大小或 sha256 不符）",
+                detail={"path": entry.path, "expected": entry.sha256,
+                        "actual": sha256_bytes(data), "size": len(data)})
+        payload[entry.path] = data
+    extra = [name for name in names
+             if name != MANIFEST_FILE and manifest.entry_for(name) is None]
+    if extra:
+        warnings.append(f"包内有清单未登记的成员，已忽略：{extra[:5]}")
+    manifest.warnings.extend(warnings)
+    task = _require_object(payload[TASK_FILE], TASK_FILE)
+    tree = _require_object(payload[TREE_FILE], TREE_FILE)
+    events = _parse_jsonl(payload[EVENTS_FILE], what=EVENTS_FILE)
+    if manifest.event_count and manifest.event_count != len(events):
+        raise ArchiveError(
+            ERR_BAD_PACKAGE,
+            f"事件条数不符：清单 {manifest.event_count} 条，实际 {len(events)} 条",
+            detail={"expected": manifest.event_count, "actual": len(events)})
+    logs = {name: payload[name].decode("utf-8", errors="replace")
+            for name in payload if name.startswith(f"{LOG_DIR}/")}
+    return PackageContent(
+        package_path=str(path), manifest=manifest, task=task, events=events,
+        tree=tree, logs=logs, package_sha256=digest, compressed_size=path.stat().st_size)
 
 
 def read_package(
@@ -518,6 +677,11 @@ def read_package(
                 "归档包整体 sha256 不符（包被改动或索引行已过期）",
                 detail={"path": str(path), "expected": want, "actual": digest},
             )
+
+    if _is_zstd_magic(path):
+        return _read_tar_zst_content(
+            path, digest=digest, expected_task_id=expected_task_id,
+            max_expanded_bytes=max_expanded_bytes, max_entries=max_entries)
 
     try:
         with zipfile.ZipFile(path, "r") as archive:
@@ -635,6 +799,30 @@ def peek_manifest(package_path: str | os.PathLike[str], *,
     if path.stat().st_size > int(max_bytes):
         raise ArchiveError(ERR_TOO_LARGE, "归档包超过读取上限",
                            detail={"path": str(path), "size": path.stat().st_size})
+    if _is_zstd_magic(path):
+        if zstd is None:
+            raise ArchiveError(ERR_BAD_PACKAGE, "tar.zst requires zstandard (not installed)")
+        raw = None
+        try:
+            with open(path, "rb") as handle:
+                reader = zstd.ZstdDecompressor().stream_reader(handle)
+                try:
+                    with tarfile.open(fileobj=reader, mode="r|") as archive:
+                        for member in archive:
+                            if member.isfile() and str(member.name) == MANIFEST_FILE:
+                                extracted = archive.extractfile(member)
+                                raw = extracted.read() if extracted is not None else None
+                                break
+                finally:
+                    closer = getattr(reader, "close", None)
+                    if callable(closer):
+                        closer()
+        except Exception as exc:  # noqa: BLE001
+            raise ArchiveError(ERR_ZIP_CORRUPT, f"归档包 tar.zst 结构损坏：{exc}",
+                               detail={"path": str(path)}) from exc
+        if raw is None:
+            raise ArchiveError(ERR_MISSING_MANIFEST, f"归档包缺少 {MANIFEST_FILE}")
+        return ArchiveManifest.from_dict(loads_json(raw, what=MANIFEST_FILE))
     try:
         with zipfile.ZipFile(path, "r") as archive:
             try:
