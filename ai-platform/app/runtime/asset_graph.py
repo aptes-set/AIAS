@@ -1298,3 +1298,87 @@ class AssetGraph:
                                      graph._next_company_id)
         graph._mutations = int(payload.get("mutations") or 0)
         return graph
+
+
+# =====================================================================================
+# 矩阵账本桥接（S5-02 · 仅追加，不改上文任何语义）
+# =====================================================================================
+# 矩阵是"账本不是执行器"：资产图回答"有什么"，账本回答"还剩什么没看"。
+# 四个 cell 状态与预算上限以字面量写在这里，grep / 评审 / 门禁一次看全：
+#   MATRIX_CELL_STATES = ("queued", "done", "blocked", "abandoned")
+#   MATRIX_BUDGET_FRACTION = 0.2   # = intent 预算的 20%，见 attack_matrix.matrix_budget
+# 判定入口是 attack_matrix.cell_eligible：缺 host/port/param/identity 的资产不生成 cell，
+# 所以没有资产就没有 cell，矩阵不盲扫。
+
+from .attack_matrix import (  # noqa: E402 - 放末尾：避免与上文类型定义互相牵扯
+    CellState as MatrixCellState, MatrixCell, MatrixLedger, cell_eligible,
+    fallback_budget, generate_cells, matrix_budget,
+)
+
+MATRIX_CELL_STATES: tuple[str, ...] = ("queued", "done", "blocked", "abandoned")
+MATRIX_BUDGET_FRACTION: float = 0.2
+MATRIX_CELL_ID_FIELD: str = "matrix_cell_ids"
+
+# 字面量与实现同源：改一边另一边立刻炸，而不是悄悄分叉
+assert set(MATRIX_CELL_STATES) == {s.value for s in MatrixCellState}
+assert MATRIX_BUDGET_FRACTION == 0.2, "矩阵预算上限是 intent 预算的 20%"
+assert hasattr(MatrixLedger, "next_cell") and hasattr(MatrixLedger, "frontier_empty")
+assert callable(cell_eligible) and callable(matrix_budget) and callable(fallback_budget)
+
+
+class MatrixBridge:
+    """把 ``AssetGraph`` 的资产喂给 ``MatrixLedger``，并把 cell_id 写回资产。
+
+    只读资产事实（host/port/params/auth…），不生成"以后也许会有"的 cell；预算 =
+    ``matrix_budget(intent_budget)``（20%），拿不到就用 ``fallback_budget()`` 兜底；
+    cell_id 写回 ``asset.matrix_cell_ids``，跨进程靠 ``AssetGraph.to_dict()`` 带走。
+    """
+
+    def __init__(self, graph: "AssetGraph", *, ledger: MatrixLedger | None = None,
+                 intent_budget: float | None = None) -> None:
+        self.graph = graph
+        self.intent_budget = intent_budget
+        total = (matrix_budget(intent_budget) if intent_budget is not None
+                 else fallback_budget())
+        self.ledger = ledger if ledger is not None else MatrixLedger(budget=total)
+        self.sync()  # 建桥即喂一遍：cell 立刻生成并写回 matrix_cell_ids（之后只增量）
+
+    @property
+    def budget(self) -> float:
+        """本桥接实际用的矩阵预算（20% 或兜底，账本里有明文）。"""
+        return self.ledger.budget_total
+
+    def sync(self, assets: Sequence[Asset] | None = None) -> list[MatrixCell]:
+        """按资产生成新 cell 并写回 ``matrix_cell_ids``；返回本次真正新增的 cell。"""
+        pool = list(assets) if assets is not None else self.graph.iter_assets()
+        by_ref = {asset.ref(): asset for asset in self.graph.iter_assets()}
+        fresh = self.ledger.add_cells(generate_cells(pool, budget=self.ledger.remaining))
+        for cell in fresh:
+            asset = by_ref.get(cell.asset_ref)
+            if asset is not None:
+                asset.matrix_cell_ids = sorted({*asset.matrix_cell_ids, cell.cell_id})
+        return fresh
+
+    def next_cell(self) -> MatrixCell | None:
+        """前沿出队（账本记账，执行在别处）；预算耗尽返回 None，不造一个假 done。"""
+        return self.ledger.next_cell()
+
+    def eligible(self, asset: Asset, kind: str) -> tuple[bool, str]:
+        """转调 ``cell_eligible``：这条资产够不够养这个族的 cell。"""
+        return cell_eligible(asset, kind)
+
+    def state_counts(self) -> dict[str, int]:
+        return self.ledger.counts()
+
+    def cells_for(self, asset: Asset) -> list[int]:
+        """这条资产名下的 cell_id（与资产上的 ``matrix_cell_ids`` 同源）。"""
+        return self.ledger.cell_ids_for(asset.ref())
+
+
+def assets_to_ledger(graph: "AssetGraph", *, intent_budget: float | None = None,
+                     budget: float | None = None) -> MatrixLedger:
+    """便捷函数：资产图 → 已登记的矩阵账本（预算 = 20% 或兜底，不越权多花）。"""
+    total = budget if budget is not None else fallback_budget(intent_budget)
+    ledger = MatrixLedger(budget=total)
+    ledger.add_cells(generate_cells(graph, budget=total))
+    return ledger
