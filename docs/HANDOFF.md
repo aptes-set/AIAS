@@ -1,4 +1,4 @@
-# HANDOFF · AIAS 全量构建（会话中断记录）
+﻿# HANDOFF · AIAS 全量构建（会话中断记录）
 
 > 会话：2026-12-14 11:10 起，按 `PROMPT-THROUGHPUT-2026-12-14.md` 高吞吐执行，中途目标三次扩张
 > （`PROMPT-REVISION` 46 项 → `PROMPT-FINAL` 47 项 → `PROMPT-FINAL v3` 56 项 / 52 张单）。
@@ -73,7 +73,7 @@ python scripts/pivot_namespace.py --strict        # PASS（internal 132/15、tre
 cd ai-platform && python -m pytest tests -q        # 2222 passed / 36 skipped / 0 failed（S3-03 收尾实测）
 ```
 
-基线对照：开工时 **1783 passed / 4 PASS / 36 FAIL / 2 SKIPPED** → 现在 **2222 passed（+439）/ 26 PASS / 11 FAIL / 3 全局未绿**。
+基线对照：开工时 **1783 passed / 4 PASS / 36 FAIL / 2 SKIPPED** → 现在 **2222 passed（+439）/ 41 PASS / 13 FAIL（11 张单 + G-GIT + G-MANUAL）/ 2 SKIPPED**。**37 张单已 DONE**（含 S2-02b 修复单）。
 
 ---
 

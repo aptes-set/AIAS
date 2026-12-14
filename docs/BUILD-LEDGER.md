@@ -1,4 +1,4 @@
-# 构建台账 · AIAS 全量构建
+﻿# 构建台账 · AIAS 全量构建
 
 > 规则见 `ACCEPTANCE-2026-12-14.md §3`。每完成一张单追加一行，四项缺一不可。
 > **门禁输出必须原样粘贴**，包括 RED 那次。写"符合预期"的单抽查作废。
@@ -114,7 +114,7 @@ S2.6-01 FAIL(no provider pool registry)  S5.5-01 FAIL  S5.5-02 FAIL  S5.6-01 FAI
 S6-01 FAIL  S6-02 FAIL
 G-GIT FAIL (缺 S5-02/S2.6-01/S5.5-01/S5.5-02/S5.6-01/S7-01/S7-02/S6-01/S6-02 的 commit)
 G-MANUAL FAIL 0/4（人工签字，AI 不得代签）  G-FINAL SKIPPED(slow)
-统计：26 PASS / 11 FAIL / 3 全局未绿（G-GIT / G-MANUAL / G-FINAL）
+统计：41 PASS / 13 FAIL（S2.5-03、S2.5-05、S2.6-01、S5-02、S5.5-01、S5.5-02、S5.6-01、S7-01、S7-02、S6-01、S6-02 + G-GIT + G-MANUAL）/ 2 SKIPPED（S2-06、G-FINAL）
 ```
 
 **门禁打印缺陷（待人工修）**：GBK 控制台下 `--all` 会因 detail 含非 GBK 字符抛 `UnicodeEncodeError` 中断，
