@@ -8,7 +8,7 @@ A8-01/S8-06 起本路由多了三件事，且**只增不改**原有 ``POST /api/
 * ``POST /api/v1/chat``：请求里带 ``@[漏洞#123 登录绕过]`` 这类 token 时，先用
   :mod:`app.sidequestion.chat_mentions` 解析 + 把引用快照**追加**在问题后面再交给
   ``answer``。没有 token 时 ``question`` 逐字不变（回归口径）。
-  解析不到（默认 registry 是空的）→ 400 + 稳定 code，**绝不静默丢掉引用**。
+  解析不到（记录不存在/类型不匹配）→ 400 + 稳定 code，**绝不静默丢掉引用**。
 * ``GET /api/v1/chat/mentions``：按 kind 搜索引用候选，返回 ``{"items": [...]}``。
   未知 kind → 400；该 kind 没注册 searcher → 200 + 空列表（不是 500）。
 * ``POST /api/v1/chat/upload``：raw body（``await request.body()``）+ ``X-Filename``

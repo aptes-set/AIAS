@@ -66,7 +66,7 @@ def _chat_module():
 
 @pytest.fixture
 def chat_router():
-    """每个用例一张干净的注册表（默认空 = 不联网、不查库）。"""
+    """每个用例恢复默认数据源注册表（AssetGraph + finding/company 只读查询）。"""
     module = _chat_module()
     module.reset_mention_registry()
     try:
