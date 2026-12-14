@@ -873,3 +873,59 @@ async def login(task_id: str, request: LocalLoginRequest) -> dict[str, Any]:
         "evidence_id": evidence.get("id"),
         "must_change_password": result.get("must_change_password"),
     }}
+
+
+# =====================================================================
+# A2 接线：任务模板 / 分类 / 元数据（追加式，既有端点行为不变）
+#
+# 任务创建的新 HTTP 入口是 POST /api/v1/runtime/tasks：template_id /
+# category_id / metadata 三个字段全可选，一个都不传时等价于「直接建任务」，
+# 走的是同一条 TaskRegistry 落库路径（app.taskmeta.task_service 的默认工厂）。
+# 同一行 router 顺带把 taskmeta 的 CRUD 挂出去，main.py 不需要改。
+# =====================================================================
+from app.routers.taskmeta_api import http_status_for, router as _taskmeta_router
+from app.taskmeta import task_service as _task_service
+from app.taskmeta.task_categories import CategoryError
+from app.taskmeta.task_metadata import MetadataError
+from app.taskmeta.task_service import ServiceError
+from app.taskmeta.task_templates import TemplateError
+
+router.include_router(_taskmeta_router)
+
+#: taskmeta 的异常族：全部带稳定 code，HTTP 状态码由 taskmeta_api 统一映射。
+_TASK_META_ERRORS = (TemplateError, CategoryError, MetadataError, ServiceError)
+
+
+class TaskCreateRequest(BaseModel):
+    """任务创建入参。``template_id`` 为空时不渲染模板，走原样创建路径。"""
+
+    url: str = Field(min_length=1, max_length=2048)
+    hint: str = ""
+    mode: str = "auto"
+    user_id: int = 0
+    name: str = ""
+    template_id: str | None = None
+    category_id: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/tasks", status_code=201)
+def create_task(body: TaskCreateRequest) -> dict[str, Any]:
+    """建任务：模板渲染 → 分类挂载 → 元数据合并 → 交给 TaskRegistry 落任务。"""
+    service = _task_service.get_service()
+    try:
+        if body.template_id:
+            result = service.create_task_from_template(
+                body.template_id, body.params, category_id=body.category_id,
+                metadata=body.metadata, name=body.name, user_id=body.user_id,
+                url=body.url, hint=body.hint, mode=body.mode)
+        else:
+            result = service.create_task(
+                name=body.name, category_id=body.category_id,
+                metadata=body.metadata, user_id=body.user_id, url=body.url,
+                hint=body.hint, mode=body.mode)
+    except _TASK_META_ERRORS as exc:
+        raise HTTPException(status_code=http_status_for(exc),
+                            detail=exc.to_dict()) from exc
+    return result.to_dict()
