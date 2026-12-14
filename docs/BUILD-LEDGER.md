@@ -2041,6 +2041,45 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## A4-03 人工在环审批 HTTP（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A4-03 approval HTTP** | DONE | `A4-03 PASS approval HTTP lists pending/detail/decides approve|modify|reject through InterceptGate and sweeps timeouts; errors 404/409` | `f8b60cc` | `routers/approval_api.py` 4 条路由；`main.py` 挂载；`test_approval_api.py` 2 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A4-03
+A4-03    RED(ok)    missing ai-platform/app/routers/approval_api.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A4-03 WIRING SAFE_RMTREE
+A4-03    PASS       approval HTTP lists pending/detail/decides approve|modify|reject through InterceptGate and sweeps timeouts; errors 404/409
+WIRING   PASS       33 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_approval_api.py -q
+2 passed in 1.50s
+
+$ cd ai-platform && python -m pytest tests/test_approval_api.py tests/test_intercept.py tests/test_a4_default_chain.py tests/test_intercept_audit_api.py -q
+53 passed in 1.66s
+```
+
+**上调依据**：A4 权重 1 063；`approval_api.py` 实现
+`GET /api/v1/approvals`（pending，task/limit）、`GET /api/v1/approvals/{id}` 详情、
+`POST /api/v1/approvals/{id}/decide`（approve/modify/reject + actor/modified_args/reason，
+穿过 `InterceptGate.decide` 并返回 `resume` 结果）、`POST /api/v1/approvals/timeout-sweep`；
+404/409/400 错误映射；main 挂载；测试覆盖批准、重复决策冲突、modify 改参、超时转拒绝。
+按新增约 5 个已接线符号折 +15%（65%→80%，+159 加权点）。
+**边界**：审批 HTTP 只操作 `InterceptGate` 的进程内请求/记忆/audit；不新增持久化审批表；
+timeout-sweep 按 gate 注入时钟；decide 后仍由调用方 `resume` 取最终参数（路由已返回 outcome）。
+
+---
+
 ## 收尾门禁快照（2026-12-15 03:45，HANDOFF 同刻）
 
 ```text
