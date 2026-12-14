@@ -112,6 +112,7 @@ LOC_FLOOR = {
     "A2-05": 60,
     "B1-03": 80,
     "A1-12": 120,
+    "A9-06": 60,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -3556,6 +3557,35 @@ def c_A1_12():
                   "status open/done/abandoned; 404/400 mapping")
 
 
+def c_A9_06():
+    """A9-06: residual platform modules (workspace/triggers/skills/selfupdate/sync) wiring."""
+    tests = "ai-platform/tests/test_a9_platform_residual_wiring.py"
+    if not exists(tests):
+        return FAIL, f"missing {tests}"
+    for rel, needles in (
+        ("ai-platform/app/routers/workspace_api.py", ("/workspace/{task_id}/files",)),
+        ("ai-platform/app/routers/trigger_api.py", ("/triggers", "/triggers/{trigger_id}")),
+        ("ai-platform/app/routers/skillpkg_api.py", ("/skills", "/skills/install",
+                                                      "/skills/usage")),
+        ("ai-platform/app/routers/scopesentry_api.py", ("/api/v1/sync/scopesentry/sync",)),
+        ("ai-platform/app/routers/update_api.py", ("/update/check", "/update/rollback")),
+        ("ai-platform/app/main.py", ("workspace_api", "trigger_api", "skillpkg_api",
+                                      "scopesentry_api", "update_api")),
+    ):
+        text = read(REPO / rel)
+        for needle in needles:
+            if needle not in text:
+                return FAIL, f"{rel} missing {needle}"
+    t = read(REPO / tests)
+    for needle in ("workspace_api", "trigger_api", "skillpkg_api", "scopesentry_api",
+                   "update_api", "SelfUpdateService", "skill_zip", "trigger_service",
+                   "workspace_store"):
+        if needle not in t:
+            return FAIL, f"A9 residual 测试缺 {needle} 口径"
+    return PASS, ("workspace/triggers/skills/selfupdate/ScopeSentry routes mounted; "
+                  "residual platform service modules importable")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -3585,7 +3615,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "A2-05": c_A2_05, "B2-03": c_B2_03, "B2-04": c_B2_04, "B3-01": c_B3_01, "B4-01": c_B4_01, "B4-02": c_B4_02, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "B1-02": c_B1_02, "B1-03": c_B1_03, "B5-01": c_B5_01, "B5-02": c_B5_02, "A1-12": c_A1_12,
+    "A9-06": c_A9_06, "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "A2-05": c_A2_05, "B2-03": c_B2_03, "B2-04": c_B2_04, "B3-01": c_B3_01, "B4-01": c_B4_01, "B4-02": c_B4_02, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "B1-02": c_B1_02, "B1-03": c_B1_03, "B5-01": c_B5_01, "B5-02": c_B5_02, "A1-12": c_A1_12,
     "A8-01": c_A8_01, "A8-02": c_A8_02, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3610,14 +3640,14 @@ PHASES = {
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
           "A1-09", "A1-10", "A1-11", "A1-12", "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02",
-          "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
+          "A9-01", "A9-02", "A9-03", "A9-04", "A9-05", "A9-06"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11", "A1-12",
               "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02",
-              "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
+              "A9-01", "A9-02", "A9-03", "A9-04", "A9-05", "A9-06",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
