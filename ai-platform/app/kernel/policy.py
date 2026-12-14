@@ -609,19 +609,41 @@ class EgressPolicy(Policy):
 # 这里不再保留模块级实例，避免"看似有校验器、实际没有"的误会。
 
 
+def build_approval_policy() -> ApprovalPolicy:
+    """A4-02：装配默认 ApprovalPolicy，注入 HTTP 路由使用的资产级/意图级策略单例。
+
+    规则 CRUD 走 ``/api/v1/asset-intercept/rules`` 与
+    ``/api/v1/intent-intervention/rules``；默认策略链若只 new 一个空的
+    ``ApprovalPolicy()``，路由里建的规则永远不会被内核看到。这里把两个惰性单例
+    接进同一个 ApprovalPolicy（它们本身共享 InterceptAudit 审计），做到
+    "UI 建规则 → 下一次工具调用立刻生效"。
+    """
+    from app.routers.asset_intercept_api import get_policy as get_asset_policy
+    from app.routers.intent_intervention_api import get_policy as get_intent_policy
+
+    return ApprovalPolicy(
+        asset_policy=get_asset_policy(),
+        intent_policy=get_intent_policy(),
+    )
+
+
 def build_policy_chain(policies: list[Policy] | None = None) -> list[Policy]:
-    """构造策略链。默认四件套；测试可传自定义链。
+    """构造策略链。默认四件套；KERNEL_APPROVAL_ENABLED=1 时追加 ApprovalPolicy。
 
     ScopePolicy 默认接真实的范围校验器（``app.engagement.is_target_allowed``）。
     用延迟导入：避免 kernel 与 HTTP 客户端在 import 阶段互相牵扯。
+    ``KERNEL_APPROVAL_ENABLED=0``（测试默认）保持原有四件套，行为逐字不变。
     """
     if policies is not None:
         return list(policies)
     from app.engagement.client import is_target_allowed
 
-    return [
+    chain: list[Policy] = [
         ScopePolicy(checker=is_target_allowed),
         ReadOnlyPolicy(),
         BudgetPolicy(max_calls=int(os.getenv("KERNEL_BUDGET_MAX_CALLS", "0") or 0)),
         EgressPolicy(),
     ]
+    if ApprovalPolicy().enabled:
+        chain.append(build_approval_policy())
+    return chain

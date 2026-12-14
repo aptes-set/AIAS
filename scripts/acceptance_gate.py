@@ -86,6 +86,7 @@ LOC_FLOOR = {
     "A9-03": 250,
     "A9-04": 250,
     "A1-07": 250,
+    "A4-02": 80,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -2610,6 +2611,34 @@ def c_A1_07():
                   "scope CRUD persistence wired into runtime router")
 
 
+def c_A4_02():
+    """A4-02: wire asset/intent intervention singletons into the default ApprovalPolicy chain."""
+    policy = "ai-platform/app/kernel/policy.py"
+    tests = "ai-platform/tests/test_a4_default_chain.py"
+    for rel in (policy, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    p = read(REPO / policy)
+    for needle, label in (
+        ("def build_approval_policy", "build_approval_policy"),
+        ("asset_policy=", "asset_policy injection"),
+        ("intent_policy=", "intent_policy injection"),
+        ("ApprovalPolicy()", "enabled probe"),
+        ("asset_intercept_api", "asset policy singleton"),
+        ("intent_intervention_api", "intent policy singleton"),
+    ):
+        if needle not in p:
+            return FAIL, f"policy.py 没有 A4 装配: {label}"
+    t = read(REPO / tests)
+    for needle in ("build_policy_chain", "build_approval_policy", "KERNEL_APPROVAL_ENABLED",
+                   "ApprovalPolicy", "asset_policy", "intent_policy",
+                   "asset-intercept", "intent-intervention"):
+        if needle not in t:
+            return FAIL, f"A4 default chain 测试缺 {needle} 口径"
+    return PASS, ("default policy chain includes ApprovalPolicy with live asset/intent policy "
+                  "singletons when KERNEL_APPROVAL_ENABLED=1; off keeps legacy chain")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2638,7 +2667,7 @@ CHECKS = {
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07,
-    "A2-01": c_A2_01, "A2-02": c_A2_02,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
@@ -2661,13 +2690,13 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07",
-          "A2-01", "A2-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
+          "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A2-01", "A2-02",
-              "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
+              "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
