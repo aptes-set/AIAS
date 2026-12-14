@@ -457,3 +457,41 @@ $ cd ai-platform && python -m pytest tests/test_byok_invalid_key.py tests/test_e
 （45%→48%，+283 加权点）。生产调用点：`worker._process_task` 每 tick 检查 `can_run`、`begin_llm_call`/
 `end_llm_call`、`touch`，`reasoner._from_provider` 每次响应检查 `observe_empty_turn` 并在空转时带提醒重发。
 **未做**：manager 级任务编排、prompt 版本管理、LLM 池开关热更新（A1 后续单）。
+
+---
+
+## A1-02 manager 级任务编排（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-02 任务编排** | DONE | `A1-02 PASS task lifecycle/admission/queue + guarded terminal + first-run/deadline + LLM chain rev + two-phase safe file delete + triggers; wired worker + HTTP control` | `6a8f156` | `runtime/task_orchestrator.py` 989 行（新增）；`worker.py` filter_runnable/is_runnable/stamp_first_run；`routers/runtime.py` 6 条控制端点；`test_task_orchestrator.py` 369 行；`acceptance_gate.py` 加 `A1-02` 键 + `CORE_FILES` + 400 行下限 | 2026-12-14 |
+
+**RED 证据（实现前，`--expect-red A1-02` 原文；首跑因文档字符串误触裸 rmtree 字面量，改 docstring 后按接线缺失转红）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-02
+A1-02    RED(ok)    worker 没有接 task orchestrator: worker import
+```
+
+**GREEN 证据（实现后，gate 原文）：**
+
+```text
+$ python scripts/acceptance_gate.py A1-01 A1-02 WIRING SAFE_RMTREE
+A1-01    PASS       engine control + pause/delete barrier + heartbeat + FK/retryable classification + thinking-only nudge wired in worker/reasoner
+A1-02    PASS       task lifecycle/admission/queue + guarded terminal + first-run/deadline + LLM chain rev + two-phase safe file delete + triggers; wired worker + HTTP control
+WIRING   PASS       13 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_orchestrator.py -q
+17 passed in 1.86s
+
+$ cd ai-platform && python -m pytest tests/test_engine_control.py tests/test_task_orchestrator.py tests/test_task_templates.py tests/test_engine_timeout.py tests/test_parallel_scheduler.py tests/test_worker_step_cost.py tests/test_wiring_service.py -q
+108 passed in 2.49s
+```
+
+**上调依据**：A1 权重 9 426；`task_orchestrator.py` 989 行 + 测试 369 行，覆盖 ARTEX `manager.go` 的
+任务句柄/置顶列表、元数据分类、暂停/排队 admission（FIFO 时间戳 + 冲突拒绝）、首次运行盖章/deadline、
+终态 CAS、LLM 链版本、两阶段文件删除（safe_rmtree 提交/逆序回滚）、任务级触发事件（done/finding/goal/
+hint/goal_deleted/goal_edited/cancelled + drain）、worker 侧 runnable 过滤与 HTTP 控制面。按 manager.go
+78 个接口中约 33 个已接线，折 +7%（48%→55%，+660 加权点）。**未做**：prompt 版本管理、全局代理/记录开关、
+LLM 池开关热更新、任务数据库级联删除（仍由 backend 负责，本模块只做 worker 控制缓存）。
