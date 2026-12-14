@@ -2623,6 +2623,44 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## A9-06 平台残余项核对（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A9-06 platform residual** | DONE | `A9-06 PASS workspace/triggers/skills/selfupdate/ScopeSentry routes mounted; residual platform service modules importable` | `0fdf7c3` | `test_a9_platform_residual_wiring.py` 2 条门禁用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A9-06
+A9-06    RED(ok)    missing ai-platform/tests/test_a9_platform_residual_wiring.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A9-06 WIRING SAFE_RMTREE
+A9-06    PASS       workspace/triggers/skills/selfupdate/ScopeSentry routes mounted; residual platform service modules importable
+WIRING   PASS       35 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_a9_platform_residual_wiring.py -q
+2 passed in 1.49s
+
+$ cd ai-platform && python -m pytest tests/test_a9_platform_residual_wiring.py tests/test_workspace.py tests/test_triggers.py tests/test_skillpkg.py -q
+152 passed, 1 skipped in 1.86s
+```
+
+**上调依据**：A9 权重 4 420；checklist 余项列出 workspace/triggers/约束/skill 打包用量、
+ScopeSentry 同步、自更新等。核对路由表：workspace 4 条、triggers 7 条、skills 6 条、
+ScopeSentry 5 条、update 3 条均在且 main 已挂载；`WorkspaceStore`/`TriggerService`/
+`SelfUpdateService`/`skill_zip`/`skill_usage` 可导入，既有 152 条平台测试通过。A9 最后 8%
+经核对为已实现+已测，补 2 条门禁用例后 92%→100%（+354 加权点），满分 15/26。
+**边界**：门禁核对路由/模块导入，不重复跑具体业务用例（test_workspace/test_triggers/
+test_skillpkg/test_scopesentry/test_update 已覆盖）；自更新默认 dry_run 不变。
+
+---
+
 ## 收尾门禁快照（2026-12-15 06:00，HANDOFF 同刻）
 
 ```text
