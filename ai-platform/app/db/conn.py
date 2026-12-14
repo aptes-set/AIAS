@@ -38,7 +38,9 @@ __all__ = [
 
 #: DDL 版本。改 ``schema_b1.sql`` 就把它 +1，``ensure_schema`` 会把新版本写进
 #: ``schema_meta``，升级检查靠它判断「这个库是老库」。
-SCHEMA_VERSION = 1
+#: v2（2026-12-14）：B1 状态机三表（task_state / task_transition / finding_status_history）
+#: + 两个 append-only 触发器。全 `IF NOT EXISTS`，老库重放即升到 v2。
+SCHEMA_VERSION = 2
 
 #: 默认库路径（相对 ai-platform 根）。测试与单进程用 ``:memory:`` 即可。
 DEFAULT_DB_ENV = "AIAS_DB_PATH"

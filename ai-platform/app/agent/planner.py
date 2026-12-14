@@ -595,6 +595,89 @@ Produce the final report when:
 """
 
 
+# =====================================================
+# B2 拓扑扩展策略：「下一步做什么」的那一段
+#
+# 改动前（逐字）：`next_hypothesis` 取一条 open 假设；一条都没有就
+# `add_hypothesis("当前 open 假设已耗尽；...", dimension="pivot")` 加**一条**。
+# 改动后：开关（AIAS_PLANNER_TOPOLOGY）打开时，把"取不到"之后的扩展交给
+# `app/runtime/topology.py` 的宽度/深度/预算/指纹策略（最多 width 条、深度到顶
+# 改成 1 条验证意图、预算装不下整宽退成 1 条、重复的指纹不再加）。
+#
+# 三条硬约束（这一段的全部意义）：
+#   1. `run_agent` 的签名与 SSE 事件类型不变（新增观测只走 runtime 事件，
+#      不往 SSE 流里塞新 type）；
+#   2. 开关关闭时**零差异**：走 `_expand_next_step_legacy`（逐字旧代码），
+#      新路径 `_expand_next_step_topology` 一次都不调；
+#   3. 拓扑层任何异常都只降级回旧策略，主循环不许因为"扩不出来"停住。
+# =====================================================
+
+LEGACY_PIVOT_CLAIM = "当前 open 假设已耗尽；从尚未验证的攻击面提出一个新的可验证假设"
+
+
+def _expand_next_step_legacy(tree: dict) -> tuple[dict | None, "topology.TopologyDecision"]:
+    """旧策略（改动前那几行，逐字）：取一条 open 假设；没有就加一条 pivot 假设。
+
+    ``changed=True`` 恰好等价于改动前那个 ``if active is None: ... yield tree`` 分支
+    —— 调用方据此决定要不要推一次树，所以关闭开关时事件流**逐字不变**。
+    """
+    from app.agent.tree import add_hypothesis, next_hypothesis
+    from app.runtime import topology
+
+    active = next_hypothesis(tree)
+    changed = False
+    if active is None:
+        active = add_hypothesis(tree, LEGACY_PIVOT_CLAIM, dimension="pivot")
+        changed = True
+    return active, topology.TopologyDecision(
+        enabled=False, reason=topology.REASON_DISABLED, changed=changed)
+
+
+async def _expand_next_step_topology(tree: dict, *, step: int = 0, budget: int = 0
+                                    ) -> tuple[dict | None, "topology.TopologyDecision"]:
+    """新策略：没有可推进的假设时，按拓扑策略扩出**最多 width 条**新假设。
+
+    为什么只在"一条 open 假设都没有"时才扩：这一步的语义是"前沿空了，该往哪儿长"，
+    不是"每步都再多长三条"。有 open 假设时照旧只认它（与改动前一致），
+    否则宽度策略会把一条正常推进的链在每个 tick 上摊成三倍噪声。
+    """
+    from app.agent.tree import next_hypothesis
+    from app.runtime import topology
+
+    active = next_hypothesis(tree)
+    if active is not None:
+        return active, topology.TopologyDecision(reason=topology.REASON_READY)
+    # 剩余步数当预算用（0 = 无上限 → None = 不做预算节流）；一条假设 ≈ 一步。
+    remaining = max(0, int(budget) - int(step) + 1) if int(budget or 0) > 0 else None
+    decision = await topology.expand_tree(tree, remaining_budget=remaining, cost=1)
+    expanded = next_hypothesis(tree)
+    if expanded is None:
+        # 一条都没扩出来（深度到顶又去重、候选为空、宿主不可用…）→ 退回旧策略：
+        # 主循环绝不能在"没有任何活动假设"的空状态下继续下一步。
+        active, legacy = _expand_next_step_legacy(tree)
+        decision.changed = bool(decision.changed or legacy.changed)
+        return active, decision
+    return expanded, decision
+
+
+async def _next_step_expansion(tree: dict, *, step: int = 0, budget: int = 0
+                               ) -> tuple[dict | None, "topology.TopologyDecision"]:
+    """「下一步扩展策略」的**唯一**入口：开关关 → 旧路径；开 → 拓扑策略。
+
+    开关判定每次都现读环境变量（``AIAS_PLANNER_TOPOLOGY``），所以线上"一键关掉"
+    不需要重启；关闭时这里只调 ``_expand_next_step_legacy`` 一次。
+    """
+    from app.runtime import topology
+
+    if not topology.enabled():
+        return _expand_next_step_legacy(tree)
+    try:
+        return await _expand_next_step_topology(tree, step=step, budget=budget)
+    except Exception as exc:  # noqa: BLE001 扩展失败 = 这步不扩，不能把主循环打停
+        logger.warning("planner topology expansion degraded: %s", exc)
+        return _expand_next_step_legacy(tree)
+
+
 async def run_agent(
     seed_url: str,
     user_hint: str = "",
@@ -736,13 +819,10 @@ async def run_agent(
             # S8-06 接线：每步开始前评估到期触发器（异常见下方 helper 内兜底）
             await _s806_step_triggers(agent_id, seed_url, user_hint, step, tree)
             tree_message["content"] = "[业务模型/假设树]\n" + tree_summary(tree) + lesson_text
-            active = next_hypothesis(tree)
-            if active is None:
-                active = add_hypothesis(
-                    tree,
-                    "当前 open 假设已耗尽；从尚未验证的攻击面提出一个新的可验证假设",
-                    dimension="pivot",
-                )
+            # 「下一步扩展策略」：开关关闭时逐字走旧路径（取一条 open 假设，没有就加一条
+            # pivot）；打开时按 topology 的宽度/深度/预算/指纹策略扩（见文件上方那一节）。
+            active, _topology = await _next_step_expansion(tree, step=step, budget=_budget)
+            if _topology.changed:
                 yield {"type": "tree", "tree": tree}
             active_hypothesis_id = str(active.get("id") or "H1")
             # S2-03：每步都按**当前**假设树重建计划，刚被 exhausted/rejected 的方向立刻退出计划。

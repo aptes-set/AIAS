@@ -183,3 +183,87 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_auth_session_task_label
     ON auth_session(task_id, label);
 CREATE INDEX IF NOT EXISTS idx_auth_session_task_expires
     ON auth_session(task_id, expires_at);
+
+-- ------------------------------------------------- 任务状态机（状态机 CAS 余项）
+--
+-- 对齐口径：
+--   · `task_state.state` 取值域 = backend `common/TaskStatus.java`
+--     （WAITING / RUNNING / FINISHED / FAILED / STOPPED，逐字照它的 `code()`）；
+--   · 终态判定 = ARTEX `db/tasks.go:72-76 IsTerminal` 与
+--     `db/tasks.go:489-505 SetTerminalStatusGuarded`（第一个终态赢，终态之间互不覆盖，
+--     重跑走 `SetStatus` 回到非终态）；
+--   · `task_transition` / `task_state` / `finding_status_history` 三张表 ARTEX
+--     `db/schema.sql` 里**没有**对应物（那边状态直接写在 `tasks.status` 列上，没有
+--     审计表）。这里按 AIAS 的要求补成「事实表 + 投影表」：`task_transition` 是唯一
+--     事实（append-only），`task_state` 是可供索引查询的投影，两者由
+--     `app/db/state_machine.py` 在同一事务里成对写入，`replay` 负责对账。
+--
+-- 与 PostgreSQL 侧的差异（同本文件既有约定）：REAL = 秒级浮点时间戳，
+-- `INTEGER PRIMARY KEY AUTOINCREMENT` = BIGSERIAL，无 JSONB。
+
+-- 任务状态的**投影**：一行 = 一个任务此刻的状态 + 乐观锁版本。
+-- `version` 是 CAS 凭证（`app/db/cas.py::bump_version`），从 0 起、每次成功迁移 +1；
+-- 谁手里是旧版本，谁的迁移就该被丢掉——这就是 ARTEX `SetTerminalStatusGuarded`
+-- 的 `WHERE status NOT IN (...)` 在「读-改-写」语义下的强化版。
+-- `state` 上的 CHECK 只认 5 个规范值：`app/db/state_machine.py::normalize_task_state`
+-- 负责把 ARTEX 的历史词汇（created/done/timeout/paused…）折成规范值再落库，
+-- 于是库里不会同时出现 `done` 与 `FINISHED` 两套写法。
+CREATE TABLE IF NOT EXISTS task_state (
+    task_id    TEXT PRIMARY KEY,
+    state      TEXT NOT NULL DEFAULT 'WAITING'
+        CHECK (state IN ('WAITING', 'RUNNING', 'FINISHED', 'FAILED', 'STOPPED')),
+    version    INTEGER NOT NULL DEFAULT 0,
+    updated_at REAL    NOT NULL
+);
+
+-- 任务迁移的**事实**：只追加，不修改、不删除（见下面的触发器）。
+-- 没有 `REFERENCES task_state(task_id)`：审计日志不该随投影行一起消失——投影可以重建
+-- （`replay` 就是干这个的），事实丢了就永远查不出「当时是谁把它从 FINISHED 拉回
+-- RUNNING 的」。`finding_status_history` 反过来**有**外键：finding 本身被删掉时留一条
+-- 指向不存在行号的历史毫无价值，级联更诚实。
+CREATE TABLE IF NOT EXISTS task_transition (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id    TEXT NOT NULL,
+    from_state TEXT NOT NULL,
+    to_state   TEXT NOT NULL,
+    actor      TEXT NOT NULL DEFAULT '',
+    reason     TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_transition_task ON task_transition(task_id, id);
+
+-- append-only 的执行方式：**触发器**，不是 CHECK。理由有两条，都不可绕过：
+--   ① CHECK 只在 INSERT/UPDATE 的行上求值，`DELETE` 根本不经过 CHECK——「拒绝删除」
+--      用 CHECK 表达不出来；
+--   ② CHECK 看不见 OLD 行，无法表达「任何 UPDATE 都拒」；写成「列值必须等于自己」
+--      也会被同值 UPDATE 与 `UPDATE ... SET id = id` 绕过。
+-- 触发器是 sqlite 里唯一能同时挡住 UPDATE 与 DELETE 的机制。`RAISE(ABORT)` 让异常
+-- 以 `sqlite3.IntegrityError` 形式回到 Python（不是静默忽略），调用方没法把它当成功。
+CREATE TRIGGER IF NOT EXISTS trg_task_transition_no_update
+BEFORE UPDATE ON task_transition
+BEGIN
+    SELECT RAISE(ABORT, 'task_transition is append-only: UPDATE rejected');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_task_transition_no_delete
+BEFORE DELETE ON task_transition
+BEGIN
+    SELECT RAISE(ABORT, 'task_transition is append-only: DELETE rejected');
+END;
+
+-- finding 状态变更历史：对齐 ARTEX `db/findings.go:697-706 SetFindingStatus`
+-- （那边是 `UPDATE findings SET status=$1 WHERE id=$2`，只改列不留痕；这里补一条
+-- 历史行，`from_status/to_status` 取变更前后的白名单值，`actor` 记操作者）。
+-- 取值域不重复声明 CHECK：`findings.status` 已经有九档 CHECK，历史表的列逐字取
+-- 同一份白名单（`app/findings/store.py::valid_finding_status()`），再写一遍只会
+-- 多一处改漏的地方；`transition_finding` 在写之前就按白名单拦一道。
+CREATE TABLE IF NOT EXISTS finding_status_history (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    finding_id  INTEGER NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    from_status TEXT    NOT NULL,
+    to_status   TEXT    NOT NULL,
+    actor       TEXT    NOT NULL DEFAULT '',
+    created_at  REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_finding_status_history_finding
+    ON finding_status_history(finding_id, id);

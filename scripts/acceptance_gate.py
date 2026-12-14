@@ -1487,6 +1487,75 @@ def c_B17_01():
     return PASS, "3 packages install over HTTP + CI export/verify + artifact"
 
 
+
+def c_FLYWAY_BASELINE():
+    """Flyway 基线自洽：V1 不许再写死库名，V38 对象齐，升级说明必须在文档里。
+
+    为什么需要这条：2026-12-14 修了 V1 的 14 处写死库名（`CONSTRAINT_SCHEMA='aias'`
+    → `DATABASE()`），代价是 **V1 checksum 变了**，已有部署必须先 `flyway repair`。
+    这件事只写在 commit message 里等于没写——下次换人升级就会卡在
+    `Validate failed: Migrations have failed validation` 上不知道怎么办。
+    所以：文档 + 代码 两边一起卡。
+    """
+    mig_dir = REPO / "backend" / "src" / "main" / "resources" / "db" / "migration"
+    v1 = mig_dir / "V1__baseline.sql"
+    v38 = mig_dir / "V38__b1_company_finding_retests.sql"
+    doc = REPO / "docs" / "DB-MIGRATION.md"
+
+    if not v1.exists():
+        return FAIL, "V1__baseline.sql missing"
+    if not v38.exists():
+        return FAIL, "V38 migration missing"
+    if not doc.exists():
+        return FAIL, "docs/DB-MIGRATION.md missing（升级说明没写）"
+
+    body = read(v1)
+    # 写死库名必须归零（这两条是 2026-12-14 修的那两个 bug，不许回潮）
+    for needle in ("CONSTRAINT_SCHEMA='aias'", "TABLE_SCHEMA='aias'"):
+        if needle in body:
+            return FAIL, f"V1 又写死库名了：{needle}（换库即炸，见 DB-MIGRATION.md）"
+    if body.count("DATABASE()") < 14:
+        return FAIL, (f"V1 的 DATABASE() 守卫只有 {body.count('DATABASE()')} 处，"
+                      f"应为 14 处（12 CONSTRAINT_SCHEMA + 2 TABLE_SCHEMA）")
+
+    v38_src = read(v38)
+    for needle, label in (
+        ("CREATE TABLE IF NOT EXISTS `companies`", "companies"),
+        ("CREATE TABLE IF NOT EXISTS `company_scope`", "company_scope"),
+        ("CREATE TABLE IF NOT EXISTS `finding_retests`", "finding_retests"),
+        ("CREATE TABLE IF NOT EXISTS `traffic_evidence_snapshots`", "snapshots"),
+        ("CREATE TABLE IF NOT EXISTS `finding_traffic_bindings`", "bindings"),
+        ("information_schema.COLUMNS", "ADD COLUMN 幂等探测"),
+        ("active_slot", "部分唯一索引等价物"),
+    ):
+        if needle not in v38_src:
+            return FAIL, f"V38 missing {label}"
+
+    text = read(doc)
+    for needle, label in (
+        ("flyway repair", "已有部署必须先 repair"),
+        ("checksum", "checksum 变更说明"),
+        ("空库", "空库部署无影响"),
+        ("V1__baseline.sql", "点明是 V1 变了"),
+        ("V38", "点明目标版本"),
+    ):
+        if needle not in text:
+            return FAIL, f"DB-MIGRATION.md missing {label}（{needle}）"
+
+    # 版本号必须真的对得上：文档说的最新版本 == 迁移目录里的最大版本
+    versions = []
+    for path in mig_dir.glob("V*__*.sql"):
+        head = path.name[1:].split("__", 1)[0]
+        if head.isdigit():
+            versions.append(int(head))
+    if not versions:
+        return FAIL, "no migration files"
+    latest = max(versions)
+    if f"**{latest}**" not in text and f"V{latest}" not in text:
+        return FAIL, f"DB-MIGRATION.md 没写当前最新版本 V{latest}"
+    return PASS, f"V1 schema-agnostic (14 guards) + V38 objects + upgrade doc (v{latest})"
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -1511,6 +1580,7 @@ CHECKS = {
     "S8-07": c_S8_07, "S8-08": c_S8_08,
     "S6-01": c_S6_01, "S6-02": c_S6_02,
     "B1-04": c_B1_04, "B2-01": c_B2_01, "B17-01": c_B17_01,
+    "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -1529,10 +1599,12 @@ PHASES = {
     "5.5": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5.5-01", "S5.5-02"],
     "5.6": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5.6-01"],
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
-    "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "B1-04", "B2-01", "B17-01"],
+    "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
+          "B1-04", "B2-01", "B17-01"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
-    "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "ARTEX", "B1-04", "B2-01", "B17-01",
+    "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
+              "B1-04", "B2-01", "B17-01",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

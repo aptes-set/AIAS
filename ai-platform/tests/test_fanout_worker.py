@@ -245,7 +245,7 @@ def test_task_concurrency_env_is_clamped(monkeypatch, tmp_path):
 #     逐字相同（键集都相同）；
 # 5.2 并发度 1：同上（两条独立的退回路径，各自有用例）；
 # 5.3 并行路径：取 frontier（上限 = 并发度）→ ``step_many`` 一次 → 合并结果落库
-#     （steps 仍 +1、token 记账走聚合 usage、落 ``intent_parallel`` 事件）；
+#     （steps += 实际执行的意图数、token 记账走聚合 usage、落 ``intent_parallel`` 事件）；
 # 5.4 降级：``step_many`` 抛异常 → 不抛、落事件、退化成本轮单步；图不可用 → 直接单步；
 # 5.5 并发度环境变量写错（99 / 0）→ 回落默认配置，tick 照跑。
 
@@ -419,9 +419,11 @@ def test_parallel_round_fans_out_frontier_and_persists_the_merged_result(monkeyp
         f"任务剩余预算按 B/N 切给每个 worker：{call['budget_shares']}"
     assert sum(call["budget_shares"]) == worker.budgets()["tokens"]
 
-    assert client.put_calls == [("t1", 1)], "一轮并行只推进 1 步（与旧 tick 口径一致）"
+    # 2026-12-14 B2 修正：并行轮按**实际执行的意图数**记步（3 个意图 = 3 步）。
+    # 原来是这里恒 +1 → 并发 3 只花 1 步，成本墙的 steps 档对并行任务等于没有。
+    assert client.put_calls == [("t1", 3)], "并发 3 个意图 → 3 步"
     assert client.token_writes == [("t1", 5)], "token 记账走聚合 usage（5）"
-    assert worker.steps == {"t1": 1}
+    assert worker.steps == {"t1": 3}
     assert worker.active == set()
     note = _note(client)
     assert note["done"] == 3 and note["concurrency"] == 3

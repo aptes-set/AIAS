@@ -29,7 +29,7 @@ import time
 from app.kernel.context import task_context
 from app.providers.context import UserCredentials, use as use_user_creds
 
-from . import intent_parallel
+from . import intent_parallel, topology
 from .client import TaskRuntimeClient
 from .intent_lease import INTENT_PREFIX, IntentLease
 from .reasoner import Reasoner
@@ -1168,6 +1168,7 @@ class RuntimeWorker:
                         # 都走这条分支 —— 它与改动前逐字一致。
                         result = await self.runtime.step(
                             task_id, budget=plan.budget, user_intent=plan.user_intent)
+                        executed = 1
                         if plan.degraded:
                             # 需求 6：降级不抛，但要留事件（任务继续跑）。
                             await self._record_intent_parallel_event(task_id, {
@@ -1176,8 +1177,18 @@ class RuntimeWorker:
                                 "fallback": "single_step",
                             })
                     else:
-                        result, _note = await self._parallel_step(task_id, plan)
-            state["steps"] = int(state["steps"]) + 1
+                        result, parallel_note = await self._parallel_step(task_id, plan)
+                        executed = self._executed_steps(plan, parallel_note)
+            # 步数记账（2026-12-14 B2 修正）：**并行轮按实际执行的意图数收费**。
+            # 原来这里不论 N 都 +1，等于「并发 3 只花 1 步」—— 成本墙
+            # （``_budget_exhausted`` 的 steps 档 + ``self.steps`` 上报）对并行任务形同虚设。
+            # 口径三条：
+            #   1. 串行（含并发度 1 / 前沿不够 / 图坏）→ 恰好 1 步，与改动前逐字一致；
+            #   2. 并行 → len(plan.frontier) 步：每个子意图各自跑了一次 LLM 决策，
+            #      ``skipped_dup`` / ``lease_lost`` 的子意图也算（它们占过一次派发名额）；
+            #   3. 并行层失败退化成本轮单步 → 只算 1 步：真正跑的只有那一次 ``step``，
+            #      给 N 个子意图收费是凭空的账，会让成本墙提前把任务打死。
+            state["steps"] = int(state["steps"]) + int(executed)
             # 登录墙：转人工（命中则本 tick 不再推进这个任务）
             # 2026-12-10 审计 NEW-08：这里原来是 `return`，会连带跳过本 tick 的其它任务。
             # B2：循环体搬进 _process_task 后 `continue` 换成 `return` —— 语义与那时一致。
@@ -1281,6 +1292,12 @@ class RuntimeWorker:
             resolved = self.budgets(context)
         used = int(state.get("tokens") or 0)
         remaining = max(0, int(resolved.get("tokens") or 0) - used)
+        # B2 拓扑扩展（最后一块）：并行轮只取前沿上限 N，而前沿常常撑不起一轮并行（< 2 条）。
+        # 先按「剩余槽位」补意图，再让 build_plan 看补过的前沿 —— 否则"并行"永远只有 1 条，
+        # 等于把 N 写进了文档却没写进图里。关掉/图坏/前沿已够/深度到顶/预算不足都在 topology
+        # 或 _expand_frontier 里各自退化成"不扩"或"只扩 1 条"，这里不解释、不抛。
+        await self._expand_frontier(task_id, graph, config=config,
+                                    limit=int(config.limit), remaining=remaining)
         plan = intent_parallel.build_plan(
             task_id=task_id,
             graph=graph,
@@ -1296,6 +1313,54 @@ class RuntimeWorker:
             plan.degraded = graph_note
             plan.reason = plan.reason or "graph_unavailable"
         return plan
+
+    async def _expand_frontier(self, task_id: str, graph: object, *, config: object,
+                               limit: int, remaining: int) -> dict:
+        """并行轮开跑前补前沿（B2 拓扑扩展）：只在**前沿撑不起一轮并行**时补。
+
+        不扩的四条来源（都不是失败）：``AIAS_FANOUT=0``、并发度 1、前沿已经有 ≥2 条
+        （``build_plan`` 已经能进并行轮，再塞意图只会把同一份 B 切得更碎，而且与
+        「按真正派发出去的意图数收费」的既有口径冲突，见 ``tests/test_worker_step_cost.py``）、
+        预算已耗尽；一条降级来源：拓扑层自己抛了 → 记 warning 继续跑本轮的旧单步。
+        返回拓扑结局的 dict（供测试/审计读），不扩时返回空 dict。
+        """
+        if graph is None or not bool(getattr(config, "enabled", True)) or int(limit) <= 1:
+            return {}
+        if int(remaining) <= 0:
+            # 没预算了：build_plan 自己会退化成本轮单步，再往图里塞意图是白占前沿。
+            return {}
+        try:
+            frontier = list(graph.frontier(limit=int(limit)))
+            if len(frontier) >= 2:
+                return {}
+            decision = await topology.expand(
+                graph=graph, task_id=task_id, concurrency=int(limit),
+                slots=max(0, int(limit) - len(frontier)),
+                remaining_budget=int(remaining), client=self.client,
+                origin="planner_topology",
+            )
+            return decision.as_dict()
+        except Exception as exc:  # noqa: BLE001 扩展失败只是"这轮不扩"，不是任务失败
+            logger.warning("runtime planner topology %s degraded: %s", task_id, exc)
+            return {"degraded": f"topology_failed: {type(exc).__name__}: {exc}"[:300]}
+
+    @staticmethod
+    def _executed_steps(plan: "intent_parallel.IntentPlan", note: dict) -> int:
+        """并行轮实际花掉的步数（成本墙口径，见 ``_process_task`` 里的注释）。
+
+        ``note["fallback"] == "single_step"`` 时说明并行层炸了、退化成一次
+        ``runtime.step`` —— 那时只花 1 步。其余情况按派发出去的意图数收。
+        """
+        if str(note.get("fallback") or "") == "single_step":
+            return 1
+        intents = note.get("intents")
+        if intents is None:
+            intents = len(getattr(plan, "frontier", ()) or ())
+        try:
+            value = int(intents)
+        except (TypeError, ValueError):  # pragma: no cover - 桩件乱传
+            value = 0
+        return max(1, value)
 
     async def _parallel_step(self, task_id: str, plan: "intent_parallel.IntentPlan"
                              ) -> tuple[dict, dict]:

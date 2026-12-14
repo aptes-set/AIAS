@@ -20,6 +20,13 @@
     InterceptGate.before_call / decide / wait / resume / timeout_sweep
     InterceptGate.remember / forget / is_remembered
     InMemoryAudit / SqliteAudit（append-only，禁 update/delete）
+
+    A4 补齐（资产级 / 意图级干预）—— 与 gate 同一套闸门，只是更粗的**前置筛选**：
+
+    AssetInterceptPolicy.add_rule / remove_rule / list_rules / check(asset) / handoff
+    AssetRule(target_kind, target, mode, reason, expires_at)   mode: allow|deny|ask
+    IntentInterventionPolicy.before_attempt / after_attempt / match / handoff
+    IntentRule(intent_id | intent_kind, action, reason, max_attempts=None)
 """
 from __future__ import annotations
 
@@ -70,6 +77,46 @@ from app.intercept.intercept_rules import (
     Verdict,
     impact_summary,
 )
+from app.intercept.asset_intercept import (
+    AUDIT_RULE_ADD,
+    AUDIT_RULE_HIT,
+    AUDIT_RULE_REMOVE,
+    DECISION_ALLOW,
+    DECISION_DENY,
+    DECISION_SUSPEND,
+    MODE_ALLOW,
+    MODE_ASK,
+    MODE_DENY,
+    MODES,
+    SPECIFICITY,
+    TARGET_KINDS,
+    TARGET_KIND_ASSET,
+    TARGET_KIND_ASSET_TYPE,
+    TARGET_KIND_COMPANY,
+    AssetInterceptPolicy,
+    AssetRule,
+    AssetRuleError,
+    Decision as InterventionDecision,
+    approval_gate_enabled,
+    asset_view,
+    install_asset_intercept,
+)
+from app.intercept.intent_intervention import (
+    ACTION_ALLOW_RETRY,
+    ACTION_FORCE_REPORT,
+    ACTION_PAUSE,
+    ACTION_STOP,
+    ACTIONS as INTENT_ACTIONS,
+    DECISION_REPORT,
+    DECISION_WAIT,
+    IntentInterventionPolicy,
+    IntentRule,
+    IntentRuleError,
+    AttemptOutcome,
+    install_intent_intervention,
+    intent_key,
+    intent_kind,
+)
 
 __all__ = [
     # rules
@@ -85,4 +132,17 @@ __all__ = [
     # audit
     "ACTIONS", "RESULTS", "AuditImmutableError", "AuditRecord", "InMemoryAudit",
     "InterceptAudit", "SqliteAudit", "diff_args", "make_audit",
+    # asset_intercept（资产级干预）
+    "AUDIT_RULE_ADD", "AUDIT_RULE_HIT", "AUDIT_RULE_REMOVE",
+    "AssetInterceptPolicy", "AssetRule", "AssetRuleError",
+    "DECISION_ALLOW", "DECISION_DENY", "DECISION_SUSPEND",
+    "InterventionDecision", "MODE_ALLOW", "MODE_ASK", "MODE_DENY", "MODES",
+    "SPECIFICITY", "TARGET_KINDS", "TARGET_KIND_ASSET", "TARGET_KIND_ASSET_TYPE",
+    "TARGET_KIND_COMPANY", "approval_gate_enabled", "asset_view",
+    "install_asset_intercept",
+    # intent_intervention（意图级干预）
+    "ACTION_ALLOW_RETRY", "ACTION_FORCE_REPORT", "ACTION_PAUSE", "ACTION_STOP",
+    "AttemptOutcome", "DECISION_REPORT", "DECISION_WAIT", "INTENT_ACTIONS",
+    "IntentInterventionPolicy", "IntentRule", "IntentRuleError",
+    "install_intent_intervention", "intent_key", "intent_kind",
 ]

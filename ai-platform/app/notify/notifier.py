@@ -17,10 +17,29 @@
 为什么静默放在入队**之前**：如果先入队再在发送时去重，100 条 finding 会
 先长出 100 条 delivery（占表、占审计、占配额），去重只是让它们不发而已。
 放在扇出之前，「刷屏」在队列层就不存在。
+
+## A6 补齐：优先级与队列后端（开关关闭时与改动前**逐字一致**）
+
+两个开关，都在 ``__init__`` 时解析一次，不进热路径：
+
+* ``AIAS_NOTIFY_PRIORITY``：默认开启。开启时 ``deliver_once`` 把本批 claim 到的
+  投递按 ``(优先级, next_attempt_at, created_at)`` 排序后再发，并在 ``stats()`` /
+  日志里吐 ``depth_by_priority()``；``=0`` 时**不建调度器**，claim 与发送顺序
+  与改动前完全一样（等价旧行为，回归用例 ``test_priority_off_is_pure_fifo``）。
+* ``AIAS_NOTIFY_QUEUE``：默认 ``memory``（= 不启用队列层，直接问 store）。
+  设成 ``sqlite`` / ``redis`` 时按 ``notify_queue.open_notify_queue`` 建后端；
+  **只有当年后端与 ``store`` 指向同一份数据**（``queue.binds(store)``，
+  例如同一个 db 文件）才由队列接管出队，否则只借它的排序能力并 warning 一次——
+  队列和 store 各管一份数据时让队列接管出队，会变成「队列空 → 永远不发」。
+
+优先级**只决定「先拿谁」**：退避、租约、死信仍由 store 决定，优先级不会把一条
+还在退避里的投递提前，也不会把死信捞回来。
 """
 
 from __future__ import annotations
 
+import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -35,8 +54,21 @@ from app.notify.notify_models import (
     NotifyKind,
     RetryPolicy,
 )
+from app.notify.notify_priority import (
+    PRIORITY_KEY,
+    NotifyPriority,
+    PriorityScheduler,
+    count_by_priority,
+    delivery_key,
+    open_scheduler,
+    priority_enabled,
+    priority_of,
+)
+from app.notify.notify_queue import QUEUE_ENV, open_notify_queue
 from app.notify.notify_store import DeliveryStore, audit_entry
 from app.notify.notify_templates import build_context
+
+logger = logging.getLogger(__name__)
 
 #: 默认租约时长（秒）。取值逻辑同 ARTEX ``notifyLease = 3min``：
 #: 必须**明显大于**单次投递的超时上限，否则「还在发」就被判成「已经死了」，
@@ -47,6 +79,34 @@ DEFAULT_LEASE_SECONDS = 180.0
 #: 默认静默窗口（秒）。100 条 finding 刷屏是通知系统最典型的失效模式，
 #: 5 分钟窗口能让「一次扫描的爆发」收敛成一条消息。
 DEFAULT_DEDUPE_WINDOW = 300.0
+
+
+def _open_queue_from_env(store: DeliveryStore) -> Any | None:
+    """按 ``AIAS_NOTIFY_QUEUE`` 建队列后端；未设 / ``memory`` / 打不开 → ``None``。
+
+    ``None`` 的含义是「不启用队列层」：出队仍走 ``store.claim_realtime_deliveries``，
+    也就是改动前的路径。任何异常都在这里被吃掉——队列后端是优化，不是依赖，
+    它挂了不能让通知线程跟着挂。
+    """
+    raw = (os.getenv(QUEUE_ENV) or "").strip().lower()
+    if not raw or raw == "memory":
+        return None
+    try:
+        return open_notify_queue(
+            raw,
+            path=(os.getenv("AIAS_NOTIFY_DB") or "").strip(),
+            store=store,
+        )
+    except Exception as exc:  # noqa: BLE001 - 队列后端不可用要降级，不是致命错误
+        logger.warning("通知队列后端 %r 打不开（%r），回落 store 直连", raw, exc)
+        return None
+
+
+def _format_depth(depth: Mapping[int, int]) -> str:
+    """``{0:1,1:0,2:2,3:5}`` → ``critical=1,high=0,normal=2,low=5``（一行，可 grep）。"""
+    names = (("critical", NotifyPriority.CRITICAL), ("high", NotifyPriority.HIGH),
+             ("normal", NotifyPriority.NORMAL), ("low", NotifyPriority.LOW))
+    return ",".join(f"{label}={int(depth.get(int(priority), 0))}" for label, priority in names)
 
 
 @dataclass
@@ -152,6 +212,10 @@ class Notifier:
         max_sends_per_tick: int = 20,
         registry: ChannelRegistry | None = None,
         channel_impls: Mapping[str, Channel] | None = None,
+        queue: Any | None = None,
+        scheduler: PriorityScheduler | None = None,
+        priority: bool | None = None,
+        starve_window: int | None = None,
     ) -> None:
         self.store = store
         self._clock = clock
@@ -171,6 +235,22 @@ class Notifier:
         for kind, window in (dedupe_windows or {}).items():
             self._kind_windows[NotifyKind.coerce(kind)] = float(window)
         self._suppressed_events = 0
+
+        # ---- A6：优先级与队列后端（都不设 → 完全不启用，走改动前路径）
+        enabled = priority_enabled() if priority is None else bool(priority)
+        self._scheduler: PriorityScheduler | None = None
+        if enabled or scheduler is not None:
+            self._scheduler = scheduler or open_scheduler(enabled=enabled,
+                                                          window=starve_window, clock=clock)
+        self._queue = queue if queue is not None else _open_queue_from_env(store)
+        self._queue_bound = bool(
+            self._queue is not None and getattr(self._queue, "binds", lambda _s: False)(store)
+        )
+        if self._queue is not None and not self._queue_bound:
+            logger.warning(
+                "通知队列后端 %r 与当前 store 不是同一份数据，不接管出队（仅用优先级排序）",
+                getattr(self._queue, "kind", type(self._queue).__name__),
+            )
 
     @staticmethod
     def _iter_configs(channels: Iterable[ChannelConfig] | Mapping[str, ChannelConfig]
@@ -204,6 +284,54 @@ class Notifier:
 
     def window_for(self, kind: NotifyKind) -> float:
         return float(self._kind_windows.get(kind, self.dedupe_window_seconds))
+
+    # ------------------------------------------------------- 队列/优先级视图
+
+    @property
+    def queue(self) -> Any | None:
+        """队列后端实例（未启用为 None）。"""
+        return self._queue
+
+    @property
+    def queue_backend(self) -> str:
+        """队列后端名字：``none``（走 store 直连）/ ``memory`` / ``sqlite`` / ``redis``。"""
+        if self._queue is None:
+            return "none"
+        return str(getattr(self._queue, "kind", type(self._queue).__name__))
+
+    #: ``queue_backend`` 的别名（日志里用，读起来更像「后端类型」）
+    queue_kind = queue_backend
+
+    @property
+    def queue_bound(self) -> bool:
+        """队列是否真的接管了出队（与 store 共享同一份数据）。"""
+        return bool(self._queue_bound)
+
+    @property
+    def scheduler(self) -> PriorityScheduler | None:
+        return self._scheduler
+
+    @property
+    def priority_on(self) -> bool:
+        """优先级是否生效（``AIAS_NOTIFY_PRIORITY=0`` 时为 False）。"""
+        return self._scheduler is not None and self._scheduler.enabled
+
+    def depth_by_priority(self) -> dict[int, int]:
+        """待投递队列按优先级的水位：``{0:…,1:…,2:…,3:…}``（四个桶恒定出现）。
+
+        队列接管出队时问队列（口径 = 现在就能出队的条目，不含已租走的在途）；
+        否则从 store 的 queued/failed/leased 行现算（口径 = 未到终态）。优先级
+        关闭时**一律记在 normal 桶**——那正是「所有投递同一个优先级」的意思，
+        也免得运维在关闭状态下还看到紧急桶。
+        """
+        if self._queue is not None and self._queue_bound:
+            return dict(self._queue.depth_by_priority())
+        rows = self.pending()
+        if self._scheduler is None:
+            empty = {int(member): 0 for member in NotifyPriority}
+            empty[int(NotifyPriority.NORMAL)] = len(rows)
+            return empty
+        return count_by_priority(rows, key=delivery_key)
 
     # ------------------------------------------------------------ 事件入口
 
@@ -246,7 +374,16 @@ class Notifier:
         frozen = dict(context) if context is not None else build_context(event)
         created: list[Delivery] = []
         for config in targets:
-            delivery = self.store.enqueue(event, config, dedupe_key=key, context=frozen, now=now)
+            snapshot = frozen
+            if self._scheduler is not None:
+                # 优先级必须**落在投递快照里**：跨进程、跨重启都要能读到，
+                # 而事件对象（payload 里可能带显式优先级）比投递活得短。
+                # 不改表结构：写进 deliveries.context 的保留键，store 从不解释它；
+                # 优先级关闭时不写，投递行与改动前逐字一致。
+                snapshot = dict(frozen)
+                snapshot[PRIORITY_KEY] = int(priority_of(event, channel=config))
+            delivery = self.store.enqueue(event, config, dedupe_key=key, context=snapshot,
+                                          now=now)
             created.append(delivery)
             self.store.record_audit(audit_entry(
                 action="enqueue", result="queued", at=now, delivery=delivery,
@@ -279,17 +416,49 @@ class Notifier:
             ))
 
         # 2) 原子出队 + 加租约
-        claimed = self.store.claim_realtime_deliveries(
-            owner, self.lease_seconds,
-            self.max_sends_per_tick if limit is None else int(limit),
-            now=stamp,
-        )
+        claimed = self._claim(owner, self.max_sends_per_tick if limit is None else int(limit),
+                              stamp)
         report.claimed = len(claimed)
 
         # 3) 逐条发送并记账
         for delivery in claimed:
             self._deliver_one(delivery, owner, report)
+        self._log_tick(owner, report, stamp)
         return report
+
+    def _claim(self, owner: str, limit: int, stamp: float) -> list[Delivery]:
+        """出队取一批投递。三条路径，互相隔离：
+
+        1. 队列后端接管（``queue.binds(store)`` 为真，例如同一个 SQLite 文件）：
+           由队列按**优先级**出队并加租约，这里只把条目 id 换回 ``Delivery``。
+           租约/attempts 已经写在 store 的同一张表里，所以后面的
+           ``mark_sent``/``mark_failed`` 与原来完全一致。
+        2. 优先级开启但不接管：先走 store 的原子出队（**逐字不变**），再按优先级
+           重排本批。批内重排不会饿死任何一条——整批都会被发出去。
+        3. 优先级关闭：原样返回 store 的出队结果（等价改动前）。
+        """
+        if self._queue_bound:
+            entries = self._queue.dequeue(limit, now=stamp, owner=owner)
+            rows = [self.store.get(entry.item_id) for entry in entries]
+            return [row for row in rows if row is not None]
+
+        claimed = self.store.claim_realtime_deliveries(owner, self.lease_seconds, limit,
+                                                      now=stamp)
+        if self._scheduler is not None:
+            claimed = self._scheduler.select(claimed, len(claimed), key=delivery_key)
+        return claimed
+
+    def _log_tick(self, owner: str, report: DeliveryReport, stamp: float) -> None:
+        """一行汇总（**不给每条事件单独打日志**）：队列水位按优先级展开。"""
+        if not (report.claimed or report.requeued or report.sent or report.retried
+                or report.dead):
+            return
+        logger.info(
+            "notify tick owner=%s claimed=%d sent=%d retried=%d dead=%d requeued=%d "
+            "backend=%s depth=%s",
+            owner, report.claimed, report.sent, report.retried, report.dead,
+            report.requeued, self.queue_kind, _format_depth(self.depth_by_priority()),
+        )
 
     def _deliver_one(self, delivery: Delivery, owner: str, report: DeliveryReport) -> None:
         config = self._configs.get(delivery.channel_id)
@@ -398,6 +567,11 @@ class Notifier:
             "dedupe_window_seconds": self.dedupe_window_seconds,
         })
         data["pending"] = data.get("queued", 0) + data.get("failed", 0) + data.get("leased", 0)
+        # A6：队列水位按优先级展开 + 后端/开关状态，供 /notify/stats 一眼看清「堵在谁身上」
+        data["depth_by_priority"] = {str(k): int(v)
+                                     for k, v in self.depth_by_priority().items()}
+        data["queue_backend"] = self.queue_backend
+        data["priority_enabled"] = self.priority_on
         return data
 
     def silence_snapshot(self) -> dict[str, dict[str, Any]]:

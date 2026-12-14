@@ -344,7 +344,11 @@ class SkillService:
                     if trash is not None:
                         _safe_rmtree(trash, require_prefix=True)
             finally:
-                _safe_rmtree(tmp, require_prefix=True)
+                # 成功路径上 tmp 已经被 os.replace 换走并置 None（哨兵），
+                # 直接传给 _safe_rmtree 会打出「拒绝删除目录 None」的 ERROR —— 语义没错
+                # （守卫按设计拒绝非 Path），但会让每次成功安装的日志看起来像失败。
+                if tmp is not None:
+                    _safe_rmtree(tmp, require_prefix=True)
             data = self._visible_map()
             data[name] = bool(visible)
             self._write_visibility(data)
