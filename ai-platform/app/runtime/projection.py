@@ -191,7 +191,7 @@ def _tree_section(data: dict[str, Any], limit: int) -> dict[str, Any]:
                 items.append(item)
                 if len(items) >= limit:
                     break
-        for key in ("total", "open", "verifying", "verified", "dead", "rejected", "candidate"):
+        for key in ("total", "open", "verifying", "verified", "exhausted", "rejected", "candidate"):
             if key in raw and isinstance(raw[key], (int, float)):
                 counts[key] = raw[key]
     elif isinstance(raw, list):

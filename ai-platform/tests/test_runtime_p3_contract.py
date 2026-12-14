@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from app.kernel.registry import registered_names
 from app.runtime.executor import Executor, core_tool_names
-from app.runtime.hypotheses import apply_attempt, is_dead
+from app.runtime.hypotheses import apply_attempt, is_exhausted
 from app.runtime.models import DecisionFrame, RoutedTool, TaskContext
 from app.runtime.reasoner import (
     FORBIDDEN_PAYLOAD_MARKERS,
@@ -35,7 +35,7 @@ from app.runtime.reasoner import (
 from app.runtime.service import (
     ReasoningRuntime,
     _attempt_status,
-    _dead_summary,
+    _exhausted_summary,
     _frontier,
     _previous_next_action,
     _recent_decisions,
@@ -244,7 +244,7 @@ def _tree() -> dict:
             {"id": "h2", "status": "verifying", "claim": "verifying claim", "confidence": 0.8,
              "failure_count": 0},
             {"id": "h3", "status": "verified", "claim": "verified claim", "confidence": 0.9},
-            {"id": "h4", "status": "dead", "claim": "dead claim", "confidence": 0.2,
+            {"id": "h4", "status": "exhausted", "claim": "exhausted claim", "confidence": 0.2,
              "failure_count": 3},
             {"id": "h5", "status": "rejected", "claim": "rejected claim", "confidence": 0.1},
             {"id": "h6", "status": "candidate", "claim": "candidate claim", "confidence": 0.3},
@@ -351,15 +351,15 @@ def test_context_scope_comes_from_task_and_cannot_be_loosened():
     assert context.scope["read_only"] is False
 
 
-def test_dead_summary_lists_dead_and_rejected_with_pivot_reason():
-    summary = _dead_summary(_tree())
+def test_exhausted_summary_lists_exhausted_and_rejected_with_pivot_reason():
+    summary = _exhausted_summary(_tree())
     assert len(summary) == 2
-    assert summary[0].startswith("[dead] dead claim")
+    assert summary[0].startswith("[exhausted] exhausted claim")
     assert "pivot: 切换到相邻攻击面" in summary[0]
     assert summary[1].startswith("[rejected] rejected claim")
-    assert len(_dead_summary({
+    assert len(_exhausted_summary({
         "hypotheses": [
-            {"id": f"d{i}", "status": "dead", "claim": f"claim {i}", "failure_count": 3}
+            {"id": f"d{i}", "status": "exhausted", "claim": f"claim {i}", "failure_count": 3}
             for i in range(20)
         ]
     })) == 10
@@ -369,7 +369,7 @@ def test_tree_digest_counts_statuses_total_and_frontier_top1():
     digest = _tree_digest(_tree())
     assert digest["total"] == 6
     assert (digest["open"], digest["verifying"], digest["verified"]) == (1, 1, 1)
-    assert (digest["dead"], digest["rejected"], digest["candidate"]) == (1, 1, 1)
+    assert (digest["exhausted"], digest["rejected"], digest["candidate"]) == (1, 1, 1)
     assert digest["attempts"] == 3
     assert digest["duplicates"] == 1
     assert digest["unknown_attempts"] == 1
@@ -494,7 +494,7 @@ def _big_context() -> TaskContext:
         scope={"read_only": False, "allowed_capabilities": ["authz.idor"],
                "denied_domains": ["binary"], "max_risk": "medium", "unexpected": "x"},
         frontier=frontier, evidence_digest=evidence, recent_decisions=decisions,
-        dead_summary=[f"dead {i}" for i in range(30)],
+        exhausted_summary=[f"exhausted {i}" for i in range(30)],
         tree_digest={**_tree_digest(_tree()), "attempts": 3},
         target_model={
             "tech_stack": ["nginx"] * 30, "actors": ["anonymous"] * 10,
@@ -512,7 +512,7 @@ def test_prompt_payload_is_whitelisted_and_bounded():
     assert len(payload["frontier"]) == PAYLOAD_LIMITS["frontier"]
     assert len(payload["evidence_digest"]) == PAYLOAD_LIMITS["evidence_digest"]
     assert len(payload["recent_decisions"]) == PAYLOAD_LIMITS["recent_decisions"]
-    assert len(payload["dead_summary"]) == PAYLOAD_LIMITS["dead_summary"]
+    assert len(payload["exhausted_summary"]) == PAYLOAD_LIMITS["exhausted_summary"]
     assert len(payload["target_model"]["attack_surface"]) <= PAYLOAD_LIMITS["model_list"]
     assert "extra_secret" not in payload["frontier"][0]
     assert "payload" not in payload["evidence_digest"][0]
@@ -539,7 +539,7 @@ def test_reasoner_sends_no_tool_schema_to_the_provider():
 
 
 def test_service_context_reaches_the_reasoner_payload():
-    """P3-07: scope / dead_summary / tree_digest / deduped decisions arrive."""
+    """P3-07: scope / exhausted_summary / tree_digest / deduped decisions arrive."""
     events = [
         {"seq": 1, "type": "decision_frame", "payload": {
             "next_action": "旧动作", "required_capability": "recon.http"}},
@@ -564,8 +564,8 @@ def test_service_context_reaches_the_reasoner_payload():
     payload = runtime.reasoner.llm.calls[0]["payload"]
     assert payload["scope"]["read_only"] is True
     assert payload["scope"]["allowed_capabilities"] == ["recon.http"]
-    assert len(payload["dead_summary"]) == 2
-    assert payload["tree_digest"]["dead"] == 1
+    assert len(payload["exhausted_summary"]) == 2
+    assert payload["tree_digest"]["exhausted"] == 1
     assert payload["tree_digest"]["total"] == 6
     assert len(payload["recent_decisions"]) == 1  # deduped by (action, capability)
     assert payload["recent_decisions"][-1]["next_action"] == "旧动作"
@@ -700,19 +700,19 @@ def test_three_unknown_rounds_do_not_kill_the_branch():
     assert hypothesis["failure_count"] == 0
     assert hypothesis["no_evidence_rounds"] == 0
     assert hypothesis["status"] == "open"
-    assert is_dead(hypothesis) is False
+    assert is_exhausted(hypothesis) is False
 
 
 def test_three_failures_or_three_evidence_free_rounds_kill_the_branch():
     failed = {"id": "h1", "status": "open", "claim": "c"}
     for _ in range(3):
         apply_attempt(failed, "failed", has_evidence=False)
-    assert failed["status"] == "dead"
+    assert failed["status"] == "exhausted"
 
     no_evidence = {"id": "h2", "status": "open", "claim": "c"}
     for _ in range(3):
         apply_attempt(no_evidence, "success", has_evidence=False)
-    assert no_evidence["status"] == "dead"
+    assert no_evidence["status"] == "exhausted"
 
     duplicate = {"id": "h3", "status": "open", "claim": "c"}
     for _ in range(5):

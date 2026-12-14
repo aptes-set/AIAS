@@ -69,14 +69,14 @@ class _Task:
     tree = {
         "target": {"url": "http://target.local/", "user_intent": "找 flag"},
         "hypotheses": [
-            {"id": "H1", "claim": "union 注入可读取 flag", "status": "dead",
+            {"id": "H1", "claim": "union 注入可读取 flag", "status": "exhausted",
              "evidence_ids": ["42"], "failure_count": 3},
             {"id": "H2", "claim": "jwt 可伪造 admin", "status": "verified",
              "evidence_ids": ["43"]},
         ],
         "edges": [
             {"id": "e:1", "from": "hyp:1", "to": "target:1", "relation": "pivot",
-             "status": "dead", "claim": "union 注入可读取 flag",
+             "status": "exhausted", "claim": "union 注入可读取 flag",
              "reason": "payload 全部被 403 拦截，列数对齐失败",
              "evidence_ids": ["42"]},
         ],

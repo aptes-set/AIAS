@@ -18,7 +18,7 @@ from .scope import scope_summary
 logger = logging.getLogger(__name__)
 
 # P3-09: the payload is a whitelist. Nothing else from the context is forwarded.
-# dead_summary is included because P3-07 makes it a Reasoner input; the previous
+# exhausted_summary is included because P3-07 makes it a Reasoner input; the previous
 # next_action is visible through recent_decisions[-1] (and kept in the context
 # for the repeat check, not duplicated into the prompt).
 PAYLOAD_KEYS: tuple[str, ...] = (
@@ -31,7 +31,7 @@ PAYLOAD_KEYS: tuple[str, ...] = (
     "recent_decisions",
     "tree_digest",
     "target_model",
-    "dead_summary",
+    "exhausted_summary",
     # P4.5：投影（有界摘要，env 可关）/ 停滞提示 / critic 拒绝理由
     "projection",
     "stagnation",
@@ -46,7 +46,7 @@ PAYLOAD_LIMITS = {
     "frontier": 5,
     "evidence_digest": 10,
     "recent_decisions": 8,
-    "dead_summary": 10,
+    "exhausted_summary": 10,
     "model_list": 12,
 }
 PAYLOAD_MAX_BYTES = 12 * 1024
@@ -337,7 +337,7 @@ def build_prompt_payload(context: TaskContext,
     digest = {
         key: context.tree_digest.get(key)
         for key in (
-            "total", "open", "verifying", "verified", "dead", "candidate",
+            "total", "open", "verifying", "verified", "exhausted", "candidate",
             "rejected", "attempts", "duplicates", "duplicate_rate",
             "unknown_attempts", "frontier_top1",
         )
@@ -358,8 +358,8 @@ def build_prompt_payload(context: TaskContext,
         "recent_decisions": decisions,
         "tree_digest": digest,
         "target_model": _target_model_summary(context.target_model),
-        "dead_summary": _bounded_list(
-            context.dead_summary or [], PAYLOAD_LIMITS["dead_summary"], 240
+        "exhausted_summary": _bounded_list(
+            context.exhausted_summary or [], PAYLOAD_LIMITS["exhausted_summary"], 240
         ),
     }
     # P4.5：三段都是「有数据才出现」，空上下文不会让 payload 变形。

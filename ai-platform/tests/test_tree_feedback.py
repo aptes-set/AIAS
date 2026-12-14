@@ -3,7 +3,7 @@
 四条语义（不是实现细节）：
 
 1. ``confirmed`` → 生成 ``status=confirmed`` 的边，带 ``evidence_ids``；
-2. ``refuted`` → 假设标 ``dead`` + 一条 ``pivot`` 边（带原因），下一步不该再开同一条；
+2. ``refuted`` → 假设标 ``exhausted`` + 一条 ``pivot`` 边（带原因），下一步不该再开同一条；
 3. **没有证据就没有边**（负向用例）：``rejected=true`` / ``reason=edge_without_evidence``，
    并且树一个字节都没变；
 4. 新发现的 endpoint / actor → 写进 ``target_model`` 并产生 ``target_model_updated`` 事件；
@@ -63,20 +63,20 @@ def test_confirmed_is_idempotent():
 
 
 # --------------------------------------------------------------------------- #
-# TREE-02 refuted → dead + pivot
+# TREE-02 refuted → exhausted + pivot
 # --------------------------------------------------------------------------- #
-def test_refuted_marks_dead_and_writes_pivot_edge():
+def test_refuted_marks_exhausted_and_writes_pivot_edge():
     verdict = {"verdict": "refuted", "evidence": {"evidence_ids": ["ev-ref-1"]}}
     result = tf.apply_verdict(
         _tree(), verdict, hypothesis_id="h2", target="/api/admin/users",
         reason="403 object_level_denied", step=5,
     )
     edge = result["edge"]
-    assert edge["status"] == tf.STATUS_DEAD
+    assert edge["status"] == tf.STATUS_EXHAUSTED
     assert edge["relation"] == tf.RELATION_PIVOT
     assert "denied" in edge["reason"]
-    assert result["tree"]["hypotheses"][1]["status"] == "dead"
-    assert any(event["type"] == "tree_edge_dead" for event in result["events"])
+    assert result["tree"]["hypotheses"][1]["status"] == "exhausted"
+    assert any(event["type"] == "tree_edge_exhausted" for event in result["events"])
 
 
 def test_partial_or_inconclusive_makes_no_edge():

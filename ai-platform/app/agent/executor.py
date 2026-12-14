@@ -656,7 +656,7 @@ async def _dispatch_tree_update(args: dict, user_id: int, task_id: str) -> dict:
     现在每一步都真的调用 backend：
       - target          -> POST /tree/target
       - 新假设(无 id)    -> POST /tree/hypothesis
-      - 已有假设(有 id)  -> PATCH /tree/hypothesis/{id}（open/verifying/dead/rejected）
+      - 已有假设(有 id)  -> PATCH /tree/hypothesis/{id}（open/verifying/exhausted/rejected）
     最后读回真实树做摘要；任何一步失败都会在 errors 里显式返回，不再假装成功。
     """
     import httpx
@@ -690,7 +690,9 @@ async def _dispatch_tree_update(args: dict, user_id: int, task_id: str) -> dict:
             status = str(item.get("status") or "").lower()
             item_evidence = [str(x) for x in (item.get("evidence_ids") or default_evidence) if x]
             if hypothesis_id and status:
-                if status not in ("open", "verifying", "dead", "rejected"):
+                # 后端 P1-3 白名单（TaskTreeService.ALLOWED）尚未放开 exhausted：
+                # 这一步现在会被 400 挡下并进 errors[]，不会假装成功（见 V37 迁移文件头）。
+                if status not in ("open", "verifying", "exhausted", "rejected"):
                     errors.append(
                         "hypothesis %s: 不允许的 status %s（verified 请用 /tree/verify 或 finding_create）"
                         % (hypothesis_id, status))
@@ -729,7 +731,10 @@ async def _dispatch_tree_update(args: dict, user_id: int, task_id: str) -> dict:
             r = await client.get(f"{base}/tree", headers=headers)
             ok, _code, _message, data = _backend_result(r)
             if ok:
-                tree = data or {}
+                # S2-02：存量树里的旧状态 dead 在这里统一折成 exhausted（只读兼容）。
+                from app.runtime.client import normalize_tree_statuses
+
+                tree = normalize_tree_statuses(data or {})
         except Exception as exc:  # noqa: BLE001
             errors.append(f"read tree failed: {exc}")
 
@@ -742,7 +747,7 @@ async def _dispatch_tree_update(args: dict, user_id: int, task_id: str) -> dict:
             "version": tree.get("version"),
             "hypotheses": len(hyps),
             "open": sum(1 for h in hyps if str(h.get("status")) == "open"),
-            "dead": sum(1 for h in hyps if str(h.get("status")) == "dead"),
+            "exhausted": sum(1 for h in hyps if str(h.get("status")) == "exhausted"),
             "verified": sum(1 for h in hyps if str(h.get("status")) == "verified"),
         },
     }

@@ -16,7 +16,7 @@ from app.runtime.hypotheses import (
     apply_attempt,
     apply_pivot,
     frontier,
-    is_dead,
+    is_exhausted,
     pivot_edge,
     pivot_hypothesis,
     seed_hypotheses,
@@ -142,7 +142,7 @@ def test_target_model_contract_detects_missing_provenance():
 
 
 # --------------------------------------------------------------------------
-# Hypotheses (P4-02), dead + pivot (P4-05)
+# Hypotheses (P4-02), exhausted + pivot (P4-05)
 # --------------------------------------------------------------------------
 
 
@@ -173,14 +173,14 @@ def test_seed_hypotheses_uses_observed_surface():
     assert any("IDOR" in item["claim"] or "越权" in item["claim"] for item in seeds)
 
 
-def test_three_evidence_free_rounds_dead_then_pivot_open():
+def test_three_evidence_free_rounds_exhausted_then_pivot_open():
     hypotheses = [{"id": "h1", "status": "open", "claim": "IDOR on /api/profile",
                    "dimension": "authz", "impact": 0.9, "cost": 0.3, "evidence_ids": []}]
     edges: list[dict] = []
     for _ in range(NO_EVIDENCE_ROUNDS):
         apply_attempt(hypotheses[0], "success", has_evidence=False)
-    assert hypotheses[0]["status"] == "dead"
-    assert is_dead(hypotheses[0])
+    assert hypotheses[0]["status"] == "exhausted"
+    assert is_exhausted(hypotheses[0])
 
     pivot, edge = apply_pivot(hypotheses, edges, "h1")
     assert pivot["status"] == "open"
@@ -194,8 +194,8 @@ def test_three_evidence_free_rounds_dead_then_pivot_open():
 
 
 def test_pivot_helpers_are_contract_complete():
-    dead = {"id": "h1", "status": "dead", "claim": "dead claim", "impact": 0.8}
-    pivot = pivot_hypothesis(dead)
+    exhausted = {"id": "h1", "status": "exhausted", "claim": "exhausted claim", "impact": 0.8}
+    pivot = pivot_hypothesis(exhausted)
     for key in ("dimension", "claim", "impact", "cost", "precondition", "effect", "status"):
         assert key in pivot
     edge = pivot_edge("h1", "p2")
@@ -205,11 +205,11 @@ def test_pivot_helpers_are_contract_complete():
         assert key in record.model_dump(by_alias=True)
 
 
-def test_reasoner_frontier_excludes_dead_and_rejected():
+def test_reasoner_frontier_excludes_exhausted_and_rejected():
     tree = {"hypotheses": [
         {"id": "h1", "status": "open", "claim": "open", "confidence": 0.5},
         {"id": "h2", "status": "verifying", "claim": "verifying", "confidence": 0.9},
-        {"id": "h3", "status": "dead", "claim": "dead", "confidence": 0.99},
+        {"id": "h3", "status": "exhausted", "claim": "exhausted", "confidence": 0.99},
         {"id": "h4", "status": "rejected", "claim": "rejected", "confidence": 0.99},
         {"id": "h5", "status": "verified", "claim": "verified", "confidence": 0.99},
     ]}

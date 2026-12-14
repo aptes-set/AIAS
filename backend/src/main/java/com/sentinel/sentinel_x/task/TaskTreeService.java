@@ -45,9 +45,11 @@ public class TaskTreeService {
     /** P1-2：finding 允许的状态（confirmed 必须带 evidence）。 */
     private static final List<String> FINDING_STATUSES =
             List.of("candidate", "confirmed", "rejected");
-    /** P1-3：树里允许显式改的假设状态；verified 只能走 verifyHypothesis。 */
+    /** P1-3：树里允许显式改的假设状态；verified 只能走 verifyHypothesis。
+     *  S2-02：ai-platform 侧把假设树的 dead 改名成 exhausted，这里接受 exhausted 作为
+     *  只读别名，并在落库前规范化回 dead —— 前端契约、既有 Java 测试与 DB 存量值都不用动。 */
     private static final List<String> HYPOTHESIS_STATUSES =
-            List.of("open", "verifying", "dead", "rejected");
+            List.of("open", "verifying", "dead", "exhausted", "rejected");
 
     private final TaskRecordMapper taskMapper;
     private final TaskTreeRecordMapper treeMapper;
@@ -452,6 +454,10 @@ public class TaskTreeService {
         if (!HYPOTHESIS_STATUSES.contains(normalized)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "status 只允许 " + HYPOTHESIS_STATUSES + "（verified 请走 /tree/verify）");
+        }
+        // S2-02：exhausted 是 app 侧新词，落库统一存 dead（前端/统计/存量 JSON 都不用迁）。
+        if ("exhausted".equals(normalized)) {
+            normalized = "dead";
         }
         List<String> ids = requireOwnedEvidence(taskId, evidenceIds);
         Map<String, Object> tree = get(taskId);

@@ -23,6 +23,38 @@ def _text(value: Any) -> str:
     return str(value or "").strip()
 
 
+# S2-02：假设树的状态口径从 ``dead`` 改名为 ``exhausted``。
+# 存量 task_tree.tree（V20 的 JSON 列）和后端 P1-3 仍会给出旧值，所以读取侧做一次
+# **只读兼容**映射：读旧写新，写入路径只有 ``exhausted`` 一种，不留反向映射。
+LEGACY_HYPOTHESIS_STATUS = "dead"
+HYPOTHESIS_STATUS = "exhausted"
+
+
+def normalize_tree_statuses(tree: Any) -> Any:
+    """把后端/存量树里的旧状态 ``dead`` 就地映射成 ``exhausted``（只读兼容，不回写）。
+
+    * ``hypotheses[].status`` / ``edges[].status``：旧值 → 新值；
+    * ``stats.dead``：搬到 ``stats.exhausted``，旧 key 删除（避免两套计数并存）。
+
+    只处理这两个已知层级：别处的 ``dead`` 属于别的口径（例如 finding 的
+    ``false_positive`` 别名），不在这里猜测。
+    """
+    if not isinstance(tree, dict):
+        return tree
+    for key in ("hypotheses", "edges"):
+        items = tree.get(key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict) and _text(item.get("status")) == LEGACY_HYPOTHESIS_STATUS:
+                item["status"] = HYPOTHESIS_STATUS
+    stats = tree.get("stats")
+    if isinstance(stats, dict) and LEGACY_HYPOTHESIS_STATUS in stats:
+        stats.setdefault(HYPOTHESIS_STATUS, stats[LEGACY_HYPOTHESIS_STATUS])
+        stats.pop(LEGACY_HYPOTHESIS_STATUS, None)
+    return tree
+
+
 class TaskRuntimeClient:
     def __init__(self, base_url: str | None = None, token: str | None = None, timeout: float = 15.0):
         self.base_url = (base_url or os.getenv("BACKEND_URL", "http://localhost:8080")).rstrip("/")
@@ -123,7 +155,7 @@ class TaskRuntimeClient:
         return await self._request("PUT", f"/{task_id}/context", json=payload)
 
     async def get_tree(self, task_id: str) -> dict[str, Any]:
-        return await self._request("GET", f"/{task_id}/tree")
+        return normalize_tree_statuses(await self._request("GET", f"/{task_id}/tree"))
 
     async def add_hypothesis(self, task_id: str, claim: str, *,
                              dimension: str = "business", parent_id: str = "",

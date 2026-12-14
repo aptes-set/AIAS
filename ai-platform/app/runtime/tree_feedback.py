@@ -7,7 +7,7 @@
 本模块把"判定"翻成任务树上的**边**：
 
     confirmed  → 假设 → 机制/目标 的边，``status=confirmed``
-    refuted    → 假设标 ``dead``，并写一条 ``pivot`` 边（``status=dead`` + 原因），
+    refuted    → 假设标 ``exhausted``，并写一条 ``pivot`` 边（``status=exhausted`` + 原因），
                  告诉下一步"这条路走不通，别再试了"
     partial / inconclusive → 不写边（证据不足不是结论），只记 reason
 
@@ -44,7 +44,7 @@ RELATION_CONFIRMS = "confirms"
 RELATION_PIVOT = "pivot"
 
 STATUS_CONFIRMED = "confirmed"
-STATUS_DEAD = "dead"
+STATUS_EXHAUSTED = "exhausted"
 
 EDGE_LIMIT = 40
 ENDPOINT_LIMIT = 40
@@ -259,9 +259,9 @@ def apply_verdict(
         relation, status = RELATION_CONFIRMS, STATUS_CONFIRMED
         hypothesis["status"] = "verified"
     elif verdict_name == VERDICT_REFUTED:
-        # 证伪：假设直接标 dead，并写 pivot 边（下一步别再开同一条）
-        relation, status = RELATION_PIVOT, STATUS_DEAD
-        hypothesis["status"] = "dead"
+        # 证伪：假设直接标 exhausted，并写 pivot 边（下一步别再开同一条）
+        relation, status = RELATION_PIVOT, STATUS_EXHAUSTED
+        hypothesis["status"] = "exhausted"
     else:
         # partial / inconclusive：证据不足不是结论，不造边
         result["rejected"] = False
@@ -324,12 +324,12 @@ def summarize(tree: dict[str, Any] | None) -> dict[str, Any]:
         for item in tree.get("edges") or []
         if isinstance(item, dict) and item.get("evidence_ids")
     ]
-    dead = [
+    exhausted = [
         str(item.get("id") or "")
         for item in tree.get("hypotheses") or []
-        if isinstance(item, dict) and str(item.get("status") or "") in ("dead", "rejected")
+        if isinstance(item, dict) and str(item.get("status") or "") in ("exhausted", "rejected")
     ]
-    return {"edges": edges[-EDGE_LIMIT:], "dead_hypotheses": dead}
+    return {"edges": edges[-EDGE_LIMIT:], "exhausted_hypotheses": exhausted}
 
 
 __all__ = [
@@ -339,7 +339,7 @@ __all__ = [
     "RELATION_CONFIRMS",
     "RELATION_PIVOT",
     "STATUS_CONFIRMED",
-    "STATUS_DEAD",
+    "STATUS_EXHAUSTED",
     "VERDICT_CONFIRMED",
     "VERDICT_INCONCLUSIVE",
     "VERDICT_PARTIAL",

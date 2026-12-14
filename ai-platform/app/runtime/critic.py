@@ -19,7 +19,7 @@ from typing import Any, Iterable
 CONFIRMING_TOOLS: tuple[str, ...] = ("finding_create", "tree_update")
 CONFIRMED_STATUSES: tuple[str, ...] = ("confirmed", "verified")
 EVIDENCE_KEYS: tuple[str, ...] = ("evidenceIds", "evidence_ids")
-# 降级目标状态：finding_create 有 candidate，tree_update 只接受 open/verifying/dead/rejected。
+# 降级目标状态：finding_create 有 candidate，tree_update 只接受 open/verifying/exhausted/rejected。
 DOWNGRADE_STATUS: dict[str, str] = {
     "finding_create": "candidate",
     "tree_update": "verifying",

@@ -8,8 +8,8 @@ P3-05 / P4-05 rules without a live backend:
 
 * ``unknown`` rounds are counted separately and never kill a branch
 * three failed attempts, or three success-without-evidence rounds, do kill it
-* a dead branch is followed by a pivot hypothesis (status ``open``) plus a
-  ``pivot`` edge, and the Reasoner never sees a dead branch in the frontier
+* an exhausted branch is followed by a pivot hypothesis (status ``open``) plus a
+  ``pivot`` edge, and the Reasoner never sees an exhausted branch in the frontier
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from typing import Any
 
 NO_EVIDENCE_ROUNDS = 3
 FAILURE_ROUNDS = 3
-DEAD_STATUSES = ("dead", "rejected")
+EXHAUSTED_STATUSES = ("exhausted", "rejected")
 ACTIVE_STATUSES = ("open", "verifying")
 
 DEFAULT_CONFIDENCE = 0.5
@@ -145,8 +145,8 @@ def _distinct_dimensions(hypotheses: list[dict[str, Any]]) -> int:
     return len({_text(item.get("dimension")) for item in hypotheses if item.get("dimension")})
 
 
-def is_dead(hypothesis: dict[str, Any]) -> bool:
-    return _text(hypothesis.get("status")) in DEAD_STATUSES
+def is_exhausted(hypothesis: dict[str, Any]) -> bool:
+    return _text(hypothesis.get("status")) in EXHAUSTED_STATUSES
 
 
 def apply_attempt(
@@ -165,7 +165,7 @@ def apply_attempt(
       failure carried no evidence).
     * ``success`` without evidence bumps ``no_evidence_rounds``; with evidence
       it resets that counter and moves ``open`` -> ``verifying``.
-    * dead once failures or no-evidence rounds reach the threshold.
+    * exhausted once failures or no-evidence rounds reach the threshold.
     """
     status = _text(status).lower()
     hypothesis.setdefault("failure_count", 0)
@@ -195,18 +195,18 @@ def apply_attempt(
         int(hypothesis.get("failure_count") or 0) >= rounds
         or int(hypothesis.get("no_evidence_rounds") or 0) >= rounds
     ):
-        hypothesis["status"] = "dead"
+        hypothesis["status"] = "exhausted"
     return hypothesis
 
 
-def pivot_hypothesis(dead: dict[str, Any], *, claim: str | None = None) -> dict[str, Any]:
+def pivot_hypothesis(exhausted: dict[str, Any], *, claim: str | None = None) -> dict[str, Any]:
     return {
-        "parent_id": _text(dead.get("id")),
+        "parent_id": _text(exhausted.get("id")),
         "dimension": "pivot",
-        "claim": claim or f"Pivot: 换一个攻击面验证 {_text(dead.get('claim'), 160)}",
+        "claim": claim or f"Pivot: 换一个攻击面验证 {_text(exhausted.get('claim'), 160)}",
         "status": "open",
         "confidence": 0.45,
-        "impact": max(0.4, float(dead.get("impact") or 0.4)),
+        "impact": max(0.4, float(exhausted.get("impact") or 0.4)),
         "cost": 0.25,
         "precondition": "原假设不可验证或已失效",
         "effect": "切换到相邻攻击面",
@@ -217,9 +217,9 @@ def pivot_hypothesis(dead: dict[str, Any], *, claim: str | None = None) -> dict[
     }
 
 
-def pivot_edge(dead_id: str, pivot_id: str, *, confidence: float = 0.45) -> dict[str, Any]:
+def pivot_edge(exhausted_id: str, pivot_id: str, *, confidence: float = 0.45) -> dict[str, Any]:
     return {
-        "from": _text(dead_id),
+        "from": _text(exhausted_id),
         "to": _text(pivot_id),
         "type": "pivot",
         "status": "candidate",
@@ -233,16 +233,16 @@ def pivot_edge(dead_id: str, pivot_id: str, *, confidence: float = 0.45) -> dict
 def apply_pivot(
     hypotheses: list[dict[str, Any]],
     edges: list[dict[str, Any]],
-    dead_id: str,
+    exhausted_id: str,
     *,
     claim: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """Append a pivot branch for a dead hypothesis (P4-05)."""
-    dead = next((h for h in hypotheses if _text(h.get("id")) == _text(dead_id)), None)
-    if dead is None:
+    """Append a pivot branch for an exhausted hypothesis (P4-05)."""
+    exhausted = next((h for h in hypotheses if _text(h.get("id")) == _text(exhausted_id)), None)
+    if exhausted is None:
         return None
-    pivot = pivot_hypothesis(dead, claim=claim)
-    pivot["id"] = f"pivot-{_text(dead_id)[:8] or 'x'}"
+    pivot = pivot_hypothesis(exhausted, claim=claim)
+    pivot["id"] = f"pivot-{_text(exhausted_id)[:8] or 'x'}"
     hypotheses.append(pivot)
     edge = pivot_edge(pivot["parent_id"], pivot["id"])
     edges.append(edge)
@@ -250,7 +250,7 @@ def apply_pivot(
 
 
 def frontier(hypotheses: list[dict[str, Any]], limit: int = 5) -> list[dict[str, Any]]:
-    """Open/verifying only; dead branches never reach the Reasoner (P4-05)."""
+    """Open/verifying only; exhausted branches never reach the Reasoner (P4-05)."""
     candidates = [h for h in hypotheses if _text(h.get("status")) in ACTIVE_STATUSES]
     candidates.sort(
         key=lambda h: (-float(h.get("confidence") or 0), int(h.get("failure_count") or 0))
@@ -265,13 +265,13 @@ def degrade_without_evidence(
     *,
     rounds: int = NO_EVIDENCE_ROUNDS,
 ) -> dict[str, Any]:
-    """Three no-evidence rounds mark a branch dead and open a pivot (P4-05)."""
+    """Three no-evidence rounds mark a branch exhausted and open a pivot (P4-05)."""
     target = next((h for h in hypotheses if _text(h.get("id")) == _text(hypothesis_id)), None)
     if target is None:
         return {"status": "missing", "pivot": None}
     apply_attempt(target, "success", has_evidence=False, rounds=rounds)
     result: dict[str, Any] = {"status": target.get("status"), "pivot": None}
-    if is_dead(target):
+    if is_exhausted(target):
         pivot = apply_pivot(hypotheses, edges, hypothesis_id)
         result["pivot"] = pivot[0] if pivot else None
     return result

@@ -33,11 +33,11 @@ from .tool_router import ToolRouter
 logger = logging.getLogger(__name__)
 
 FRONTIER_LIMIT = 5
-DEAD_SUMMARY_LIMIT = 10
+EXHAUSTED_SUMMARY_LIMIT = 10
 EVIDENCE_DIGEST_LIMIT = 10
 RECENT_DECISION_LIMIT = 8
-DEAD_STATUSES = ("dead", "rejected")
-KNOWN_STATUSES = ("open", "verifying", "verified", "dead", "rejected")
+EXHAUSTED_STATUSES = ("exhausted", "rejected")
+KNOWN_STATUSES = ("open", "verifying", "verified", "exhausted", "rejected")
 
 # Evidence kind per tool family; used by routing preconditions and the LLM
 # payload. Tool manifests carry richer evidence_types, but the runtime needs a
@@ -84,7 +84,7 @@ def _frontier_top1(tree: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _pivot_reason(tree: dict[str, Any] | None) -> dict[str, str]:
-    """Map dead hypothesis id -> pivot edge effect/precondition."""
+    """Map an exhausted hypothesis id -> its replacement edge effect/precondition."""
     reasons: dict[str, str] = {}
     for edge in (tree or {}).get("edges") or []:
         if not isinstance(edge, dict) or str(edge.get("type")) != "pivot":
@@ -96,7 +96,7 @@ def _pivot_reason(tree: dict[str, Any] | None) -> dict[str, str]:
     return reasons
 
 
-def _dead_reason(hypothesis: dict[str, Any], pivot: str) -> str:
+def _exhausted_reason(hypothesis: dict[str, Any], pivot: str) -> str:
     if pivot:
         return f"pivot: {pivot}"
     failures = int(hypothesis.get("failure_count") or 0)
@@ -110,20 +110,20 @@ def _dead_reason(hypothesis: dict[str, Any], pivot: str) -> str:
     return "已排除"
 
 
-def _dead_summary(tree: dict[str, Any] | None, limit: int = DEAD_SUMMARY_LIMIT) -> list[str]:
-    """Dead/rejected claims plus why the branch was abandoned (P3-07)."""
-    pivots = _pivot_reason(tree)
+def _exhausted_summary(tree: dict[str, Any] | None, limit: int = EXHAUSTED_SUMMARY_LIMIT) -> list[str]:
+    """Exhausted/rejected claims plus why the branch was abandoned (P3-07)."""
+    reasons = _pivot_reason(tree)
     out: list[str] = []
     for hypothesis in (tree or {}).get("hypotheses") or []:
         if not isinstance(hypothesis, dict):
             continue
         status = str(hypothesis.get("status") or "")
-        if status not in DEAD_STATUSES:
+        if status not in EXHAUSTED_STATUSES:
             continue
         claim = str(hypothesis.get("claim") or "").strip()[:160]
         if not claim:
             continue
-        reason = _dead_reason(hypothesis, pivots.get(str(hypothesis.get("id") or ""), ""))
+        reason = _exhausted_reason(hypothesis, reasons.get(str(hypothesis.get("id") or ""), ""))
         out.append(f"[{status}] {claim} — 原因: {reason}")
         if len(out) >= limit:
             break
@@ -161,7 +161,7 @@ def _tree_digest(tree: dict[str, Any] | None) -> dict[str, Any]:
         "open": counts["open"],
         "verifying": counts["verifying"],
         "verified": counts["verified"],
-        "dead": counts["dead"],
+        "exhausted": counts["exhausted"],
         "rejected": counts["rejected"],
         "candidate": candidate,
         "attempts": len(attempts),
@@ -351,7 +351,7 @@ def _history(tree: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     return history
 
 
-# Timeouts and interrupted transports are undecidable, not "failed": a dead
+# Timeouts and interrupted transports are undecidable, not "failed": an exhausted
 # branch must be caused by evidence, never by the network (P3-05).
 _FAILED_MARKERS = (
     "invalid_args",
@@ -1329,7 +1329,7 @@ class ReasoningRuntime:
             tree_digest=_tree_digest(tree),
             target_model=tree.get("target") or {},
             frontier=_frontier(tree),
-            dead_summary=_dead_summary(tree),
+            exhausted_summary=_exhausted_summary(tree),
             evidence_digest=_evidence_digest(events),
             recent_decisions=_recent_decisions(events),
             previous_next_action=_previous_next_action(events),

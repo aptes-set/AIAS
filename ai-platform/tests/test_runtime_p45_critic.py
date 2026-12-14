@@ -77,12 +77,12 @@ def test_implicit_confirmed_is_audited_too():
 def test_tree_update_confirmed_hypothesis_is_downgraded_to_verifying():
     args = {"target": {}, "hypotheses": [
         {"id": "h1", "status": "verified"},
-        {"id": "h2", "status": "dead"},
+        {"id": "h2", "status": "exhausted"},
     ]}
     outcome = critic.review("tree_update", args, index={"EV-1"})
     assert outcome.allowed is False
     statuses = [item.get("status") for item in outcome.args["hypotheses"]]
-    assert statuses == ["verifying", "dead"], "只降级确认态，不动别的状态"
+    assert statuses == ["verifying", "exhausted"], "只降级确认态，不动别的状态"
 
 
 def test_non_confirming_tool_is_not_reviewed():

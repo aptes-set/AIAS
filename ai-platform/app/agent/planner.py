@@ -421,8 +421,8 @@ async def run_agent(
                 f"已失败次数：{active.get('failure_count', 0)}\n"
                 "下一步只能做两件事之一：\n"
                 "1) 调用与当前假设直接相关的、未执行过的工具/参数；\n"
-                "2) 调用 tree_update 标记当前假设 rejected/dead 并新增一个不同攻击面的假设。\n"
-                "禁止重复已 DEAD 分支的工具/参数，禁止只输出同一段分析。"
+                "2) 调用 tree_update 标记当前假设 rejected/exhausted 并新增一个不同攻击面的假设。\n"
+                "禁止重复已 EXHAUSTED 分支的工具/参数，禁止只输出同一段分析。"
             )
             # ---------- 0. 时间兜底 ----------
             if _time_limit and time.time() - started > _time_limit:
@@ -520,8 +520,8 @@ async def run_agent(
                                "repeats": thought_repeats,
                                "content": "检测到重复推理，强制切换方向"}
                     elif thought_repeats >= 3:
-                        # 连续复读说明当前假设没有被推进：DEAD 当前假设并换一个方向。
-                        mark_hypothesis(tree, active_hypothesis_id, "dead")
+                        # 连续复读说明当前假设没有被推进：EXHAUSTED 当前假设并换一个方向。
+                        mark_hypothesis(tree, active_hypothesis_id, "exhausted")
                         pivot = add_hypothesis(
                             tree,
                             "上一方向已连续复读失效；从未验证的攻击面重新提出假设",
@@ -537,7 +537,7 @@ async def run_agent(
                             "[控制面约束]\n"
                             f"当前活动假设：{active_hypothesis_id}\n"
                             f"假设内容：{pivot.get('claim', '')}\n"
-                            "上一假设已 DEAD，禁止重复其工具/参数。"
+                            "上一假设已 EXHAUSTED，禁止重复其工具/参数。"
                         )
                         for m in (tree_message, control_message):
                             if m not in messages:
@@ -545,7 +545,7 @@ async def run_agent(
                         messages.append({
                             "role": "user",
                             "content": (
-                                f"[强制换向] 上一假设已 DEAD。现在只能验证 "
+                                f"[强制换向] 上一假设已 EXHAUSTED。现在只能验证 "
                                 f"{active_hypothesis_id}：{pivot.get('claim', '')}。"
                                 "选择与该假设直接相关的未尝试工具/参数；"
                                 "不要重复之前的推理或路径。"
@@ -555,7 +555,7 @@ async def run_agent(
                         thought_repeats = 0
                         force_tool = True
                         yield {"type": "loop_reset", "step": step,
-                               "content": "重复推理已 DEAD 当前假设并强制换向",
+                               "content": "重复推理已 EXHAUSTED 当前假设并强制换向",
                                "hypothesis_id": active_hypothesis_id}
             if tool_calls:
                 thought_repeats = 0
@@ -623,7 +623,7 @@ async def run_agent(
                         "message": "该工具+参数已执行过，禁止重复；必须换假设、换工具或换参数。",
                         "fingerprint": fp,
                     }
-                    mark_hypothesis(tree, hyp_id, "dead")
+                    mark_hypothesis(tree, hyp_id, "exhausted")
                     yield {"type": "attempt_rejected", "step": step, "name": name,
                            "fingerprint": fp, "hypothesis_id": hyp_id}
                     yield {"type": "tree", "tree": tree}

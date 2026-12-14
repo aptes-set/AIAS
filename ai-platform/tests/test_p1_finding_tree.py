@@ -138,7 +138,7 @@ def test_tree_update_persists_target_and_hypotheses(monkeypatch):
             return httpx.Response(200, json={"code": 200, "data": {
                 "version": 3,
                 "hypotheses": [
-                    {"id": "h-1", "status": "dead"},
+                    {"id": "h-1", "status": "exhausted"},
                     {"id": "h-new", "status": "open"},
                 ],
             }})
@@ -149,7 +149,7 @@ def test_tree_update_persists_target_and_hypotheses(monkeypatch):
     result = asyncio.run(_dispatch_tree_update({
         "target": {"base_url": "http://lab", "tech": ["vue"]},
         "hypotheses": [
-            {"id": "h-1", "status": "dead"},
+            {"id": "h-1", "status": "exhausted"},
             {"claim": "上传点存在解析绕过", "dimension": "web", "confidence": 0.6},
         ],
         "evidence_ids": ["ev-9"],
@@ -162,7 +162,7 @@ def test_tree_update_persists_target_and_hypotheses(monkeypatch):
     assert ("GET", f"/api/internal/v1/tasks/{task_id}/tree") in paths
 
     patch_call = next(c for c in calls if c[0] == "PATCH")
-    assert patch_call[2]["status"] == "dead"
+    assert patch_call[2]["status"] == "exhausted"
     assert patch_call[2]["evidence_ids"] == ["ev-9"]
 
     assert result["ok"] is True

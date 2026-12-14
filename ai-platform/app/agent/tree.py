@@ -16,7 +16,7 @@ STATUS_OPEN = "open"
 STATUS_VERIFYING = "verifying"
 STATUS_VERIFIED = "verified"
 STATUS_REJECTED = "rejected"
-STATUS_DEAD = "dead"
+STATUS_EXHAUSTED = "exhausted"
 STATUS_BLOCKED = "blocked"
 
 
@@ -66,7 +66,7 @@ def initial_tree(seed_url: str, hint: str = "") -> dict[str, Any]:
             "open": 1,
             "verifying": 0,
             "verified": 0,
-            "dead": 0,
+            "exhausted": 0,
             "duplicates": 0,
         },
         "updated_at": now(),
@@ -149,7 +149,7 @@ def record_attempt(tree: dict[str, Any], tool: str, args: dict | None,
     if hyp is not None:
         hyp.setdefault("attempts", []).append(attempt["id"])
         if duplicate:
-            hyp["status"] = STATUS_DEAD
+            hyp["status"] = STATUS_EXHAUSTED
             hyp["failure_count"] = int(hyp.get("failure_count") or 0) + 1
             tree["stats"]["duplicates"] = int(tree["stats"].get("duplicates", 0)) + 1
         elif status == "success":
@@ -158,9 +158,9 @@ def record_attempt(tree: dict[str, Any], tool: str, args: dict | None,
                 hyp["status"] = STATUS_VERIFYING
         else:
             hyp["failure_count"] = int(hyp.get("failure_count") or 0) + 1
-            # Three failed attempts on the same hypothesis means the direction is dead.
+            # Three failed attempts on the same hypothesis means the direction is exhausted.
             if hyp["failure_count"] >= 3:
-                hyp["status"] = STATUS_DEAD
+                hyp["status"] = STATUS_EXHAUSTED
         attempt["failure_count"] = int(hyp.get("failure_count") or 0)
     recompute_stats(tree)
     return attempt
@@ -173,7 +173,7 @@ def mark_hypothesis(tree: dict[str, Any], hypothesis_id: str, status: str,
     if not hyp:
         return
     if status in (STATUS_OPEN, STATUS_VERIFYING, STATUS_VERIFIED,
-                  STATUS_REJECTED, STATUS_DEAD, STATUS_BLOCKED):
+                  STATUS_REJECTED, STATUS_EXHAUSTED, STATUS_BLOCKED):
         hyp["status"] = status
     if evidence_ids:
         hyp.setdefault("evidence_ids", [])
@@ -190,7 +190,7 @@ def recompute_stats(tree: dict[str, Any]) -> None:
         "open": sum(1 for h in hyps if h.get("status") == STATUS_OPEN),
         "verifying": sum(1 for h in hyps if h.get("status") == STATUS_VERIFYING),
         "verified": sum(1 for h in hyps if h.get("status") == STATUS_VERIFIED),
-        "dead": sum(1 for h in hyps if h.get("status") == STATUS_DEAD),
+        "exhausted": sum(1 for h in hyps if h.get("status") == STATUS_EXHAUSTED),
         "duplicates": int((tree.get("stats") or {}).get("duplicates", 0)),
     }
     tree["stats"] = stats
@@ -215,15 +215,15 @@ def summary(tree: dict[str, Any] | None) -> str:
         lines.append(
             f"- {h.get('id')} [{h.get('status')}] "
             f"failures={h.get('failure_count', 0)} {h.get('claim', '')[:160]}")
-    dead = [h for h in hyps if h.get("status") == STATUS_DEAD]
-    if dead:
+    exhausted = [h for h in hyps if h.get("status") == STATUS_EXHAUSTED]
+    if exhausted:
         lines.append("已排除方向（禁止重复）：")
-        for h in dead[:20]:
+        for h in exhausted[:20]:
             lines.append(f"- {h.get('id')} {h.get('claim', '')[:120]}")
-        dead_tools = sorted({
-            str(a.get("tool")) for h in dead for a in (tree.get("attempts") or [])
+        exhausted_tools = sorted({
+            str(a.get("tool")) for h in exhausted for a in (tree.get("attempts") or [])
             if a.get("hypothesis_id") == h.get("id")
         })
-        if dead_tools:
-            lines.append("已排除方向使用过的工具（禁止原样重试）：" + ", ".join(dead_tools))
+        if exhausted_tools:
+            lines.append("已排除方向使用过的工具（禁止原样重试）：" + ", ".join(exhausted_tools))
     return "\n".join(lines)

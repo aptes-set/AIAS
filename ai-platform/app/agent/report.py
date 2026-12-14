@@ -43,7 +43,8 @@ _CONFIRMED_ALIASES = frozenset({
     "support", "proven", "valid", "hit",
 })
 _REFUTED_ALIASES = frozenset({
-    "refuted", "refute", "unforgeable", "unforged", "dead", "rejected", "reject",
+    "refuted", "refute", "unforgeable", "unforged", "exhausted",
+    "dead", "rejected", "reject",  # exhausted=新口径；dead=旧口径只读兼容（S2-02，勿再写入）
     "negative", "false_positive", "false-positive", "disproved", "busted",
     "not_vulnerable", "not-vulnerable", "no_hit",
 })
@@ -422,7 +423,7 @@ def summarize_findings(findings: list[dict]) -> dict:
     """报告头部计数：confirmed / candidate / refuted / other + 最高严重度（纯函数）。
 
     status 归一化见 ``_status_bucket``：``verified/supported → confirmed``，
-    ``refuted/dead/unforgeable → refuted``，``candidate/inconclusive/open/unverified
+    ``refuted/exhausted/unforgeable → refuted``，``candidate/inconclusive/open/unverified
     → candidate``，``error/duplicate/skipped`` 及其他 → ``other``。
     """
     items = _normalize_findings(findings)
@@ -596,7 +597,7 @@ def _scope_info(task: Any) -> dict[str, Any]:
 
 
 def _findings_from_task(task: Any) -> list[dict[str, Any]]:
-    """从 task.findings + task.tree（pivot 边 / dead 假设）恢复 findings。
+    """从 task.findings + task.tree（假设树边 / exhausted 假设）恢复 findings。
 
     finalize 路径不能因为脏数据抛异常（“绝不留下没有报告的用户”），所以这里宽容：
     非 dict 元素直接跳过；严格校验留给 build_negative_section / render_sections。
@@ -652,7 +653,7 @@ def _findings_from_task(task: Any) -> list[dict[str, Any]]:
 
 
 def _dedupe_findings(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """同一假设可能同时出现在 findings / pivot 边 / hypothesis 里：按标题合并并集原因。"""
+    """同一假设可能同时出现在 findings / 假设树边 / hypothesis 里：按标题合并并集原因。"""
     merged: list[dict[str, Any]] = []
     index_by_key: dict[str, int] = {}
     for item in items:

@@ -399,7 +399,7 @@ def _s4_surface(ctx: dict[str, Any]) -> list[str]:
     if hypotheses:
         counts = _status_counts(hypotheses)
         lines.append(f"**假设（task_tree.hypotheses，共 {len(hypotheses)} 条）**："
-                     f"{_count_text(counts, ('open', 'verifying', 'verified', 'dead', 'rejected'))}")
+                     f"{_count_text(counts, ('open', 'verifying', 'verified', 'exhausted', 'rejected'))}")
         lines.append("")
         for node in hypotheses[:_LIST_LIMIT]:
             claim = _text(_pick(node, "claim", "title")) or "(无 claim)"

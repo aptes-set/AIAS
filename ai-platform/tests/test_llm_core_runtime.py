@@ -19,14 +19,14 @@ class _Task:
     report = None
 
 
-def test_tree_duplicate_marks_hypothesis_dead():
+def test_tree_duplicate_marks_hypothesis_exhausted():
     tree = initial_tree("http://target/", "找flag")
     args = {"method": "GET", "url": "http://target/"}
     first = record_attempt(tree, "http_request", args, status="failed")
     second = record_attempt(tree, "http_request", args, status="failed")
     assert first["fingerprint"] == second["fingerprint"]
     assert second["status"] == "duplicate"
-    assert tree["hypotheses"][0]["status"] == "dead"
+    assert tree["hypotheses"][0]["status"] == "exhausted"
     assert tree["stats"]["duplicates"] == 1
 
 
@@ -101,14 +101,14 @@ async def test_attack_chain_tool_returns_steps():
     assert "confirmed" in refused["reason"]
 
 
-def test_three_failures_mark_hypothesis_dead_and_pick_next():
+def test_three_failures_mark_hypothesis_exhausted_and_pick_next():
     tree = initial_tree("http://target/", "find flag")
     h2 = add_hypothesis(tree, "try the second attack surface", dimension="pivot")
     for i in range(3):
         record_attempt(tree, "http_request", {"url": f"http://target/{i}"},
                        hypothesis_id="H1", status="failed")
     h1 = next(h for h in tree["hypotheses"] if h["id"] == "H1")
-    assert h1["status"] == "dead"
+    assert h1["status"] == "exhausted"
     assert h1["failure_count"] == 3
     assert next_hypothesis(tree)["id"] == h2["id"]
 

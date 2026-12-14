@@ -21,7 +21,7 @@ DecisionKind = Literal[
 Risk = Literal["low", "medium", "high", "critical"]
 AttemptStatus = Literal["success", "failed", "unknown", "duplicate"]
 EdgeType = Literal["hypothesis", "pivot", "escalation", "evidence"]
-EdgeStatus = Literal["candidate", "confirmed", "dead"]
+EdgeStatus = Literal["candidate", "confirmed", "exhausted"]
 
 # Strictness ordering; a higher rank is more dangerous.
 RISK_ORDER: dict[str, int] = {"low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -217,7 +217,7 @@ class TaskContext(BaseModel):
     tree_digest: dict[str, Any] = Field(default_factory=dict)
     target_model: dict[str, Any] = Field(default_factory=dict)
     frontier: list[dict[str, Any]] = Field(default_factory=list)
-    dead_summary: list[str] = Field(default_factory=list)
+    exhausted_summary: list[str] = Field(default_factory=list)
     evidence_digest: list[dict[str, Any]] = Field(default_factory=list)
     recent_decisions: list[dict[str, Any]] = Field(default_factory=list)
     budget: dict[str, Any] = Field(default_factory=dict)
