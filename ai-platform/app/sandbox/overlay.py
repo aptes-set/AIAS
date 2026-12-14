@@ -9,9 +9,10 @@
 from __future__ import annotations
 
 import logging
-import shutil
 import subprocess
 from pathlib import Path
+
+from app.common.fs import safe_rmtree
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +52,11 @@ class OverlayRoot:
           workdir/  # 沙箱的 /work（任务工作区，不属于根）
     """
 
-    def __init__(self, task_dir: str | Path) -> None:
+    def __init__(self, task_dir: str | Path, *, base: str | Path | None = None) -> None:
         self.task_dir = Path(task_dir)
+        #: 允许被删的范围上界（沙箱任务根）。``destroy()`` 只删 ``base`` 的**严格子目录**；
+        #: 不传 ``base`` 时退化为「不许是 CWD / CWD 祖先 / 根 / home」这四道默认守卫。
+        self.base = Path(base) if base is not None else None
         self.upper = self.task_dir / "upper"
         self.work = self.task_dir / "work"
         self.merged = self.task_dir / "merged"
@@ -101,8 +105,18 @@ class OverlayRoot:
         return False
 
     def destroy(self) -> bool:
-        """卸载 + 删除整个任务目录；幂等。"""
+        """卸载 + 删除整个任务目录；幂等。
+
+        **这里曾经是裸 ``shutil.rmtree(self.task_dir)``**：``task_dir`` 被配成空串时
+        ``Path("")`` 就是 ``Path(".")``，等于把进程 CWD 递归删掉。现在两道：
+
+        1. 传了 ``base``（沙箱任务根）时，``task_dir`` 必须是它的**严格子目录**，
+           否则一个字节都不动；
+        2. 无论传没传，都走 ``safe_rmtree`` 的四道默认守卫（CWD / CWD 祖先 / 根 /
+           home / 符号链接 / 深度）。
+        """
         existed = self.exists()
         self.unmount()
-        shutil.rmtree(self.task_dir, ignore_errors=True)
+        roots = (self.base,) if self.base is not None else ()
+        safe_rmtree(self.task_dir, must_be_under=roots, min_components=3)
         return existed

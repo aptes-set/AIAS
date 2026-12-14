@@ -653,7 +653,7 @@ class TaskSandboxManager:
             removed = await self.sweep(force_oldest=True)
             if len(self._states) >= self.max_tasks and removed == 0:
                 raise RuntimeError(f"too many live sandboxes ({len(self._states)}/{self.max_tasks})")
-        overlay = OverlayRoot(self.root / safe_id)
+        overlay = OverlayRoot(self.root / safe_id, base=self.root)
         await asyncio.to_thread(overlay.mount)
         await asyncio.to_thread(self._prepare_task_root, overlay)
         state = _TaskState(task_id=task_id, safe_id=safe_id, overlay=overlay, workdir=overlay.workdir)
@@ -688,7 +688,7 @@ class TaskSandboxManager:
         task_dir = self.root / safe_id
         if not task_dir.is_dir():
             return None
-        overlay = OverlayRoot(task_dir)
+        overlay = OverlayRoot(task_dir, base=self.root)
         try:
             await asyncio.to_thread(overlay.mount)
             await asyncio.to_thread(self._prepare_task_root, overlay)

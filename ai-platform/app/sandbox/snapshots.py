@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import json
 import logging
-import shutil
 import subprocess
 import time
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from app.common.fs import safe_rmtree
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,20 @@ class SnapshotStore:
         self.keep = max(1, int(keep))
 
     # ---------- 基本 ----------
+
+    def _rm(self, path: Path, *, prefixes: tuple[str, ...] | None = None) -> bool:
+        """删本快照库自己造出来的东西。
+
+        三道约束**同时**成立才动手：必须在本任务的 ``task_dir`` 之下（``must_be_under``，
+        排除「task_dir 被配成空 → 删到 CWD 或整棵树」）、必须是真实目录、给了
+        ``prefixes`` 时目录名还得带我们自己写的前缀。实现见 ``app.common.fs``。
+        """
+        return safe_rmtree(
+            path,
+            must_be_under=(self.task_dir,),
+            require_prefix=prefixes is not None,
+            prefixes=prefixes or (),
+        )
 
     def _dir(self, snapshot_id: str) -> Path:
         # id 由我们自己生成（snap-<ts>-<hex>），仍然拒绝任何路径分隔符
@@ -124,7 +139,7 @@ class SnapshotStore:
                 json.dumps(asdict(meta), ensure_ascii=False, indent=1), encoding="utf-8"
             )
         except Exception as exc:  # noqa: BLE001
-            shutil.rmtree(target, ignore_errors=True)
+            self._rm(target, prefixes=("snap-",))
             if isinstance(exc, SnapshotError):
                 raise
             raise SnapshotError(f"snapshot failed: {exc}") from exc
@@ -180,11 +195,11 @@ class SnapshotStore:
                 if not any(tmp.iterdir()):
                     raise SnapshotError(f"archive {archive_name} 是空的，拒绝覆盖 {dest}")
             except Exception:
-                shutil.rmtree(tmp, ignore_errors=True)
+                self._rm(tmp, prefixes=(".restore-",))
                 raise
             dest.rename(old)
             tmp.rename(dest)
-            shutil.rmtree(old, ignore_errors=True)
+            self._rm(old)
         except Exception as exc:  # noqa: BLE001
             # 尽力回滚：旧目录还在就换回来
             if old.exists() and not dest.exists():
@@ -192,7 +207,7 @@ class SnapshotStore:
                     old.rename(dest)
                 except OSError:
                     logger.exception("snapshot restore: failed to move old dir back")
-            shutil.rmtree(tmp, ignore_errors=True)
+            self._rm(tmp, prefixes=(".restore-",))
             if isinstance(exc, SnapshotError):
                 raise
             raise SnapshotError(f"restore {layer} failed: {exc}") from exc
@@ -202,7 +217,7 @@ class SnapshotStore:
     def delete(self, snapshot_id: str) -> bool:
         path = self._dir(snapshot_id)
         existed = path.is_dir()
-        shutil.rmtree(path, ignore_errors=True)
+        self._rm(path, prefixes=("snap-",))
         return existed
 
     def prune(self) -> int:

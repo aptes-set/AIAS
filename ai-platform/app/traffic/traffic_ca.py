@@ -21,7 +21,6 @@ from __future__ import annotations
 import datetime as dt
 import ipaddress
 import os
-import shutil
 import ssl
 import tempfile
 import threading
@@ -33,6 +32,8 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+from app.common.fs import safe_rmtree
 
 __all__ = [
     "CertificateAuthority",
@@ -505,8 +506,12 @@ class CertificateAuthority:
         with self._lock:
             self._leaves.clear()
             self._contexts.clear()
-            if self._owns_dir and self._dir.exists():
-                shutil.rmtree(self._dir, ignore_errors=True)
+            if self._owns_dir:
+                # 只删自己 mkdtemp 出来的目录：前缀 aias-traffic-ca- + 在系统临时目录之下。
+                # 原来这里是裸 rmtree，_dir 一旦被配成空串就是删进程 CWD。
+                safe_rmtree(self._dir, require_prefix=True,
+                            prefixes=("aias-traffic-ca-",),
+                            must_be_under=(tempfile.gettempdir(),))
 
     def close(self) -> None:
         self.cleanup()

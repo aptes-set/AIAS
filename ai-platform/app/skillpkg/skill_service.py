@@ -31,7 +31,6 @@ import contextlib
 import json
 import logging
 import os
-import shutil
 import tempfile
 import threading
 import time
@@ -40,6 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
+from app.common.fs import safe_rmtree
 from app.skillpkg.skill_usage import (
     SkillStat,
     SkillUsageStore,
@@ -78,41 +78,13 @@ SKILL_DIR_ENV = "AIAS_SKILL_DIR"
 SKILL_USAGE_DB_ENV = "AIAS_SKILL_USAGE_DB"
 
 
-def _safe_rmtree(path: Path | None, *, require_prefix: bool = False) -> bool:
-    """删除一个**我们自己创建的**目录，带四道保险。返回是否真的删了。
-
-    事故背景（必须留在这里）：本函数的前身直接在 ``finally`` 里写
-    ``if tmp and tmp.exists(): shutil.rmtree(tmp)``，而「已经换走」的哨兵被写成
-    ``tmp = Path()``——``Path('.')`` 是**真值**、``.exists()`` 也为真，
-    于是安装成功后每次都把进程的**当前工作目录**递归删掉。
-    跑 pytest 时 CWD 就是 ``ai-platform``，所以每次跑测试整棵树消失一次。
-
-    四道保险：
-    1. 只接受 ``Path`` 或 ``None``，哨兵统一用 ``None``；
-    2. 解析后的绝对路径不得是 CWD、不得是 CWD 的祖先、不得是盘符根；
-    3. ``require_prefix`` 时目录名必须带 ``.install-`` / ``.trash-`` 前缀；
-    4. 必须是真实目录（``is_dir``），文件不走这条路径。
-    """
-    if not isinstance(path, Path):
-        return False
-    try:
-        resolved = path.resolve(strict=False)
-    except OSError:  # pragma: no cover - 解析失败宁可不删
-        return False
-    cwd = Path.cwd().resolve(strict=False)
-    if resolved == cwd or resolved in cwd.parents:
-        logger.error("拒绝删除当前工作目录或其祖先：%s", resolved)
-        return False
-    if resolved.parent == resolved:
-        logger.error("拒绝删除盘符根目录：%s", resolved)
-        return False
-    if require_prefix and not path.name.startswith((TMP_PREFIX, TRASH_PREFIX)):
-        logger.error("拒绝删除非本模块创建的目录：%s", resolved)
-        return False
-    if not path.is_dir():
-        return False
-    shutil.rmtree(path, ignore_errors=True)
-    return True
+#: 删除唯一入口，已提到 ``app.common.fs``（全仓 14 处裸 rmtree 都换成它）。
+#: 事故背景见 ``app/common/fs.py`` 模块头：``Path('.')`` 是真值，``finally`` 里
+#: 一句 ``shutil.rmtree(tmp)`` 把跑 pytest 时的 CWD（``ai-platform``）删了两次。
+#: 这里保留 ``_safe_rmtree`` 这个名字，因为它是本模块的对外契约（三条调用点 +
+#: 测试），只把实现搬走；``require_prefix=True`` 时仍然只认 ``.install-`` /
+#: ``.trash-`` 前缀（``app.common.fs.DEFAULT_PREFIXES`` 的超集）。
+_safe_rmtree = safe_rmtree
 
 
 @dataclass

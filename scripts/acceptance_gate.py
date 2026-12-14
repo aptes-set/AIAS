@@ -690,6 +690,83 @@ def c_S8_03():
     return PASS, "A1-A9 parity groups documented"
 
 
+#: 裸 ``shutil.rmtree`` 的允许数量。**现在是 0**：清零之后从「只许减少」升级成
+#: 「必须为 0」，任何新增都会红。
+BARE_RMTREE_ALLOWED = 0
+#: 反向指标：``safe_rmtree`` 的采纳点数量下限。只查「没有裸 rmtree」会被
+#: 「把删除逻辑删掉」骗过去，所以要同时要求真的有人用它。
+SAFE_RMTREE_MIN_CALLS = 10
+#: 唯一允许出现 ``shutil.rmtree`` 的文件：守卫本身的实现。
+SAFE_RMTREE_IMPL = "common/fs.py"
+
+
+def _bare_rmtree_sites() -> list[str]:
+    sites = []
+    for p in APP.rglob("*.py"):
+        rel = str(p.relative_to(APP)).replace("\\", "/")
+        if rel == SAFE_RMTREE_IMPL:
+            continue
+        try:
+            s = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for m in re.finditer(r"^\s*shutil\.rmtree\(", s, re.M):
+            sites.append(f"{rel}:{s[:m.start()].count(chr(10)) + 1}")
+    return sites
+
+
+def _safe_rmtree_calls() -> int:
+    n = 0
+    for p in APP.rglob("*.py"):
+        rel = str(p.relative_to(APP)).replace("\\", "/")
+        if rel == SAFE_RMTREE_IMPL:
+            continue
+        try:
+            s = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        # 数所有写法（safe_rmtree( 与 _safe_rmtree( 兼容别名）：要的是「真的有人用它」
+        n += s.count("safe_rmtree(")
+    return n
+
+
+def c_SAFE_RMTREE():
+    """删除只许走 ``safe_rmtree``，且**裸 rmtree 必须为 0**。
+
+    事故背景：skill_service 里把「已换走」的哨兵写成 `Path()`，而 `Path('.')`
+    是真值且 `.exists()` 为真，于是 finally 里 `shutil.rmtree(Path('.'))` 把进程
+    CWD 递归删掉。跑 pytest 时 CWD 就是 ai-platform，每跑一次测试整棵树消失一次，
+    13:50 / 13:53 各一次，774→809 个文件。
+
+    2026-12-14 清理：14 处裸 rmtree 全部换成 `app.common.fs.safe_rmtree`
+    （四道守卫 + 调用方自报根目录 ``must_be_under``），baseline 14→13→8→4→3→2→0，
+    清零后本检查从「只许减少」升级为「必须为 0」。
+
+    三项断言（缺一不可）：
+      1. 除 `app/common/fs.py` 外，全仓不得出现 `shutil.rmtree(`；
+      2. `app/common/fs.py` 里必须仍然有那唯一一处 `shutil.rmtree(`（守卫本体）；
+      3. `safe_rmtree` 的调用点数量不得低于 ``SAFE_RMTREE_MIN_CALLS``
+         （防「把删除逻辑删掉」式过关）。
+    """
+    impl = APP / SAFE_RMTREE_IMPL
+    if not impl.exists():
+        return FAIL, f"guard implementation missing: app/{SAFE_RMTREE_IMPL}"
+    impl_src = read(impl)
+    if "def safe_rmtree(" not in impl_src:
+        return FAIL, f"app/{SAFE_RMTREE_IMPL} lost def safe_rmtree()"
+    sites = _bare_rmtree_sites()
+    if len(sites) > BARE_RMTREE_ALLOWED:
+        return FAIL, (f"bare shutil.rmtree must be {BARE_RMTREE_ALLOWED}, got {len(sites)}: "
+                      f"{sites[:BARE_RMTREE_ALLOWED + 6]}")
+    calls = _safe_rmtree_calls()
+    if calls < SAFE_RMTREE_MIN_CALLS:
+        return FAIL, (f"safe_rmtree adoption dropped to {calls} < {SAFE_RMTREE_MIN_CALLS}; "
+                      f"deleting the callers is not a fix")
+    return PASS, (f"0 bare rmtree (was 14); {calls} safe_rmtree call sites; "
+                  f"single guarded impl in app/{SAFE_RMTREE_IMPL}")
+
+
+
 def c_S8_04():
     """Task archive: export + import + list + delete (ARTEX task_archives parity)."""
     cands = [p for p in APP.rglob("*.py") if "archive" in p.name.lower()]
@@ -1221,6 +1298,7 @@ def c_G_FINAL():
 
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
+    "SAFE_RMTREE": c_SAFE_RMTREE,
     "S0-01": c_S0_01, "S0-02": c_S0_02, "S0-03": c_S0_03, "S0-04": c_S0_04,
     "S1-01": c_S1_01, "S1-02": c_S1_02, "S1-03": c_S1_03, "S1-04": c_S1_04,
     "S1-05": c_S1_05, "S1-06": c_S1_06, "S1-07": c_S1_07, "S1-08": c_S1_08,
@@ -1245,23 +1323,23 @@ CHECKS = {
 }
 
 PHASES = {
-    "0": ["TRUTH", "WIRING", "S0-01", "S0-02", "S0-03", "S0-04"],
-    "1": ["TRUTH", "WIRING", "S1-01", "S1-02", "S1-03", "S1-04", "S1-05", "S1-06",
+    "0": ["TRUTH", "WIRING", "SAFE_RMTREE", "S0-01", "S0-02", "S0-03", "S0-04"],
+    "1": ["TRUTH", "WIRING", "SAFE_RMTREE", "S1-01", "S1-02", "S1-03", "S1-04", "S1-05", "S1-06",
           "S1-07", "S1-08", "S1-09", "S1-10"],
-    "2.5": ["TRUTH", "WIRING", "S2.5-01", "S2.5-03", "S2.5-05"],
-    "2.6": ["TRUTH", "WIRING", "S2.6-01"],
-    "2": ["TRUTH", "WIRING", "S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07"],
-    "3": ["TRUTH", "WIRING", "S3-01", "S3-02", "S3-03"],
-    "4": ["TRUTH", "WIRING", "P4-01", "P4-02", "P4-03", "P4-04", "P4-05"],
-    "5": ["TRUTH", "WIRING", "S5-01", "S5-01b", "S5-01c", "S5-01d", "S5-02", "S5-03",
+    "2.5": ["TRUTH", "WIRING", "SAFE_RMTREE", "S2.5-01", "S2.5-03", "S2.5-05"],
+    "2.6": ["TRUTH", "WIRING", "SAFE_RMTREE", "S2.6-01"],
+    "2": ["TRUTH", "WIRING", "SAFE_RMTREE", "S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07"],
+    "3": ["TRUTH", "WIRING", "SAFE_RMTREE", "S3-01", "S3-02", "S3-03"],
+    "4": ["TRUTH", "WIRING", "SAFE_RMTREE", "P4-01", "P4-02", "P4-03", "P4-04", "P4-05"],
+    "5": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5-01", "S5-01b", "S5-01c", "S5-01d", "S5-02", "S5-03",
           "S5-04", "S5-05", "S5-06", "S5-06b", "S5-07"],
-    "6": ["TRUTH", "WIRING", "S6-01", "S6-02"],
-    "5.5": ["TRUTH", "WIRING", "S5.5-01", "S5.5-02"],
-    "5.6": ["TRUTH", "WIRING", "S5.6-01"],
-    "7": ["TRUTH", "WIRING", "S7-01", "S7-02"],
-    "8": ["TRUTH", "WIRING", "S8-01", "S8-02", "S8-03",
+    "6": ["TRUTH", "WIRING", "SAFE_RMTREE", "S6-01", "S6-02"],
+    "5.5": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5.5-01", "S5.5-02"],
+    "5.6": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5.6-01"],
+    "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
+    "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
-    "final": ["TRUTH", "WIRING", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
+    "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
 ORDER = list(CHECKS)

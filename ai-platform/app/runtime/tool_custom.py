@@ -65,6 +65,8 @@ from typing import Any, Iterable, Mapping
 
 import httpx
 
+from app.common.fs import safe_rmtree
+
 
 # ---------------------------------------------------------------------- 常量
 
@@ -439,7 +441,9 @@ def run_script_executor(spec: Mapping[str, Any], params: Mapping[str, Any], *,
     except OSError as exc:
         return _result(False, error_code="spawn_failed", error=f"启动解释器失败: {exc}")
     finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+        # mkdtemp 前缀 aias-tool-：前缀 + 临时目录之下 + 真实目录，三者同时成立才删。
+        safe_rmtree(workdir, require_prefix=True, prefixes=("aias-tool-",),
+                    must_be_under=(tempfile.gettempdir(),))
 
     merged = _decode(proc.stdout) + _decode(proc.stderr)
     text, cut = _truncate(merged, limit)

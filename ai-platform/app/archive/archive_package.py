@@ -57,6 +57,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from app.common.fs import safe_rmtree
 from app.archive.archive_models import (
     ERR_BAD_PACKAGE,
     ERR_CHECKSUM,
@@ -817,7 +818,7 @@ class PackageStage:
             self.committed_marker.write_text("1\n", encoding="utf-8")
         except OSError:  # pragma: no cover - 标记写不了不影响功能，只是恢复会走回滚
             pass
-        shutil.rmtree(self.dir, ignore_errors=True)
+        _rm_stage(self.dir, self.root)
 
     def rollback(self) -> None:
         """把目标目录恢复到 stage 之前的状态（字节级）。
@@ -838,7 +839,7 @@ class PackageStage:
                     target.unlink()
             except OSError as exc:
                 errors.append(f"{target}: {exc}")
-        shutil.rmtree(self.dir, ignore_errors=True)
+        _rm_stage(self.dir, self.root)
         if errors:
             raise ArchiveError(ERR_IO, "换装回滚未完全成功：" + "; ".join(errors[:5]),
                                detail={"errors": errors[:20]})
@@ -880,6 +881,16 @@ def _stage_state(info: Mapping[str, Any]) -> str:
     if applied:
         return "partial"
     return "staged"
+
+
+def _rm_stage(path: str | os.PathLike[str] | Path, root: str | os.PathLike[str] | Path) -> bool:
+    """删一个 staging 目录：**必须在 staging 根之下**，且是真实目录。
+
+    这里原来是裸 `shutil.rmtree`，危险点是 `info["dir"]` 来自磁盘枚举、
+    `self.dir` 来自 `self.root / safe_id`——`root` 被配成空串时
+    `Path("")` 就是 `Path(".")`，删的是进程 CWD。守卫实现见 `app.common.fs`。
+    """
+    return safe_rmtree(path, must_be_under=(Path(root),), min_components=3)
 
 
 def list_stages(root: str | os.PathLike[str]) -> list[dict[str, Any]]:
@@ -948,10 +959,10 @@ def recover_stages(root: str | os.PathLike[str]) -> dict[str, list[str]]:
         state = info["state"]
         try:
             if state in ("no_journal", "broken", "staged"):
-                shutil.rmtree(Path(info["dir"]), ignore_errors=True)
+                _rm_stage(Path(info["dir"]), root)
                 summary["cleaned"].append(stage_id)
             elif state in ("committed", "completed"):
-                shutil.rmtree(Path(info["dir"]), ignore_errors=True)
+                _rm_stage(Path(info["dir"]), root)
                 summary["completed"].append(stage_id)
             else:
                 cleanup_stage(root, stage_id)

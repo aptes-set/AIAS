@@ -23,6 +23,8 @@ import sys
 import tempfile
 from typing import Optional
 
+from app.common.fs import safe_rmtree
+
 try:  # POSIX-only; importing this on Windows breaks the whole module
     import resource  # type: ignore
 except ImportError:  # pragma: no cover - exercised on Windows
@@ -203,7 +205,10 @@ class CodeSandbox:
                 "network_isolated": isolated,
             }
         finally:
-            shutil.rmtree(workdir, ignore_errors=True)
+            # finally 里的删除曾经是裸 rmtree；workdir 由 mkdtemp 生成，
+            # 因此要求「名字带 sx-sbx- 前缀 + 在系统临时目录之下」两个条件同时成立。
+            safe_rmtree(workdir, require_prefix=True, prefixes=("sx-sbx-",),
+                        must_be_under=(tempfile.gettempdir(),))
 
     def _minimal_env(self) -> dict:
         if os.name == "nt":

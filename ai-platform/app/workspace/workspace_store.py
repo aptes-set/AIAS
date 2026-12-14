@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
 import tempfile
 import threading
 import time
@@ -38,6 +37,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Iterator
 
+from app.common.fs import safe_rmtree
 from app.workspace.workspace_models import (
     PathRejected,
     QuotaPolicy,
@@ -538,10 +538,13 @@ class DiskWorkspaceStore(WorkspaceStore):
                 f"拒绝清空 {resolved}：它不是 {root_resolved} 之下的任务目录"
             )
         removed = sum(1 for item in directory.rglob("*") if item.is_file())
-        try:
-            shutil.rmtree(directory)
-        except OSError as exc:
-            raise WorkspaceError(f"清空工区失败：{directory}：{exc}") from exc
+        # 上面那道手动守卫是**语义**（告诉调用方为什么不行），这里是**机制**：
+        # 真要落盘删除只走 safe_rmtree，它自己还会再判一次 must_be_under / CWD /
+        # 根 / 符号链接。所以即使哪天 AIAS_WORKSPACE_DIR 被配成空串，也删不到 CWD。
+        if not safe_rmtree(directory, must_be_under=(self.root,), min_components=3):
+            raise PathRejected(f"拒绝清空 {resolved}：safe_rmtree 守卫未通过（详见日志）")
+        if directory.exists():
+            raise WorkspaceError(f"清空工区失败：{directory} 仍存在（有文件被占用？）")
         logger.info("工区已清空 task_id=%s removed=%s", task, removed)
         return removed
 
