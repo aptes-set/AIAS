@@ -1,4 +1,4 @@
-# HANDOFF · 2026-12-15 06:00 · 真实 96.3% / 62 540 加权点
+# HANDOFF · 2026-12-15 06:30 · 真实 97.2% / 63 177 加权点
 
 > 本轮按 `docs/PROMPT-FINISH-100.md` 推进；工作树干净（未跟踪的 `docs/PROMPT-FINISH-100.md`、
 > `docs/blog/` 为会话开始前已存在，未提交）。**未 git push、未改 G-MANUAL**。
@@ -6,19 +6,19 @@
 ## 0. 一行进度
 
 ```
-【进度】真实 96.3% ｜ 名义 96.3% ｜ 接线 12/12 ｜ 门禁 111/114 PASS ｜ 剩余 ≈ 4 天
+【进度】真实 97.2% ｜ 名义 97.2% ｜ 接线 12/12 ｜ 门禁 113/116 PASS ｜ 剩余 ≈ 3 天
 ```
 
-- 真实完成度：`62 540 / 64 970 = 96.3%`（`python scripts/coverage_report.py --brief`）
-- 门禁：114 个键；111 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
-- 全量测试：`4031 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
-- 接线：`WIRING PASS 35 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
+- 真实完成度：`63 177 / 64 970 = 97.2%`（`python scripts/coverage_report.py --brief`）
+- 门禁：116 个键；113 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
+- 全量测试：`4035 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
+- 接线：`WIRING PASS 36 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
 - 环境注意：本机系统代理 `http://127.0.0.1:7897` 会让 localhost HTTP 测试返回 502；
   跑全量 pytest 前设置 `$env:NO_PROXY='127.0.0.1,localhost'`（本次 3995 绿是在此之下取得）。
 
 ## 1. 停在哪一行
 
-- **批 1 · A1 引擎核心：85%**（45% → 85%，+A1-01..A1-11；账面剩余 15% ≈ 1 410 加权点）
+- **批 1 · A1 引擎核心：93%**（45% → 93%，+A1-01..A1-13；账面剩余 7% ≈ 660 加权点）
 - A7 LLM 工具：100%（63% → 100%，A1-11 mcpdiscover、A7-01 llmretry、A7-02 platform/custom/usage 核对）
 - B4 notify：100%（75% → 100%，B4-01 模板预览 + B4-02 渠道配置 upsert/toggle/delete）；A6 通知：100%
 - B3 traffic：83%（75% → 83%，B3-01 列表/回放 API；HTTP/2 仍缺）
@@ -79,26 +79,28 @@
 | A2-05 | A2 taskmeta/resolution 核对 | 80→100 | `A2-05` | `08b9d7b` | `test_a2_taskmeta_resolution.py` 2 条门禁用例 |
 | B1-03 | B1 schema parity + 触发器 | 97→100 | `B1-03` | `da93cd8`（修正 `e3a1ab9`） | `schema_b1.sql` finding history 2 触发器 + 去 FK 级联；`test_b1_schema_parity.py` 2 条 |
 | A1-12 | A1 任务目标管理 | 85→90 | `A1-12` | `6d2eb83` | `task_goals.py` per-task JSON store + runtime 4 路由 + 测试 2 条 |
+| A9-06 | A9 平台残余核对 | 92→100 | `A9-06` | `0fdf7c3` | `test_a9_platform_residual_wiring.py` 2 条门禁用例 |
+| A1-13 | A1 任务资产手动绑定 | 90→93 | `A1-13` | `d136bdb` | `task_assets.py` overlay + runtime POST/DELETE + task_views 合并 + 测试 2 条 |
 
 本轮所有新 gate 的 RED 证据与 GREEN 原文已逐单贴进 `docs/BUILD-LEDGER.md`；
 checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据」。
 
 ## 3. 下一步第一件事
 
-继续 **批 3**：开 `A1-13`，补任务资产 attach/detach HTTP（ARTEX `server.go`：
-`POST /api/tasks/{id}/assets`、`DELETE /api/tasks/{id}/assets/{assetID}`；A1 当前 90%，
-权重 9 426）。
+继续 **批 3**：开 `A4-04`，补 per-task 人工拦截规则 CRUD + toggle（ARTEX `server.go`：
+`GET/POST /api/tasks/{id}/intercept-rules`、`PUT/DELETE .../{rid}`、`POST .../{rid}/toggle`；
+A4 当前 80%，权重 1 063）。
 
-1. 读 `app/runtime/asset_graph.py` 的 `_attach_task`/`delete_by_task`/Asset.task_ids，
-   给 `AssetGraph` 增加 `attach_task(asset_id, task_id)` 与 `detach_task(asset_id, task_id)`；
-2. 在 `routers/runtime.py` 加 `POST /tasks/{task_id}/assets`（body asset_ids，任务 attach）
-   与 `DELETE /tasks/{task_id}/assets/{asset_id}`（detach），复用 `get_asset_graph()`/
-   `asset_service` 单例，404/400 映射；测试覆盖 attach 后 `/tasks/{id}/assets` 可见、
-   detach 后消失、跨任务隔离；
-3. 先加 `A1-13` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
-   跑 `--expect-red A1-13` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
+1. 读 `app/intercept/intercept_gate.py`（memory/remember/forget）与 `intercept_rules.py`
+   的分类规则模型，确定 task rule 的字段（tool/pattern/action allow|deny|ask、enabled、note）；
+2. 新建 `runtime/task_intercept_rules.py`（per-task JSON 原子存储，复用 task_goals 模式）+
+   `routers/intercept_rules_api.py` 5 路由（list/create/update/delete/toggle），
+   复用 `get_intercept_gate`/任务规则查询接入 `InterceptGate.before_call` 前或 `is_remembered`
+   同等位置；至少让规则在 gate 决策时真实生效并以测试证明；
+3. 先加 `A4-04` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
+   跑 `--expect-red A4-04` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
    checklist / PROGRESS；
-4. 之后按 §4 推进 `B3 HTTP/2`、`A4/A5/A8/A9/B8` 残余行。
+4. 之后按 §4 推进 `B3 HTTP/2`、`A1/A5/A8/B8` 残余行。
 
 ## 4. 未解决阻塞与注意项
 
@@ -180,6 +182,8 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
      带 FK 的表，需重建该表才能获得同样行为（`ensure_schema` 只 CREATE IF NOT EXISTS）。
    - A1-12 目标只持久化事实，不自动复活任务；status 变更不写 audit；origin 截断 32 字符；
      不做跨任务查询。
+   - A1-13 任务资产绑定是 overlay（不改 AssetGraph.task_ids、不写资产审计）；解绑不删资产；
+     coverage/assets 视图读取时合并绑定，旧数据文件不存在时为空。
 6. **依赖/环境**：Windows 控制台仍须 `$env:PYTHONIOENCODING='utf-8'`；并行 pytest 用
    `AIAS_PYTEST_LOCK` 分锁（本轮锁文件已清理）。
 
@@ -187,21 +191,21 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
 
 ```text
 $ python scripts/coverage_report.py --brief
-26 行总账 96.3% （server 92.9% / 独立模块 98.3%）；加权 62540/64970 行；满分行 14/26；0% 行 0: []
+26 行总账 97.2% （server 95.5% / 独立模块 98.3%）；加权 63177/64970 行；满分行 15/26；0% 行 0: []
 
 $ python scripts/acceptance_gate.py --all
 TRUTH    PASS       5 repo anchors ok
 ARTEX    PASS       11 ARTEX anchors exact
-WIRING   PASS       35 files + 16 packages wired
+WIRING   PASS       36 files + 16 packages wired
 SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
-A1-01..A1-12 / A2-01..A2-05 / B2-03..B2-04 / B3-01 / B4-01..B4-02 / A3-01..A3-02 / A5-01 / A7-01..A7-02 / A4-02..A4-03 / B1-02..B1-03 / B5-01..B5-02 / A8-01..A8-02 / A9-01..A9-05  PASS
-G-GIT    PASS       83 cards committed above floor
+A1-01..A1-13 / A2-01..A2-05 / B2-03..B2-04 / B3-01 / B4-01..B4-02 / A3-01..A3-02 / A5-01 / A7-01..A7-02 / A4-02..A4-03 / B1-02..B1-03 / B5-01..B5-02 / A8-01..A8-02 / A9-01..A9-06  PASS
+G-GIT    PASS       85 cards committed above floor
 G-MANUAL FAIL       0/4 items signed
 G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
-（114 键：111 PASS / 1 FAIL / 2 SKIPPED）
+（116 键：113 PASS / 1 FAIL / 2 SKIPPED）
 
-$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full31'; python -m pytest tests -q
-4031 passed, 39 skipped, 349 warnings in 291.26s (0:04:51)
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full33'; python -m pytest tests -q
+4035 passed, 39 skipped, 351 warnings in 291.55s (0:04:51)
 ```
 
 ## 6. 开工三步
