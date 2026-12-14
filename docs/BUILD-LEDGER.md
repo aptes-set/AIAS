@@ -495,3 +495,41 @@ $ cd ai-platform && python -m pytest tests/test_engine_control.py tests/test_tas
 hint/goal_deleted/goal_edited/cancelled + drain）、worker 侧 runnable 过滤与 HTTP 控制面。按 manager.go
 78 个接口中约 33 个已接线，折 +7%（48%→55%，+660 加权点）。**未做**：prompt 版本管理、全局代理/记录开关、
 LLM 池开关热更新、任务数据库级联删除（仍由 backend 负责，本模块只做 worker 控制缓存）。
+
+---
+
+## A1-03 prompt 版本管理与收尾词（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-03 prompt 版本** | DONE | `A1-03 PASS prompt versions + variable whitelist + preview + reset-to-default + wrapup/task-timeout overrides; wired reasoner + HTTP` | `3884553` | `runtime/prompt_registry.py` 523 行（新增）；`reasoner.py` 注册内置默认 + render_current；`routers/runtime.py` 9 条 prompt 端点；`test_prompt_registry.py` 256 行；`acceptance_gate.py` 加 `A1-03` 键 + `CORE_FILES` + 350 行下限 | 2026-12-14 |
+
+**RED 证据（实现前，`--expect-red A1-03` 原文）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-03
+A1-03    RED(ok)    missing ai-platform/app/runtime/prompt_registry.py
+```
+
+**GREEN 证据（实现后，gate 原文）：**
+
+```text
+$ python scripts/acceptance_gate.py A1-01 A1-02 A1-03 WIRING SAFE_RMTREE
+A1-01    PASS       engine control + pause/delete barrier + heartbeat + FK/retryable classification + thinking-only nudge wired in worker/reasoner
+A1-02    PASS       task lifecycle/admission/queue + guarded terminal + first-run/deadline + LLM chain rev + two-phase safe file delete + triggers; wired worker + HTTP control
+A1-03    PASS       prompt versions + variable whitelist + preview + reset-to-default + wrapup/task-timeout overrides; wired reasoner + HTTP
+WIRING   PASS       14 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_prompt_registry.py -q
+11 passed in 1.60s
+
+$ cd ai-platform && python -m pytest tests/test_prompt_registry.py tests/test_engine_control.py tests/test_action_memory.py -q
+35 passed in 1.46s
+```
+
+**上调依据**：A1 权重 9 426；`prompt_registry.py` 523 行 + 测试 256 行，覆盖 ARTEX `server_mgmt.go`
+的 SavePrompt/ResetPrompt/ListPromptVersions/PromptVars/PreviewPrompt 与 wrapup、task-timeout wrapup
+保存/重置，共约 10 个接口簇，按 473 接口分母折 +2%（55%→57%，+189 加权点）。生产调用点：
+`reasoner._from_provider` 每次拼系统提示前 `render_current("reasoner")`，保存的新版本立即生效；
+未保存过时渲染结果与 `SYSTEM_PROMPT` 完全一致（旧测试 35 条全过）。
