@@ -246,6 +246,110 @@ assert primary["session_ref"] != secondary["session_ref"]
 2. V-11/V-12 是**前置**判据：护栏不过，后面的差异判据不予采信（先证伪噪声）。
 3. V-18 是硬闸：任何一条复验请求带写语义，本轮全部结论回滚。
 
+## 工具选择表
+
+verify 的选型标准只有两条：**不引入新观测语义**（只用只读手段复算），**结论必须能被第三方按 locator 重放**。
+所以这里几乎不用「扫描类」工具，只用校验、重放、比对、统计。
+
+| 场景 | 首选工具 | 备选 | 为什么选它 | 什么时候不要用 |
+|---|---|---|---|---|
+| 四字段结构与语义校验 | `services.evidence_schema` | `python -m json.tool` + `execute_code` 断言 | 模型校验是纯函数，结果确定可复现 | 手写 JSON 绕过校验；改原始证据文件「修」格式 |
+| 判据求值 | `evaluate_group` | `execute_code` 按算子手算 | `require_all`/`negatives` 语义由代码保证 | 用「肉眼看起来对」替代求值（V-04/V-05 互斥） |
+| 只读复验重放 | `http_request`（`GET/HEAD/OPTIONS`） | `curl -sS`、`raw_http` | 方法受限、无副作用，满足 V-18 硬闸 | 任何带写语义的 `POST/PUT/DELETE` 复验 |
+| 复现最小化 | `mutate_compare`（逐步删参数/标头） | `execute_code` 最小化脚本 | 每次只删一处，能定位「哪一项是必要条件」 | 为省事保留全量请求（结论绑死在无关字段上） |
+| 缓存假差异排除 | `http_request`（`Cache-Control: no-cache` 两次 + 查 `X-Cache`/`Age`） | `execute_code` 直连源站 IP（scope 允许时） | 先证伪噪声再谈差异（V-11 前置） | 不看缓存标头就判「差异消失/出现」 |
+| 软 404 假资源排除 | `ffuf -fs SOFT404_SIZE` 基线 + simhash | `diff`、`execute_code` 相似度 | 长度与模板双条件，误报最低 | 只看状态码 200 就当资源存在（V-12） |
+| 时序判据 | `execute_code` 统计（p50/p95，≥5 样本） | `python requests` + `jq` | 抖动分布是判据的前置条件 | 单样本或样本 <5 就下结论（V-14） |
+| 身份对合法性 | `authz_compare`（含 `me_url`/`ownership`） | `http_request` 两次 + `/me` 对照 | 一次给双边状态与主体 id，直接证伪「同会话两角」 | 两个 `session_ref` 相同还继续求值（V-10 作废） |
+| OOB 回连核验 | `oob_poll` | `interactsh-client` 日志 | token 与时间窗绑定，归因干净 | 共享子域的任意回连当证据 |
+| 逐字节差异对比 | `sha256sum` + `diff` | `jq` 字段级对比 | 哈希定「是否相同」，`diff` 定「哪里不同」 | 对含时间戳/随机数的响应直接 `diff` 下结论 |
+| PoC 与可重放证据 | `poc_create`（`recorded=true`） | `evidence_get` + 手工 `.http` 对 | `recorded` 是 `confirmed` 的前置门禁 | 没真复现就写 `recorded=true` |
+| 结论压级 | `evidence_to_finding` | `finding_create` | 规则层是纯函数，置信度可复算（V-17） | 在规则层引入模型推理 |
+| 分章报告 | `report_finalize` | `finding_create` 逐条落 | 三章口径（`evidence`/`negative`/`refuted`）一次成型 | 把 `candidate` 写进 `evidence` 章（FM-V10） |
+| 规则回归 | `pytest`（仓内 `tests/`） | `execute_code` 断言脚本 | 回归可视化，改规则立刻见红绿 | 改测试来迁就结论 |
+| 脱敏 | `privacy_text_scan` | `jq` 掩码 + `execute_code` | PII/密钥自动掩码，报告可直接外发 | 明文口令、token 进报告正文 |
+
+> 口径：verify 层**不产新漏洞**，只产状态。任何「顺手扫一下」都不属于这个角色。
+
+### 选择判据（决策树）
+
+- 四字段是否齐全且合法？
+  - 不齐 → 退回打分侧补，**不进入求值**（V-01）
+  - 齐 → 检查只读性
+- 复验请求是只读吗？
+  - 否 → 拒收并回滚本轮结论（V-18）
+  - 是 → 先跑护栏
+- 护栏（缓存/软 404/时序抖动）过吗？
+  - 不过 → 先证伪噪声，差异判据不予采信（V-11/V-12）
+  - 过 → 求值
+- `require_all` 下全部 `criteria` 为真且 `negatives` 全假？
+  - 是 → `confirmed`，且需两次复现一致（V-06）
+  - 任一为假 → `refuted`，逐条记「字段/算子/基线值/载荷值」四元组（V-05）
+- 越权类有合法 `identity_pair` 吗？
+  - 无 → `candidate` 且置信度 ≤0.49（V-08）
+  - 有 → 继续
+- 时序判据基线 ≥5 样本吗？
+  - 否 → `insufficient`（V-14），不用单点硬判
+  - 是 → 继续
+- 引用能按 locator 重放吗？
+  - 否 → 先修 locator／`ref_id`（V-02），再出结论
+  - 是 → 出结论并算置信度
+
+### 反例：选错的代价
+
+1. **单边观测直接 `confirmed`**：只有一个 `ref` 就写差异成立（FM-V1）。
+   纠正：强制两侧 `kind`/host/method 一致、仅目标参数不同的请求对，缺一边只能 `candidate`。
+2. **`expected_delta` 用 `unchanged` 冒充差异**：两侧都一样还判「成立」（FM-V2）。
+   纠正：`expected_delta` 必须是可求值算子（`changed`／`contains`／`status_eq` 等），`unchanged` 只能出现在 `negatives`。
+3. **用 `POST` 复验有副作用的接口**：复验本身改了业务状态，证据被污染，本轮结论全部作废（V-18）。
+   纠正：改用 `GET` 只读视图或只读查询型 `POST`，并在证据里注明方法选择理由。
+4. **同一会话分饰两角**：`authz_compare` 两 `session_ref` 相同，越权结论是假的（FM-V3）。
+   纠正：校验两个 `/me` 主体 id 不同（V-09），不同才允许求值。
+5. **引用 locator 不可重放**：别人按 locator 打不出同状态（FM-V12），结论无法审计。
+   纠正：locator 必须含 method + final_url + 必需标头 + 参数段，`ref_id` 符合 `^[A-Za-z_][A-Za-z0-9_.-]{2,63}$`。
+
+### 工具不可用时的降级顺序
+
+结构校验：`services.evidence_schema` → `python -m json.tool` + `execute_code` 手写断言 → 人工逐字段核对并
+标注「未经模型校验」，该条不参与置信度升级。
+
+判据求值：`evaluate_group` → `execute_code` 按算子复算 → 两人独立手算比对（不一致即 `candidate`）。
+
+只读重放：`http_request` → `raw_http` → `curl -sS` → `sandbox_http`；四者都拿不到同状态 → 判 `insufficient`，
+不允许用历史响应顶替本轮复验。
+
+带外核验：`oob_poll` → `interactsh-client` 原始日志 → 无核验手段时把 OOB 类结论压到 `candidate`。
+
+回归：`pytest` 不可用 → `execute_code` 直接 import 规则函数做断言 → 只能人工读代码时必须在报告注明「未回归」。
+
+### 同一意图内不重复调用同一工具的判据
+
+1. `evaluate_group` 是纯函数：同 `(group, facts)` 版本未变 → 结果确定，不重跑。
+2. 同一 `payload_ref` + 标头集已两次重放一致（V-06）→ 不做第三次；环境/基线变更才重放。
+3. 同一去重键（`param` + `class` + locator 哈希）已有结论 → 不重复求值（V-15）。
+4. 同一 OAST token 在窗口内已有回连记录 → 不再 `poll`；换实验才换 token。
+5. 缓存护栏已用 `no-cache` 两次一致 → 该护栏不重复跑，除非响应出现 `Age`/`X-Cache` 变化。
+6. 判停口径：同一证据对连续两次复算结果一致且 `failures` 为空 → 收敛，写终态并进入分章。
+
+### 多工具串接（一条证据的验证链）
+
+- 收件单元：`services.evidence_schema` → `evaluate_group` → 护栏（缓存/软 404）→ 只读重放 ×2。
+- 越权单元：`authz_compare`（`me_url` + `ownership`）→ `/me` 主体核对 → `evidence_to_finding`。
+- 时序单元：`execute_code` 基线 ≥5 样本 → 载荷 ≥3 样本 → p50/p95 阈值判定。
+- 出报告：`poc_create`（`recorded=true`）→ `report_finalize` → `privacy_text_scan` 脱敏外发。
+- 串接原则：任何一环失败即结论降级，不是「换个工具试到绿」；工具只能让结论更难成立，不能让它更容易成立。
+- 禁止串接：`poc_create` 之前不得 `report_finalize`——没有可重放 PoC 的分章等于未验证。
+- 串接失败处理：`evaluate_group` 抛错 → 归为结构问题退回打分侧，不手工改 `matched`。
+
+### 选型的成本口径（复验预算）
+
+- 每证据重放 ≤2 次；第 3 次必须写明「前两次为什么不可信」（环境变更、`etag` 变化、网关介入）。
+- 复验请求总量按「收件条目 ×2」估；超预算则只验置信度最高的前 N 条，其余压 `candidate`。
+- `ffuf` 只在软 404 判定时使用，单端点 1 轮，`-fs` 基线必须来自同 host 同路径族。
+- `pytest` 全量跑 1 次；规则函数或 schema 改动后必须重跑，不重跑即视为「未回归」。
+- 时间换确定性：宁可少验 20% 条目，也不要留下不可重放的 locator。
+- 预算到 80% 且仍有 `candidate` → 分章时全部归 `negative`，不要靠提高置信度凑 `evidence` 数量。
+
 ## 工具表
 
 | 工具名 | 何时用 | 输入 | 输出/证据 | 禁止场景 |

@@ -249,6 +249,112 @@ nuclei -u https://TARGET -t http/misconfiguration/ -t http/exposures/ \
 3. `A-09` 这类「打不成」是高价值结论：它把认证面从待办里摘掉，节省后续预算。
 4. 判 `confirmed` 前必须重放一次（同 token、同端点），两次响应码与关键字段一致。
 
+## 工具选择表
+
+auth 的选型问题不是「哪个工具更强」，而是**「这一步要不要让目标方看到会话动作」**。凡是能静态定性的
+（token 结构、cookie 属性、claims），一律先静态；只有静态不足才升级到登录动作与会话操作。
+
+| 场景 | 首选工具 | 备选 | 为什么选它 | 什么时候不要用 |
+|---|---|---|---|---|
+| 登录/注册/找回/刷新面发现 | `ffuf`（软 404 基线 + `-rate`） | `nuclei_scan -tags exposure`、`httpx` 跳转链 | 一次拿全端点族，配合限速不会锁号 | 无 `-rate` 的高速裸跑（触发锁定，风险最高的一条） |
+| 纯表单登录建档 | `session_create` | `http_request` POST 表单 + 手工存 cookie | 内核工具按端点模板建会话，后续工具可直接引用会话 id | 登录页带 JS 加密/滑块（表单值无法直接构造） |
+| 页面型/多步/MFA 登录 | `browser_capture` | `playwright` 脚本 | 能观测 `storage_state`、cookie 属性与跳转序列 | 用真实用户口令做自动化；把 `storage_state.json` 外发 |
+| 会话复用与身份切换 | `session_switch` | `curl -b jar.txt` | 一次登录多次引用，避免重复登录放大风控 | 未记录会话标签导致「同会话分饰两角」（FM-A2） |
+| 会话固定判定 | `http_request`（登录前后两段）+ cookie jar 对比 | `browser_capture` 的 `storage_state` 前后差 | 逐字段可见，能证明「登录后 cookie 值未换且仍可用」 | 只测「cookie 值没变」就下结论（FM-A4） |
+| JWT 结构与风险定性 | `jwt_inspect` | `jwt_analyze`、`execute_code` 手动 base64url 解码 | 一次给出 `alg/kid/exp` 与 `confirmed/refuted/unknown` | 把 `unknown` 当 `confirmed` 上报 |
+| JWT 伪造验证 | `jwt_forge` | `hashcat -m 16500`（离线破 HS256）→ 再 `jwt_forge` 重签 | 离线破密不碰目标；伪造后只需一次接受度验证 | 在线爆破；对未授权目标批量投递伪造 token |
+| OAuth/OIDC 参数面 | `oauth_flow_map` | `raw_http` 手构 `/authorize` | 变体矩阵化，每个 `redirect_uri`/`state` 变体都有独立 `Location` 记录 | 越出 `client_id` 所属租户；对第三方 IdP 本体做测试 |
+| 回调差异比对 | `mutate_compare` | `raw_http` 两次 | 同请求只变一个变量，差异可归因 | 一次改多个参数（归因不可逆） |
+| MFA 面 | `http_request`（第一步后直连受保护端点） | `captcha_submit`（OTP 为图形验证码时） | 判 A-14 只需「跳过 OTP 仍 200」，不需要破解 OTP | 对生产登录做 OCR 批量尝试 |
+| 默认口令 / 凭据复用 | `credential_use`（带凭据库与冷却） | `execute_code` + `WORDLIST` + 显式 `RATE` | 内核工具按策略节流并记录尝试账本 | 未确认锁定策略就喷洒；同账号高频重试 |
+| 登出/过期/刷新轮换 | `execute_code` 定时序列 + `http_request` | `browser_capture` 事件时间线 | 轮换与时序要固定时间点采样，人工点不出来 | 高频轮询（触发风控且污染时序） |
+| 越权身份对照 | `authz_compare`（带 `me_url`/`ownership`） | `http_request` 两次手动对照 | 一次给出双边 `status_code` + 归属基线，直接产 `identity_pair` | 两个身份其实是同一账号（FM-A2） |
+| GraphQL 认证面 | `graphql_schema_dump` | `js_extract_apis` 找端点 + `http_request` 手发 introspection | 结构化拿 schema，一次看出未鉴权字段 | introspection 已禁用还硬打（改字段枚举并记 `insufficient`） |
+| 凭据/证据落库 | `evidence_get` + `finding_create` | `jq` 抽取 | 结构化记录，报告层可直接消费 | 把明文口令/密钥写进 finding 正文 |
+
+> 硬约束：auth 全程**只为判定服务**。任何一次登录动作都要能回答「这条判据靠它吗」，答不上就不做。
+
+### 选择判据（决策树）
+
+- 已持有 token/cookie？
+  - 是 → `jwt_inspect` 定性 → 再决定是否 `jwt_forge`
+  - 否 → 先定登录形态
+- 登录形态是什么？
+  - 纯 HTML 表单 → `session_create`
+  - JS 加密/多步/MFA → `browser_capture`
+  - 只有 JSON API → `http_request` POST + 手工保存 `Set-Cookie`
+- token 是 JWT 且 `alg` 可读？
+  - `HS256` → `hashcat -m 16500` 离线字典 → 命中才 `jwt_forge`（A-08）
+  - `RS256`/`ES256` → `jwt_forge` 试 `kid` 路径 / `alg=none` → 全失败落 A-09「打不成」
+  - 不透明或加密态 → 跳过签名面，改测会话固定与越权
+- 存在授权端点（`/authorize`）？
+  - 是 → `oauth_flow_map` 跑变体；外部 `redirect_uri` 命中后**必须**验 code 兑换（A-11），否则只算 A-12
+  - 否 → 不引入 OAuth 工具
+- 需要两个真实身份？
+  - 是 → `session_create` ×2（不同主体）→ `authz_compare`
+  - 否 → 不做越权结论（单会话永远不构成身份对）
+- 命中凭据泄漏（配置/JS/仓库）？
+  - 是 → `credential_use` 做一次只读验证 → 200 记 A-17，401 记 A-18（只记键名与位置）
+  - 否 → 不跑凭据面
+- 需要时序（过期/轮换/登出）？
+  - 是 → `execute_code` 定时采样 ≥3 个时间点，人工不猜
+  - 否 → 单点 `http_request`
+
+### 反例：选错的代价
+
+1. **`jwt_inspect` 返回 `unknown` 就写 `confirmed`**：claim 里没有 `exp` 不等于服务端不校验 `exp`。
+   纠正：`unknown` 只能进 `candidate`（置信度 ≤0.49），补一次「过期 token 仍 200」的实测才升级。
+2. **`ffuf` 无速率打登录**：账号被锁 + 目标侧告警，后续所有 auth 判据失去样本。
+   纠正：`-rate` 压到单位数、首次失败即停、优先用 `session_create` 的模板化单次登录。
+3. **同账号两会话当身份对**：越权「成立」但其实是同一主体，`authz_compare` 的 `/me` 主体 id 相同直接自证非法。
+   纠正：先 `session_create` 两个**不同账号**，各自 `/me` 主体 id 必须不同（V-09）。
+4. **302 到外部就报 OAuth 接管**：`Location` 带 `code` 不等于 code 可兑换（A-12）。
+   纠正：拿 code 去 `token` 端点兑换一次，兑换失败只写「重定向校验缺失」。
+5. **MFA 面只打一次**：一次 200 可能是「该端点本就免鉴权」。
+   纠正：换第二个受保护端点复测并记录请求行，两次都 200 才判 A-14。
+
+### 工具不可用时的降级顺序
+
+登录建档：`browser_capture` → `session_create` → `http_request` 手工表单 → `curl -c/-b`；
+四者都被 MFA/滑块挡住 → 记 `blocked`（`insufficient`），不伪造会话。
+
+JWT 面：`jwt_inspect` → `jwt_analyze` → `execute_code` 手解 base64url + HMAC 复算 → 只读不可用时放弃签名结论。
+
+OAuth 面：`oauth_flow_map` → `raw_http` 手构 `/authorize` → `browser_capture` 观测跳转 → 都不通则只记参数面清单。
+
+凭据面：`credential_use` → `execute_code` + `WORDLIST`（有明确 `RATE` 与冷却）→ 锁定策略未知时放弃在线验证，
+改为「仅记录凭据存在」的 `candidate`。
+
+会话固定：`http_request` 前后对比 → `browser_capture` 的 `storage_state` 差 → 只能观测一端时降为 `candidate`。
+
+### 同一意图内不重复调用同一工具的判据
+
+1. 同一 `TOKEN` 指纹（`sha256(header.payload)`）未变 → 不重复 `jwt_inspect`；claim 变动后才重跑。
+2. 同一账号同一登录端点已成功一次 → 之后一律 `session_switch` 复用，不再 `session_create`。
+3. `oauth_flow_map`：同 `client_id` + 同变体族已跑 → 只跑新增变体，不整轮重跑。
+4. `authz_compare`：同 `(url, 身份对)` 已有结果 → 直接引用；`/me` 主体变化才重算。
+5. 登录面 `ffuf`：同 `WORDLIST` 版本 + 同软 404 基线 → 不重跑；字典更新才算新意图。
+6. 判停口径：同一判据连续两次尝试没有新增「响应码 + 关键字段值」→ 收敛，写终态。
+
+### 多工具串接（会话单元的编排）
+
+- 建号单元：`ffuf`（登录面）→ `session_create` → `session_switch` → `evidence_get`。
+- JWT 单元：`jwt_inspect` →（命中 HS256）`hashcat -m 16500` → `jwt_forge` → `http_request` 单次接受度验证。
+- OAuth 单元：`oauth_flow_map`（变体）→ `raw_http`（code 兑换）→ `mutate_compare`（变体对照）。
+- 越权单元：`session_create` ×2（不同主体）→ `authz_compare` → `finding_create`。
+- 串接原则：会话 id 必须显式传递（标签 + 主体 id）；凭据只在内核内流转，不落明文文件、不进报告。
+- 禁止串接：`hashcat` 命中后直接写 A-08 —— 必须用命中密钥 `jwt_forge` 重签并打一次受保护端点。
+- 串接失败处理：登录链任一环失败即停，不换第二个工具反复试同一账号。
+
+### 选型的成本与风险口径
+
+- 登录动作是**唯一会改目标状态**的调用：每账号 ≤3 次，首次失败即停，写入尝试账本。
+- 每单元登录 ≤2 次（一主一验）；超出的一律 `session_switch` 复用，不再新建会话。
+- `hashcat` 离线：按墙钟计 ≤10 分钟；超时换字典或换攻击模式，不加时长。
+- `oauth_flow_map`：变体 ≤12 个，每变体 1 请求；只跑与判据相关的变体（`redirect_uri`、`state`、`response_type`）。
+- `credential_use`：凭据库按条冷却，同账号连续失败 3 次 → 该账号退出本轮。
+- 风控收敛线：401/403/429 任一连续 5 次 → 收敛写 `blocked`，并把目标侧限流特征写进负证据。
+
 ## 工具表
 
 | 工具名 | 何时用 | 输入 | 输出/证据 | 禁止场景 |

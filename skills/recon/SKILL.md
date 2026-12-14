@@ -237,6 +237,113 @@ sourcemap（`//# sourceMappingURL=`）优先于正则：能拿到原始路由表
 3. `打不成` 必须带负证据原文（响应码 + 关键标头 + 长度），否则视为未判定，保留 `queued`。
 4. 同一主机上 ≥3 个端点都是 401 时，收束成一条「认证面存在」结论 + 端点清单，不要写三条重复结论。
 
+## 工具选择表
+
+本节的视角是**「这一步该调哪个工具」**；后面 `## 工具表` 只登记单个工具的输入/输出/禁止场景，两节互补不重复。
+选工具的硬约束：① 一行一意图，一个意图只选一个主工具；② 先被动后主动、先只读后写入；③ 任何工具输出都只是
+`signal`，终态仍由 `## 判据` 决定。
+
+| 场景 | 首选工具 | 备选 | 为什么选它 | 什么时候不要用 |
+|---|---|---|---|---|
+| 被动子域枚举 | `subfinder -all` | `amass enum -passive`、`crt.sh` 查询 | 多源聚合、零触碰目标，先拿最大免费面 | 目标只给 IP/端口（无域可枚举）；`amass -active` 未经 scope 放开 |
+| 子域解析与 CNAME 链 | `dnsx -resp` | `dns_lookup`（内核工具） | 输出含解析原文，可直接当证据 | 把 CNAME 指向的云厂商域当自有资产继续打 |
+| 证书面反查与归属 | `tls_cert_info` | `openssl s_client -servername`、`crt.sh` | SAN/issuer 是归属判定的硬信号 | 共享 CDN 证书（SAN 含数百域）用来判业务归属 |
+| 存活、状态码、跳转链 | `httpx -json -tech-detect` | `whatweb`、`security_headers_check` | 一次拿 `final_url`+`title`+`tech`，JSONL 可直接落库 | 只留状态码不留 `final_url`（跳转链丢失，下游无法复现） |
+| 技术栈交叉验证 | `whatweb` | `httpx -tech-detect`、`security_headers_check` | 多信号比对，压低单工具误判 | 单工具定指纹；标头与 body 冲突时不要强行写指纹 |
+| 端口面收敛 | `port_scan`（≤200 端口） | `naabu -rate RATE` | 内核工具带 scope 校验，小端口集又快又可控 | 对 `/16` 或全端口无收敛裸扫（预算爆炸、触发 IDS） |
+| 服务与版本识别 | `nmap -sV -Pn -p PORT` | `protocol_probe`（banner） | `product/version` 是 R-10 判据的输入 | 侦察阶段用 `--script vuln`（越权且噪声大） |
+| 无凭据接口面 | `http_methods_check`、`cors_check` | `nuclei_scan -tags exposure` | 只读、按单点给结构化结论，误报率低 | 投 `-tags dos/fuzz` 等破坏性模板 |
+| 历史 URL 与参数面 | `gau DOMAIN` | `crawl_website` 的 sitemap 分支 | 零请求拿历史面，覆盖爬虫到不了的老接口 | 把历史参数直接当现存参数（必须做可达性验证） |
+| 运行时爬取 | `crawl_website` | `katana -jc -d 3` | 能跟随 SPA 路由，产出 URL 图 | 带凭据爬登录后区域（属 auth 的活，越界） |
+| JS 接口提取 | `js_extract_apis`／`js_api_extract` | `fetch_js_content` + `analyze_js` | 静态解析 API 字符串，无需执行 JS | 把注释/示例路径当真实接口；拿全库 `grep` 结果当结论 |
+| 目录/路径爆破 | `ffuf -fs SOFT404_SIZE` | `http_request` 单点复验 | 有基线过滤才不会「无限命中」 | 无 `-fs/-fr` 基线的高速裸跑 |
+| 单点复现与基线标头 | `raw_http` | `http_request`、`curl -i` | 保留逐字节请求/响应对，证据可重放 | 在侦察阶段投注入 payload（属 input 的活） |
+| 代理出口与源 IP 观测 | `sandbox_http`（隔离出口） | `execute_code` 内设代理环境变量 | 仓库 `http_request` 的 `proxy` 字段当前被忽略（`tool_router.py` 注释 reserved），其代理不可信 | 用同一个出口 IP 反复打同一 WAF（被拉黑后结论失真） |
+| 内网穿透面 | `pivot_open` → `pivot_exec` | `protocol_probe` | 通道化后单点可控、可关闭、可审计 | 未在 scope 登记的内网段；忘记 `pivot_close` |
+| 资产图与去重 | `asset_graph_get` | `jq` + `finding_create` | 统一节点口径，避免同资产多结论 | 用资产图替代证据原文 |
+
+> 口径：`whatweb` 与 `httpx -tech-detect` 冲突时以**标头**为准；两者都拿不到就不写指纹，宁缺勿猜。
+
+### 选择判据（决策树）
+
+- 输入是域名还是 IP？
+  - 域名 → 走完整链路：`subfinder` → `dnsx` → `httpx` → 端口 → 接口面
+  - 只有 IP/端口 → 跳过子域与证书面，直接 `port_scan` → `nmap -sV` → `httpx`
+- 需要「归属确认」吗？
+  - 是 → `tls_cert_info` + PTR + 备案三项取二
+  - 否 → 不跑证书面，省预算
+  - 共享 CDN 场景 → 直接放弃归属结论（R-07），不硬凑
+- 目标是静态资产还是 SPA？
+  - 静态 → `gau` + `crawl_website` 足够
+  - SPA/动态路由 → 必须 `crawl_website` 或 `katana -jc`，只跑静态会漏一半接口（FM-05）
+- 接口面来源优先级：
+  - 已有 JS 入口 → `js_extract_apis`（零请求、可复跑）
+  - 无 JS 入口 → `ffuf` 带软 404 基线
+  - 两者都空 → 记 `insufficient`，不要用 `nuclei` 硬凑
+- 端口 open 但无应用层响应？
+  - 先 `protocol_probe` 二次确认
+  - 仍无响应 → 记 `blocked`（可续跑），不判 open/closed
+- 需要固定出口 IP？
+  - `http_request.proxy` 当前被忽略 → 换 `sandbox_http`／`execute_code` 设代理
+  - 仍拿不到代理 → 记录「无代理」并降 `RATE`，不要假装有
+- 需要登录后区域？
+  - 停手：交 auth 建会话，再由 auth 把 URL 清单交接回来（不自己拿凭据）
+
+### 反例：选错的代价
+
+1. **`ffuf` 无 `-fs` 裸跑**：软 404 让每个字典项都 `200`，产出上万条「接口」，下游 verify 全数误报。
+   纠正：先取软 404 基线（随机路径 3 次长度中位数），再 `-fs` 过滤并抽 10 条 `httpx` 复验。
+2. **用 `naabu`／`nmap` 扫大网段**：预算 20 分钟烧光，业务面零收获（FM-09）。
+   纠正：先用 `asset_graph_get` 收敛到存活主机，再按 `-rate` 分级；网段级扫描只在明确 scope 下做。
+3. **单工具定指纹**：`whatweb` 把 Vue3 SPA 报成 `Spring Boot`，下游按 Java 漏洞选 payload 全空。
+   纠正：指纹必须「标头 + cookie 名」或「标头 + 静态资源前缀」两独立信号一致（R-04）。
+4. **共享 CDN 证书判归属**：把云厂商边缘节点当客户资产，scope 漂移打到第三方（FM-08）。
+   纠正：SAN 域名数 > 20 或 `cname` 指向云边缘域时，归属结论直接作废。
+5. **把 `katana` 输出当接口清单**：注释里的 `/api/example/demo` 被当成真实接口，白跑一轮验证。
+   纠正：每条候选必须 `httpx` 拿到 `200/401/403` 且 `content-type` 为 JSON 才算候选（R-12）。
+
+### 工具不可用时的降级顺序
+
+子域面：`subfinder` → `amass -passive` → `crt.sh` 查询 → `dns_lookup` 逐条核 → 全部不可用则记录
+「被动面缺失」，只做主动字典枚举（需 scope 明确允许）。
+
+端口面：`port_scan` → `naabu` → `nmap -sV` → `protocol_probe` 单端口 banner → 仍不可用则放弃端口结论。
+
+存活/指纹：`httpx` → `whatweb` → `security_headers_check` → `curl -i` 单点 → 只保留状态码时必须标注「指纹缺失」。
+
+URL 面：`crawl_website` → `katana -jc` → `gau` 历史面 → `fetch_js_content` + `js_extract_apis` 手工抽 →
+最后才允许人工 `grep`，且必须注明「非结构化抽取」。
+
+代理面：`sandbox_http` → `execute_code` 设 `HTTP(S)_PROXY` → 无代理时按 `RATE/4` 跑并记录降速原因。
+
+### 同一意图内不重复调用同一工具的判据
+
+1. **同一 `(host, path, method, 标头集)`** 已有 ≤24h 的 `httpx` 记录 → 不重跑，直接引用 `final_url`。
+2. **被动子域**：同一 source 集合已跑过 → 不重跑；只有新增 source 或 scope 扩域才算新意图。
+3. **端口**：同 IP、同端口集已有 `nmap -sV` 结果 → 不重扫；只补新增端口。
+4. **指纹**：已有两个独立信号一致 → 不再引入第三工具；只有冲突未解时才加工具。
+5. **爬取**：同 `depth`/`max_urls` 且 URL 集合 simhash 未变 → 不重爬。
+6. **单点复现**：`raw_http` 与 `curl` 同请求只留一条作证据，另一条仅作交叉验证并标注「佐证」。
+7. 判停口径：同一单元连续两次工具调用没有新增 `(url, status, length)` 三元组 → 视为收敛，收单元。
+
+### 多工具串接（一个侦察单元的标准链）
+
+- 域名单元：`subfinder` → `dnsx` → `httpx` → `tls_cert_info`（归属）→ `asset_graph_get` 落库。
+- 端口单元：`asset_graph_get`（存活集）→ `port_scan` → `nmap -sV` → `protocol_probe`（无 banner 时补）。
+- 接口单元：`crawl_website` → `js_extract_apis` → `httpx` 复验 → `ffuf` 补路径 → `finding_create`。
+- 串接原则：上一环的产物必须是下一环的**输入文件**；跨环手抄即视为断链，按断链处重跑上一环。
+- 禁止串接：`nuclei_scan` 直接接 `finding_create`——中间必须有一次判据复验，否则候选当结论。
+- 串接失败处理：任一环三次尝试空结果 → 该单元记 `insufficient`，不从头重跑整链。
+
+### 选型的成本口径（请求预算换算）
+
+- 零请求档：`gau`、`js_extract_apis`、本地 `jq`/`sha256sum` → 不占请求预算，先用它们把面缩到最小。
+- 单请求档：`http_request`、`raw_http`、`security_headers_check` → 每单元 ≤60 次。
+- 小字典档：`ffuf`（`WORDLIST` ≤5k 条）→ 每单元 1 轮；第 2 轮必须给出「换基线/换目录」的新理由。
+- 端口档：`port_scan`（≤200 端口，内核工具）→ 每主机 ≤2 次；`nmap -sV` 只对已开端口跑。
+- 全量档：`crawl_website`（`max_urls` ≤200）、`katana -d 3` → 每主机 1 次。
+- 预算到 80% 且无新增 `(url, status, length)` 三元组 → 收敛写 `blocked`（可续跑），不硬跑到超时。
+
 ## 工具表
 
 | 工具名 | 何时用 | 输入 | 输出/证据 | 禁止场景 |

@@ -249,6 +249,108 @@ curl -sS "https://TARGET/ENDPOINT?PARAM=http://${NONCE}.OAST_DOMAIN/x" -o /dev/n
 3. `refuted` 需要覆盖该类别的**主要变体**（至少 3 个），一个载荷失败不叫系统性失败。
 4. 同一参数命中多类别时（既布尔又时间），取证据最强的一条作为主判据，其余作佐证。
 
+## 工具选择表
+
+input 的选型只有一条主线：**先证明参数触达 sink，再谈漏洞类别**。类别判定靠差分与回显，不靠工具的
+`vulnerable` 标签。工具在这里的角色是「生成变体、放大观测」，不是「下结论」。
+
+| 场景 | 首选工具 | 备选 | 为什么选它 | 什么时候不要用 |
+|---|---|---|---|---|
+| 参数表构建 | `ffuf`（参数名模式）+ 爬取产物 | `js_extract_apis`、`crawl_website` | 参数名是后续全部实验的输入，先穷举再分组 | 无软 404 基线的裸跑（参数表被噪声污染） |
+| 语境判定（五维打分） | `mechanism_lookup` + 语料查询 | `execute_code` 打分脚本 | 先验能砍掉一半无效类别，省请求 | 语料空就判「打不了」（FM-I11） |
+| 三值差分 / 触达证明 | `http_request` | `mutate_compare`、`python requests` | 单变量控制最好，响应逐字节可比 | 一个请求改多个变量（归因错位） |
+| 布尔盲注 | `http_request` 真/假条件对 | `mutate_compare` | 布尔对最省预算、可重复、无副作用 | 没有基线抖动样本就下结论（FM-I2） |
+| 时间盲注 | `execute_code` 计时矩阵（≥5 样本） | `python requests` + `jq` 统计 | 要 p50/p95 才判阈值，单点计时无意义 | 在网络抖动大的链路上用固定 `sleep 5` |
+| 报错注入补强 | `sqlmap_scan --technique=E` | `raw_http` 手构闭合 | 已确认报错面后，用它跑方言矩阵最快 | `--dump`／`--os-shell`／`--file-write`（取数/落地，超出角色） |
+| 盲注带外（OOB） | `oob_probe` + `oob_poll` | `interactsh-client` | 内核工具自带唯一 `NONCE` 与时间窗，归因干净 | 共享固定子域（回连不可归因，FM-I6） |
+| XSS 反射/执行判定 | `browser_capture` | `dalfox`、`xsstrike` 筛候选 | 只有 DOM 节点/事件才算执行，`curl` 只能看字符串 | 把工具报的 `vulnerable` 当结论（FM-I4） |
+| 上传绕过 | `upload_bypass_probe` | `http_request` 手工 multipart | 扩展名/`Content-Type`/`.htaccess` 矩阵一次跑完，含回取校验 | 在生产投 webshell；只验扩展名不验解析（FM-I9） |
+| 路径穿越/LFI | `lfi_traversal_probe` | `raw_http` 手编 `../` | 内置成功签名与深度参数，误报低 | 读非 scope 文件（`/etc/shadow`、业务配置） |
+| 反序列化 | `deserialize_probe`（带 `oob_url`） | `execute_code` 生成 gadget 字节 | 结构化载荷 + 回连位，盲型也有硬证据 | 无回连监控时投载荷（只能瞎等） |
+| 编码层与 WAF 绕过 | `execute_code` 编码链（urlencode/双重/Unicode/分片） | `raw_http` 手写畸形请求 | 编码必须精确到字节并留原文 | 编完不记原始字节（无法复现） |
+| WAF 指纹 | `httpx` 标头 + `nuclei_scan -tags waf` | `http_request` 逐编码对照 | 先认清拦的是谁，再谈绕过 | 把 403 当「漏洞不存在」（FM-I3） |
+| 命令注入 | `http_request`（`;id`／`$(id)`／反引号） | `oob_probe`（盲型）+ `execute_code` 生成变体 | 回显与盲型两条路都要走 | 用 `sleep` 做唯一证据且无基线 |
+| 语料回流 | 仓内 `payload_index` 查询 | `finding_create` 记录条目 | 命中条目要能复现，必须带上下文 | 把未验证猜测写进语料 |
+
+> 纪律：**工具给候选，判据给结论**。任何工具输出都只是 `signal`，必须补基线对与预期差异才能进 `EvidenceGroup`。
+
+### 选择判据（决策树）
+
+- 参数是否触达 sink？
+  - 未定 → 三值差分（I-01）
+  - 三值响应逐字节相同且无时间差 → `abandoned`（I-02）
+  - 已定 → 进入类别判定
+- sink 语境是什么？
+  - 有 SQL 方言报错 → 报错注入 → `sqlmap_scan --technique=E` 补强
+  - 无回显、响应稳定 → 布尔对优先，失败再时间盲
+  - 无回显、响应不稳（缓存/负载） → 直接 `oob_probe`，不要跟噪声缠斗
+  - HTML/JS 属性上下文 → `browser_capture`，不做 `curl` 反射结论
+- 是否存在上传点？
+  - 是 → 先 `upload_bypass_probe` 跑矩阵 → 再验「访问可解析」
+  - 否 → 不引入上传工具
+- 是否被稳定拦截？
+  - 同类载荷 ≥3 种编码全 403/406 → 记 `insufficient` + WAF 特征，不写「无漏洞」
+  - 有编码通过 → 记通过的那一层编码，回到类别判定
+- 有已知 CVE/指纹？
+  - 是 → `nuclei_scan` 只筛候选 → 逐条用手工判据复验
+  - 否 → 不跑模板，直接手工
+- 需要 OOB？
+  - 每次实验新 `NONCE`；同一 token 不跨实验复用
+
+### 反例：选错的代价
+
+1. **单引号触发 500 就判 SQLi**：可能是应用层异常（FM-I5）。
+   纠正：看闭合后错误是否消失 + 布尔对方向是否稳定，两条都成立才算 I-05。
+2. **时间盲无基线**：把网关抖动当注入（FM-I2）。
+   纠正：先取 ≥5 次基线算 p50/p95，载荷耗时 > `p95+4s` 且假条件 < `p95+1s` 才算 I-06。
+3. **一个请求改多个变量**：命中后无法归因到具体参数（FM-I12）。
+   纠正：矩阵化实验，一次一个变量；`mutate_compare` 只允许变一处。
+4. **共享 OAST 子域**：回连可能来自别人的实验，结论不可信（FM-I6）。
+   纠正：`oob_probe` 每次生成唯一 token，回连必须带 `NONCE` 且落在窗口内（I-08）。
+5. **上传只验扩展名**：`shell.php` 返回 200 不代表可执行（FM-I9）。
+   纠正：上传后必须访问并看到执行 marker 或 fetch-back 回连，否则只能 I-16 `insufficient`。
+
+### 工具不可用时的降级顺序
+
+注入探测：`sqlmap_scan` → `raw_http` 手构载荷 → `http_request` 差分 → `execute_code` 自写比对脚本 →
+最差情况只做手工三值差分并标注「工具面缺失」。
+
+带外：`oob_probe`／`oob_poll` → `interactsh-client` → 自建外部 DNS/HTTP 回调 → 全程无出网则退回时间盲并
+标注「无带外证据，置信度上限 0.49」。
+
+XSS：`browser_capture` → `playwright` 脚本 → 手工 DOM 检查（节点路径 + 截图）→ 只有字符串反射时必须落
+I-10 `insufficient`。
+
+上传：`upload_bypass_probe` → `http_request` multipart 手构 → `execute_code` 拼字节 → 无回取能力时只能 I-16。
+
+### 同一意图内不重复调用同一工具的判据
+
+1. 同一 `(url, param, payload sha256)` 已落盘响应 → 不重放；只有基线或标头变化才重取基线。
+2. 布尔对已两次方向一致 → 不加样本；第三次仍要跑必须先说明「为什么怀疑翻转」。
+3. `sqlmap_scan`：同参数同 `--technique` 已跑 → 不重跑；换 technique 才算新意图。
+4. OOB：一个 `NONCE` 只服务一次实验；同一意图复用 token 可以，跨实验必须新 token。
+5. 编码变体族（大小写/双写/HTML 实体）命中后不再穷举整族，只记录生效的那一层。
+6. 判停口径：同一参数连续两次尝试没有新增「长度/哈希/耗时」差分方向 → 收敛写终态。
+
+### 多工具串接（一个注入单元的标准链）
+
+- 触达单元：`ffuf`（参数名）→ `http_request` 三值差分 → `mutate_compare` 单变量确证。
+- 类别单元：`mechanism_lookup`（语境先验）→ 语料查询 → `http_request` 布尔对 → 失败转 `oob_probe`。
+- 上传单元：`upload_bypass_probe` → `http_request` 回取 → `browser_capture`（产物为 HTML/JS 时判执行）。
+- XSS 单元：`dalfox`／`xsstrike` 筛候选 → `browser_capture` 判执行 → `finding_create`。
+- 串接原则：每个载荷必须带唯一 marker/`NONCE`，跨单元不复用；原始字节与编码链一起落盘。
+- 禁止串接：`sqlmap_scan` 命中后直接写终态——必须回填一对可复现请求（`baseline_ref`/`payload_ref`）。
+- 串接失败处理：同一单元两种技术路线都空 → 记 `refuted` 需覆盖 ≥3 个变体，否则 `insufficient`。
+
+### 选型的成本口径
+
+- 载荷请求：每参数 ≤30 次；超了先换类别（布尔↔时间↔OOB），而不是继续加样本。
+- 时间盲：每条件 ≥5 样本，整单元 ≤60 请求；链路抖动大时先测空载基线再决定是否继续。
+- OOB：每实验 1 token，整单元 ≤10 token；token 与实验表必须一一对应。
+- `sqlmap_scan`：`--level/--risk` 不超过 2/2，单目标 ≤1 轮，且只做已确认差异的补强。
+- `nuclei_scan`：只在有明确指纹/CVE 线索时跑，`-rl` 限速，`-tags dos/fuzz` 一律排除。
+- 预算到 80% 且差分方向未定 → 收敛写 `insufficient`，把已排除的编码层写进负证据。
+
 ## 工具表
 
 | 工具名 | 何时用 | 输入 | 输出/证据 | 禁止场景 |
