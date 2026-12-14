@@ -443,6 +443,45 @@ class FindingsService:
     def put_snapshot(self, snapshot: Mapping[str, Any]) -> str:
         return evidence_mod.put_snapshot(self._conn, snapshot)
 
+    def put_exchange_snapshot(self, exchange: Any) -> str:
+        """A5-01：把一条 HttpExchange 转成证据快照（内容哈希去重，source_traffic_id 留 id）。"""
+        from app.traffic.traffic_record import body_bytes
+
+        def _head(headers: Any) -> str:
+            rows = [f"{k}: {v}" for k, v in dict(headers or {}).items()]
+            return "\n".join(rows[:60])[:8000]
+
+        req_body = body_bytes(getattr(exchange, "req_body", b""))
+        resp_body = body_bytes(getattr(exchange, "resp_body", b""))
+        snapshot = {
+            "source_traffic_id": str(getattr(exchange, "id", "") or ""),
+            "captured_at": float(getattr(exchange, "ts", 0.0) or 0.0),
+            "url": str(getattr(exchange, "url", "") or ""),
+            "method": str(getattr(exchange, "method", "") or "").upper(),
+            "status": int(getattr(exchange, "resp_status", 0) or 0),
+            "content_type": (str(getattr(exchange, "content_type", "") or "")
+                             or str((getattr(exchange, "resp_headers", {}) or {}).get(
+                                 "content-type", "")).split(";")[0]),
+            "req_head": _head(getattr(exchange, "headers", {})),
+            "resp_head": _head(getattr(exchange, "resp_headers", {})),
+            "req_hash": hashlib.sha256(req_body).hexdigest(),
+            "resp_hash": hashlib.sha256(resp_body).hexdigest(),
+            "req_len": len(req_body),
+            "resp_len": len(resp_body),
+        }
+        return evidence_mod.put_snapshot(self._conn, snapshot)
+
+    def bind_exchange(self, finding_id: int, exchange: Any, *,
+                      role: str = "supporting", note: str = "") -> dict[str, Any]:
+        """A5-01：exchange → snapshot → finding 绑定（幂等返回完整绑定）。"""
+        snapshot_id = self.put_exchange_snapshot(exchange)
+        before = {str(item.get("snapshot_id"))
+                  for item in self.list_traffic(finding_id)}
+        bindings = self.bind_traffic(finding_id, [snapshot_id], role=role, note=note)
+        return {"snapshot_id": snapshot_id,
+                "bindings": bindings,
+                "created": snapshot_id not in before}
+
     def bind_traffic(self, finding_id: int, snapshot_ids: Iterable[str],
                      role: str = "supporting", note: str = "") -> list[dict[str, Any]]:
         return evidence_mod.bind_traffic(

@@ -49,6 +49,8 @@ from app.findings.store import (
     valid_severity,
 )
 from app.retest.retest_service import RetestError, RetestErrorCode
+from app.traffic.traffic_boot import get_active_traffic_store
+from app.traffic.traffic_record import CrossTaskAccessError
 
 router = APIRouter(tags=["Findings"])
 
@@ -132,6 +134,17 @@ class BindTrafficIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     snapshot_ids: list[str] = Field(..., min_length=1, description="快照 id，顺序即 position")
+    role: str = Field("supporting", description=f"绑定角色：{list(BINDING_ROLES)}")
+    note: str = Field("", description="这张快照在结论里起什么作用")
+
+
+class BindExchangeIn(BaseModel):
+    """A5-01：把录制的一条流量交换自动转快照并绑到 finding。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    exchange_id: int = Field(..., ge=1)
+    task_id: int | None = Field(None, ge=1)
     role: str = Field("supporting", description=f"绑定角色：{list(BINDING_ROLES)}")
     note: str = Field("", description="这张快照在结论里起什么作用")
 
@@ -469,6 +482,36 @@ def bind_traffic(
         "count": len(bindings),
         "bound": len(set(body.snapshot_ids)),
     }
+
+
+@router.post(PREFIX + "/{finding_id}/traffic/auto", status_code=201,
+             summary="把一条流量交换自动转快照并绑定（幂等）")
+def bind_traffic_auto(
+    finding_id: int,
+    body: BindExchangeIn,
+    svc: FindingsService = Depends(get_service),
+) -> dict[str, Any]:
+    finding = _require_finding(svc, finding_id)
+    store = get_active_traffic_store()
+    if store is None:
+        raise _fail("traffic_unavailable", "traffic recorder is not running", status=503)
+    task_id = body.task_id
+    if task_id is None:
+        try:
+            task_id = int(str(finding.task_id))
+        except (TypeError, ValueError) as exc:
+            raise _fail("invalid_request", "finding task_id 不是流量 task id，请传 task_id") from exc
+    try:
+        exchange = store.get(int(task_id), int(body.exchange_id))
+    except CrossTaskAccessError as exc:
+        raise _fail("traffic_not_found", str(exc), status=404) from exc
+    except (KeyError, IndexError, ValueError) as exc:
+        raise _fail("traffic_not_found", str(exc), status=404) from exc
+    try:
+        result = svc.bind_exchange(finding_id, exchange, role=body.role, note=body.note)
+    except EvidenceError as exc:
+        raise _map_evidence_error(exc) from exc
+    return {"code": 201, **result, "count": len(result.get("bindings") or [])}
 
 
 @router.delete(PREFIX + "/{finding_id}/traffic/{binding_id}", summary="解绑一条证据")
