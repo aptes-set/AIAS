@@ -795,7 +795,7 @@ def _tree_add(tree: Mapping[str, Any]) -> Callable[[Mapping[str, Any]], Any]:
         item = add_hypothesis(
             tree,                                                # type: ignore[arg-type]
             str(payload.get("summary") or "拓扑扩展"),
-            dimension=str(payload.get("dimension") or ("verify" if probe else "pivot")),
+            dimension=str(payload.get("dimension") or ("verify" if probe else "pivot")),  # tree 侧 pivot-hypothesis 分支
             parent_id=str(payload.get("parent_id") or ""),
         )
         return (item or {}).get("id") if isinstance(item, Mapping) else None

@@ -612,11 +612,11 @@ Produce the final report when:
 #   3. 拓扑层任何异常都只降级回旧策略，主循环不许因为"扩不出来"停住。
 # =====================================================
 
-LEGACY_PIVOT_CLAIM = "当前 open 假设已耗尽；从尚未验证的攻击面提出一个新的可验证假设"
+LEGACY_PIVOT_CLAIM = "当前 open 假设已耗尽；从尚未验证的攻击面提出一个新的可验证假设"  # tree 侧 pivot-hypothesis 语义（旧说法）
 
 
 def _expand_next_step_legacy(tree: dict) -> tuple[dict | None, "topology.TopologyDecision"]:
-    """旧策略（改动前那几行，逐字）：取一条 open 假设；没有就加一条 pivot 假设。
+    """旧策略（改动前那几行，逐字）：取一条 open 假设；没有就加一条 pivot-hypothesis 假设。
 
     ``changed=True`` 恰好等价于改动前那个 ``if active is None: ... yield tree`` 分支
     —— 调用方据此决定要不要推一次树，所以关闭开关时事件流**逐字不变**。
@@ -820,7 +820,7 @@ async def run_agent(
             await _s806_step_triggers(agent_id, seed_url, user_hint, step, tree)
             tree_message["content"] = "[业务模型/假设树]\n" + tree_summary(tree) + lesson_text
             # 「下一步扩展策略」：开关关闭时逐字走旧路径（取一条 open 假设，没有就加一条
-            # pivot）；打开时按 topology 的宽度/深度/预算/指纹策略扩（见文件上方那一节）。
+            # tree 侧 pivot-hypothesis）；打开时按 topology 的宽度/深度/预算/指纹策略扩（见文件上方那一节）。
             active, _topology = await _next_step_expansion(tree, step=step, budget=_budget)
             if _topology.changed:
                 yield {"type": "tree", "tree": tree}

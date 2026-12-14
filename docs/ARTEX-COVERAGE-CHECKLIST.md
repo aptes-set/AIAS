@@ -21,8 +21,8 @@
 
 | # | 妯″潡 | Go 琛?| 鍐呭 | AIAS 瀵瑰簲 | 瀹屾垚搴?| 鐞嗙敱 |
 |---|---|---:|---|---|---:|---|
-| B1 | db | 19 566 | 资产/探索/状态机/会话/扫描结果/公司归并 | `app/db/` `app/company/` `app/findings/` `app/auth/session_vault.py` + backend `V38` / `Company*` | **85%** | 2026-12-14 两批：①sqlite 侧九张表 + 51 端点；②MySQL `V38`（companies / company_scope / finding_retests / 证据快照与绑定 / `asset.company_id+company_source`，幂等探测全用 `DATABASE()`）+ Java `Company`/`CompanyScope` 实体、Mapper、Service、8 端点、`CompanyScopeParser`；**真库证据**：`B1MysqlFlywayIT` 在 3307 上从空库迁到 v38（22 个迁移）再跑一次 0 个，后端全量 324 tests 绿。**仍缺**：状态机 CAS 余项、其余 db 表 |
-| B2 | agent | 7 437 | worker / planner / compaction / coldgraph / tools | `runtime/fanout*.py` `runtime/intent_parallel.py` `runtime/worker.py` `service.step_many` | **84%** | 2026-12-14 两批：①bounded fan-out；②意图级并行真接进 `_process_task`（`user_intent` 任务级共享、预算固定份额 B/N 各 worker 独立计数、追加类 CAS 重试≤3、结构类 per-task 锁、冲突 requeue、`AIAS_FANOUT=0` 逐字退回单步）；72 条用例含「双 add_intent 版本 +2」「同节点冲突 → 一个 requeue」。**仍缺**：planner 拓扑扩展策略 |
+| B1 | db | 19 566 | 资产/探索/状态机/会话/扫描结果/公司归并 | `app/db/` `app/company/` `app/findings/` `app/auth/session_vault.py` + backend `V38` / `Company*` | **90%** | 2026-12-14 三批：①sqlite 九表 + 51 端点；②MySQL V38 + Java company 栈（真库 3307 迁到 v38）；③`B1-05` 状态机 CAS：`cas.py`（cas_update/bump_version/cas_retry 只重试冲突）+ `state_machine.py`（task_state/task_transition/finding_status_history + append-only 触发器 + replay 对账），`findings.store.set_finding_status` 已改走 `transition_finding`（留历史 + 状态 CAS，3 次冲突重试），53 条用例。**仍缺**：MySQL 侧状态机、其余 db 表（约 4 天） |
+| B2 | agent | 7 437 | worker / planner / compaction / coldgraph / tools | `runtime/fanout*.py` `runtime/intent_parallel.py` `runtime/topology.py` | **90%** | 2026-12-14 三批：①bounded fan-out；②意图级并行接进 `_process_task`；③**步数按实际执行意图数收费**（并行 N → N 步，退化单步 → 1 步，成本墙 steps 档真生效，有 6 条用例含 `steps_limit=3` 一轮顶满第二轮被拦）+ `topology.py`（宽度 min(max_width,并发度)、深度衰减 deepen_probe、预算节流 B<c×width、指纹去重、开关关闭走逐字旧路径），23 条用例 |
 | B3 | traffic | 2 493 | 娴侀噺褰曞埗浠ｇ悊 + 绔偣鎻愬彇 | `app/traffic/`锛堝惈 `traffic_boot.py`锛宍main.py` lifespan 鍚仠锛?| **75%** | MITM 浠ｇ悊 + 鑷 CA + 鍏ㄩ噺褰曞埗 + 褰掍竴鍖?+ 绔偣/鍙傛暟鎻愬彇 + 鍏ュ浘 + task 闅旂锛?*闅忔湇鍔″惎鍔?*锛坄AIAS_TRAFFIC_ENABLED=1`锛? upsert 鍚?enrich 閽╁瓙锛涚己 HTTP/2 涓庡洖鏀?UI |
 | B4 | notify | 2 561 | 閫氱煡娓犻亾锛堥偖浠?webhook/IM锛? 鎶曢€掔绾?| `app/notify/` + `routers/notify_api.py` | **75%** | 浜旀笭閬?/ 妯℃澘 / 绉熺害鑷剤 / 閫€閬?/ 姝讳俊 / 闈欓粯绐?/ 瀹¤ + HTTP 绔偣锛涚己澶栭儴闃熷垪涓庢姇閫掍紭鍏堢骇 |
 | B5 | intercept | 1 178 | 鎷︽埅瀹℃壒 + 璇︽儏 + 瀹¤ | `app/intercept/` 鈫?`kernel/policy.py` | **75%** | 瑙勫垯鍒嗙骇 / 鎸傝捣 / 涓夐€変竴锛堝惈鏀瑰弬锛? 瓒呮椂杞嫆 / 璁板繂鍙挙閿€ / append-only 瀹¤ + **绛栫暐閾炬帴绾?*锛涚己璧勪骇/鎰忓浘绾ф寕璧风偣 |
@@ -37,7 +37,7 @@
 | B14 | guard | 197 | 鎶ゆ爮 | `security/` | **100%** | 鏈姩锛氬绛?|
 | B15 | config | 192 | 閰嶇疆 | `config/` | **100%** | 鏈姩锛氬绛?|
 | B16 | web | 锛圱S锛?| Next.js 鍓嶇 370 鏂囦欢 | `frontend/`锛圴ue 3锛?| **100%** | 鏈姩锛氬绛夛紙鎶€鏈爤涓嶅悓锛?|
-| B17 | skills | 2 443 | 3 个 skill 包：api-recon 677 / playwright-cli 1 510 / scopesentry 256 | `skills/api-recon/` `skills/playwright-cli/` `skills/scopesentry/` + `export_skill_zips.py` + `.github/workflows/skills.yml` | **97%** | 2026-12-14 两批：①三包本体；②真走 HTTP 的安装/列表/可见性/卸载 9 条用例、`--verify-install`（装不上会红）、CI 导出+回读+上传 artifact。**仍缺**：CI 在真 runner 上跑一次 |
+| B17 | skills | 2 443 | 3 个 skill 包：api-recon 677 / playwright-cli 1 510 / scopesentry 256 | `skills/api-recon/` `skills/playwright-cli/` `skills/scopesentry/` + CI | **99%** | 2026-12-14 三批：①三包本体；②HTTP 安装 9 条用例 + CI workflow；③`ci_local_skills.py` 本地逐 step 复跑：tests 36 passed / export+verify-install 3 包 / 独立回读 / skills 干净（install-dep 因本机只有 3.10/3.13 跳过并如实标注）。余：真 GitHub runner 跑一次 |
 
 ---
 
@@ -135,6 +135,8 @@
 **鏈疆鎺ョ嚎娴嬭瘯锛堣瘉鏄?璋冪敤鍙戠敓浜?锛屼笉鏄彧 import锛?*锛?`tests/test_wiring_service.py` 8 路 `test_wiring_reasoner.py` 11 路 `test_wiring_llm.py` 15 路
 `test_wiring_platform.py` 21 路 `test_wiring_assets.py` 26 路 `test_wiring_main.py` 5 = **86 鏉?*銆?
 **鏂板缂哄彛锛圫8-03 瀹炴祴 373 绗﹀彿锛岃 `docs/ARTEX-SERVER-PARITY.md` 搂11锛?*锛歋8-04 褰掓。鎭㈠锛圓3锛屽敮涓€ 0% 琛岋級銆?S8-05 finding 澶嶆祴銆丼8-06 宸ヤ綔鍖?瑙﹀彂鍣?skill 鍖呫€丼8-07 寮曟搸瓒呮椂+璋冨害鍣ㄣ€丼8-08 鑷畾涔夊伐鍏?鐢ㄩ噺銆?
+> **2026-12-14 第五波（步数记账 / FLYWAY_BASELINE / 状态机 CAS / 拓扑 / A4 / A6 / B17 CI）**：74.9% → **77.4%**（加权 48 676 → 50 292 / 64 970）。
+> B1 85→90（+978：状态机 CAS + 接进 findings 状态写）、B2 84→90（+446：步数记账 + 拓扑扩展）、A4 55→57（+21：策略层，未接线只加 2 点）、A6 75→88（+121：队列后端 + 优先级）、B17 97→99（+49：CI 本地复跑）。
 > **2026-12-14 第四波·二批（B1-04 / B2-01 / B17-01）**：72.1% → **74.9%**（加权 46 836 → 48 676 / 64 970）。
 > B1 78→85（+1 370：MySQL V38 + Java company 栈 + 真库迁移验证）、B2 79→84（+372：意图级并行接进生产循环）、B17 93→97（+98：上线安装 + CI 打包）。
 > 口径不变：只算「已实现且有生产 import/真库验证」的部分；`WIRING` 零孤儿、`B1-04` 的可执行性是**真库跑出来的**。

@@ -324,11 +324,41 @@ def add_finding(
 
 
 def set_finding_status(conn: Any, finding_id: int, status: str) -> int:
-    """改状态（白名单校验），返回受影响行数。"""
+    """改状态（白名单校验 + 状态 CAS + 历史一行），返回受影响行数（0/1）。
+
+    B1-05 接线：这条路以前是「直接 UPDATE」，没有并发保护也不留历史。现在交给
+    ``app.db.state_machine.transition_finding``：它用**当前状态**当 CAS 期望值
+    （``findings`` 没有 version 列），并往 ``finding_status_history`` 写一条——
+    「谁在什么时候把哪个 finding 从什么改成了什么」从此查得到。
+
+    三条对外契约保持不变（既有 78 条 findings 用例逐条对过）：
+      · 非法状态 → ``FindingStoreError(INVALID_STATUS)``，消息里仍带允许集（先走
+        ``_require_status``，不依赖 state_machine 的异常类型）；
+      · finding 不存在 → 返回 0（transition_finding 抛 FINDING_NOT_FOUND，这里转成 0）；
+      · 同状态重复提交 → 返回 1 且**不写**历史（不是变更）。
+    并发下状态被别人改走（StaleFindingStatus）→ 重读重试，最多 3 次；仍输就把冲突
+    原样抛出——那是调用方该知道的事实（它的视图过期了），不是这里该吞掉的错。
+    """
     value = _require_status(status)
-    with transaction(conn) as cur:
-        cur.execute("UPDATE findings SET status = ? WHERE id = ?", (value, int(finding_id)))
-        return int(cur.rowcount or 0)
+    # 惰性 import：app.db 包初始化时不该把 app.findings 拖进来（反向依赖见 store 顶部）
+    from app.db.state_machine import (  # noqa: PLC0415
+        StaleFindingStatus,
+        TaskStateError,
+        transition_finding,
+    )
+
+    last: StaleFindingStatus | None = None
+    for _attempt in range(3):
+        try:
+            transition_finding(conn, int(finding_id), value, actor="findings.store")
+            return 1
+        except StaleFindingStatus as exc:
+            last = exc
+            continue
+        except TaskStateError:
+            return 0          # finding 不存在：与改动前 "rowcount 0" 同一语义
+    assert last is not None
+    raise last
 
 
 def set_finding_severity(conn: Any, finding_id: int, severity: str) -> int:

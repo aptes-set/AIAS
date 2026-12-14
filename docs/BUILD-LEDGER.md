@@ -270,3 +270,76 @@ INFO verify-install 通过：3 个包      [exit 0]
 - B2 的并行轮仍按「1 tick = 1 步」计 `state["steps"]`；若要与「每意图各计一步」对齐，改
   `worker.py` 一处并补一条用例。
 
+### 第 3 段第三批 + A4/A6（2026-12-14）
+
+| 单 | 状态 | gate 文本 / 判据 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B2-01b** 步数记账 | DONE | `tests/test_worker_step_cost.py` 6 passed；`B2-01 PASS` 仍绿 | `a01d7d7` | `worker.py` +38（`executed` 三口径 + `_executed_steps`）+ `test_worker_step_cost.py` 6 条 + `test_fanout_worker.py` 断言 1→3 | 2026-12-14 |
+| **FLYWAY_BASELINE** | DONE | `FLYWAY_BASELINE PASS       V1 schema-agnostic (14 guards) + V38 objects + upgrade doc (v38)` | `a01d7d7` | `docs/DB-MIGRATION.md` 249 行 + `acceptance_gate.py` +56（`c_FLYWAY_BASELINE`，第 70 项） | 2026-12-14 |
+| **B1-05** 状态机 CAS | DONE（约 85%） | gate 无新键，以测试为判据：`test_db_state_machine.py` 32 + `test_db_cas.py` 21 = 53 passed | `a01d7d7` + 接线见本条后 | `schema_b1.sql` +84、`db/cas.py` 314、`db/state_machine.py` 556、`db/__init__.py` +64、测试 805；接线 `findings/store.py:set_finding_status` → `transition_finding`（3 次冲突重试） | 2026-12-14 |
+| **B2-02** 拓扑扩展 | DONE | gate 无新键：`test_topology.py` 23 passed；`-k "planner or topology or runtime or worker"` 260 passed | `a01d7d7` | `runtime/topology.py` 841、`agent/planner.py` +80、`runtime/worker.py` +36、`test_topology.py` 509 | 2026-12-14 |
+| **A4** 干预补齐 | 策略层 DONE | `test_asset_intercept.py` 19 + `test_intent_intervention.py` 16 = 35 passed；`-k "intercept or kernel or policy"` 127 passed | `a01d7d7` | `intercept/asset_intercept.py` 692、`intercept/intent_intervention.py` 836、`intercept/__init__.py` +60、测试 603 | 2026-12-14 |
+| **A6** 通知补齐 | DONE（95%） | `test_notify_queue.py` 27 + `test_notify_priority.py` 41 = 68 passed；`-k notify` 149 passed | `a01d7d7` | `notify/notify_queue.py` 1105、`notify/notify_priority.py` 461、`notify/notifier.py`（接队列 + 优先级 + 水位日志）、`notify/__init__.py` +160、测试 1007 | 2026-12-14 |
+| **B17-01b** CI 本地复跑 | DONE | `ci_local_skills.py`：4 个 run 步骤 ok；1 个（安装依赖）按本机 Python 版本跳过并记 skipped | `a01d7d7` | `ai-platform/scripts/ci_local_skills.py` 172 | 2026-12-14 |
+
+**RED 证据（实现前）**
+
+```text
+# B2-01b 步数记账：并行轮恒 +1（成本墙对并行失效）
+$ python -m pytest tests/test_worker_step_cost.py -q     # 实现前
+ERROR: file or directory not found: tests/test_worker_step_cost.py  [exit 4]
+# 行为证据：并发 3 的并行轮 put_context 上报 steps=1
+assert client.put_calls == [("t1", 1)]   # 旧断言，正是问题本身
+
+# FLYWAY_BASELINE：门禁键不存在
+$ python scripts/acceptance_gate.py FLYWAY_BASELINE
+FLYWAY_BASELINE BLOCKED  no check implemented (gate bug)
+
+# B1-05 状态机 CAS：test 文件不存在；旧 set_finding_status 直接 UPDATE、无历史、无版本
+$ python -m pytest tests/test_db_state_machine.py -q
+ERROR: file or directory not found   [exit 4]
+（改前 app/findings/store.py: UPDATE findings SET status=? WHERE id=?  —— rowcount 即返回，无并发保护）
+
+# B2-02 拓扑：test 文件不存在 + planner 只有单一固定 pivot 策略
+$ python -m pytest tests/test_topology.py -q
+ERROR: file or directory not found   [exit 4]
+
+# A4：两个新策略文件不存在
+$ python -m pytest tests/test_asset_intercept.py tests/test_intent_intervention.py -q
+ERROR: file or directory not found   [exit 4]
+
+# A6：队列后端与优先级不存在
+$ python -m pytest tests/test_notify_queue.py tests/test_notify_priority.py -q
+ERROR: file or directory not found   [exit 4]
+
+# B17-01b：本地 CI 复跑器不存在；第一次实跑（用 WSL bash）连 python 都找不到
+$ python scripts/ci_local_skills.py
+[exit 2: can't open file] / py -3.13 greenlet 无 wheel（Python 3.13 不在 requirements 支持范围）
+```
+
+**GREEN 证据（同一命令，实现后）**
+
+```text
+$ python scripts/acceptance_gate.py --all
+PASS 67 / FAIL 1 / SKIP 2      # 70 项；唯一 FAIL 是 G-MANUAL（人工签核）
+FLYWAY_BASELINE PASS       V1 schema-agnostic (14 guards) + V38 objects + upgrade doc (v38)
+
+$ python -m pytest tests -q            # ai-platform 全量
+3730 passed, 39 skipped
+
+$ python scripts/ci_local_skills.py --skip 安装依赖
+[RUN] 跑 skill 测试 → 36 passed        [RUN] 导出三包 zip 并真装校验 → ok
+[RUN] 回读校验产物 → OK ×3             [RUN] 确认仓库 skills/ 未被测试污染 → 仓库 skills/ 干净
+汇总：{"ran": 4, "skipped": 4, "failed": 0}
+（skipped 4 = checkout / setup-python / 安装依赖 / upload-artifact，均如实标注）
+```
+
+**已知遗留（如实记）**
+
+- **A4 策略层未接进 `kernel/policy.py` 链路**：`asset_intercept` / `intent_intervention` 只能单测驱动，
+  生产路径尚未调用 → 台账只给 +2 个点。下单一层接线 + 路由 HTTP 面（S5.6-01）。
+- **B1 状态机只到 sqlite 侧**：MySQL `task_state` / `task_transition` 表未建（要等下一版 V39）；
+  其余 db 表（约 4 天）未动。
+- **B17 的 workflow 未在真 GitHub runner 上跑过**：本地复跑了 4 个 `run` 步骤，
+  `安装依赖` 因本机无 Python 3.11 跳过；`uses:` 步骤（checkout / setup-python / upload-artifact）未验证。
+- 第一次本地复跑用了 WSL bash（`C:\Windows\system32\bash.exe`），`python` 找不到 → 已改成优先 Git Bash。
