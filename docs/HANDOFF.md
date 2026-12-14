@@ -1,4 +1,4 @@
-# HANDOFF · 2026-12-15 01:45 · 真实 88.8% / 57 670 加权点
+# HANDOFF · 2026-12-15 02:00 · 真实 89.1% / 57 869 加权点
 
 > 本轮按 `docs/PROMPT-FINISH-100.md` 推进；工作树干净（未跟踪的 `docs/PROMPT-FINISH-100.md`、
 > `docs/blog/` 为会话开始前已存在，未提交）。**未 git push、未改 G-MANUAL**。
@@ -6,19 +6,20 @@
 ## 0. 一行进度
 
 ```
-【进度】真实 88.8% ｜ 名义 88.8% ｜ 接线 12/12 ｜ 门禁 94/97 PASS ｜ 剩余 ≈ 12 天
+【进度】真实 89.1% ｜ 名义 89.1% ｜ 接线 12/12 ｜ 门禁 95/98 PASS ｜ 剩余 ≈ 12 天
 ```
 
-- 真实完成度：`57 670 / 64 970 = 88.8%`（`python scripts/coverage_report.py --brief`）
-- 门禁：97 个键；94 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
-- 全量测试：`3986 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
-- 接线：`WIRING PASS 31 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
+- 真实完成度：`57 869 / 64 970 = 89.1%`（`python scripts/coverage_report.py --brief`）
+- 门禁：98 个键；95 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
+- 全量测试：`3989 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
+- 接线：`WIRING PASS 32 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
 
 ## 1. 停在哪一行
 
 - **批 1 · A1 引擎核心：85%**（45% → 85%，+A1-01..A1-11；账面剩余 15% ≈ 1 410 加权点）
 - A7 LLM 工具：73%（63% → 73%，A1-11 补齐 mcpdiscover）
 - B4 notify：90%（75% → 90%，B4-01 模板预览 + 既有队列/静默/优先级核对）；A6 通知：90%（75% → 90%）
+- B3 traffic：83%（75% → 83%，B3-01 列表/回放 API；HTTP/2 仍缺）
 - **批 2 · A2 任务执行：75%**（52% → 75%，+A2-01 / A2-02 / A2-03；未清完）
 - **B2 agent：93%**（90% → 93%，+B2-03 planner 约束注入）
 - **批 2 · A9 平台其他：92%**（72% → 92%，+A9-01..A9-05 与 planner 开关接线）
@@ -55,25 +56,23 @@
 | A1-11 | A1 MCP tool discovery/cache | A1 83→85 / A7 63→73 | `A1-11` | `3698351` | `mcp/discover.py` 244 + `mcp_tools_api.py` 3 条路由 + `main.py` 挂载 + 测试 146 |
 | B2-03 | B2 planner 约束注入 | B2 90→93 / A9 91→92 | `B2-03` | `5c296ab` | `agent/planner.py` `planner_constraints_message`/`task_id`/注入 + 测试 2 条用例 |
 | B4-01 | B4 notify 模板预览 | B4 75→90 / A6 75→90 | `B4-01` | `100b646` | `notify/notify_preview.py` 57 + `notify_api.py` 预览路由 + 测试 68 |
+| B3-01 | B3 traffic 列表/回放 | 75→83 | `B3-01` | `33e161b` | `traffic/traffic_replay.py` 95 + `traffic_api.py` 48 + 2 条路由 + 测试 104 |
 
 本轮所有新 gate 的 RED 证据与 GREEN 原文已逐单贴进 `docs/BUILD-LEDGER.md`；
 checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据」。
 
 ## 3. 下一步第一件事
 
-进入 **批 3 的 B3（traffic）**：开 `B3-01`，补流量回放与 HTTP/2 相关缺口（B3 当前 75%）。
+继续 **批 3**：开 `A8-02`，补 A8 旁路会话的剩余缺口（A8 当前 75%）。
 
-1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` B3 行与 `app/traffic/` 现有模块；当前缺口是
-   HTTP/2 与回放 UI/接口；
-2. 落点建议：新建 `app/traffic/traffic_replay.py`，从 `TrafficStore` 取一条 `HttpExchange`，
-   重建 method/url/headers/body（丢弃 hop-by-hop 头与 Host，按需注入 task scope），通过可注入
-   HTTP client 发一次请求并返回状态/响应头/响应体摘要；`traffic_api.py` 暴露
-   `POST /api/v1/traffic/tasks/{task_id}/exchanges/{exchange_id}/replay`；HTTP/2 先检查现有
-   mitmproxy 配置是否能开启 `http2=True` 并在记录元数据暴露 `http_version`，不可静默降级；
-3. 先加 `B3-01` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
-   跑 `--expect-red B3-01` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
+1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` A8 行与 `app/sidequestion/`、`routers/chat.py`、
+   `routers/sidequestion_api.py`，先列 A8 真正缺失项（已知 A8-01 已做 @mention 解析/附件上传）；
+2. 建议优先补旁路会话与主任务/聊天的真实接线：`ask_main`/`ChatAgent` 工具循环入口、
+   sidequestion 附件引用、会话历史分页；不要重造 A8-01 已完成的 mention/upload；
+3. 先加 `A8-02` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
+   跑 `--expect-red A8-02` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
    checklist / PROGRESS；
-4. 之后按 §4 推进 `A8`、`A3`、`A5`、`B5`、`A6`、`A7`、`B1 剩余 db 表` 等行。
+4. 之后按 §4 推进 `A3`（tar.zst）、`A5`、`B5`、`A7`、`B1 剩余 db 表` 等行。
 
 ## 4. 未解决阻塞与注意项
 
@@ -120,6 +119,8 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
      新增 task_id，background 调用已传；chat/worker 的其它调用路径未改。
    - B4-01 模板预览只校验语法/变量，不校验渠道 URL/密钥、不发送；未知渠道 422；不改变
      既有投递/静默策略；B4/A6 的 90% 同时核对了仓库里已有的外部队列/优先级/静默实现。
+   - B3-01 回放不做 scope 二次校验（路由层未前置范围策略）、不写回录制、不自动跟跳转、
+     不做重试/并发；HTTP/2 仍是代理层缺口。
 6. **依赖/环境**：Windows 控制台仍须 `$env:PYTHONIOENCODING='utf-8'`；并行 pytest 用
    `AIAS_PYTEST_LOCK` 分锁（本轮锁文件已清理）。
 
@@ -127,21 +128,21 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
 
 ```text
 $ python scripts/coverage_report.py --brief
-26 行总账 88.8% （server 82.6% / 独立模块 92.5%）；加权 57670/64970 行；满分行 6/26；0% 行 0: []
+26 行总账 89.1% （server 82.6% / 独立模块 93.0%）；加权 57869/64970 行；满分行 6/26；0% 行 0: []
 
 $ python scripts/acceptance_gate.py --all
 TRUTH    PASS       5 repo anchors ok
 ARTEX    PASS       11 ARTEX anchors exact
-WIRING   PASS       31 files + 16 packages wired
+WIRING   PASS       32 files + 16 packages wired
 SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
-A1-01..A1-11 / A2-01..A2-03 / B2-03 / B4-01 / A4-02 / A8-01 / A9-01..A9-05  PASS
-G-GIT    PASS       66 cards committed above floor
+A1-01..A1-11 / A2-01..A2-03 / B2-03 / B3-01 / B4-01 / A4-02 / A8-01 / A9-01..A9-05  PASS
+G-GIT    PASS       67 cards committed above floor
 G-MANUAL FAIL       0/4 items signed
 G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
-（97 键：94 PASS / 1 FAIL / 2 SKIPPED）
+（98 键：95 PASS / 1 FAIL / 2 SKIPPED）
 
-$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full13'; python -m pytest tests -q
-3986 passed, 39 skipped, 323 warnings in 293.60s (0:04:53)
+$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full14'; python -m pytest tests -q
+3989 passed, 39 skipped, 325 warnings in 297.43s (0:04:57)
 ```
 
 ## 6. 开工三步
