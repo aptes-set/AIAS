@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 83.0% ｜ 名义 83.0% ｜ 接线 12/12 ｜ 门禁 81/84 PASS ｜ 剩余 ≈ 18 天
+【进度】真实 83.6% ｜ 名义 83.6% ｜ 接线 12/12 ｜ 门禁 82/85 PASS ｜ 剩余 ≈ 17 天
 ```
 
-上次更新：2026-12-14 21:05（A2-02 批量任务控制 + LLM 链额度故障转移审计；A2 60%→65%；门禁 81/84）
+上次更新：2026-12-14 21:25（A1-06 LLM 池状态/重置 + runtime stats；A1 65%→69%；门禁 82/85）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -135,6 +135,7 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-14 A9-02** | **82.0%** | **82.0%** | **79/82**（G-MANUAL 人工 + 2 slow skip） | **A9-02 任务级 broadcaster + SSE：`broadcast.py` 189 行 + orchestrator trigger 发布 + 1 条 SSE 路由；A9 79%→82%（+133 加权点）；WIRING 18 files + 16 packages** |
 | **12-14 A1-05** | **82.7%** | **82.7%** | **80/83**（G-MANUAL 人工 + 2 slow skip） | **A1-05 管理面：`agent_registry.py` 693 行 + `agent_admin_api.py` 264 行 + ToolRouter 工具过滤；A1 60%→65%（+471 加权点）；WIRING 19 files + 16 packages** |
 | **12-14 A2-02** | **83.0%** | **83.0%** | **81/84**（G-MANUAL 人工 + 2 slow skip） | **A2-02 批量控制/LLM 链：`task_control.py` 137 + `task_llm.py` 196 + 3 条路由；A2 60%→65%（+167 加权点）；WIRING 21 files + 16 packages** |
+| **12-14 A1-06** | **83.6%** | **83.6%** | **82/85**（G-MANUAL 人工 + 2 slow skip） | **A1-06 LLM 池状态/重置 + stats：`pool_control.py` 246 行 + LLMClient attach 注册 + 3 条路由；A1 65%→69%（+377 加权点）；WIRING 22 files + 16 packages** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 

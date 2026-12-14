@@ -821,6 +821,42 @@ LLMClient 的每次请求异常回调；ordinary 429 仍由 provider 池自己�
 
 ---
 
+## A1-06 LLM 池状态/重置 + runtime stats（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-06 池状态/stats** | DONE | `A1-06 PASS LLM pool registry + per-key health/cooldown/quota status + targeted/all reset (LLMClient attach wired) + task stats` | `750ab8a` | `providers/pool_control.py` 246 行；`llm.py` attach_pool 注册/解绑；`task_orchestrator.py` stats()；`routers/runtime.py` 3 条路由；`test_pool_control.py` 192 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-06
+A1-06    RED(ok)    missing ai-platform/app/providers/pool_control.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-06 WIRING SAFE_RMTREE
+A1-06    PASS       LLM pool registry + per-key health/cooldown/quota status + targeted/all reset (LLMClient attach wired) + task stats
+WIRING   PASS       22 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_pool_control.py -q
+7 passed in 1.29s
+
+$ cd ai-platform && python -m pytest tests/test_pool_control.py tests/test_provider_pool.py tests/test_llm_core_runtime.py tests/test_task_orchestrator.py -q
+60 passed, 1 skipped in 1.50s
+```
+
+**上调依据**：A1 权重 9 426；`pool_control.py` 246 + 测试 192 行，覆盖 ARTEX `pgLLMPoolStatus`/
+`pgLLMPoolReset`（每 key 健康/冷却/配额/ETA/隔离与用量；targeted/all reset 只清熔断不清配额）与
+`server.go stats` 的任务聚合；`LLMClient.attach_pool` 真实注册，新增 `/api/v1/runtime/llm-pool/status|reset`
+和 `/api/v1/runtime/stats`。按 473 接口分母折 +4%（65%→69%，+377 加权点）。
+**边界**：注册表以进程内 id(pool) 索引、强引用池对象；未处理跨进程池状态汇总。
+
+---
+
 ## 收尾门禁快照（2026-12-14 21:10，HANDOFF 同刻）
 
 ```text
