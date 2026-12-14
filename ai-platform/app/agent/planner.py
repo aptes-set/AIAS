@@ -733,6 +733,8 @@ async def run_agent(
 
     try:
         for step in _step_iter:
+            # S8-06 接线：每步开始前评估到期触发器（异常见下方 helper 内兜底）
+            await _s806_step_triggers(agent_id, seed_url, user_hint, step, tree)
             tree_message["content"] = "[业务模型/假设树]\n" + tree_summary(tree) + lesson_text
             active = next_hypothesis(tree)
             if active is None:
@@ -1192,6 +1194,9 @@ async def run_agent(
                 yield {"type": "tool_result", "step": step, "name": name,
                        "result": result, "security": _sec}
 
+                # S8-06 接线：把本步产物写入任务工区（异常不得打断主循环）
+                _s806_write_step(agent_id, step, name, args, result)
+
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tc_id,
@@ -1355,3 +1360,78 @@ async def run_agent_in_background(registry, task, creds) -> None:
 
     logger.info("后台 Agent 任务结束 task_id=%s elapsed=%.1fs",
                 task_id, time.time() - started)
+
+
+# =====================================================
+# S8-06 接线：触发器评估 + 工区落盘（追加式改动，主循环只多两行调用）
+# =====================================================
+# 两者都是旁路：失败不影响本步决策，但必须每步真调，否则中断现场无法复盘。
+
+
+def _s806_shrink(value):
+    """按层截断结果（单字段上限 2000 字符），避免整段 HAR 每步重复写盘。"""
+    if isinstance(value, dict):
+        return {str(k): _s806_shrink(v) for k, v in list(value.items())[:12]}
+    if isinstance(value, (list, tuple)):
+        return [_s806_shrink(item) for item in list(value)[:12]]
+    if isinstance(value, str) and len(value) > 2000:
+        return value[:2000] + "...[truncated]"
+    return value
+
+
+def _s806_snapshot(tree: dict) -> tuple[list[dict], str]:
+    """假设树拍平成触发器上下文：verified → findings；目标三态 met/unmet/pending。"""
+    findings: list[dict] = []
+    statuses: set[str] = set()
+    for hyp in (tree or {}).get("hypotheses") or []:
+        if not isinstance(hyp, dict):
+            continue
+        status = str(hyp.get("status") or "")
+        statuses.add(status)
+        if status == "verified":
+            findings.append({"finding_id": str(hyp.get("id") or ""),
+                             "severity": str(hyp.get("severity") or "medium"),
+                             "confidence": float(hyp.get("confidence") or 0.5),
+                             "vuln_class": str(hyp.get("dimension") or "")})
+    if "verified" in statuses:
+        goal = "met"
+    elif statuses and statuses <= {"rejected", "exhausted"}:
+        goal = "unmet"
+    else:
+        goal = "pending"
+    return findings, goal
+
+
+async def _s806_step_triggers(agent_id: str, seed_url: str, user_hint: str,
+                              step: int, tree: dict) -> None:
+    """每步开始前评估触发器；新任务由 trigger_service 真调 TaskRegistry 起出来。"""
+    try:
+        from app.triggers.trigger_service import get_service
+
+        findings, goal_status = _s806_snapshot(tree)
+        context = {"task_id": str(agent_id or ""), "findings": findings,
+                   "goal_status": goal_status}
+        # 触发器库是同步 I/O（内存或 SQLite），丢线程池，别卡事件循环。
+        fired = await asyncio.to_thread(get_service().evaluate_and_fire, context)
+        if fired:
+            logger.info("S8-06 触发器已触发 step=%s count=%s", step, len(fired))
+    except Exception:  # noqa: BLE001 - 旁路，绝不能打断主循环
+        logger.warning("S8-06 触发器评估失败 step=%s（已忽略）", step, exc_info=True)
+
+
+def _s806_write_step(agent_id: str, step: int, tool_name: str,
+                     args: dict, result) -> None:
+    """把本步产物写进任务工区 ``steps/step-NNNN-tool.json``（异常只记日志）。"""
+    try:
+        from app.routers.workspace_api import get_store
+
+        payload = json.dumps({"step": int(step), "tool": str(tool_name),
+                              "args": _s806_shrink(args),
+                              "result": _s806_shrink(result),
+                              "at": time.time()}, ensure_ascii=False, default=str)
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "_", str(tool_name or ""))[:60] or "tool"
+        get_store().write_file(str(agent_id or ""),
+                              f"steps/step-{int(step):04d}-{slug}.json", payload)
+    except Exception:  # noqa: BLE001 - 工区落盘失败不影响本步结果
+        logger.warning("S8-06 工区落盘失败 step=%s tool=%s（已忽略）",
+                       step, tool_name, exc_info=True)
