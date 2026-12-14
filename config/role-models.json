@@ -1,0 +1,78 @@
+{
+  "version": "1.0.0",
+  "updated_at": "2026-12-14",
+  "provider": "deepseek",
+  "budget_notes": {
+    "unit": "USD / 1M tokens (list price, 2026-12)",
+    "monthly_cap_usd": 300,
+    "per_task_cap_usd": 0.8,
+    "rules": [
+      "recon / verify 只走 cheap：单步输出短、可并发，单价与延迟优先",
+      "只有 input 允许升到 premium；探索类步骤禁止越档烧预算",
+      "单任务累计超 per_task_cap_usd 时全体降级到 fallback",
+      "tiers 只做档位映射，不覆盖 role 里显式写死的 provider/model"
+    ]
+  },
+  "roles": {
+    "recon": {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "temperature": 0.2,
+      "max_tokens": 2048,
+      "tier": "cheap",
+      "reason": "recon 只做面收集、指纹归类、URL 归并，输出短且高度可并行；用便宜快的档压延迟与单价，判错也只浪费一次探针"
+    },
+    "auth": {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "temperature": 0.15,
+      "max_tokens": 4096,
+      "tier": "standard",
+      "reason": "auth 要读登录流程、会话语义、响应差异，错一步就会把凭据打到错误端点；用标准档 + 低温度换稳定"
+    },
+    "input": {
+      "provider": "deepseek",
+      "model": "deepseek-reasoner",
+      "temperature": 0.3,
+      "max_tokens": 8192,
+      "tier": "premium",
+      "reason": "input 侧（注入点构造/参数编码/边界值）最吃推理与长上下文，错一个引号就白跑；这一档值得付贵价"
+    },
+    "verify": {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "temperature": 0.0,
+      "max_tokens": 1536,
+      "tier": "cheap",
+      "reason": "verify 只判「同 / 不同」，要的是高一致性与可复现；温度 0 + cheap 档足够，用贵档纯属烧预算"
+    }
+  },
+  "fallback": {
+    "provider": "qwen",
+    "model": "qwen-plus",
+    "trigger": "主 provider 401 / 429 / 超时，或单任务预算耗尽",
+    "max_retries": 2,
+    "degrade": "premium -> standard -> cheap",
+    "reason": "降级只换通道不换语义：先掉档位再掉 provider，链路不断且结论口径不变"
+  },
+  "tiers": {
+    "cheap": {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "max_tokens": 2048,
+      "roles": ["recon", "verify"]
+    },
+    "standard": {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "max_tokens": 4096,
+      "roles": ["auth"]
+    },
+    "premium": {
+      "provider": "deepseek",
+      "model": "deepseek-reasoner",
+      "max_tokens": 8192,
+      "roles": ["input"]
+    }
+  }
+}

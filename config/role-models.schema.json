@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AIAS role -> model tiering (S5-05)",
+  "type": "object",
+  "required": ["version", "updated_at", "provider", "budget_notes", "roles", "fallback", "tiers"],
+  "properties": {
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "updated_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "provider": {"type": "string", "minLength": 1},
+    "budget_notes": {"type": "object", "required": ["unit", "rules"]},
+    "roles": {
+      "type": "object",
+      "required": ["recon", "auth", "input", "verify"],
+      "additionalProperties": false,
+      "properties": {
+        "recon": {"$ref": "#/$defs/role"},
+        "auth": {"$ref": "#/$defs/role"},
+        "input": {"$ref": "#/$defs/role"},
+        "verify": {"$ref": "#/$defs/role"}
+      }
+    },
+    "fallback": {
+      "type": "object",
+      "required": ["provider", "model", "trigger", "max_retries"],
+      "properties": {
+        "provider": {"type": "string", "minLength": 1},
+        "model": {"type": "string", "minLength": 1},
+        "trigger": {"type": "string", "minLength": 1},
+        "max_retries": {"type": "integer", "minimum": 0, "maximum": 5}
+      }
+    },
+    "tiers": {
+      "type": "object",
+      "required": ["cheap", "standard", "premium"],
+      "additionalProperties": false,
+      "properties": {
+        "cheap": {"$ref": "#/$defs/tier"},
+        "standard": {"$ref": "#/$defs/tier"},
+        "premium": {"$ref": "#/$defs/tier"}
+      }
+    }
+  },
+  "$defs": {
+    "role": {
+      "type": "object",
+      "required": ["provider", "model", "temperature", "max_tokens", "reason"],
+      "properties": {
+        "provider": {"type": "string", "minLength": 1},
+        "model": {"type": "string", "minLength": 1},
+        "temperature": {"type": "number", "minimum": 0, "maximum": 1},
+        "max_tokens": {"type": "integer", "minimum": 1},
+        "reason": {"type": "string", "minLength": 8},
+        "tier": {"type": "string", "enum": ["cheap", "standard", "premium"]}
+      }
+    },
+    "tier": {
+      "type": "object",
+      "required": ["provider", "model", "max_tokens", "roles"],
+      "properties": {
+        "provider": {"type": "string", "minLength": 1},
+        "model": {"type": "string", "minLength": 1},
+        "max_tokens": {"type": "integer", "minimum": 1},
+        "roles": {"type": "array", "minItems": 1, "items": {"enum": ["recon", "auth", "input", "verify"]}}
+      }
+    }
+  }
+}
