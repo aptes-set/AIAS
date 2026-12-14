@@ -1,4 +1,4 @@
-# HANDOFF · 2026-12-14 22:35 · 真实 84.7% / 55 060 加权点
+# HANDOFF · 2026-12-14 23:10 · 真实 85.6% / 55 626 加权点
 
 > 本轮按 `docs/PROMPT-FINISH-100.md` 推进；工作树干净（未跟踪的 `docs/PROMPT-FINISH-100.md`、
 > `docs/blog/` 为会话开始前已存在，未提交）。**未 git push、未改 G-MANUAL**。
@@ -6,17 +6,17 @@
 ## 0. 一行进度
 
 ```
-【进度】真实 84.7% ｜ 名义 84.7% ｜ 接线 12/12 ｜ 门禁 86/89 PASS ｜ 剩余 ≈ 16 天
+【进度】真实 85.6% ｜ 名义 85.6% ｜ 接线 12/12 ｜ 门禁 88/91 PASS ｜ 剩余 ≈ 15 天
 ```
 
-- 真实完成度：`55 060 / 64 970 = 84.7%`（`python scripts/coverage_report.py --brief`）
-- 门禁：89 个键；86 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
-- 全量测试：`3951 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
-- 接线：`WIRING PASS 25 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
+- 真实完成度：`55 626 / 64 970 = 85.6%`（`python scripts/coverage_report.py --brief`）
+- 门禁：91 个键；88 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
+- 全量测试：`3960 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
+- 接线：`WIRING PASS 27 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
 
 ## 1. 停在哪一行
 
-- **批 1 · A1 引擎核心：73%**（45% → 73%，+A1-01..A1-07；未清完，账面剩余 27% ≈ 2 540 加权点）
+- **批 1 · A1 引擎核心：79%**（45% → 79%，+A1-01..A1-09；未清完，账面剩余 21% ≈ 1 980 加权点）
 - **批 2 · A2 任务执行：65%**（52% → 65%，+A2-01 / A2-02；未清完）
 - **批 2 · A9 平台其他：86%**（72% → 86%，+A9-01..A9-04；仍缺 commands/assembly/dto 等）
 - A4 人工干预：65%（55% → 65%，+A4-02 默认策略链注资）；B5 intercept：85%（75% → 85%）
@@ -44,24 +44,26 @@
 | A9-04 | A9 操作约束 | 84→86 | `A9-04` | `cedfba4` | `runtime/task_constraints.py` 294 + 测试 183 + 4 条路由 + reasoner 注入 |
 | A1-07 | A1 任务覆盖度/图/scope | 69→73 | `A1-07` | `a56d01a` | `runtime/task_views.py` 417 + 测试 144 + 5 条路由 |
 | A4-02 | A4 默认策略链装配 | A4 55→65 / B5 75→85 | `A4-02` | `8cfd182` | `kernel/policy.py` `build_approval_policy` + 测试 63 |
+| A1-08 | A1 图 registry + rerun/refs | 73→77 | `A1-08` | `4e9c319` | `runtime/graph_registry.py` 111 + `runtime/rerun.py` 161 + 测试 162 + 3 条路由 |
+| A1-09 | A1 LLM 链更新 + frontier | 77→79 | `A1-09` | `5a6f740` | `task_llm.py` validate/update + 2 条路由 + 测试 3 用例 |
 
 本轮所有新 gate 的 RED 证据与 GREEN 原文已逐单贴进 `docs/BUILD-LEDGER.md`；
 checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据」。
 
 ## 3. 下一步第一件事
 
-仍在 **批 1（A1 引擎核心）**：开单 `A1-08`，建议补 `server.go` 的最后两块可独立闭环的视图/重跑：
+仍在 **批 1（A1 引擎核心）**：开单 `A1-10`，建议补 `server.go` 的 runtime LLM 配置与模型视图：
 
 1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` A1 行与 `docs/ARTEX-SERVER-PARITY.md` §2；
-2. 对照 ARTEX `server.go`：`rerunIntent` / `rerunBlocked` / `restoreRerunIntent`、
-   `taskAssetRefs`（资产 → intents/facts/findings）；以及 `updateTaskLLMProfiles/validateTaskProfileIDs`
-   中对重复/无效 profile 的拒绝（A1-05 已有 profile 存储，可复用）；
-3. 探索图实例目前在 `ReasoningRuntime._exploration_graphs` 进程内；先在 `runtime/exploration.py`
-   或 `service.py` 加可注入的进程级 graph registry（注册/取用/注销），再让 rerun API 用它执行
-   `reopen_intent/reopen_blocked_intents` + 终态任务重新入队；资产 refs 从 graph 节点的 anchors/
-   provenance 查（不要伪造空结果）；路由加到 `routers/runtime.py`，并写 gate `A1-08`；
-4. 先加 `A1-08` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
-   跑 `--expect-red A1-08` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 / checklist / PROGRESS。
+2. 对照 ARTEX `server.go`：`getLLM` / `setLLM`（provider/model/base_url/proxy/key_set/rate/
+   context_window/thinking_type/reasoning_effort；空 api_key 保留旧 key）、`pgListModels`、
+   `findings` / `findingsExport` 的 A1 侧聚合入口；
+3. 落点：新建 `runtime/llm_config.py`（JSON/进程内配置，key 只写不回显）+ `routers/runtime.py`
+   的 `GET/PUT /api/v1/runtime/llm`、`GET /api/v1/runtime/models`；proxies 复用
+   `runtime_settings.validate_proxy`，profile 视图复用 `agent_registry`；findings 聚合走
+   `app.findings`（只读）；
+4. 先加 `A1-10` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
+   跑 `--expect-red A1-10` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 / checklist / PROGRESS。
 
 之后回批 2：`A2-03` 把 task LLM 解析/故障转移接进 worker/LLMClient 每次请求异常回调；
 `A9-05` 补 commands / assembly / dto / webui_embed。再进批 3 `B1 剩余 db 表 + B2 剩余`。
@@ -95,6 +97,10 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
      scope 匹配是简化版（domain/ip/cidr/url/keyword/icp），未接公司级 scope 继承。
    - A4-02 只在 KERNEL_APPROVAL_ENABLED=1 时把 asset/intent 单例注入默认链；关闭时保持原四件套；
      两个策略自身仍为进程内规则/计数（重启清空）。
+   - A1-08 graph registry 是进程内强引用；rerun 的 admission 失败回滚只尝试 CAS，不做队列重排；
+     asset_refs 只看 ASSET 边，不追溯未连边的 anchor。
+   - A1-09 frontier 只读 ExplorationGraph.frontier(limit)，无图 404；LLM 链更新只改链/active，
+     不重排意图，也不触发模型重建。
 6. **依赖/环境**：Windows 控制台仍须 `$env:PYTHONIOENCODING='utf-8'`；并行 pytest 用
    `AIAS_PYTEST_LOCK` 分锁（本轮锁文件已清理）。
 
@@ -102,21 +108,21 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
 
 ```text
 $ python scripts/coverage_report.py --brief
-26 行总账 84.7% （server 74.4% / 独立模块 91.0%）；加权 55060/64970 行；满分行 6/26；0% 行 0: []
+26 行总账 85.6% （server 76.7% / 独立模块 91.0%）；加权 55626/64970 行；满分行 6/26；0% 行 0: []
 
 $ python scripts/acceptance_gate.py --all
 TRUTH    PASS       5 repo anchors ok
 ARTEX    PASS       11 ARTEX anchors exact
-WIRING   PASS       25 files + 16 packages wired
+WIRING   PASS       27 files + 16 packages wired
 SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
-A1-01..A1-07 / A2-01 / A2-02 / A4-02 / A8-01 / A9-01..A9-04  PASS
-G-GIT    PASS       58 cards committed above floor
+A1-01..A1-09 / A2-01 / A2-02 / A4-02 / A8-01 / A9-01..A9-04  PASS
+G-GIT    PASS       60 cards committed above floor
 G-MANUAL FAIL       0/4 items signed
 G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
-（89 键：86 PASS / 1 FAIL / 2 SKIPPED）
+（91 键：88 PASS / 1 FAIL / 2 SKIPPED）
 
-$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full6b'; python -m pytest tests -q
-3951 passed, 39 skipped, 302 warnings in 291.30s (0:04:51)
+$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full7'; python -m pytest tests -q
+3960 passed, 39 skipped, 307 warnings in 292.24s (0:04:52)
 ```
 
 ## 6. 开工三步
