@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import re
+import time
 from typing import Any
 
 
@@ -53,6 +54,26 @@ def _looks_like_api_key(value: str | None) -> bool:
 
 
 from app.services.rate_limiter import get_llm_bucket
+
+# ---------------------------------------------------------------------------
+# 门禁 WIRING（第 60 项）：下面这两个模块不是"建了就算"的孤儿，它们在真实请求路径
+# 上被调用 —— 接线本体见 ``LLMClient._completion()``：
+#   * ``app.providers.provider_pool``：每次真发请求前 ``acquire(intent_id=...)`` 选
+#     provider/key，选中的 base_url/api_key/model 就是本次请求实际用的；成功后
+#     ``report_success(key, tokens)``，失败按状态码 ``report_failure()`` 并按 action
+#     换 provider/key；池全尽（QUEUED+ETA）沿用既有重试/超时语义，不静默改路由。
+#   * ``app.llmrec``：请求前 ``prompt_hash``，响应后落 ``LlmRecord``（provider/model/
+#     tokens/latency/response）；回放开关打开时命中即不发请求。录制/回放全程旁路。
+# 默认零行为变化：没 attach_pool()（或池里没注册 provider）/ 没 attach_recorder()
+# 且没设 LLM_RECORD_DB 时，走的还是接线前的原路径。
+# ---------------------------------------------------------------------------
+from app.providers.provider_pool import (
+    AcquireStatus,
+    FailoverAction,
+    ProviderKey,
+    ProviderPool,
+)
+from app.llmrec.llm_record import LlmRecorder, MemoryStore, prompt_hash
 
 def _fit_messages(messages: list[dict], max_chars: int = 180000) -> list[dict]:
     """Bound request size while preserving system + recent tool-call pairs."""
@@ -168,6 +189,29 @@ class LLMClient:
 
         self.last_model = self.model
 
+        # ---------------- 门禁 WIRING 接线状态（默认全关 = 行为不变） ----------------
+        # provider 池：注册了 provider 才会参与路由（见 attach_pool / _pool_active）。
+        self.pool: ProviderPool | None = None
+        self.provider_credentials: dict[str, dict[str, str]] = {}
+        self._cred_resolver = None
+        # 录制/回放：attach_recorder() 或 LLM_RECORD_DB 才开启；LLM_REPLAY=1 打开回放。
+        self.recorder: LlmRecorder | None = None
+        self.replay_enabled = (os.getenv("LLM_REPLAY") or "").strip().lower() in (
+            "1", "true", "yes", "on")
+        _record_db = (os.getenv("LLM_RECORD_DB") or "").strip()
+        if _record_db:
+            try:
+                self.recorder = LlmRecorder(db_path=_record_db)
+            except Exception:  # 录制是旁路：打不开库也不该拖死 LLM 客户端
+                logger.warning("LLM_RECORD_DB 打不开，录制关闭: %s", _record_db,
+                               exc_info=True)
+                self.recorder = None
+        # 最近一次被池子选中的 key（"provider/key_id"）与是否走了回放，便于观测。
+        self.last_pool_key = ""
+        self.last_replayed = False
+        # token 记账维度：显式 intent_id > LLM_INTENT_ID > "platform"。
+        self.default_intent_id = ((os.getenv("LLM_INTENT_ID") or "").strip() or "platform")
+
 
 
     async def health_check(self):
@@ -269,187 +313,343 @@ class LLMClient:
             raise RuntimeError("No LLM key: set DEEPSEEK_API_KEY or OPENAI_API_KEY")
         return (self.api_key, self.base_url, self.model)
 
+    # =========================================================== WIRING 接线
+    # 下面这些方法就是"接线"本体：池子选路由 + 录制/回放，全部落在 _completion()
+    # 这条唯一的真实请求路径上。任一环节没配置就退化成接线前的行为。
+
+    def attach_pool(self, pool: ProviderPool | None, credentials: Any = None) -> "LLMClient":
+        """挂上 provider 池：本次请求的 base_url/api_key/model 由 acquire() 选出的 key 决定。
+
+        ``credentials`` 是"池里的 key → 真实凭据"的绑定（池子只存 key_id，不落密钥）：
+
+        * ``{"alpha": {"api_key": ..., "base_url": ..., "model": ...}}`` —— 按 provider 名；
+        * ``{"k-alpha": {...}}`` —— 按 key_id（优先于 provider 名）；
+        * ``callable(key) -> dict | (api_key, base_url, model) | None`` —— 动态解析。
+
+        没绑定的 provider 回落 ``_resolve_credentials()``，并留一条 warning
+        （回落是显式的，不是静默换路由）。
+        """
+        self.pool = pool
+        self.provider_credentials = {}
+        self._cred_resolver = None
+        if callable(credentials):
+            self._cred_resolver = credentials
+        elif credentials:
+            self.provider_credentials = {str(k): dict(v) for k, v in dict(credentials).items()}
+        return self
+
+    def attach_recorder(self, recorder: LlmRecorder | None, *,
+                        replay: bool | None = None) -> "LLMClient":
+        """挂上录制器；``replay=True`` 打开回放（命中即零网络）。录制异常一律旁路。"""
+        self.recorder = recorder
+        if replay is not None:
+            self.replay_enabled = bool(replay)
+        return self
+
+    @staticmethod
+    def _byok_active() -> bool:
+        """当前是否处于"用户自己的 key"上下文（BYOK）。
+
+        有用户凭据时**不**走池：池里的 key 是平台账，不能拿来顶替用户请求。
+        """
+        try:
+            from app.providers.context import get_current
+            return get_current() is not None
+        except Exception:
+            return False
+
+    def _pool_active(self) -> bool:
+        """池子是否真的参与本次路由：挂了池、注册了 provider、且没有 BYOK 上下文。"""
+        if self.pool is None or len(self.pool) == 0:
+            return False
+        if self._byok_active():
+            logger.debug("BYOK 上下文存在：本次请求不走 provider 池，用户 key 优先")
+            return False
+        return True
+
+    def _binding_for(self, key: ProviderKey) -> tuple[str, str, str] | None:
+        """把池里选中的 key 翻译成 (api_key, base_url, model)；没有绑定返回 None。"""
+        raw: Any = None
+        if self._cred_resolver is not None:
+            try:
+                raw = self._cred_resolver(key)
+            except Exception:
+                logger.warning("provider 凭据解析器异常 key=%s", key.label, exc_info=True)
+                raw = None
+        if raw is None:
+            raw = (self.provider_credentials.get(key.key_id)
+                   or self.provider_credentials.get(key.provider))
+        if not raw:
+            return None
+        if isinstance(raw, dict):
+            api_key = str(raw.get("api_key") or "")
+            base_url = str(raw.get("base_url") or "")
+            model = str(raw.get("model") or "")
+        elif isinstance(raw, (tuple, list)) and len(raw) >= 2:
+            api_key, base_url = str(raw[0] or ""), str(raw[1] or "")
+            model = str(raw[2]) if len(raw) > 2 and raw[2] else ""
+        else:
+            return None
+        if not api_key or not base_url:
+            return None
+        return api_key, base_url.rstrip("/"), model or self.model
+
+    def _intent_id(self, intent_id: str | None = None) -> str:
+        """记账维度：显式参数 > LLM_INTENT_ID > "platform"（token 永远挂 intent）。"""
+        return (str(intent_id).strip() if intent_id else "") or self.default_intent_id
+
+    def _active_recorder(self) -> LlmRecorder | None:
+        if self.recorder is not None:
+            return self.recorder
+        if self.replay_enabled:
+            # 只开回放没给 store：给一个进程内 store，避免"开关打开却静默不生效"。
+            self.recorder = LlmRecorder(store=MemoryStore())
+        return self.recorder
+
+    @staticmethod
+    def _provider_name(base_url: str) -> str:
+        """从 base_url 猜 provider 名（只用于录制行的展示维度，不影响路由）。"""
+        url = (base_url or "").lower()
+        if "deepseek" in url:
+            return "deepseek"
+        if "dashscope" in url or "qwen" in url:
+            return "qwen"
+        if "anthropic" in url:
+            return "claude"
+        if "openai" in url:
+            return "openai"
+        if "11434" in url or "ollama" in url:
+            return "local"
+        return "custom"
+
+    def _replay_hit(self, payload: dict, model: str):
+        """回放查询：命中返回录制行，未命中/异常返回 None（异常一律旁路）。"""
+        recorder = self._active_recorder()
+        if recorder is None or not self.replay_enabled:
+            return None
+        try:
+            return recorder.lookup(prompt_hash(payload.get("messages") or [], model))
+        except Exception:
+            logger.warning("LLM 回放查询失败（旁路忽略）", exc_info=True)
+            return None
+
+    def _data_from_record(self, record) -> dict:
+        """把录制行还原成 OpenAI 形状的响应：chat/chat_with_tools 的返回契约不变。"""
+        self.last_usage = {
+            "prompt_tokens": int(getattr(record, "tokens_in", 0) or 0),
+            "completion_tokens": int(getattr(record, "tokens_out", 0) or 0),
+        }
+        self.last_model = getattr(record, "model", "") or self.model
+        return {
+            "id": f"llmrec-replay-{getattr(record, 'record_id', '')}",
+            "model": self.last_model,
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": getattr(record, "response", "")},
+                "finish_reason": "stop",
+            }],
+            "usage": dict(self.last_usage),
+            "llmrec_replay": True,
+        }
+
+    def _persist_record(self, payload: dict, data: dict, *, provider: str, model: str,
+                        tokens_in: int, tokens_out: int, latency_ms: float,
+                        intent_id: str) -> None:
+        """落一条 LlmRecord。旁路：任何异常只记 warning，绝不影响本次对话。"""
+        recorder = self._active_recorder()
+        if recorder is None:
+            return
+        try:
+            choice = (data.get("choices") or [{}])[0] or {}
+            content = (choice.get("message") or {}).get("content") or ""
+            recorder.record(
+                provider=provider, model=model,
+                messages=payload.get("messages") or [],
+                response=content,
+                params={"temperature": payload.get("temperature"),
+                        "tools": len(payload.get("tools") or [])},
+                tokens_in=tokens_in, tokens_out=tokens_out,
+                latency_ms=latency_ms, intent_id=intent_id,
+            )
+        except Exception:
+            logger.warning("LLM 录制失败（已旁路，不影响主流程）", exc_info=True)
+
+    async def _completion(self, payload: dict, *, intent_id: str | None = None,
+                          label: str = "LLM request", on_http_error: Any = None) -> dict:
+        """唯一的真实请求路径：池子选路由 → 回放/发请求 → 池记账 → 录制。
+
+        返回 OpenAI 兼容的响应 dict（回放命中时由录制行合成）。重试次数、指数退避、
+        异常语义与接线前一致：最终失败仍然是 ``RuntimeError("LLM unavailable: ...")``。
+        """
+        intent = self._intent_id(intent_id)
+        use_pool = self._pool_active()
+        base_creds = None
+        if use_pool:
+            try:
+                base_creds = self._resolve_credentials()  # 池 key 无绑定时的兜底
+            except RuntimeError:
+                base_creds = None  # 池自带凭据，不依赖 env
+        else:
+            base_creds = self._resolve_credentials()  # 原路径：strict BYOK 抛错语义不变
+        api_key, base_url, model = (base_creds or ("", "", self.model))
+        payload["model"] = model
+
+        last_error = None
+        tried: set[str] = set()
+        self.last_replayed = False
+
+        for attempt in range(self.retry):
+            route = None
+            if use_pool:
+                acquired = self.pool.acquire(intent, exclude=tried)
+                if acquired.status is AcquireStatus.QUEUED:
+                    # 池全尽 ≠ 立即失败：拿到 ETA 后按既有重试/超时语义等一轮再试；
+                    # 所有轮次都排不上，才抛既有形式的 "LLM unavailable"（不静默改路由）。
+                    last_error = RuntimeError(
+                        f"LLM pool queued: eta={float(acquired.eta_seconds):.0f}s "
+                        f"reason={acquired.reason}")
+                    logger.warning("LLM pool QUEUED intent=%s attempt=%s/%s eta=%.0fs",
+                                   intent, attempt + 1, self.retry,
+                                   float(acquired.eta_seconds))
+                    wait = min(max(float(acquired.eta_seconds or 0.0), 0.0),
+                               float(self.timeout))
+                    await asyncio.sleep(min(wait, 2 ** attempt) if wait else 2 ** attempt)
+                    continue
+                route = acquired.key
+                self.last_pool_key = route.label
+                bound = self._binding_for(route)
+                if bound is None:
+                    logger.warning(
+                        "provider 池选中 %s 但无凭据绑定：本次沿用默认凭据（回落是显式的）",
+                        route.label)
+                else:
+                    api_key, base_url, model = bound
+                    payload["model"] = model
+
+            # 1) 回放：命中即不发请求（零网络，返回录制响应）
+            if self.replay_enabled:
+                hit = self._replay_hit(payload, model)
+                if hit is not None:
+                    self.last_replayed = True
+                    if route is not None:
+                        self.pool.report_success(route, 0, intent_id=intent)
+                    logger.info("LLM 回放命中 hash=%s：本次零请求", hit.prompt_hash)
+                    return self._data_from_record(hit)
+
+            try:
+                started = time.perf_counter()
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    response = await client.post(
+                        base_url.rstrip("/") + "/chat/completions",
+                        headers={
+                            "Authorization": f"Bearer {api_key}",
+                            "Content-Type": "application/json",
+                        },
+                        json=payload,
+                    )
+                    response.raise_for_status()
+                    data = response.json()
+                latency_ms = (time.perf_counter() - started) * 1000.0
+                usage = data.get("usage") or {}
+                self.last_usage = {
+                    "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                    "completion_tokens": int(usage.get("completion_tokens") or 0),
+                }
+                self.last_model = data.get("model") or payload["model"]
+                tokens_in = int(self.last_usage["prompt_tokens"])
+                tokens_out = int(self.last_usage["completion_tokens"])
+                # 2) 池记账：成功 → report_success(key, tokens)，token 挂 intent 维度
+                if route is not None:
+                    self.pool.report_success(route, tokens_in + tokens_out,
+                                            intent_id=intent)
+                # 3) 录制：prompt hash + provider/model/tokens/latency/response 落库
+                self._persist_record(
+                    payload, data,
+                    provider=(route.provider if route is not None
+                              else self._provider_name(base_url)),
+                    model=self.last_model, tokens_in=tokens_in, tokens_out=tokens_out,
+                    latency_ms=latency_ms, intent_id=intent)
+                return data
+            except Exception as e:
+                last_error = e
+                detail = ""
+                if isinstance(e, httpx.HTTPStatusError):
+                    status = int(e.response.status_code)
+                    try:
+                        detail = e.response.text[:1000]
+                    except Exception:  # noqa: BLE001
+                        detail = ""
+                    logger.error("LLM HTTP %s body=%s payload_msgs=%s tools=%s",
+                                 status, detail, len(payload.get("messages") or []),
+                                 len(payload.get("tools") or []))
+                    if on_http_error is not None:  # 400 激进裁剪等既有补丁钩子
+                        try:
+                            on_http_error(e, attempt)
+                        except Exception:
+                            logger.warning("LLM on_http_error 回调异常", exc_info=True)
+                    # 4) 池记账：失败按状态码 report_failure，并按返回的 action 换 key/provider
+                    if route is not None:
+                        decision = self.pool.report_failure(route, status, detail)
+                        logger.warning(
+                            "LLM pool failover key=%s status=%s action=%s next=%s/%s",
+                            route.label, status, decision.action.value,
+                            decision.next_provider, decision.next_key)
+                        if decision.action in (FailoverAction.ROTATE_KEY,
+                                               FailoverAction.SWITCH_PROVIDER):
+                            tried.add(route.label)
+                            tried.add(route.key_id)
+                logger.warning("%s failed attempt=%s/%s error=%s detail=%s",
+                               label, attempt + 1, self.retry, e, detail[:500])
+                await asyncio.sleep(2 ** attempt)
+
+        raise RuntimeError(f"LLM unavailable: {last_error}")
+
 
     async def chat_json(
             self,
             system_prompt: str,
-            user_payload: Any
+            user_payload: Any,
+            *,
+            intent_id: str | None = None,
     ) -> dict:
 
+        # 接线：chat_json 只做解析，请求/池子/录制全在 chat() -> _completion() 上。
+        result = await self.chat(system_prompt, user_payload, intent_id=intent_id)
 
-        result = await self.chat(
-
-            system_prompt,
-
-            user_payload
-
-        )
-
-
-        return self.parse_json(
-            result
-        )
+        return self.parse_json(result)
 
 
 
     async def chat(
             self,
             system_prompt: str,
-            user_payload: Any
+            user_payload: Any,
+            *,
+            intent_id: str | None = None,
     ) -> str:
         await get_llm_bucket().acquire(timeout=30.0)
 
-
-        # 严格 BYOK：解析凭据（用户请求必须有用户的 key，内部调用走 env）
-        api_key, base_url, model = self._resolve_credentials()
-
         payload = {
-
-            "model":
-                model,
-
-            "messages":
-                [
-
-                    {
-                        "role":
-                            "system",
-
-                        "content":
-                            system_prompt
-
-                    },
-
-                    {
-                        "role":
-                            "user",
-
-                        "content":
-                            json.dumps(
-
-                                user_payload,
-
-                                ensure_ascii=False
-
-                            )
-
-                    }
-
-                ],
-
-            "temperature": llm_temperature()
-
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": system_prompt,
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps(user_payload, ensure_ascii=False),
+                },
+            ],
+            "temperature": llm_temperature(),
         }
 
+        # 接线：唯一请求路径（池子选 provider/key → 回放/发请求 → 记账 → 录制）
+        data = await self._completion(payload, intent_id=intent_id,
+                                     label="LLM request")
 
-
-        last_error = None
-
-
-
-        for attempt in range(
-                self.retry
-        ):
-
-
-            try:
-
-
-                async with httpx.AsyncClient(
-                    timeout=self.timeout
-                ) as client:
-
-
-                    response = await client.post(
-
-                        base_url.rstrip("/")
-                        +
-                        "/chat/completions",
-
-                        headers={
-
-                            "Authorization":
-
-                                f"Bearer {api_key}",
-
-                            "Content-Type":
-
-                                "application/json"
-
-                        },
-
-                        json=payload
-
-                    )
-
-
-
-                    response.raise_for_status()
-
-
-
-                    data = response.json()
-
-
-                    usage = (data.get("usage") or {})
-
-                    self.last_usage = {
-
-                        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-
-                        "completion_tokens": int(usage.get("completion_tokens") or 0),
-
-                    }
-
-                    self.last_model = data.get("model") or payload["model"]
-
-
-
-                    return (
-
-                        data
-
-                        ["choices"]
-
-                        [0]
-
-                        ["message"]
-
-                        ["content"]
-
-                    )
-
-
-
-            except Exception as e:
-
-
-                last_error = e
-
-
-                logger.warning(
-
-                    "LLM request failed attempt=%s/%s error=%s",
-
-                    attempt + 1,
-
-                    self.retry,
-
-                    e
-
-                )
-
-
-                await asyncio.sleep(
-
-                    2 ** attempt
-
-                )
-
-
-
-        raise RuntimeError(
-            f"LLM unavailable: {last_error}"
+        return (
+            data["choices"][0]["message"]["content"]
         )
 
 
@@ -457,148 +657,40 @@ class LLMClient:
     async def chat_text(
             self,
             system_prompt: str,
-            user_text: str
+            user_text: str,
+            *,
+            intent_id: str | None = None,
     ) -> str:
 
 
         """
         纯文本对话：沿用 chat() 的请求/重试路径，
         但 user 内容按原始文本发送，不做 json.dumps。
+        接线（provider 池 / 录制回放）与 chat() 共用 _completion()。
         """
 
 
-        # 严格 BYOK
-        api_key, base_url, model = self._resolve_credentials()
-
         payload = {
-
-            "model":
-                model,
-
-            "messages":
-                [
-
-                    {
-                        "role":
-                            "system",
-
-                        "content":
-                            system_prompt
-                    },
-
-                    {
-                        "role":
-                            "user",
-
-                        "content":
-                            user_text
-                    }
-
-                ],
-
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": system_prompt
+                },
+                {
+                    "role": "user",
+                    "content": user_text
+                }
+            ],
             "temperature": llm_temperature()
-
         }
 
+        # 接线：唯一请求路径（池子选 provider/key → 回放/发请求 → 记账 → 录制）
+        data = await self._completion(payload, intent_id=intent_id,
+                                     label="LLM request")
 
-
-        last_error = None
-
-
-
-        for attempt in range(
-                self.retry
-        ):
-
-
-            try:
-
-
-                async with httpx.AsyncClient(
-                    timeout=self.timeout
-                ) as client:
-
-
-                    response = await client.post(
-
-                        base_url.rstrip("/")
-                        +
-                        "/chat/completions",
-
-                        headers={
-
-                            "Authorization":
-
-                                f"Bearer {api_key}",
-
-                            "Content-Type":
-
-                                "application/json"
-
-                        },
-
-                        json=payload
-                    )
-
-
-
-                    response.raise_for_status()
-
-
-
-                    data = response.json()
-
-
-
-                    usage = (data.get("usage") or {})
-
-                    self.last_usage = {
-
-                        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-
-                        "completion_tokens": int(usage.get("completion_tokens") or 0),
-
-                    }
-
-                    self.last_model = data.get("model") or payload["model"]
-
-
-
-                    return (
-                        data
-                        ["choices"]
-                        [0]
-                        ["message"]
-                        ["content"]
-                    )
-
-
-
-            except Exception as e:
-
-
-                last_error = e
-
-
-                logger.warning(
-
-                    "LLM request failed attempt=%s/%s error=%s",
-
-                    attempt + 1,
-
-                    self.retry,
-
-                    e
-                )
-
-
-                await asyncio.sleep(
-                    2 ** attempt
-                )
-
-
-        raise RuntimeError(
-            f"LLM unavailable: {last_error}"
+        return (
+            data["choices"][0]["message"]["content"]
         )
 
 
@@ -729,6 +821,7 @@ class LLMClient:
         messages: list[dict],
         tools: list[dict] | None = None,
         tool_choice: str = "auto",
+        intent_id: str | None = None,
     ) -> dict:
         """
         支持 Function Calling 的对话（Agent 主循环用）。
@@ -767,60 +860,25 @@ class LLMClient:
             payload["tools"] = tools
             payload["tool_choice"] = tool_choice
 
-        last_error = None
-        for attempt in range(self.retry):
-            try:
-                async with httpx.AsyncClient(timeout=self.timeout) as client:
-                    response = await client.post(
-                        base_url.rstrip("/") + "/chat/completions",
-                        headers={
-                            "Authorization": f"Bearer {api_key}",
-                            "Content-Type": "application/json",
-                        },
-                        json=payload,
-                    )
-                    response.raise_for_status()
-                    data = response.json()
-                    usage = data.get("usage") or {}
-                    self.last_usage = {
-                        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                        "completion_tokens": int(usage.get("completion_tokens") or 0),
-                    }
-                    self.last_model = data.get("model") or model
-                    choice = data["choices"][0]
-                    msg = choice["message"]
-                    return {
-                        "content": msg.get("content"),
-                        "tool_calls": msg.get("tool_calls"),
-                        "finish_reason": choice.get("finish_reason", "stop"),
-                        "usage": self.last_usage,
-                    }
-            except Exception as e:
-                last_error = e
-                detail = ""
-                if isinstance(e, httpx.HTTPStatusError):
-                    try:
-                        detail = e.response.text[:1000]
-                    except Exception:  # noqa: BLE001
-                        detail = ""
-                    logger.error("LLM HTTP %s body=%s payload_msgs=%s tools=%s",
-                                 e.response.status_code, detail,
-                                 len(payload.get("messages") or []),
-                                 len(payload.get("tools") or []))
-                    if e.response.status_code == 400 and attempt + 1 < self.retry:
-                        payload["messages"] = _fit_messages(messages, max_chars=90000)
-                        logger.warning("LLM 400: retry with aggressive trim msgs=%s",
-                                       len(payload["messages"]))
-                logger.warning(
-                    "LLM chat_with_tools failed attempt=%s/%s error=%s detail=%s",
-                    attempt + 1,
-                    self.retry,
-                    e,
-                    detail[:500],
-                )
-                await asyncio.sleep(2 ** attempt)
+        def _on_http_error(exc: httpx.HTTPStatusError, attempt: int) -> None:
+            """400 时按既有策略激进裁剪 messages 再重试（与接线前一致）。"""
+            if exc.response.status_code == 400 and attempt + 1 < self.retry:
+                payload["messages"] = _fit_messages(messages, max_chars=90000)
+                logger.warning("LLM 400: retry with aggressive trim msgs=%s",
+                               len(payload["messages"]))
 
-        raise RuntimeError(f"LLM unavailable: {last_error}")
+        # 接线：唯一请求路径（池子选 provider/key → 回放/发请求 → 记账 → 录制）
+        data = await self._completion(payload, intent_id=intent_id,
+                                      label="LLM chat_with_tools",
+                                      on_http_error=_on_http_error)
+        choice = data["choices"][0]
+        msg = choice["message"]
+        return {
+            "content": msg.get("content"),
+            "tool_calls": msg.get("tool_calls"),
+            "finish_reason": choice.get("finish_reason", "stop"),
+            "usage": self.last_usage,
+        }
 
 
 llm = LLMClient()
@@ -829,7 +887,9 @@ llm = LLMClient()
 
 async def chat_json(
         system_prompt: str,
-        user_payload: Any
+        user_payload: Any,
+        *,
+        intent_id: str | None = None,
 ):
 
     """
@@ -840,7 +900,9 @@ async def chat_json(
 
         system_prompt,
 
-        user_payload
+        user_payload,
+
+        intent_id=intent_id,
 
     )
 
@@ -848,13 +910,17 @@ async def chat_json(
 
 async def chat(
         system_prompt: str,
-        user_payload: Any
+        user_payload: Any,
+        *,
+        intent_id: str | None = None,
 ):
 
     return await llm.chat(
 
         system_prompt,
 
-        user_payload
+        user_payload,
+
+        intent_id=intent_id,
 
     )
