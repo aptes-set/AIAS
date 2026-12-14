@@ -1,0 +1,5 @@
+﻿S8-04    RED(ok)    no archive module
+S8-05    RED(ok)    no retest module
+S8-06    RED(ok)    A9 parity missing: ['workspace', 'trigger', 'skill_pkg']
+S8-07    RED(ok)    no engine timeout/watchdog
+S8-08    RED(ok)    no custom tool registration

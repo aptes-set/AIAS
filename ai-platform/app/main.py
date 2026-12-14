@@ -432,6 +432,25 @@ def _register_routers(app: FastAPI):
 
             logger.exception("router not mounted: %s", _module_path)
 
+    # 第二批（2026-12-14 第三波）：S8-04 归档 / S8-05 复测 / S8-06 工作区·触发器·skill 包 /
+    # A2 任务模板·分类·元数据 / S8-08 自定义工具。同样逐模块 try，缺一个不拖垮服务。
+    for _module_path in ("app.routers.archive_api", "app.routers.retest_api",
+                         "app.routers.workspace_api", "app.routers.trigger_api",
+                         "app.routers.skillpkg_api", "app.routers.taskmeta_api",
+                         "app.routers.customtool_api"):
+
+        try:
+
+            _module = __import__(_module_path, fromlist=["router"])
+
+            app.include_router(_module.router)
+
+            logger.info("router mounted: %s", _module_path)
+
+        except Exception:
+
+            logger.exception("router not mounted: %s", _module_path)
+
 
 
 app = create_app()

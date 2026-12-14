@@ -65,6 +65,8 @@ LOC_FLOOR = {
     "P4-03": 120, "P4-04": 180, "P4-05": 180,
     "S5-01": 700, "S5-01d": 270, "S5-02": 240, "S5-03": 1062, "S5-04": 180,
     "S5-05": 36, "S5-06": 270, "S5-07": 900,
+    "S8-04": 900, "S8-05": 130, "S8-06": 1300,
+    "S8-07": 1300, "S8-08": 200,
     "S8-01": 960, "S8-02": 540, "S8-03": 2400,
     "S2.6-01": 210, "S5.5-01": 1080, "S5.5-02": 210,
     "S5.6-01": 360, "S7-01": 240, "S7-02": 180,
@@ -574,15 +576,30 @@ CORE_FILES = [
     "runtime/asset_graph.py", "runtime/asset_dsl.py", "runtime/exploration.py",
     "runtime/compaction.py", "runtime/coldgraph.py", "runtime/payload_index.py",
     "providers/provider_pool.py",
+    # 2026-12-14 第三波（S8-07 / S8-08）：引擎超时·调度器、自定义工具·用量
+    "runtime/engine_timeout.py", "runtime/dispatch.py",
+    "runtime/tool_custom.py", "runtime/tool_usage.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
+    # 2026-12-14 第三波：S8-04 归档 / S8-05 复测 / S8-06 工作区·触发器·skill 包 / A2 任务元数据
+    "archive", "retest", "workspace", "triggers", "skillpkg", "taskmeta",
 ]
 
 
 def _importers(mod: str, self_path: pathlib.Path | None = None,
                skip_prefix: str = "") -> list[str]:
-    """Files importing `mod`. Same-directory imports count as wiring."""
+    """Files that import `mod`, or access `mod.<attr>`.
+
+    Catches every import shape: import mod / from pkg import mod /
+    from pkg import a, mod, b / from pkg import (a, mod) / mod.func(...).
+    """
+    pat = re.compile(
+        # module name appears in the imported-path or the imported-names list
+        rf"(?:^|\n)[ \t]*(?:from|import)[ \t]+[\w.,()\s]*\b{re.escape(mod)}\b"
+        # attribute access: mod.func(...)
+        rf"|\b{re.escape(mod)}\.[A-Za-z_]"
+    )
     out = []
     for q in APP.rglob("*.py"):
         if self_path is not None and q == self_path:
@@ -594,26 +611,25 @@ def _importers(mod: str, self_path: pathlib.Path | None = None,
             s = q.read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
-        if re.search(rf"(from|import)\s+[\w.]*\b{re.escape(mod)}\b", s):
+        if pat.search(s):
             out.append(rel)
     return out
 
 
 def c_WIRING():
-    """Every core module/package must be imported from outside its own file/package.
+    """Every core module/package must be imported from outside its own package.
 
-    Same-directory import is real wiring; only a package's own __init__.py
-    re-export does not count. Existence gates cannot see dead code.
+    A module only its own __init__.py re-exports is dead code: the feature
+    exists on disk but nothing calls it. Existence gates cannot see that.
     """
     orphans = []
     for rel in CORE_FILES:
         p = APP / rel
         if not p.exists():
             continue
-        # exclude only the sibling __init__.py of the same package
-        sib_init = p.parent / "__init__.py"
-        skip = str(sib_init.relative_to(APP)).replace("\\", "/") if sib_init.exists() else ""
-        hits = [h for h in _importers(p.stem, self_path=p, skip_prefix=skip + "|") if h != skip]
+        sib = p.parent / "__init__.py"
+        skip = (str(sib.relative_to(APP)).replace("\\", "/") + "|") if sib.exists() else ""
+        hits = _importers(p.stem, self_path=p, skip_prefix=skip)
         if not hits:
             orphans.append(rel)
     for pkg in CORE_PACKAGES:
@@ -622,7 +638,8 @@ def c_WIRING():
             continue
         wired = False
         for p in d.rglob("*.py"):
-            hits = [h for h in _importers(p.stem, skip_prefix=pkg + "/") if not h.endswith("__init__.py")]
+            hits = [h for h in _importers(p.stem, skip_prefix=pkg + "/")
+                    if not h.endswith("__init__.py")]
             if hits:
                 wired = True
                 break
@@ -671,6 +688,67 @@ def c_S8_03():
     if miss:
         return FAIL, f"server parity doc missing groups: {miss}"
     return PASS, "A1-A9 parity groups documented"
+
+
+def c_S8_04():
+    """Task archive: export + import + list + delete (ARTEX task_archives parity)."""
+    cands = [p for p in APP.rglob("*.py") if "archive" in p.name.lower()]
+    if not cands:
+        return FAIL, "no archive module"
+    s = "\n".join(read(p) for p in cands)
+    for need, label in ((r"def .*export", "export"), (r"def .*import", "import"),
+                        (r"def .*list", "list"), (r"def .*delete", "delete"),
+                        (r"zip|tar|package", "package format")):
+        if not re.search(need, s, re.I):
+            return FAIL, f"archive missing {label}"
+    return PASS, "export/import/list/delete + package format"
+
+
+def c_S8_05():
+    """Finding retest: re-run a finding's PoC and record the verdict."""
+    cands = [p for p in APP.rglob("*.py") if "retest" in p.name.lower()]
+    if not cands:
+        return FAIL, "no retest module"
+    s = "\n".join(read(p) for p in cands)
+    for need, label in ((r"def .*retest", "retest entry"), (r"verdict|status", "verdict"),
+                        (r"finding", "finding link")):
+        if not re.search(need, s, re.I):
+            return FAIL, f"retest missing {label}"
+    return PASS, "retest + verdict + finding link"
+
+
+def c_S8_06():
+    """Workspace + triggers + skill packaging (A9 parity)."""
+    found = {}
+    for key, pat in (("workspace", r"workspace"), ("trigger", r"trigger"),
+                     ("skill_pkg", r"skill.*(zip|package|bundle)")):
+        hits = [p for p in APP.rglob("*.py") if re.search(pat, p.name, re.I)]
+        body = "\n".join(read(p) for p in hits)
+        found[key] = bool(hits) and bool(re.search(r"def ", body))
+    missing = [k for k, v in found.items() if not v]
+    if missing:
+        return FAIL, f"A9 parity missing: {missing}"
+    return PASS, "workspace + triggers + skill packaging"
+
+
+def c_S8_07():
+    """Engine timeout + scheduler (A1 parity)."""
+    s = "\n".join(read(p) for p in APP.glob("runtime/*.py"))
+    if not re.search(r"def .*(engine_timeout|watchdog|deadline)", s):
+        return FAIL, "no engine timeout/watchdog"
+    if not re.search(r"def .*(schedule|dispatch_next|pick_task)", s):
+        return FAIL, "no scheduler"
+    return PASS, "engine timeout + scheduler"
+
+
+def c_S8_08():
+    """Custom tool registration + tool usage accounting (A7 parity)."""
+    s = "\n".join(read(p) for p in APP.glob("**/*.py") if "tool" in p.name.lower())
+    if not re.search(r"def .*(register_custom|custom_tool)", s):
+        return FAIL, "no custom tool registration"
+    if not re.search(r"def .*(tool_usage|usage_stats)", s):
+        return FAIL, "no tool usage accounting"
+    return PASS, "custom tool + usage accounting"
 
 
 def c_S3_01():
@@ -1160,6 +1238,8 @@ CHECKS = {
     "S5.6-01": c_S5_6_01,
     "S7-01": c_S7_01, "S7-02": c_S7_02,
     "S8-01": c_S8_01, "S8-02": c_S8_02, "S8-03": c_S8_03,
+    "S8-04": c_S8_04, "S8-05": c_S8_05, "S8-06": c_S8_06,
+    "S8-07": c_S8_07, "S8-08": c_S8_08,
     "S6-01": c_S6_01, "S6-02": c_S6_02,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
@@ -1179,7 +1259,8 @@ PHASES = {
     "5.5": ["TRUTH", "WIRING", "S5.5-01", "S5.5-02"],
     "5.6": ["TRUTH", "WIRING", "S5.6-01"],
     "7": ["TRUTH", "WIRING", "S7-01", "S7-02"],
-    "8": ["TRUTH", "WIRING", "S8-01", "S8-02", "S8-03"],
+    "8": ["TRUTH", "WIRING", "S8-01", "S8-02", "S8-03",
+          "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

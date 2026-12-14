@@ -478,6 +478,24 @@ class TaskRegistry:
 
     # ---------- 删除 ----------
     def delete(self, task_id: str) -> bool:
+        # S8-04 接线：删除前先归档（导出 zip + 写索引行），失败**不阻断**删除。
+        # 为什么放在最前面：任务 JSON 还在磁盘上、内存任务还没弹出，此刻拿到的
+        # 是「最完整的一份」（含尚未落盘的最新事件）；一旦 pop / 删文件之后再归档，
+        # 就只能从残留文件里捞数据了。fail-open 由 auto_archive_task 自己保证，
+        # 这里再包一层 try 是为了连「import 都失败」也不能让删除挂掉。
+        _archived_task = self._tasks.get(task_id)
+        if _archived_task is not None:
+            try:
+                from app.archive.archive_service import auto_archive_task
+
+                auto_archive_task(
+                    _archived_task.to_dict(),
+                    tasks_dir=self.data_dir,
+                    label=f"auto:delete:{task_id[:8]}",
+                )
+            except Exception as _exc:  # noqa: BLE001 - 归档失败不阻断删除
+                logger.warning("删除前归档失败（继续删除）task_id=%s err=%s",
+                               task_id, _exc)
         task = self._tasks.pop(task_id, None)
         if task is None:
             return False
