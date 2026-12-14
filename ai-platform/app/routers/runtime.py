@@ -40,6 +40,11 @@ from app.runtime.runtime_settings import (
 )
 from app.runtime import task_control, task_llm
 from app.runtime.service import ReasoningRuntime
+from app.providers.pool_control import (
+    PoolControlError,
+    pool_status,
+    reset_pool_health,
+)
 from app.runtime.task_orchestrator import (
     InvalidQueueMode,
     TaskLifecycleConflict,
@@ -1302,6 +1307,46 @@ async def stream_task_events(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# ---------------------------------------------------------------- A1-06 LLM 池状态 / 重置 + stats
+class LLMPoolResetRequest(BaseModel):
+    target: str = Field(default="", max_length=200)
+    pool_id: int | None = None
+
+
+@router.get("/llm-pool/status")
+async def get_llm_pool_status() -> dict[str, Any]:
+    manager = get_runtime_settings()
+    status = pool_status()
+    return {
+        "enabled": manager.get_bool("llm_pool_enabled", True),
+        "bind_fallback": manager.get_bool("llm_pool_bind_fallback", False),
+        "pools": status["pools"],
+        "summary": status["summary"],
+    }
+
+
+@router.post("/llm-pool/reset")
+async def reset_llm_pool(request: LLMPoolResetRequest) -> dict[str, Any]:
+    try:
+        return reset_pool_health(request.target, request.pool_id)
+    except PoolControlError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/stats")
+async def get_runtime_stats() -> dict[str, Any]:
+    manager = get_runtime_settings()
+    return {
+        "tasks": get_task_orchestrator().stats(),
+        "pools": pool_status()["summary"],
+        "concurrency": manager.concurrency(),
+        "llm_pool": {
+            "enabled": manager.get_bool("llm_pool_enabled", True),
+            "bind_fallback": manager.get_bool("llm_pool_bind_fallback", False),
+        },
+    }
 
 
 @router.get("/settings/llm-pool")

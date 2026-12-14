@@ -330,7 +330,16 @@ class LLMClient:
         没绑定的 provider 回落 ``_resolve_credentials()``，并留一条 warning
         （回落是显式的，不是静默换路由）。
         """
+        # A1-06：进程级池注册表（状态/重置端点读它）；替换/卸载时解绑旧池。
+        from app.providers.pool_control import register_pool, unregister_pool
+
+        owner = f"llm:{id(self)}"
+        previous = getattr(self, "pool", None)
+        if previous is not None and previous is not pool:
+            unregister_pool(previous, owner)
         self.pool = pool
+        if pool is not None:
+            register_pool(pool, owner)
         self.provider_credentials = {}
         self._cred_resolver = None
         if callable(credentials):

@@ -82,6 +82,7 @@ LOC_FLOOR = {
     "A9-02": 250,
     "A1-05": 400,
     "A2-02": 300,
+    "A1-06": 250,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -608,6 +609,8 @@ CORE_FILES = [
     "runtime/agent_registry.py",
     # A2-02：批量任务控制 + task LLM 故障转移审计
     "runtime/task_control.py", "runtime/task_llm.py",
+    # A1-06：LLM 池状态/重置 + runtime stats
+    "providers/pool_control.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2408,6 +2411,57 @@ def c_A2_02():
                   "quota-strict LLM chain failover audit")
 
 
+def c_A1_06():
+    """A1-06: LLM pool status/reset + runtime task stats (ARTEX server_mgmt/server.go)."""
+    mod = "ai-platform/app/providers/pool_control.py"
+    llm = "ai-platform/app/llm.py"
+    router = "ai-platform/app/routers/runtime.py"
+    orch = "ai-platform/app/runtime/task_orchestrator.py"
+    tests = "ai-platform/tests/test_pool_control.py"
+    for rel in (mod, llm, router, orch, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class PoolControl", "PoolControl"),
+        ("def register_pool", "register_pool"),
+        ("def unregister_pool", "unregister_pool"),
+        ("def pool_status", "pool_status"),
+        ("def reset_pool_health", "reset_pool_health"),
+        ("cooldown_remaining", "cooldown_remaining"),
+        ("quarantined", "quarantine state"),
+    ):
+        if needle not in s:
+            return FAIL, f"pool_control missing {label}"
+    l = read(REPO / llm)
+    for needle, label in (
+        ("pool_control", "llm import"),
+        ("register_pool", "attach registers"),
+        ("unregister_pool", "detach unregisters"),
+    ):
+        if needle not in l:
+            return FAIL, f"LLMClient 没有接 pool control: {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("pool_status", "router import"),
+        ("/llm-pool/status", "status route"),
+        ("/llm-pool/reset", "reset route"),
+        ('"/stats"', "stats route"),
+    ):
+        if needle not in r:
+            return FAIL, f"runtime router 没有接 pool control: {label}"
+    o = read(REPO / orch)
+    if "def stats" not in o:
+        return FAIL, "TaskOrchestrator missing stats()"
+    t = read(REPO / tests)
+    for needle in ("PoolControl", "register_pool", "pool_status", "reset_pool_health",
+                   "attach_pool", "llm-pool/status", "llm-pool/reset", "stats"):
+        if needle not in t:
+            return FAIL, f"pool control 测试缺 {needle} 口径"
+    return PASS, ("LLM pool registry + per-key health/cooldown/quota status + targeted/all reset "
+                  "(LLMClient attach wired) + task stats")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2435,7 +2489,7 @@ CHECKS = {
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
-    "A1-05": c_A1_05,
+    "A1-05": c_A1_05, "A1-06": c_A1_06,
     "A2-01": c_A2_01, "A2-02": c_A2_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -2458,13 +2512,13 @@ PHASES = {
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
-          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05",
+          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06",
           "A2-01", "A2-02", "A8-01", "A9-01", "A9-02"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A2-01", "A2-02", "A8-01", "A9-01", "A9-02",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A2-01", "A2-02", "A8-01", "A9-01", "A9-02",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

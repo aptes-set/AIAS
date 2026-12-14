@@ -534,6 +534,30 @@ class TaskOrchestrator:
             return self.active_task()
         return self.get(task_id)
 
+    def stats(self) -> dict[str, Any]:
+        """A1-06：任务编排面的可观测快照（状态分布/暂停/排队/终态/LLM 链耗尽）。"""
+        with self._lock:
+            by_status: dict[str, int] = {}
+            for record in self._tasks.values():
+                key = str(record.status or "unknown")
+                by_status[key] = by_status.get(key, 0) + 1
+            return {
+                "total": len(self._tasks),
+                "by_status": by_status,
+                "paused": sum(1 for r in self._tasks.values() if r.paused),
+                "queued": sum(1 for r in self._tasks.values() if r.queued),
+                "terminal": sum(1 for r in self._tasks.values()
+                                if is_terminal_status(r.status)),
+                "pinned": sum(1 for r in self._tasks.values() if r.pinned_at > 0),
+                "active": self._active or None,
+                "llm_chain_exhausted": sum(
+                    1 for r in self._tasks.values()
+                    if r.llm_profile_ids and r.active_llm_profile_id is None),
+                "pending_triggers": sum(len(v) for v in self._triggers.values()),
+                "workers": self._workers,
+                "concurrency_limit": self._concurrency_limit,
+            }
+
     # ------------------------------------------------------------ 同步 backend 视图
     def sync_view(self, view: Mapping[str, Any]) -> TaskRecord:
         """把 backend 任务视图并入控制记录；保留本地 paused/queued 控制位。"""
