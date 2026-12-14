@@ -58,5 +58,9 @@ def test_finding_status_history_append_only_triggers_reject_update_delete():
         # 行还在且未被改写（append-only 拒绝必须回滚，而不是静默跳过）
         rows = conn.execute("SELECT to_status FROM finding_status_history").fetchall()
         assert [row["to_status"] for row in rows] == ["triaged"]
+        # 对齐 MySQL：finding 删除不影响 append-only 历史（无 FK 级联）
+        with conn:
+            conn.execute("DELETE FROM findings WHERE id = ?", (fid,))
+        assert conn.execute("SELECT COUNT(*) AS n FROM finding_status_history").fetchone()["n"] == 1
     finally:
         conn.close()

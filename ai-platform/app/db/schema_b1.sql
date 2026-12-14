@@ -259,7 +259,9 @@ END;
 -- 多一处改漏的地方；`transition_finding` 在写之前就按白名单拦一道。
 CREATE TABLE IF NOT EXISTS finding_status_history (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    finding_id  INTEGER NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    -- 对齐 MySQL V39：finding_id 无外键（历史是 append-only 事实，finding 删除后仍保留；
+    -- 若带 ON DELETE CASCADE，append-only DELETE 触发器会挡住 finding 删除）。
+    finding_id  INTEGER NOT NULL,
     from_status TEXT    NOT NULL,
     to_status   TEXT    NOT NULL,
     actor       TEXT    NOT NULL DEFAULT '',
