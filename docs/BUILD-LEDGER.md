@@ -1215,6 +1215,46 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full7'; python -m pytest
 
 ---
 
+## A2-03 任务 LLM 链实时解析 + 额度故障转移（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A2-03 任务链实时故障转移** | DONE | `A2-03 PASS LLMClient resolves task active profile, advances on quota-only errors, raises chain_exhausted; worker hands exhausted tasks to waiting_user` | `74c3615` | `llm.py` 1107 行（+task context/chain resolve/quota failover）；`worker.py` chain_exhausted 转 waiting_user；`test_task_llm_live.py` 144 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A2-03
+A2-03    RED(ok)    missing ai-platform/tests/test_task_llm_live.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A2-03 A2-02 WIRING SAFE_RMTREE
+A2-03    PASS       LLMClient resolves task active profile, advances on quota-only errors, raises chain_exhausted; worker hands exhausted tasks to waiting_user
+A2-02    PASS       batch control normalize/dedupe/cap + pause/resume with engine barriers + quota-strict LLM chain failover audit
+WIRING   PASS       28 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_llm_live.py -q
+4 passed in 0.39s
+
+$ cd ai-platform && python -m pytest tests/test_task_llm_live.py tests/test_task_control_llm.py tests/test_task_llm_profiles.py tests/test_llm_config.py tests/test_byok_invalid_key.py tests/test_runtime_settings.py tests/test_worker_step_cost.py -q
+51 passed in 2.37s
+```
+
+**上调依据**：A2 权重 3 333；`llm.py` 新增 `set_task_context_provider` / `_current_task_id` /
+`_task_chain_credentials` / `_advance_task_chain_after_quota`；`_completion` 在任务链存在时使用
+active profile（绕过 pool/env），明确 quota 错误才推进链并立即重试下一个 profile；非 quota 429
+保持同 profile；链耗尽抛 `TaskLLMError(chain_exhausted=True)`，worker 转 `waiting_user` +
+`llm_chain_exhausted` 事件（带 pending 防重复）。按新增约 8 个已接线符号折 +10%
+（65%→75%，+333 加权点）。
+**边界**：任务链优先于 worker 的 BYOK 凭据；已发出的请求不回滚；只有 quota 白名单触发推进；
+worker handoff 是事件+状态转移，不自动清空失败 profile；测试不真调网络。
+
+---
+
 ## 收尾门禁快照（2026-12-14 23:45，HANDOFF 同刻）
 
 ```text
