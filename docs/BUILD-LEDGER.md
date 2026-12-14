@@ -1849,3 +1849,28 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 ```
 
 **本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
+
+---
+
+## 收尾门禁快照（2026-12-15 03:00，HANDOFF 同刻）
+
+```text
+$ python scripts/coverage_report.py --brief
+26 行总账 90.0% （server 84.4% / 独立模块 93.3%）；加权 58445/64970 行；满分行 6/26；0% 行 0: []
+
+$ python scripts/acceptance_gate.py --all
+TRUTH    PASS       5 repo anchors ok
+ARTEX    PASS       11 ARTEX anchors exact
+WIRING   PASS       32 files + 16 packages wired
+SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
+A1-01..A1-11 / A2-01..A2-03 / B2-03 / B3-01 / B4-01 / A3-01 / A5-01 / A4-02 / B5-01 / A8-01..A8-02 / A9-01..A9-05  PASS
+G-GIT    PASS       71 cards committed above floor
+G-MANUAL FAIL       0/4 items signed
+G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
+（102 键：99 PASS / 1 FAIL / 2 SKIPPED）
+
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full18'; python -m pytest tests -q
+4000 passed, 39 skipped, 328 warnings in 289.91s (0:04:49)
+```
+
+**本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
