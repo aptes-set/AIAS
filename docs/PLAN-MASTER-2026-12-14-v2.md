@@ -385,7 +385,7 @@ AIAS 里 `pivot` 有两个不相关所指：
 | 项 | 状态 | 阻塞 |
 |---|---|---|
 | **执行者是谁**（我 / 你 / 混合） | **未定** | 全部工期（63.5 vs 53.5 并列无决策价值） |
-| `scripts/` 154 行细分 | S0-04 解决 | S2-02 范围 |
+| `scripts/` 154 行细分 | **DONE（见 §14.1，实测 225 行）** | 已解除，S2-02 范围已定 |
 | `assets.go`/`asset_dsl.go` 与矩阵映射粒度 | 待 ARTEX 拆解 v1 | S5-01 |
 | `SKILL.md` 与 4 role 对应 | 待 ARTEX 拆解 v1 | S5-03 |
 | `intent/clarify.py`(125)/`freeze.py` 冲突 | 阶段 2 前核实 | S2-01 |
@@ -393,6 +393,54 @@ AIAS 里 `pivot` 有两个不相关所指：
 | `precondition` 由谁标注（人工为主） | 待定 | P4-03 |
 
 **建议的标定动作（2.5 天，代替猜测）**：先跑 `S0-01 → S1-01 → S1-02` 三张单，实测两个数——AI 行/天、你每单审查轮次——再外推剩余 60 天。
+
+### 14.1 `scripts/` 引用细分（S0-04 · 实测 2026-12-14）
+
+口径：行级（同一行多处匹配算 1 次），模式 `dead|pivot` 大小写不敏感，排除 `node_modules` / `target` / `dist` / `__pycache__`。
+
+| 作用域 | 引用行 | 文件 |
+|---|---:|---:|
+| `ai-platform/app` | 213 | 28 |
+| `ai-platform/tests` | 195 | 21 |
+| `backend/src` | 55 | 12 |
+| `frontend/src` | 47 | 9 |
+| `scripts`（`*.py`） | 225 | 30 |
+
+`scripts/` 的 tree/internal 归属（`pivot_namespace.py --strict` 同口径）：internal **14 文件 / 125 行**，tree **18 文件 / 122 行**，conflict 0，unclassified 0。
+
+**`pivot_namespace.py` 的真实作用域（本节补齐的事）**：脚本只扫 `ai-platform/app`（`APP = repo/ai-platform/app`），**不含** `tests` / `backend` / `frontend` / `scripts`。因此：
+
+- S2-02 的**改名范围**只认 `--strict` 的 tree 清单（18 文件 / 122 行，逐文件见下表）；
+- 上表另外四列是"会跟着变"的连带面，**改完必须 grep 复查**，但不进改名清单（否则等于把 195 行测试断言与 225 行脚本一起改，B-1/B-5 直接爆）；
+- `scripts/` 里的 225 行大头是 `verify_p7_internal.py`(39) / `verify_pivot.py`(22) / `pivot_namespace.py`(32) / `pivot_split.py`(19) / `acceptance_gate.py`(20)，全部属于 **internal 侧验证脚本 → 一行不碰**。
+
+**tree 逐文件（改名范围 18 文件 / 122 行）**
+
+| 文件 | 行 | 文件 | 行 |
+|---|---:|---|---:|
+| `runtime/hypotheses.py` | 33 | `runtime/service.py` | 18 |
+| `agent/planner.py` | 16 | `agent/tree.py` | 15 |
+| `agent/executor.py` | 3 | `runtime/tree_feedback.py` | 11 |
+| `runtime/reasoner.py` | 6 | `runtime/models.py` | 4 |
+| `agent/oob_tools.py` | 2 | `ctf/dasctf.py` | 2 |
+| `kernel/tool_lock.py` | 2 | `mcp/audit.py` | 2 |
+| `mcp/client.py` | 2 | `report/nine_sections.py` | 1 |
+| `runtime/client.py` | 1 | `runtime/critic.py` | 1 |
+| `runtime/projection.py` | 1 | `services/rate_limiter.py` | 2 |
+
+**internal 逐文件（禁改 14 文件 / 125 行）**
+
+| 文件 | 行 | 文件 | 行 |
+|---|---:|---|---:|
+| `agent/pivot_tools.py` | 50 | `runtime/pivot.py` | 35 |
+| `agent/executor.py` | 9 | `runtime/service.py` | 8 |
+| `planner/realize.py` | 4 | `runtime/tool_router.py` | 3 |
+| `agent/tools.py` | 3 | `runtime/arg_hints.py` | 3 |
+| `catalog/predicates.py` | 2 | `catalog/primitives.py` | 2 |
+| `mcp/gate.py` | 2 | `runtime/proto_once.py` | 2 |
+| `runtime/compile_args.py` | 1 | `runtime/reasoner.py` | 1 |
+
+注意两个**同文件双归属**：`agent/executor.py`（internal 9 / tree 3）、`runtime/service.py`（internal 8 / tree 18）、`runtime/reasoner.py`（internal 1 / tree 6）——S2-02 是**行级**改名，同文件里 internal 那些行零改动，脚本按行替换而不是按文件替换。
 
 ---
 
