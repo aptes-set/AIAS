@@ -2230,6 +2230,44 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## B4-02 通知渠道配置 HTTP（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B4-02 channel config** | DONE | `B4-02 PASS notify channel config HTTP: upsert with blank-secret keep + masked view, enable toggle, delete; invalid config 422/missing 404` | `cbf4408` | `notify/notifier.py` remove_channel；`notify_api.py` 3 路由；`test_notify_channel_api.py` 2 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red B4-02
+B4-02    RED(ok)    missing ai-platform/tests/test_notify_channel_api.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py B4-02 WIRING SAFE_RMTREE
+B4-02    PASS       notify channel config HTTP: upsert with blank-secret keep + masked view, enable toggle, delete; invalid config 422/missing 404
+WIRING   PASS       34 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_notify_channel_api.py -q
+2 passed in 1.38s
+
+$ cd ai-platform && python -m pytest tests/test_notify_channel_api.py tests/test_notify_preview.py tests/test_notify.py tests/test_notify_priority.py -q
+127 passed in 2.42s
+```
+
+**上调依据**：B4 权重 2 561 / A6 权重 934；`Notifier.remove_channel` 新增，`notify_api.py` 增加
+`POST /notify/channels`（ChannelConfig 校验、空 secret 保留旧值、响应 masked）、
+`PATCH /notify/channels/{id}/enabled`、`DELETE /notify/channels/{id}`；非法 kind/缺目标 422、
+不存在 404；测试锁住 secret 不回显与热更新。渠道 upsert/启停/删除补齐后 B4、A6 均
+90%→100%（各 +10%：+256 / +93 加权点），满分 10/26。
+**边界**：渠道配置只存在当前 Notifier 进程内存（不持久化到 DB）；空 secret 保留旧值但空模板会
+覆盖旧模板；不提供 secret 读取接口；不校验目标 URL 可达性。
+
+---
+
 ## 收尾门禁快照（2026-12-15 04:30，HANDOFF 同刻）
 
 ```text
