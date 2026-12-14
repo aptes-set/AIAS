@@ -543,7 +543,7 @@ def _register_routers(app: FastAPI):
     for _module_path in ("app.routers.observability_api", "app.routers.usage_api",
                          "app.routers.mcp_tools_api", "app.routers.traffic_api",
                          "app.routers.intercept_api", "app.routers.approval_api",
-                         "app.routers.b1_tables_api"):
+                         "app.routers.intercept_gate_api", "app.routers.b1_tables_api"):
 
         try:
 
