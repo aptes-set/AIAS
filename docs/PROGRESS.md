@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 93.6% ｜ 名义 93.6% ｜ 接线 12/12 ｜ 门禁 108/111 PASS ｜ 剩余 ≈ 6 天
+【进度】真实 94.6% ｜ 名义 94.6% ｜ 接线 12/12 ｜ 门禁 109/112 PASS ｜ 剩余 ≈ 5 天
 ```
 
-上次更新：2026-12-15 05:15（B2-04 worker/compaction/coldgraph 核对；B2 93%→100%；门禁 108/111）
+上次更新：2026-12-15 05:30（A2-05 taskmeta/resolution 核对；A2 80%→100%；门禁 109/112）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -162,6 +162,7 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-15 B4-02** | **92.7%** | **92.7%** | **106/109**（G-MANUAL 人工 + 2 slow skip） | **B4-02 渠道配置 HTTP：`remove_channel` + upsert/keep-secret/toggle/delete + 2 测试；B4/A6 90%→100%（+256/+93）；满分 10/26** |
 | **12-15 B5-02** | **92.8%** | **92.8%** | **107/110**（G-MANUAL 人工 + 2 slow skip） | **B5-02 记住/撤销 HTTP：`intercept_gate_api.py` remembered list/remember/forget + 2 测试；B5 95%→100%（+59）；满分 11/26** |
 | **12-15 B2-04** | **93.6%** | **93.6%** | **108/111**（G-MANUAL 人工 + 2 slow skip） | **B2-04 worker/compaction/coldgraph 核对：2 条门禁用例锁 compaction API、reasoner 接线、worker fan-out；B2 93%→100%（+521）；满分 12/26** |
+| **12-15 A2-05** | **94.6%** | **94.6%** | **109/112**（G-MANUAL 人工 + 2 slow skip） | **A2-05 taskmeta/resolution 核对：2 条门禁用例锁模板/分类/元数据路由 + llm-resolution；A2 80%→100%（+667）；满分 13/26** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 

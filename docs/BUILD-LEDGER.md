@@ -2420,6 +2420,44 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## A2-05 taskmeta / task_resolution 核对（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A2-05 taskmeta/resolution** | DONE | `A2-05 PASS taskmeta templates/categories/metadata routes + task LLM resolution route verified mounted and callable` | `08b9d7b` | `test_a2_taskmeta_resolution.py` 2 条门禁用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A2-05
+A2-05    RED(ok)    missing ai-platform/tests/test_a2_taskmeta_resolution.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A2-05 WIRING SAFE_RMTREE
+A2-05    PASS       taskmeta templates/categories/metadata routes + task LLM resolution route verified mounted and callable
+WIRING   PASS       34 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_a2_taskmeta_resolution.py -q
+2 passed in 1.67s
+
+$ cd ai-platform && python -m pytest tests/test_a2_taskmeta_resolution.py tests/test_task_templates.py tests/test_agent_registry.py -q
+32 passed in 1.87s
+```
+
+**上调依据**：A2 权重 3 333；taskmeta 路由表含 `/task-templates`（含 instantiate）、
+`/task-categories`、`/task-metadata/schema`；`/api/v1/tasks/{task_id}/llm-resolution` 真实穿过
+`agent_registry.resolve_task_role_llm` 返回 mainagent/planner/worker 三角色（测试用临时 profile 验证
+openai provider）；main 已挂载 taskmeta_api/agent_admin_api。A2 最后 20% 经核对均为已实现+已有
+测试，补 2 条门禁用例后 80%→100%（+667 加权点），满分 13/26。
+**边界**：门禁覆盖路由注册/解析返回形状，不跑 taskmeta 全量 CRUD（既有 test_task_templates 覆盖）；
+解析在无任务记录时会尝试后端 TaskRuntimeClient；不回显 profile key。
+
+---
+
 ## 收尾门禁快照（2026-12-15 05:15，HANDOFF 同刻）
 
 ```text
@@ -2439,6 +2477,31 @@ G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
 
 $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full27'; python -m pytest tests -q
 4025 passed, 39 skipped, 345 warnings in 290.67s (0:04:50)
+```
+
+**本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
+
+---
+
+## 收尾门禁快照（2026-12-15 05:30，HANDOFF 同刻）
+
+```text
+$ python scripts/coverage_report.py --brief
+26 行总账 94.6% （server 91.0% / 独立模块 96.8%）；加权 61482/64970 行；满分行 13/26；0% 行 0: []
+
+$ python scripts/acceptance_gate.py --all
+TRUTH    PASS       5 repo anchors ok
+ARTEX    PASS       11 ARTEX anchors exact
+WIRING   PASS       34 files + 16 packages wired
+SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
+A1-01..A1-11 / A2-01..A2-05 / B2-03..B2-04 / B3-01 / B4-01..B4-02 / A3-01..A3-02 / A5-01 / A7-01..A7-02 / A4-02..A4-03 / B1-02 / B5-01..B5-02 / A8-01..A8-02 / A9-01..A9-05  PASS
+G-GIT    PASS       81 cards committed above floor
+G-MANUAL FAIL       0/4 items signed
+G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
+（112 键：109 PASS / 1 FAIL / 2 SKIPPED）
+
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full28'; python -m pytest tests -q
+4027 passed, 39 skipped, 345 warnings in 291.10s (0:04:51)
 ```
 
 **本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
