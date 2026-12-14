@@ -21,12 +21,17 @@ from .target_model import extract_target_model
 from . import action_memory as action_memory_module
 from . import compile_args as compile_module
 from . import critic as critic_module
+# WIRING(60)：这两个模块不是"被 import 就算接线"，它们由 step() 的**生产路径**真调用 ——
+# exploration 每步写意图节点 + claim/CAS，payload_index 每次注入族取参先查库（见 step()）。
+from . import exploration as exploration_module
 from . import pause as pause_module
+from . import payload_index as payload_index_module
 from . import projection as projection_module
 from . import stagnation as stagnation_module
 from . import step_history as step_history_module
 from app.agent.manifest import manifest_for
 from app.intent import planner as planner_module
+from app.payload import payload_dict as payload_dict_module
 from app.security.egress import task_targets
 from .tool_router import ToolRouter
 
@@ -56,6 +61,110 @@ _EVIDENCE_TYPES: dict[str, str] = {
     "finding_create": "finding",
     "attack_chain_build": "finding",
 }
+
+# ---------------------------------------------------------------------------
+# WIRING(60)：意图图 + 弹药索引的生产接点
+#
+# 门禁第 60 项只查 import 文本，这里要求的是**调用真的发生**：
+#   * `ExplorationGraph` 由 `ReasoningRuntime.step()` 在决策前 add_intent/claim，
+#     执行期开 activity、结束时 CAS 到 done（见 `_exploration_begin` 等）；
+#   * `PayloadIndex` 由 `_default_args()` / `step()` 的取参路径真查库（见
+#     `_payload_from_index`），命中就把 payload + payload_ref 放进 args。
+# 两处都可降级：图/索引不可用时 step 照常返回，但降级原因会落事件与返回值，
+# 不许静默吞掉（门禁查不到，审查要看得见）。
+# ---------------------------------------------------------------------------
+
+#: 意图租约秒数：与 exploration.DEFAULT_LEASE_SECONDS 同值，显式写出来便于读代码。
+EXPLORATION_LEASE_SECONDS = 60.0
+
+#: 目标指纹缺失时的桶名 —— PayloadIndex.add() 拒收空 target_fp，所以永远给非空值。
+PAYLOAD_FP_UNSET = "tp-unset"
+
+#: 认证/授权族工具：payload_dict 的 17 类里没有独立"auth"类，只有 capability
+#: 明说是注入类（如 web.sqli / auth.oauth→open_redirect）时才取弹药，其余不动参数。
+AUTHZ_FAMILY_TOOLS = frozenset({
+    "mutate_compare", "authz_compare", "session_create", "session_switch", "credential_use",
+})
+
+#: 工具名 → 冻结 payload 类别（payload_dict.PAYLOAD_CLASSES 的命名）。
+PAYLOAD_TOOL_CLASSES: dict[str, str] = {
+    "sqlmap_scan": "sqli",
+    "open_redirect_check": "open_redirect",
+}
+
+#: 工具名/能力名里的语义提示 → 冻结 payload 类别（长词在前，避免 "lfi" 抢先）。
+PAYLOAD_CLASS_HINTS: tuple[tuple[str, str], ...] = (
+    ("sql_injection", "sqli"),
+    ("sqlmap", "sqli"),
+    ("sqli", "sqli"),
+    ("nosql", "nosqli"),
+    ("cross_site_scripting", "xss"),
+    ("xss", "xss"),
+    ("command_injection", "cmdi"),
+    ("cmdi", "cmdi"),
+    ("shell_injection", "cmdi"),
+    ("template_injection", "ssti"),
+    ("ssti", "ssti"),
+    ("xxe", "xxe"),
+    ("deserialization", "deserialization"),
+    ("deserial", "deserialization"),
+    ("path_traversal", "path_traversal"),
+    ("traversal", "path_traversal"),
+    ("local_file_inclusion", "lfi"),
+    ("lfi", "lfi"),
+    ("ssrf", "ssrf"),
+    ("graphql", "graphql"),
+    ("log4j", "log4j"),
+    ("jndi", "log4j"),
+    ("ldap", "ldap"),
+    ("xpath", "xpath"),
+    ("header_injection", "crlf"),
+    ("crlf", "crlf"),
+    ("redirect", "open_redirect"),
+)
+
+#: 工具名自带的注入语义（用于把 *_probe / *_scan 这类工具识别成注入族）。
+PAYLOAD_NAME_HINTS: tuple[str, ...] = (
+    "sqli", "sqlmap", "xss", "cmdi", "ssrf", "lfi", "ssti", "xxe",
+    "injection", "deserial", "traversal", "nosql", "graphql", "ldap", "xpath",
+    "crlf", "log4j",
+)
+
+
+def _target_fingerprint(target: Any) -> str:
+    """目标指纹（PayloadIndex 的第四根轴）：同一目标永远得到同一个桶。
+
+    归一（去空白、小写、去尾斜杠）+ sha1 前 12 位；空目标落 `PAYLOAD_FP_UNSET`，
+    因为索引拒收空 target_fp（`TargetFpRequired`）。
+    """
+    text = str(target or "").strip().lower().rstrip("/")
+    if not text:
+        return PAYLOAD_FP_UNSET
+    return "tp-" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _class_from_hints(text: str) -> str:
+    lowered = str(text or "").lower()
+    for hint, cls in PAYLOAD_CLASS_HINTS:
+        if hint in lowered:
+            return cls
+    return ""
+
+
+def _payload_class_for(tool: str, capability: str = "") -> str:
+    """工具 + 能力 → payload 类别；空串表示"这个工具不归弹药索引管"。
+
+    只认三类信号，宁可不接也不乱接：显式工具表、认证/授权族、工具名自带注入语义。
+    这样 http_request 这类通用工具永远不会被塞一个不知该放 query 还是 body 的 payload。
+    """
+    name = str(tool or "").strip()
+    if name in PAYLOAD_TOOL_CLASSES:
+        return PAYLOAD_TOOL_CLASSES[name]
+    lowered = name.lower()
+    injectish = name in AUTHZ_FAMILY_TOOLS or any(hint in lowered for hint in PAYLOAD_NAME_HINTS)
+    if not injectish:
+        return ""
+    return _class_from_hints(f"{name} {capability}")
 
 
 def _frontier(tree: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -472,6 +581,15 @@ class ReasoningRuntime:
         # task_context.context.step_history 回读摘要重建（落盘的是摘要，见
         # app/runtime/step_history.py 的 docstring：不落响应体全文）。
         self._step_history: dict[str, dict[int, dict[str, Any]]] = {}
+        # WIRING(60)：每个任务一份探索图（进程内，探索图本身零 I/O、不落盘）。
+        # `_graph_factory` 是构造点：测试/上层可以替换它来验证降级路径。
+        self._exploration_graphs: dict[str, Any] = {}
+        self._graph_factory = exploration_module.ExplorationGraph
+        # WIRING(60)：弹药索引。默认按 payload_dict.SEED_ENTRIES 现建（每目标一个桶），
+        # 也可以由上层/测试注入一份现成索引（`runtime.payload_index = idx`）。
+        self.payload_index: Any = None
+        self._payload_index_cache: Any = None
+        self._payload_index_fp = ""
 
     async def step(
         self,
@@ -518,6 +636,20 @@ class ReasoningRuntime:
             stagnation_state=stagnation_state,
             stagnation_limit=limit,
         )
+        # WIRING(60)：决策**之前**先把本步的意图节点写进 ExplorationGraph 并 claim
+        # （queued→running + owner/lease/fencing，与既有 intent 语义同一套状态机）。
+        # 图不可用时只降级、不抛：事件 + 返回值里带 degraded 原因。
+        exploration = self._exploration_begin(
+            task_id, step_index, task=task, user_intent=user_intent
+        )
+        if exploration.get("degraded"):
+            try:
+                await self.client.append_event(task_id, "exploration_degraded", {
+                    "step": step_index,
+                    "reason": str(exploration.get("degraded") or ""),
+                })
+            except Exception as exc:  # noqa: BLE001 - 审计写失败不能拖垮主循环
+                logger.warning("record exploration_degraded failed: %s", exc)
         frame = await self._decide(context, tried_actions)
         # 1B（任务书 ⑤b）：连续 3 次 invalid_args 的工具在本任务内熔断，不再进路由。
         disabled_tools = {str(x) for x in (runtime_context.get("disabled_tools") or []) if x}
@@ -528,20 +660,51 @@ class ReasoningRuntime:
         chosen = tool_name or (routed[0].name if routed else None)
         if chosen is None:
             reason = outcome.empty_reason or "no tool satisfies scope/risk/preconditions"
+            # WIRING(60)：路由不出工具也要把意图收口，别在图里留一个永远 running 的意图。
+            self._exploration_finish(exploration, outcome="no_tool", summary=reason)
             raise ValueError(f"no routed tool available: {reason}")
         manifest = manifest_for(chosen) or {}
         input_schema = manifest.get("input_schema") or {}
         last_observation = _last_observation(events)
         available = compile_module.build_available(task, last_observation, context.session)
+        # WIRING(60)：注入/认证/授权族工具、且用户没显式给 payload → 先问 PayloadIndex
+        # 要一条候选（真查库）。索引空/不可用时给 fallback_hint（P4-01：库不替代即兴），
+        # 参数照旧由 compile_args / 即兴构造给出，step 不因查库失败而失败。
+        payload_note = self._payload_from_index(
+            chosen, frame, task,
+            explicit=bool(tool_args and (tool_args.get("payload") or tool_args.get("payload_ref"))),
+        )
         if tool_args:
             args, arg_sources, compiled = dict(tool_args), {"*": "explicit"}, False
         else:
-            target_args = self._default_args(chosen, task, len(tree.get("attempts") or []))
+            target_args = self._default_args(
+                chosen, task, len(tree.get("attempts") or []),
+                payload_args=dict(payload_note.get("args") or {}),
+            )
             args, arg_sources = compile_module.compile_args(
                 chosen, frame, schema=input_schema, target_args=target_args,
                 observation=last_observation, session=context.session,
             )
             compiled = True
+        # schema 不声明 payload 的工具（sqlmap_scan 之类）会在 compile_args 里被过滤掉，
+        # 所以索引候选在这里二次补齐：显式参数优先（setdefault 语义），并留下来源标记。
+        if payload_note.get("args"):
+            for key, value in (payload_note.get("args") or {}).items():
+                if key not in args or args[key] in (None, "", [], {}):
+                    args[key] = value
+                    arg_sources[key] = "from_payload_index"
+        if payload_note.get("queried"):
+            # 事件里固定留 payload_ref：弹药来自索引哪一行（空串=这一格还空着，走即兴）。
+            await self.client.append_event(task_id, "payload_selection", {
+                "frame_id": frame.frame_id,
+                "tool": chosen,
+                "payload_class": str(payload_note.get("payload_class") or ""),
+                "payload_ref": str(payload_note.get("payload_ref") or ""),
+                "candidates": int(payload_note.get("candidates") or 0),
+                "target_fp": str(payload_note.get("target_fp") or ""),
+                "hint": str(payload_note.get("fallback_hint") or ""),
+                "degraded": str(payload_note.get("degraded") or ""),
+            })
         missing_args = compile_module.missing_required(input_schema, args)
         # P4.5 critic：只在「准备 confirmed/verified」时审证据；不选工具、不改路线。
         # 证据不齐 → 降级 args（status=candidate/verifying）+ 写 critic_rejected 事件；
@@ -629,6 +792,10 @@ class ReasoningRuntime:
                     "diff": duplicate_note["diff"],
                 }
                 observation_out["hint"] = duplicate_note["hint"]
+            # WIRING(60)：重复分支也要收口 —— 意图节点 CAS 到 done，活动行关掉，
+            # 否则图里会留下 perpetual running 的僵尸意图。
+            exploration = self._exploration_finish(
+                exploration, outcome="duplicate", summary="duplicate fingerprint")
             return {
                 "task_id": task_id,
                 "frame": frame.model_dump(mode="json"),
@@ -639,6 +806,9 @@ class ReasoningRuntime:
                 "attempt": attempt.model_dump(mode="json"),
                 "observation": observation_out,
                 "duplicate": True,
+                # WIRING(60)：本步的意图/活动落点 + 弹药引用，供测试与审计直接断言。
+                "exploration": self._exploration_view(exploration),
+                "payload_ref": str(args.get("payload_ref") or ""),
             }
 
         await self.client.append_event(task_id, "decision_frame", frame.model_dump(mode="json"))
@@ -686,6 +856,9 @@ class ReasoningRuntime:
              "fingerprint": fingerprint},
         )
 
+        # WIRING(60)：执行窗口 = 一条 activity 行（intent --(activity)--> 工具/结果），
+        # 开在真正执行前、关在拿到 observation 后；失败/异常也只会留下 is_error 行。
+        exploration_activity = self._exploration_activity_open(exploration, chosen, args)
         # P1-5：把 task.target（以及 scope 里显式声明的目标）登记进 egress 白名单。
         # 不登记的话 app/security/egress.py 会把内网/本地靶场判成越界，P4 的自测、
         # P6 的 OOB 回连、P7 的 pivot 全部会被自己的策略挡住。
@@ -704,6 +877,9 @@ class ReasoningRuntime:
                 history=self._placeholder_history(task_id, persisted_steps),
                 session=context.session or {},
             )
+        self._exploration_activity_close(
+            exploration, exploration_activity, chosen, observation, args
+        )
         placeholders = observation.get("placeholders_resolved") or []
         if placeholders:
             # 任务书 2.1：每次替换都要留痕，便于追责（哪个值来自哪一步）。
@@ -913,6 +1089,13 @@ class ReasoningRuntime:
             except Exception as exc:  # a stale state is not a reason to lose the step
                 logger.warning("task transition planning->running failed: %s", exc)
 
+        # WIRING(60)：本步收口 —— activity 已在执行后关闭，这里把意图 CAS 到 done
+        # （running→done，与 claim 拿到的 fencing/owner 同一条状态机）。
+        exploration = self._exploration_finish(
+            exploration,
+            outcome=str(_attempt_status(observation)),
+            summary=str(observation.get("summary") or "")[:200],
+        )
         return {
             "task_id": task_id,
             "frame": frame.model_dump(mode="json"),
@@ -927,7 +1110,196 @@ class ReasoningRuntime:
             "observation": observation,
             "captcha_paused": captcha_paused,
             "tree": tree,
+            # WIRING(60)：本步的意图/活动落点 + 弹药引用，供测试与审计直接断言。
+            "exploration": self._exploration_view(exploration),
+            "payload_ref": str(args.get("payload_ref") or ""),
         }
+
+    # ------------------------------------------------- WIRING(60) 探索图 / 弹药索引
+
+    def _graph_for(self, task_id: str) -> Any:
+        """取本任务的探索图；进程内一份，构造点可被测试替换（降级用例）。"""
+        graph = self._exploration_graphs.get(task_id)
+        if graph is None:
+            graph = self._graph_factory(
+                exploration_id=len(self._exploration_graphs) + 1, label=str(task_id)
+            )
+            self._exploration_graphs[task_id] = graph
+        return graph
+
+    def _exploration_begin(self, task_id: str, step_index: int, *,
+                          task: dict[str, Any], user_intent: str = "") -> dict[str, Any]:
+        """决策前：add_intent（queued）→ claim_intent（owner/lease/fencing）。
+
+        失败只降级（`degraded` 记录原因），绝不抛：探索图不是任务主循环的前置条件，
+        但它的失败必须可见 —— step 会把原因写进 `exploration_degraded` 事件与返回值。
+        """
+        state: dict[str, Any] = {
+            "task_id": task_id, "intent_id": None, "activity_id": None,
+            "state": "", "claimed": False, "fencing": 0, "degraded": "",
+        }
+        try:
+            graph = self._graph_for(task_id)
+            intent_id = graph.add_intent({
+                "summary": f"step {step_index}: "
+                           f"{str(user_intent or task.get('target') or '')[:120]}",
+                "task_id": task_id,
+                "step": int(step_index),
+                "target": str(task.get("target") or ""),
+                "user_intent": str(user_intent or "")[:200],
+            }, priority=0, origin="runtime")
+            claim = graph.claim_intent(
+                intent_id, owner=f"runtime:{task_id}", lease_seconds=EXPLORATION_LEASE_SECONDS
+            )
+            state.update({
+                "graph": graph, "intent_id": int(intent_id),
+                "claimed": bool(claim.claimed), "fencing": int(claim.fencing_token),
+                "state": graph.get_intent(intent_id).state.value,
+            })
+        except Exception as exc:  # noqa: BLE001 - 图坏掉不能拖垮 step，但要说清楚
+            state["degraded"] = f"{type(exc).__name__}: {exc}"
+        return state
+
+    def _exploration_activity_open(self, exploration: dict[str, Any], tool: str,
+                                   args: dict[str, Any]) -> int | None:
+        """执行前开一条 activity（工具 + 参数指纹）；图不可用时返回 None。"""
+        graph, intent_id = exploration.get("graph"), exploration.get("intent_id")
+        if graph is None or intent_id is None:
+            return None
+        try:
+            activity_id = graph.activity_open(
+                intent_id, worker=f"runtime:{exploration.get('task_id')}",
+                kind="reasoning_step", tool=str(tool),
+                summary=str(args.get("url") or args.get("target") or "")[:200],
+                metadata={"payload_ref": str(args.get("payload_ref") or "")},
+            )
+        except Exception as exc:  # noqa: BLE001
+            exploration["degraded"] = f"{type(exc).__name__}: {exc}"
+            return None
+        exploration["activity_id"] = int(activity_id)
+        return int(activity_id)
+
+    def _exploration_activity_close(self, exploration: dict[str, Any],
+                                    activity_id: int | None, tool: str,
+                                    observation: dict[str, Any],
+                                    args: dict[str, Any]) -> None:
+        """执行后关掉 activity：记 is_error / summary / 证据 id（真结果，不是占位）。"""
+        graph = exploration.get("graph")
+        if graph is None or activity_id is None:
+            return
+        try:
+            graph.activity_close(
+                activity_id,
+                is_error=not bool(observation.get("ok")),
+                summary=str(observation.get("summary") or "")[:200],
+                kind="reasoning_step",
+            )
+            graph.activity_touch(
+                activity_id,
+                metadata={
+                    "tool": str(tool),
+                    "fingerprint": _fingerprint(tool, args, None),
+                    "payload_ref": str(args.get("payload_ref") or ""),
+                    "evidence_ids": [str(i) for i in (observation.get("evidence_ids") or [])][:20],
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            exploration["degraded"] = f"{type(exc).__name__}: {exc}"
+
+    def _exploration_finish(self, exploration: dict[str, Any], *, outcome: str,
+                            summary: str = "") -> dict[str, Any]:
+        """收口：CAS running→done（等于"这个意图被这一步处理完了"），并刷新视图。"""
+        graph, intent_id = exploration.get("graph"), exploration.get("intent_id")
+        if graph is None or intent_id is None:
+            return exploration
+        try:
+            activity_id = exploration.get("activity_id")
+            if activity_id is not None:
+                graph.activity_close(activity_id, is_error=outcome != "success")
+            exploration["cas_done"] = bool(graph.compare_and_set_intent_state(
+                intent_id,
+                exploration_module.IntentState.RUNNING,
+                exploration_module.IntentState.DONE,
+                reason=f"step:{outcome}",
+            ))
+            exploration["state"] = graph.get_intent(intent_id).state.value
+            exploration["summary"] = str(summary or "")
+        except Exception as exc:  # noqa: BLE001
+            exploration["degraded"] = f"{type(exc).__name__}: {exc}"
+        return exploration
+
+    @staticmethod
+    def _exploration_view(exploration: dict[str, Any]) -> dict[str, Any]:
+        """给返回值/测试看的有界视图（不含图对象本身）。"""
+        graph = exploration.get("graph")
+        view = {
+            "intent_id": exploration.get("intent_id"),
+            "activity_id": exploration.get("activity_id"),
+            "state": str(exploration.get("state") or ""),
+            "claimed": bool(exploration.get("claimed")),
+            "fencing": int(exploration.get("fencing") or 0),
+            "cas_done": bool(exploration.get("cas_done")),
+            "degraded": str(exploration.get("degraded") or ""),
+            "summary": str(exploration.get("summary") or ""),
+        }
+        if graph is not None:
+            try:
+                view["stats"] = dict(graph.stats())
+                view["activities"] = int(graph.activity_count())
+            except Exception:  # pragma: no cover - 视图失败不算业务失败
+                view["stats"], view["activities"] = {}, 0
+        return view
+
+    def _index_for(self, target_fp: str) -> Any:
+        """取目标桶的弹药索引：上层注入优先，否则按 SEED_ENTRIES 现建并缓存。"""
+        if self.payload_index is not None:
+            return self.payload_index
+        if self._payload_index_cache is None or self._payload_index_fp != target_fp:
+            entries = [
+                dict(seed, target_fp=target_fp) for seed in payload_dict_module.SEED_ENTRIES
+            ]
+            self._payload_index_cache = payload_index_module.PayloadIndex.build(entries=entries)
+            self._payload_index_fp = target_fp
+        return self._payload_index_cache
+
+    def _payload_from_index(self, tool: str, frame: DecisionFrame, task: dict[str, Any],
+                            *, explicit: bool = False) -> dict[str, Any]:
+        """注入/认证/授权族取参：先查 PayloadIndex，命中 → payload + payload_ref。
+
+        语义边界（P4-01）：索引只回答"这类/这台目标上什么弹药打过"，不回答"打什么"。
+        所以不命中**不是**否决票 —— 给 `fallback_hint`，参数留在即兴构造手里。
+        """
+        capability = str(getattr(frame, "required_capability", "") or "")
+        note: dict[str, Any] = {
+            "tool": tool, "payload_class": _payload_class_for(tool, capability),
+            "payload_ref": "", "candidates": 0, "args": {}, "fallback_hint": "",
+            "queried": False, "degraded": "", "target_fp": "",
+        }
+        if not note["payload_class"] or explicit:
+            return note
+        target_fp = _target_fingerprint(task.get("target"))
+        note["target_fp"] = target_fp
+        note["queried"] = True
+        try:
+            rows = self._index_for(target_fp).lookup(
+                note["payload_class"], None, target_fp=target_fp
+            )
+        except Exception as exc:  # noqa: BLE001 - 查库失败不等于不能打
+            note["degraded"] = f"{type(exc).__name__}: {exc}"
+            note["fallback_hint"] = payload_dict_module.FALLBACK_HINT
+            return note
+        note["candidates"] = len(rows)
+        if not rows:
+            # 这一格还空着 → 即兴变异（FALLBACK_HINT 进事件，谁也没拦住这一步）。
+            note["fallback_hint"] = payload_dict_module.FALLBACK_HINT
+            return note
+        row = rows[0]
+        note["payload_ref"] = str(row.get("id") or "")
+        note["args"] = {
+            "payload": str(row.get("payload") or ""),
+            "payload_ref": note["payload_ref"],
+        }
+        return note
 
     # ---------------------------------------------------------------- P4.5 护栏
 
@@ -1270,25 +1642,50 @@ class ReasoningRuntime:
         await self._save_runtime_context(task_id, merged)
         return merged
 
-    @staticmethod
-    def _default_args(tool: str, task: dict[str, Any], attempt_index: int = 0) -> dict[str, Any]:
+    def _default_args(
+        self,
+        tool: str = "",
+        task: dict[str, Any] | None = None,
+        attempt_index: int = 0,
+        payload_args: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """工具级兜底参数。
+
+        实例方法（原来是 staticmethod）：WIRING(60) 之后这里要吃 PayloadIndex 的候选，
+        而索引是有状态、可注入的（`self.payload_index`），静态方法拿不到。
+        `payload_args` 由 step() 从 `_payload_from_index()` 取来：只补空缺键，
+        显式参数/上层给的参数优先。
+        """
+        if not isinstance(self, ReasoningRuntime):
+            # 兼容无实例调用 `ReasoningRuntime._default_args(tool, task, attempt)`
+            # （docs/evidence 下的参数覆盖率审计脚本仍这样用）：把参数位左移一格，
+            # 索引候选在这条路径上不参与（没有实例就没有 payload_index）。
+            self, tool, task = None, self, tool  # type: ignore[assignment]
+        task = task if isinstance(task, dict) else {}
         target = str(task.get("target") or "")
+        args: dict[str, Any]
         if tool in ("http_request", "sandbox_http", "browser_capture", "crawl_website",
                     "fetch_js_content", "security_headers_check", "sqlmap_scan"):
             url = target
             if attempt_index > 0 and tool in ("http_request", "sandbox_http"):
                 url += ("&" if "?" in url else "?") + f"aias_probe={attempt_index}"
-            return {"url": url, "method": "GET", "timeout": 10}
-        if tool == "dns_lookup":
-            return {"host": target.replace("https://", "").replace("http://", "").split("/")[0]}
-        if tool == "port_scan":
+            args = {"url": url, "method": "GET", "timeout": 10}
+        elif tool == "dns_lookup":
+            args = {"host": target.replace("https://", "").replace("http://", "").split("/")[0]}
+        elif tool == "port_scan":
             host = target.replace("https://", "").replace("http://", "").split("/")[0]
-            return {"host": host, "ports": [80, 443, 8080, 8443]}
-        if tool in ("session_create", "credential_use"):
-            return {"target": target}
-        if tool in ("mutate_compare", "open_redirect_check"):
-            return {"url": target}
-        return {}
+            args = {"host": host, "ports": [80, 443, 8080, 8443]}
+        elif tool in ("session_create", "credential_use"):
+            args = {"target": target}
+        elif tool in ("mutate_compare", "open_redirect_check"):
+            args = {"url": target}
+        else:
+            args = {}
+        # WIRING(60)：索引候选（payload + payload_ref）只填空缺，绝不覆盖显式参数。
+        for key, value in (payload_args or {}).items():
+            if key not in args or args[key] in (None, "", [], {}):
+                args[key] = value
+        return args
 
     @staticmethod
     def _build_context(
