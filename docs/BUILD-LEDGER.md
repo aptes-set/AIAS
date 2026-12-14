@@ -2167,6 +2167,44 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## A7-02 平台工具 / 自定义工具 / usage 核对（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A7-02 platform wiring** | DONE | `A7-02 PASS platform tools registered+manifested, custom tool manifests, tool usage stats and custom-tool HTTP verified` | `b4f4e22` | `test_a7_platform_wiring.py` 3 条门禁用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A7-02
+A7-02    RED(ok)    missing ai-platform/tests/test_a7_platform_wiring.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A7-02 WIRING SAFE_RMTREE
+A7-02    PASS       platform tools registered+manifested, custom tool manifests, tool usage stats and custom-tool HTTP verified
+WIRING   PASS       34 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_a7_platform_wiring.py -q
+3 passed in 0.34s
+
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' python -m pytest tests/test_a7_platform_wiring.py tests/test_p12d_mechanisms_platform.py tests/test_custom_tools.py tests/test_tools.py -q
+86 passed in 17.02s
+```
+
+**上调依据**：A7 权重 1 318；核对 `platform_tools` 4 个工具（container_image_scan/k8s_benchmark/
+mcp_list_tools/mcp_call）的 schemas 与 handlers 同名、均已 `register` 进 kernel registry、均有可调用
+handler，且 `all_manifests()` 里带 input_schema properties；`custom_tool_manifests` 可见、
+`tool_usage_stats` 计数正确、customtool HTTP 路由存在（llmpool/llmretry/mcpdiscover 已于前序卡
+完成）。A7 最后 17% 经核对均为已实现+已测，补 3 条门禁用例后 83%→100%（+224 加权点），满分 8/26。
+**边界**：门禁核对的是注册/清单/基础统计，不实际启动 trivy/kube-bench/MCP 子进程；自定义工具
+清单默认为空时结果不变；usage 统计仍是进程内/SQLite 账本（由装配决定）。
+
+---
+
 ## 收尾门禁快照（2026-12-15 04:15，HANDOFF 同刻）
 
 ```text
