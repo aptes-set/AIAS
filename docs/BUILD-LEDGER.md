@@ -1050,7 +1050,40 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full5'; python -m pytest
 
 ---
 
-## 收尾门禁快照（2026-12-14 22:35，HANDOFF 同刻）
+## A1-08 探索图 registry + 重跑 + 资产关联（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-08 rerun/refs** | DONE | `A1-08 PASS process graph registry + rerun_intent/rerun_blocked (revive task) + asset_refs via exploration graph edges; wired service/router` | `4e9c319` | `runtime/graph_registry.py` 111 行；`runtime/rerun.py` 161 行；`service.py` 注册图；`routers/runtime.py` 3 条路由；`test_rerun_asset_refs.py` 162 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-08
+A1-08    RED(ok)    missing ai-platform/app/runtime/graph_registry.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-08 WIRING SAFE_RMTREE
+A1-08    PASS       process graph registry + rerun_intent/rerun_blocked (revive task) + asset_refs via exploration graph edges; wired service/router
+WIRING   PASS       27 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_rerun_asset_refs.py -q
+6 passed in 1.41s
+
+$ cd ai-platform && python -m pytest tests/test_rerun_asset_refs.py tests/test_task_views.py tests/test_engine_control.py tests/test_task_orchestrator.py -q
+44 passed in 1.88s
+```
+
+**上调依据**：A1 权重 9 426；`graph_registry.py` 111 + `rerun.py` 161 + 测试 162 行；覆盖 ARTEX
+`rerunIntent` / `rerunBlocked`（合法状态检查、恢复任务暂停/排队/终态、失败尝试回滚）与
+`taskAssetRefs`（沿 ASSET 边分组 intents/facts/findings）；`ReasoningRuntime._graph_for` 真注册图，
+HTTP 路由只取同一实例。按新增约 6 个已接线符号折 +4%（73%→77%，+377 加权点）。
+**边界**：rerun 的 admission 失败回滚只调用 `compare_and_set_intent_state`；不做队列重排策略；
+asset_refs 只看 ASSET 边，不追溯未连边的 anchor。
 
 ```text
 $ python scripts/coverage_report.py --brief
