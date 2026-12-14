@@ -69,6 +69,7 @@ def initial_tree(seed_url: str, hint: str = "") -> dict[str, Any]:
             "exhausted": 0,
             "duplicates": 0,
         },
+        "duplicates": [],
         "updated_at": now(),
     }
 
@@ -79,6 +80,7 @@ def ensure_tree(tree: dict[str, Any] | None, seed_url: str, hint: str = "") -> d
     tree.setdefault("hypotheses", [])
     tree.setdefault("attempts", [])
     tree.setdefault("stats", {})
+    tree.setdefault("duplicates", [])
     return tree
 
 
@@ -149,18 +151,21 @@ def record_attempt(tree: dict[str, Any], tool: str, args: dict | None,
     if hyp is not None:
         hyp.setdefault("attempts", []).append(attempt["id"])
         if duplicate:
-            hyp["status"] = STATUS_EXHAUSTED
-            hyp["failure_count"] = int(hyp.get("failure_count") or 0) + 1
-            tree["stats"]["duplicates"] = int(tree["stats"].get("duplicates", 0)) + 1
+            # A repeat is logged and the walk continues: the hypothesis keeps its
+            # status here, nothing is retired, and no caller gets an early exit.
+            event = record_repeat(tree, hyp, attempt)
+            attempt["repeat_id"] = event["id"]
+            attempt["repeat_count"] = int(event.get("occurrences") or 1)
+            if attempt["repeat_count"] >= 2 and not is_actionable(hyp):
+                revive_hypothesis(tree, hyp["id"], duplicate_id=event["id"],
+                                  reason="repeat")
         elif status == "success":
             hyp["failure_count"] = 0
             if hyp.get("status") == STATUS_OPEN:
                 hyp["status"] = STATUS_VERIFYING
         else:
             hyp["failure_count"] = int(hyp.get("failure_count") or 0) + 1
-            # Three failed attempts on the same hypothesis means the direction is exhausted.
-            if hyp["failure_count"] >= 3:
-                hyp["status"] = STATUS_EXHAUSTED
+            escalate_failures(hyp)
         attempt["failure_count"] = int(hyp.get("failure_count") or 0)
     recompute_stats(tree)
     return attempt
@@ -227,3 +232,86 @@ def summary(tree: dict[str, Any] | None) -> str:
         if exhausted_tools:
             lines.append("已排除方向使用过的工具（禁止原样重试）：" + ", ".join(exhausted_tools))
     return "\n".join(lines)
+
+
+def escalate_failures(hyp: dict[str, Any], limit: int = 3) -> None:
+    """Retire a direction on repeated real failures only; a repeat never counts."""
+    if int(hyp.get("failure_count") or 0) >= limit:
+        hyp["status"] = STATUS_EXHAUSTED
+
+
+def is_actionable(hyp: dict[str, Any] | None) -> bool:
+    """True while the planner is still allowed to work on this hypothesis."""
+    return bool(hyp) and hyp.get("status") in (STATUS_OPEN, STATUS_VERIFYING)
+
+
+def duplicates_of(tree: dict[str, Any] | None,
+                  hypothesis_id: str = "") -> list[dict[str, Any]]:
+    """Repeat events recorded on the tree, optionally narrowed to one hypothesis."""
+    events = list((tree or {}).get("duplicates") or [])
+    if not hypothesis_id:
+        return events
+    return [e for e in events if e.get("hypothesis_id") == hypothesis_id]
+
+
+def record_repeat(tree: dict[str, Any], hyp: dict[str, Any],
+                  attempt: dict[str, Any]) -> dict[str, Any]:
+    """Log one repeat of an already-tried action; the branch keeps running."""
+    fp = str(attempt.get("fingerprint") or "")
+    hid = str((hyp or {}).get("id") or "")
+    aid = str(attempt.get("id") or "")
+    if not fp or not hid or not aid:
+        raise ValueError("repeat event needs fingerprint, hypothesis id and attempt id")
+    events = tree.setdefault("duplicates", [])
+    stats = tree.setdefault("stats", {})
+    stats["duplicates"] = int(stats.get("duplicates", 0)) + 1
+    for event in events:
+        if event.get("fingerprint") == fp and event.get("hypothesis_id") == hid:
+            event["occurrences"] = int(event.get("occurrences") or 1) + 1
+            event.setdefault("attempt_ids", []).append(aid)
+            event["state"] = "repeated"
+            event["updated_at"] = now()
+            return event
+    event = {
+        "id": f"D{len(events) + 1}",
+        "hypothesis_id": hid,
+        "tool": attempt.get("tool"),
+        "fingerprint": fp,
+        "attempt_ids": [aid],
+        "occurrences": 1,
+        "state": "recorded",
+        "revived": False,
+        "created_at": now(),
+        "updated_at": now(),
+    }
+    events.append(event)
+    return event
+
+
+def revive_hypothesis(tree: dict[str, Any], hypothesis_id: str, *,
+                      duplicate_id: str = "",
+                      reason: str = "repeat") -> dict[str, Any]:
+    """Lift a repeated hypothesis back into the workable frontier as an open branch."""
+    hid = str(hypothesis_id or "")
+    if not hid:
+        raise ValueError("revive needs a hypothesis id")
+    hyp = find_hypothesis(tree, hid)
+    if hyp is None:
+        raise KeyError(f"unknown hypothesis: {hid}")
+    hyp["status"] = STATUS_OPEN
+    hyp["reopened"] = True
+    hyp["reopen_count"] = int(hyp.get("reopen_count") or 0) + 1
+    hyp["reopen_reason"] = str(reason)
+    hyp["reopened_at"] = now()
+    hyp["failure_count"] = 0
+    for event in tree.get("duplicates") or []:
+        if event.get("hypothesis_id") != hid:
+            continue
+        if duplicate_id and event.get("id") != duplicate_id:
+            continue
+        event["state"] = "revived"
+        event["revived"] = True
+        event["revived_at"] = now()
+        event["revived_hypothesis_id"] = hid
+    recompute_stats(tree)
+    return hyp

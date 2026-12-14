@@ -171,10 +171,13 @@ def apply_attempt(
     hypothesis.setdefault("failure_count", 0)
     hypothesis.setdefault("no_evidence_rounds", 0)
     hypothesis.setdefault("unknown_rounds", 0)
-    hypothesis["last_status"] = status
 
+    # A repeated (duplicate) action is a pure no-op: no counter moves, no status
+    # changes, nothing is written -- the caller gets the very same object back.
     if status == "duplicate":
         return hypothesis
+
+    hypothesis["last_status"] = status
     if status == "unknown":
         hypothesis["unknown_rounds"] = int(hypothesis.get("unknown_rounds") or 0) + 1
         return hypothesis

@@ -19,14 +19,19 @@ class _Task:
     report = None
 
 
-def test_tree_duplicate_marks_hypothesis_exhausted():
+def test_tree_duplicate_is_recorded_and_does_not_exhaust_hypothesis():
+    # S2-05 语义变更：duplicate 是"记录 + 不终止"，不再把假设打成 exhausted/dead。
     tree = initial_tree("http://target/", "找flag")
     args = {"method": "GET", "url": "http://target/"}
     first = record_attempt(tree, "http_request", args, status="failed")
     second = record_attempt(tree, "http_request", args, status="failed")
     assert first["fingerprint"] == second["fingerprint"]
     assert second["status"] == "duplicate"
-    assert tree["hypotheses"][0]["status"] == "exhausted"
+    assert tree["hypotheses"][0]["status"] != "exhausted"
+    assert tree["hypotheses"][0]["status"] in ("open", "verifying")
+    record = [d for d in tree.get("duplicates", []) if d.get("fingerprint") == first["fingerprint"]]
+    assert record, "duplicate 必须留下可查记录"
+    assert record[0]["occurrences"] >= 1
     assert tree["stats"]["duplicates"] == 1
 
 
