@@ -38,7 +38,7 @@ from app.runtime.runtime_settings import (
     get_runtime_settings,
     redact_secrets,
 )
-from app.runtime import task_constraints, task_control, task_llm
+from app.runtime import task_constraints, task_control, task_llm, task_views
 from app.runtime.service import ReasoningRuntime
 from app.providers.pool_control import (
     PoolControlError,
@@ -1158,6 +1158,55 @@ async def delete_task_constraint(task_id: str, constraint_id: int) -> dict[str, 
         task_constraints.get_task_constraint_store().delete_constraint(task_id, constraint_id)
     except task_constraints.ConstraintError as exc:
         raise _constraint_http_error(exc) from exc
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- A1-07 任务覆盖度 / scope
+class TaskScopeCreateRequest(BaseModel):
+    kind: str = Field(min_length=1, max_length=32)
+    value: str = Field(min_length=1, max_length=task_views.MAX_SCOPE_VALUE)
+    reason: str = Field(default="", max_length=task_views.MAX_SCOPE_REASON)
+
+
+@router.get("/tasks/{task_id}/coverage")
+async def get_task_coverage(task_id: str) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    return task_views.task_coverage(task_id)
+
+
+@router.get("/tasks/{task_id}/coverage-graph")
+async def get_task_coverage_graph(task_id: str) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    return task_views.coverage_graph(task_id)
+
+
+@router.get("/tasks/{task_id}/scope")
+async def list_task_scope(task_id: str) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    return {"scope": task_views.get_task_scope_store().list_scope(task_id)}
+
+
+@router.post("/tasks/{task_id}/scope", status_code=201)
+async def add_task_scope(task_id: str, request: TaskScopeCreateRequest) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    try:
+        row = task_views.get_task_scope_store().add_scope(
+            task_id, request.kind, request.value, request.reason)
+    except task_views.ScopeError as exc:
+        raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)}) from exc
+    return {"scope": row}
+
+
+@router.delete("/tasks/{task_id}/scope/{scope_id}")
+async def delete_task_scope(task_id: str, scope_id: int) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    try:
+        task_views.get_task_scope_store().delete_scope(task_id, scope_id)
+    except task_views.ScopeNotFound as exc:
+        raise HTTPException(status_code=404,
+                            detail={"code": exc.code, "message": str(exc)}) from exc
+    except task_views.ScopeError as exc:
+        raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)}) from exc
     return {"ok": True}
 
 
