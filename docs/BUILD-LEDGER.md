@@ -2483,6 +2483,45 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## B1-03 sqlite/MySQL schema 对齐 + finding 历史 append-only 触发器（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B1-03 schema parity** | DONE | `B1-03 PASS sqlite schema covers V29/V38/V39 table sets; finding_status_history append-only triggers reject UPDATE/DELETE` | `da93cd8` | `schema_b1.sql` 2 个触发器；`test_b1_schema_parity.py` 2 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red B1-03
+B1-03    RED(ok)    missing ai-platform/tests/test_b1_schema_parity.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py B1-03 WIRING SAFE_RMTREE
+B1-03    PASS       sqlite schema covers V29/V38/V39 table sets; finding_status_history append-only triggers reject UPDATE/DELETE
+WIRING   PASS       34 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_b1_schema_parity.py -q
+2 passed in 0.37s
+
+$ cd ai-platform && python -m pytest tests/test_b1_schema_parity.py tests/test_b1_tables.py tests/test_db_state_machine.py -q
+38 passed in 1.56s
+```
+
+**发现与改动**：用脚本对比 sqlite `schema_b1.sql` 与 MySQL `V29/V38/V39` 的 CREATE TABLE 集合，14 张
+sqlite 表覆盖全部迁移表；但 sqlite 只给 `task_transition` 建了 append-only 触发器，
+`finding_status_history` 缺与 V39 对齐的 UPDATE/DELETE 触发器（MySQL 有）。补
+`trg_finding_status_history_no_update` / `trg_finding_status_history_no_delete`；测试验证表集合
+覆盖 V29/V38/V39，并真实插入 finding/history 后 UPDATE、DELETE 均被 `append-only` 拒绝且行未被
+改写、事务回滚。B1 最后 3% 为 schema 对齐缺口，修复后 97%→100%（+587 加权点），满分 14/26。
+**边界**：触发器是 sqlite 语义（RAISE ABORT）；既有库重开 `ensure_schema` 时 `IF NOT EXISTS` 会补建；
+不改 MySQL；不改 finding 状态转换业务逻辑。
+
+---
+
 ## 收尾门禁快照（2026-12-15 05:30，HANDOFF 同刻）
 
 ```text

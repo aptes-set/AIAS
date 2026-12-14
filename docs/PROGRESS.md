@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 94.6% ｜ 名义 94.6% ｜ 接线 12/12 ｜ 门禁 109/112 PASS ｜ 剩余 ≈ 5 天
+【进度】真实 95.5% ｜ 名义 95.5% ｜ 接线 12/12 ｜ 门禁 110/113 PASS ｜ 剩余 ≈ 4 天
 ```
 
-上次更新：2026-12-15 05:30（A2-05 taskmeta/resolution 核对；A2 80%→100%；门禁 109/112）
+上次更新：2026-12-15 05:45（B1-03 schema parity + 触发器；B1 97%→100%；门禁 110/113）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -163,6 +163,7 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-15 B5-02** | **92.8%** | **92.8%** | **107/110**（G-MANUAL 人工 + 2 slow skip） | **B5-02 记住/撤销 HTTP：`intercept_gate_api.py` remembered list/remember/forget + 2 测试；B5 95%→100%（+59）；满分 11/26** |
 | **12-15 B2-04** | **93.6%** | **93.6%** | **108/111**（G-MANUAL 人工 + 2 slow skip） | **B2-04 worker/compaction/coldgraph 核对：2 条门禁用例锁 compaction API、reasoner 接线、worker fan-out；B2 93%→100%（+521）；满分 12/26** |
 | **12-15 A2-05** | **94.6%** | **94.6%** | **109/112**（G-MANUAL 人工 + 2 slow skip） | **A2-05 taskmeta/resolution 核对：2 条门禁用例锁模板/分类/元数据路由 + llm-resolution；A2 80%→100%（+667）；满分 13/26** |
+| **12-15 B1-03** | **95.5%** | **95.5%** | **110/113**（G-MANUAL 人工 + 2 slow skip） | **B1-03 schema parity：sqlite 覆盖 V29/V38/V39 + finding_status_history append-only 触发器；B1 97%→100%（+587）；满分 14/26** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 
