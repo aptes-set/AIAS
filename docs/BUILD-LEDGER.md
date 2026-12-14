@@ -818,3 +818,28 @@ $ cd ai-platform && python -m pytest tests/test_task_control_llm.py tests/test_t
 已接线符号折 +5%（60%→65%，+167 加权点）。
 **边界**：任务链推进目前由 `POST /api/v1/runtime/tasks/{id}/llm-failover` 显式触发，尚未包进
 LLMClient 的每次请求异常回调；ordinary 429 仍由 provider 池自己的重试/冷却处理。
+
+---
+
+## 收尾门禁快照（2026-12-14 21:10，HANDOFF 同刻）
+
+```text
+$ python scripts/coverage_report.py --brief
+26 行总账 83.0% （server 70.2% / 独立模块 90.7%）；加权 53906/64970 行；满分行 6/26；0% 行 0: []
+
+$ python scripts/acceptance_gate.py --all
+TRUTH    PASS       5 repo anchors ok
+ARTEX    PASS       11 ARTEX anchors exact
+WIRING   PASS       21 files + 16 packages wired
+SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
+A1-01..A1-05 / A2-01 / A2-02 / A8-01 / A9-01 / A9-02  PASS
+G-GIT    PASS       53 cards committed above floor
+G-MANUAL FAIL       0/4 items signed
+G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
+（84 键：81 PASS / 1 FAIL / 2 SKIPPED）
+
+$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full4'; python -m pytest tests -q
+3929 passed, 39 skipped, 288 warnings in 290.10s (0:04:50)
+```
+
+**本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
