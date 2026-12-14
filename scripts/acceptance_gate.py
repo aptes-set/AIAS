@@ -91,6 +91,7 @@ LOC_FLOOR = {
     "A1-09": 150,
     "A1-10": 300,
     "A2-03": 120,
+    "A9-05": 250,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -629,6 +630,8 @@ CORE_FILES = [
     "runtime/graph_registry.py", "runtime/rerun.py",
     # A1-10：runtime LLM 配置 + 模型列表
     "runtime/llm_config.py",
+    # A9-05：commands / LLM records / usage 视图
+    "runtime/usage_views.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2834,6 +2837,58 @@ def c_A2_03():
                   "raises chain_exhausted; worker hands exhausted tasks to waiting_user")
 
 
+def c_A9_05():
+    """A9-05: commands/tool stats + LLM records/usage/token-by-model/tasks + webui manifest."""
+    views = "ai-platform/app/runtime/usage_views.py"
+    rec = "ai-platform/app/llmrec/llm_record.py"
+    api = "ai-platform/app/routers/usage_api.py"
+    main = "ai-platform/app/main.py"
+    tests = "ai-platform/tests/test_usage_commands.py"
+    for rel in (views, rec, api, main, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    v = read(REPO / views)
+    for needle, label in (
+        ("def list_llm_records", "list_llm_records"),
+        ("def get_llm_record", "get_llm_record"),
+        ("def delete_llm_record", "delete_llm_record"),
+        ("def llm_usage_stats", "llm_usage_stats"),
+        ("def token_by_model", "token_by_model"),
+        ("def llm_tasks", "llm_tasks"),
+        ("def list_commands", "list_commands"),
+        ("def tool_stats", "tool_stats"),
+        ("def webui_manifest", "webui_manifest"),
+    ):
+        if needle not in v:
+            return FAIL, f"usage_views missing {label}"
+    r = read(REPO / rec)
+    if "def delete(" not in r:
+        return FAIL, "llm_record store 没有 delete"
+    a = read(REPO / api)
+    for needle, label in (
+        ('"/commands"', "commands route"),
+        ('"/tool-stats"', "tool stats route"),
+        ('"/llm-records"', "records route"),
+        ('"/llm-usage"', "usage route"),
+        ('"/llm-token-by-model"', "token by model route"),
+        ('"/llm-tasks"', "llm tasks route"),
+        ('"/webui/manifest"', "webui manifest route"),
+        ("delete_llm_record(", "delete call"),
+    ):
+        if needle not in a:
+            return FAIL, f"usage_api missing {label}"
+    if "usage_api" not in read(REPO / main):
+        return FAIL, "main.py 没有注册 usage_api"
+    t = read(REPO / tests)
+    for needle in ("list_llm_records", "llm_usage_stats", "token_by_model", "llm_tasks",
+                   "list_commands", "tool_stats", "webui_manifest", "/llm-records",
+                   "/commands", "delete_llm_record"):
+        if needle not in t:
+            return FAIL, f"usage/commands 测试缺 {needle} 口径"
+    return PASS, ("LLM records list/get/delete + usage/token-by-model/tasks from llmrec store; "
+                  "commands/tool stats from tool_usage; webui manifest; router mounted")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2865,6 +2920,7 @@ CHECKS = {
     "A1-09": c_A1_09, "A1-10": c_A1_10,
     "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
+    "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -2886,13 +2942,15 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A2-01", "A2-02", "A2-03", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
+          "A1-09", "A1-10", "A2-01", "A2-02", "A2-03", "A4-02", "A8-01",
+          "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10",
-              "A2-01", "A2-02", "A2-03", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
+              "A2-01", "A2-02", "A2-03", "A4-02", "A8-01",
+              "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

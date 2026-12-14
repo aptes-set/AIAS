@@ -539,8 +539,8 @@ def _register_routers(app: FastAPI):
 
             logger.exception("router not mounted: %s", _module_path)
 
-    # 第八批（2026-12-14 A9-03）：/api/v1/logs 与 SSE 流
-    for _module_path in ("app.routers.observability_api",):
+    # 第八批（2026-12-14 A9-03）：/api/v1/logs 与 SSE 流；A9-05 commands/usage 同批
+    for _module_path in ("app.routers.observability_api", "app.routers.usage_api"):
 
         try:
 

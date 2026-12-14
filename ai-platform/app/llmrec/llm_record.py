@@ -347,6 +347,10 @@ class RecordStore:
     def clear(self) -> None:
         raise NotImplementedError
 
+    def delete(self, record_id: str) -> bool:
+        """A9-05：按 record_id 删除一条录制；不存在返回 False。"""
+        raise NotImplementedError
+
     def close(self) -> None:  # 内存 store 无需关闭
         return None
 
@@ -371,6 +375,10 @@ class MemoryStore(RecordStore):
     def clear(self) -> None:
         with self._lock:
             self._rows.clear()
+
+    def delete(self, record_id: str) -> bool:
+        with self._lock:
+            return self._rows.pop(str(record_id), None) is not None
 
 
 class SqliteStore(RecordStore):
@@ -457,6 +465,13 @@ class SqliteStore(RecordStore):
         with self._lock:
             self._conn.execute("DELETE FROM llm_records")
             self._conn.commit()
+
+    def delete(self, record_id: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM llm_records WHERE record_id = ?", (str(record_id),))
+            self._conn.commit()
+            return cur.rowcount > 0
 
     def close(self) -> None:
         with self._lock:
