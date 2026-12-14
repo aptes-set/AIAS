@@ -30,6 +30,7 @@ from app.kernel.context import task_context
 from app.providers.context import UserCredentials, use as use_user_creds
 
 from .client import TaskRuntimeClient
+from .intent_lease import INTENT_PREFIX, IntentLease
 from .reasoner import Reasoner
 from .service import ReasoningRuntime
 
@@ -306,6 +307,15 @@ class RuntimeWorker:
         self.task: asyncio.Task | None = None
         self.worker_id = os.getenv("RUNTIME_WORKER_ID") or f"{socket.gethostname()}:{os.getpid()}"
         self.lease_seconds = int(os.getenv("RUNTIME_WORKER_LEASE_SECONDS", "30"))
+        # S6-01 两级租约：第一级 leader lease（键 runtime:leader）、第二级 intent lease
+        # （键 runtime:intent:<task>:<intent>）。默认开启；redis 不可用时整条 fail-open，
+        # 单进程行为与以前完全一致（没有 redis 就没有跨进程竞争）。
+        self.two_level_lease = (os.getenv("RUNTIME_TWO_LEVEL_LEASE", "1").strip().lower()
+                                not in ("0", "", "false", "off", "no"))
+        self.leader_ttl = _env_int("RUNTIME_LEADER_LEASE_SECONDS", 60, minimum=1)
+        self.intent_lease_ttl = _env_int("RUNTIME_INTENT_LEASE_SECONDS", 120, minimum=1)
+        # task_id → 本轮持有的 intent 租约键（释放时用，避免删别人的锁）
+        self._intent_lease_key: dict[str, str] = {}
         # Injected (tests use an in-memory fake); None means "resolve on demand".
         self.redis = redis
         # 暂停日志只打一次，避免 2s 一行的刷屏
@@ -1002,6 +1012,17 @@ class RuntimeWorker:
     # ---------------------------------------------------------------- 主循环
 
     async def tick(self) -> None:
+        """S6-01 第一级：leader lease（键 runtime:leader）。不是 leader 就跳过本轮。"""
+        leader_ok, leader_reason = await self._acquire_leader()
+        if not leader_ok:
+            logger.info("runtime tick skipped: not leader (%s)", leader_reason)
+            return
+        try:
+            await self._tick_tasks()
+        finally:
+            await self._release_leader()
+
+    async def _tick_tasks(self) -> None:
         if paused():
             if not self._pause_logged:
                 logger.info("runtime worker paused: %s exists (tick returns immediately)", pause_file())
@@ -1043,6 +1064,14 @@ class RuntimeWorker:
                 handled = await self._handle_budget_overrun(task_id, over, state, limits)
                 if handled:
                     continue
+
+            # S6-01 第二级：intent lease（键 runtime:intent:<task>:<intent>）。
+            # CAS 抢不到 = 这个 intent 已被别的 worker 持有 → 跳过本轮，不重试。
+            intent_ok, intent_reason = await self._acquire_intent_lease(task_id)
+            if not intent_ok:
+                logger.info("runtime task %s skipped: intent lease not granted (%s)",
+                            task_id, intent_reason)
+                continue
 
             self.active.add(task_id)
             try:
@@ -1089,6 +1118,8 @@ class RuntimeWorker:
                 if _is_llm_auth_error(exc):
                     await self._handoff_invalid_credentials(task_id, exc)
             finally:
+                # S6-01：本轮结束就放掉 intent 租约（异常/登录墙/验证码路径都会走到）
+                await self._release_intent_lease(task_id)
                 self.active.discard(task_id)
 
     async def _redis_client(self):
@@ -1133,6 +1164,76 @@ class RuntimeWorker:
                 await client.delete(key)
         except Exception as exc:
             logger.warning("runtime lease release failed for %s: %s", task_id, exc)
+
+    async def _lease_handle(self):
+        """两级租约用的 lease 句柄；没有 redis → None（fail-open，单进程行为不变）。"""
+        store = await self._redis_client()
+        if store is None or not getattr(self, "two_level_lease", True):
+            return None
+        return IntentLease(store)
+
+    async def _acquire_leader(self) -> tuple[bool, str]:
+        """第一级 leader lease：键 ``runtime:leader``，只有 holder 才调度本轮。
+
+        S6-01：N 个 worker 同时扫任务/同时扩节点会把同一个意图投 N 次，所以先抢
+        进程级 leader。抢不到 = 本轮不是调度者 → 直接跳过（别的实例在调度）。
+        租约是"少做事"的开关，不是可用性开关：redis 抖动一律 fail-open 放行。
+        """
+        lease = await self._lease_handle()
+        if lease is None:
+            return True, "no_redis"
+        try:
+            result = await lease.acquire_leader(self.worker_id, ttl=self.leader_ttl)
+        except Exception as exc:  # noqa: BLE001 租约故障不许拖垮推理
+            logger.warning("runtime leader lease failed for %s, fail-open: %s",
+                           self.worker_id, exc)
+            return True, "fail_open"
+        return bool(result.ok), result.reason
+
+    async def _release_leader(self) -> None:
+        """放掉 leader lease（键 runtime:leader）：下一轮重新抢选，别长期霸占。"""
+        lease = await self._lease_handle()
+        if lease is None:
+            return
+        try:
+            await lease.release_leader(self.worker_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime leader lease release failed: %s", exc)
+
+    async def _acquire_intent_lease(self, task_id: str,
+                                    intent_label: str | None = None) -> tuple[bool, str]:
+        """第二级 intent lease：键 ``runtime:intent:<task>:<intent>``，CAS 只有一个 holder。
+
+        S6-01：同一 intent 同一时刻只能有一个 worker 在跑。抢不到 = 别人拿着 →
+        返回 False，调用方跳过本轮（不重试、不自旋，避免两边同时写证据）。
+        """
+        lease = await self._lease_handle()
+        if lease is None:
+            return True, "no_redis"
+        label = self._clip_intent(intent_label) or self.intent_label(task_id)
+        key = f"{INTENT_PREFIX}{task_id}:{label}"
+        try:
+            result = await lease.acquire_lease(key, self.worker_id,
+                                               ttl=self.intent_lease_ttl)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime intent lease %s failed, fail-open: %s", key, exc)
+            return True, "fail_open"
+        if result.ok:
+            self._intent_lease_key[str(task_id)] = key
+        return bool(result.ok), result.reason
+
+    async def _release_intent_lease(self, task_id: str) -> None:
+        """放掉本轮的 intent 租约（只删自己持有的键，别人的锁不碰）。"""
+        key = self._intent_lease_key.pop(str(task_id), "")
+        if not key:
+            return
+        lease = await self._lease_handle()
+        if lease is None:
+            return
+        try:
+            await lease.release_lease(key, self.worker_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime intent lease release %s failed: %s", key, exc)
 
     async def run_forever(self) -> None:
         logger.info(
