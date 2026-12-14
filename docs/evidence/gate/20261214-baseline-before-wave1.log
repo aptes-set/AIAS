@@ -1,0 +1,62 @@
+﻿TRUTH    PASS       5 repo anchors ok
+ARTEX    PASS       11 ARTEX anchors exact
+S0-01    PASS       loc.py 158 lines, refusal path present
+S0-02    PASS       PROFILE switch in scope.py; pivot.py untouched
+S0-03    PASS       both tags present
+S0-04    PASS       scripts breakdown recorded
+S1-01    PASS       three tables 34/34/34 incl. oob.*
+S1-02    PASS       34->10 families, focus=22, exempt=stego, roe-aligned
+S1-03    PASS       group+4fields+recipe+negtest(test_evidence_group.py)+tag
+S1-04    PASS       deterministic rule layer + test(test_finding_rules.py)
+S1-05    PASS       report.py 36 funcs: section mapping + negative
+S1-06    PASS       implemented + roe-registered + wired
+S1-07    PASS       4/4 cost-wall pieces present
+S1-08    PASS       suites ['b01', 'b02', 'b03', 'b04']
+S1-09    PASS       baseline-20261214-b.json with 8 suites
+S1-10    PASS       suites ['b05', 'b06', 'b07', 'b08']
+S2-01    PASS       analyze_intent unique; profile_ref + budget slice present
+S2-02    PASS       dead->exhausted; internal intact; V29 present
+S2-03    PASS       recent_intents + negative present
+S2-04    PASS       tree.py:218-228 rewritten
+S2-05    PASS       duplicate is a no-op on both sides
+S2-06    SKIPPED    slow check - rerun with --with-slow / --final
+S2-07    PASS       exhausted/refuted/duplicate assertions in 20 files
+S2.5-01  PASS       claim_intent + CAS primitive
+S2.5-03  FAIL       no worker-count configuration
+S2.5-05  FAIL       no per-intent token rollup
+S3-01    PASS       pure algorithm, no I/O
+S3-02    PASS       minor/major/liveness/cooldown + digest tests
+S3-03    PASS       wired + token-curve test present
+P4-01    PASS       dictionary frozen; recipe vocabulary inherits EvidenceGroup types
+P4-02    PASS       corpus 1500 entries
+P4-03    PASS       coverage 100% + agreement file present
+P4-04    PASS       verifier lab_verifier.py: 3 states + 12 labs
+P4-05    PASS       verified=681 negative=211
+S5-01    PASS       7 layers + src + relation builder
+S5-01b   PASS       39 asset fields + AuthItem 7 + ParamItem 5 + company
+S5-01c   PASS       DSL 20 fields + 3 aliases + InScope
+S5-01d   PASS       53 asset methods incl. 7 upsert + 4 delete
+S5-02    FAIL       missing cell states: ['queued', 'done', 'blocked', 'abandoned']
+S5-03    FAIL       playbooks missing required sections: {'input': ['tool-selection'], 'recon': ['tool-selection'], 'verify': ['tool-selection']}
+S5-04    PASS       verifier verifier.py: read-only + confidence + tests
+S5-05    PASS       4 roles tiered: ['auth', 'input', 'recon', 'verify']
+S5-06    PASS       3D index + target_fp + migration
+S5-06b   PASS       reflux write-back + target_fp + evidence binding
+S5-07    PASS       95 methods, 8 state-machine, activity 15
+S2.6-01  FAIL       no provider pool registry
+S5.5-01  FAIL       traffic recorder missing CA
+S5.5-02  FAIL       no enrich module
+S5.6-01  FAIL       no intercept/approval module
+S7-01    FAIL       no side-question module
+S7-02    FAIL       no LLM record module
+S8-01    FAIL       no notify module
+S8-02    FAIL       no self-update module
+S8-03    FAIL       docs/ARTEX-SERVER-PARITY.md missing (9 groups A1-A9)
+S6-01    FAIL       no leader lease
+S6-02    FAIL       no intent-level session isolation module
+G-GIT    FAIL       no commit for: ['S5-02', 'S8-01', 'S8-02', 'S8-03', 'S2.6-01', 'S5.5-01', 'S5.5-02', 'S5.6-01', 'S7-01', 'S7-02', 'S6-01', 'S6-02']
+G-MANUAL FAIL       0/4 items signed (need 'SIGNED: <name> <YYYY-MM-DD>'; AI must not fill these)
+G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
+
+NOTE: 2 slow check(s) skipped: ['S2-06', 'G-FINAL']
+      mandatory - run: python scripts/acceptance_gate.py S2-06 G-FINAL
