@@ -1280,6 +1280,45 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full8'; python -m pytest
 
 ---
 
+## A9-05 commands / LLM 记录与用量 / webui 清单（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A9-05 commands/usage** | DONE | `A9-05 PASS LLM records list/get/delete + usage/token-by-model/tasks from llmrec store; commands/tool stats from tool_usage; webui manifest; router mounted` | `22ff8a4` | `runtime/usage_views.py` 223 行；`routers/usage_api.py` 72 行；`llm_record.py` store delete；`main.py` 挂载；`test_usage_commands.py` 132 行 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A9-05
+A9-05    RED(ok)    missing ai-platform/app/runtime/usage_views.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A9-05 WIRING SAFE_RMTREE
+A9-05    PASS       LLM records list/get/delete + usage/token-by-model/tasks from llmrec store; commands/tool stats from tool_usage; webui manifest; router mounted
+WIRING   PASS       29 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_usage_commands.py -q
+5 passed in 1.57s
+
+$ cd ai-platform && python -m pytest tests/test_usage_commands.py tests/test_llm_record.py tests/test_llm_core_report.py tests/test_llm_core_runtime.py tests/test_task_llm_live.py -q
+61 passed, 1 skipped in 2.03s
+```
+
+**上调依据**：A9 权重 4 420；`usage_views.py` 223 + `usage_api.py` 72 + 测试 132 行；覆盖 ARTEX
+`commands.go` 组：`/api/v1/commands`（tool_usage 历史 + task/tool 过滤/分页）、`/tool-stats`
+（全工具汇总）、`/llm-records` 分页过滤/单条/删除（不返回 request/response 原文）、`/llm-usage`、
+`/llm-token-by-model`、`/llm-tasks`；`webui_manifest` 对 `dist/webui` 做存在性清单（缺失不伪造）。
+`llm_record` 的 Memory/Sqlite store 增加 `delete`，`main.py` 挂载 `usage_api`。按新增约 4 个已接线
+接口组折 +5%（86%→91%，+221 加权点）。
+**边界**：LLM 用量只读默认 recorder 当前存储（进程内/SQLite 由装配决定）；commands 的粒度是
+tool_usage 行而非 shell 历史；webui 清单不托管静态文件；删除只删录制行，不影响任务/证据。
+
+---
+
 ## 收尾门禁快照（2026-12-15 00:15，HANDOFF 同刻）
 
 ```text
