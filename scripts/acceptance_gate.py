@@ -83,6 +83,7 @@ LOC_FLOOR = {
     "A1-05": 400,
     "A2-02": 300,
     "A1-06": 250,
+    "A9-03": 250,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -611,6 +612,8 @@ CORE_FILES = [
     "runtime/task_control.py", "runtime/task_llm.py",
     # A1-06：LLM 池状态/重置 + runtime stats
     "providers/pool_control.py",
+    # A9-03：进程内日志 ring + /api/v1/logs
+    "logsink.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2462,6 +2465,50 @@ def c_A1_06():
                   "(LLMClient attach wired) + task stats")
 
 
+def c_A9_03():
+    """A9-03: runtime log sink (ring + subscribers) and /api/v1/logs endpoints (ARTEX logsink.go)."""
+    mod = "ai-platform/app/logsink.py"
+    router = "ai-platform/app/routers/observability_api.py"
+    main = "ai-platform/app/main.py"
+    tests = "ai-platform/tests/test_logsink.py"
+    for rel in (mod, router, main, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class LogLine", "LogLine"),
+        ("class LogSink", "LogSink"),
+        ("def snapshot", "snapshot"),
+        ("def subscribe", "subscribe"),
+        ("def install_log_sink", "install"),
+        ("def get_log_sink", "singleton"),
+        ("seq", "sequence"),
+        ("ring", "ring buffer"),
+    ):
+        if needle not in s:
+            return FAIL, f"logsink missing {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("APIRouter", "router"),
+        ('"/logs"', "logs route"),
+        ('"/logs/stream"', "stream route"),
+        ("StreamingResponse", "sse"),
+        ("get_log_sink", "sink import"),
+    ):
+        if needle not in r:
+            return FAIL, f"observability router missing {label}"
+    m = read(REPO / main)
+    for needle, label in (("observability_api", "router mount"), ("install_log_sink", "sink install")):
+        if needle not in m:
+            return FAIL, f"main.py 没有接 logsink: {label}"
+    t = read(REPO / tests)
+    for needle in ("LogSink", "snapshot", "subscribe", "/api/v1/logs", "/logs/stream",
+                   "install_log_sink"):
+        if needle not in t:
+            return FAIL, f"logsink 测试缺 {needle} 口径"
+    return PASS, ("LogSink ring/seq/subscribers + /api/v1/logs + SSE stream + main install")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2491,7 +2538,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06,
     "A2-01": c_A2_01, "A2-02": c_A2_02,
-    "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02,
+    "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -2513,12 +2560,13 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06",
-          "A2-01", "A2-02", "A8-01", "A9-01", "A9-02"],
+          "A2-01", "A2-02", "A8-01", "A9-01", "A9-02", "A9-03"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A2-01", "A2-02", "A8-01", "A9-01", "A9-02",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A2-01", "A2-02",
+              "A8-01", "A9-01", "A9-02", "A9-03",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

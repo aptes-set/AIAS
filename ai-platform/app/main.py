@@ -146,6 +146,9 @@ async def lifespan(app: FastAPI):
 
     global _runtime_worker
     install_logging_filter()
+    # A9-03：进程内日志 ring/SSE sink（与终端输出的既有 handler 并存）。
+    from app.logsink import install_log_sink
+    install_log_sink()
     logger.info(
         "Starting Sentinel-X AI Platform V4..."
     )
@@ -523,6 +526,21 @@ def _register_routers(app: FastAPI):
     # （ARTEX server_mgmt.go）。registry 默认 data/agent_registry.json；管理面挂了
     # 不能拖垮推理服务，同样单独 try。
     for _module_path in ("app.routers.agent_admin_api",):
+
+        try:
+
+            _module = __import__(_module_path, fromlist=["router"])
+
+            app.include_router(_module.router)
+
+            logger.info("router mounted: %s", _module_path)
+
+        except Exception:
+
+            logger.exception("router not mounted: %s", _module_path)
+
+    # 第八批（2026-12-14 A9-03）：/api/v1/logs 与 SSE 流
+    for _module_path in ("app.routers.observability_api",):
 
         try:
 
