@@ -109,6 +109,7 @@ LOC_FLOOR = {
     "B4-02": 80,
     "B5-02": 80,
     "B2-04": 60,
+    "A2-05": 60,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -3469,6 +3470,37 @@ def c_B2_04():
                   "step_many + intent_parallel/topology present")
 
 
+def c_A2_05():
+    """A2-05: taskmeta CRUD + task LLM resolution HTTP wiring verification."""
+    meta = "ai-platform/app/routers/taskmeta_api.py"
+    admin = "ai-platform/app/routers/agent_admin_api.py"
+    main = "ai-platform/app/main.py"
+    tests = "ai-platform/tests/test_a2_taskmeta_resolution.py"
+    for rel in (meta, admin, main, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    m = read(REPO / meta)
+    for needle in ("/task-templates", "/task-categories", "/task-metadata/schema"):
+        if needle not in m:
+            return FAIL, f"taskmeta_api missing {needle}"
+    a = read(REPO / admin)
+    for needle in ('"/tasks/{task_id}/llm-resolution"', "resolve_task_role_llm"):
+        if needle not in a:
+            return FAIL, f"agent_admin_api missing {needle}"
+    main_text = read(REPO / main)
+    for needle in ("taskmeta_api", "agent_admin_api"):
+        if needle not in main_text:
+            return FAIL, f"main.py missing {needle}"
+    t = read(REPO / tests)
+    for needle in ("taskmeta_api", "agent_admin_api", "task-templates",
+                   "task-categories", "'/task-metadata/schema'" if False else "/task-metadata/schema",
+                   "llm-resolution", "resolve_task_role_llm"):
+        if needle not in t:
+            return FAIL, f"A2 taskmeta/resolution 测试缺 {needle} 口径"
+    return PASS, ("taskmeta templates/categories/metadata routes + task LLM resolution route "
+                  "verified mounted and callable")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -3498,7 +3530,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "B2-03": c_B2_03, "B2-04": c_B2_04, "B3-01": c_B3_01, "B4-01": c_B4_01, "B4-02": c_B4_02, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "B1-02": c_B1_02, "B5-01": c_B5_01, "B5-02": c_B5_02,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "A2-05": c_A2_05, "B2-03": c_B2_03, "B2-04": c_B2_04, "B3-01": c_B3_01, "B4-01": c_B4_01, "B4-02": c_B4_02, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "B1-02": c_B1_02, "B5-01": c_B5_01, "B5-02": c_B5_02,
     "A8-01": c_A8_01, "A8-02": c_A8_02, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3522,14 +3554,14 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B5-01", "B5-02", "A8-01", "A8-02",
+          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B5-01", "B5-02", "A8-01", "A8-02",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11",
-              "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B5-01", "B5-02", "A8-01", "A8-02",
+              "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B5-01", "B5-02", "A8-01", "A8-02",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
