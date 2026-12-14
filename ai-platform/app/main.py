@@ -542,7 +542,7 @@ def _register_routers(app: FastAPI):
     # 第八批（2026-12-14 A9-03）：/api/v1/logs 与 SSE 流；A9-05 commands/usage 同批
     for _module_path in ("app.routers.observability_api", "app.routers.usage_api",
                          "app.routers.mcp_tools_api", "app.routers.traffic_api",
-                         "app.routers.intercept_api"):
+                         "app.routers.intercept_api", "app.routers.approval_api"):
 
         try:
 
