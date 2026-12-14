@@ -61,6 +61,8 @@ TOOL_FAMILIES: dict[str, str] = {
     # authz：身份与越权
     "credential_use": FAMILY_AUTHZ,
     "session_switch": FAMILY_AUTHZ,
+    # S1-06：同一请求两套身份的响应对比（工具实现在 app/agent/authz_tools.py，
+    # 由 tools.py 显式登记；判定原语复用 app/runtime/authz_compare.py）
     "authz_compare": FAMILY_AUTHZ,
 }
 

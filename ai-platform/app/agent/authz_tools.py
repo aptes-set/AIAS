@@ -25,7 +25,7 @@ import hmac
 import json
 import re
 import time
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -1263,3 +1263,867 @@ AUTHZ_HANDLERS = {
     "oauth_flow_map": oauth_flow_map,
     "js_api_extract": js_api_extract,
 }
+
+
+# ---------------------------------------------------------------------------
+# S1-06：对象级越权对比（authz_compare）—— 同一请求 × 两个身份 × 对比响应
+#
+# 定位是**接线 + 薄适配**，不从零重写对比逻辑：判定原语来自既有引擎
+# ``app.runtime.authz_compare``（``Probe`` / ``field_values`` /
+# ``classify_direction`` / ``to_finding``），本文件只补三件事：
+#
+# 1. 请求层：两个身份各发一次**同一条**请求，过 ``_guard``（egress/SSRF 策略）
+#    与超时；只采集 status / 关键响应头 / body 长度 / body 摘要（不是全文）。
+# 2. 判定层：``classify_authz_diff`` 是纯函数（不联网、可离线单测），把"两侧
+#    响应"折成五个值：bypass / denied_both / allowed_both / inconsistent /
+#    insufficient，并给出理由与置信度。
+# 3. 证据层：输出固定带 ``baseline_ref`` / ``payload_ref`` / ``expected_delta`` /
+#    ``identity_pair``（与 S1-03 的 EvidenceGroup 命名字段对齐；只做字符串引用，
+#    不 import services，避免耦合未完成的单卡）。
+#
+# 五值语义（防误报优先于"报出洞"）：
+#   bypass        一侧被拒（401/403），另一侧 2xx/3xx 且**拿到业务数据**：说明
+#                 访问控制在同一个对象上不对称；``allowed_side`` 指明是哪一侧
+#                 进去了（a = 身份 A 放行，b = 身份 B 放行）。
+#   denied_both   两侧都被拒（401/403/404/410）：端点存在，但两个身份都没权限。
+#   allowed_both  两侧都放行且 body 摘要完全一致：共享/公共资源，**不是越权**
+#                 （``same_resource=True``；这条是防误报的关键判据）。
+#   inconsistent  两侧都拿到了东西但响应不同、又缺"这是谁的资源"的基准；或
+#                 404 vs 200、2xx vs 3xx 等无法归因的不对称。宁可说"不一致"，
+#                 也不猜成 bypass（要升级成 bypass 请补 ``markers_b`` 或
+#                 ``identity_url`` 基准）。
+#   insufficient  传输失败 / 5xx / 429(WAF) / 缺一侧探针 / 缺身份：判不了，不算证据。
+# ---------------------------------------------------------------------------
+
+AUTHZ_VERDICTS = ("bypass", "denied_both", "allowed_both", "inconsistent", "insufficient")
+AUTHZ_DENIED_STATUSES = frozenset({401, 403})
+AUTHZ_HIDDEN_STATUSES = frozenset({404, 410})
+AUTHZ_MIN_BUSINESS_BYTES = 2
+AUTHZ_EMPTY_BODIES = frozenset({"", "{}", "[]", "null", "true", "false", '""'})
+AUTHZ_BODY_SNIPPET = 320
+AUTHZ_MAX_BODY_TEXT = 4096
+AUTHZ_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+AUTHZ_IDENTITY_FIELDS = ("user", "username", "email", "uid", "owner", "account", "sub", "tenant")
+AUTHZ_KEY_HEADERS = ("content-type", "content-length", "location", "www-authenticate",
+                     "cache-control", "vary", "content-language", "content-encoding", "etag")
+#: 这些头是"客户端礼貌头"，不算身份；只有它们时视为没给身份。
+AUTHZ_BORING_HEADERS = frozenset({
+    "accept", "accept-language", "accept-encoding", "content-type", "cache-control",
+    "pragma", "referer", "origin", "connection", "user-agent", "x-requested-with",
+})
+#: 引擎 → 五值词汇（只用于展示/回退，主判定由 classify_authz_diff 决定）
+AUTHZ_ENGINE_MAP = {
+    "confirmed": "bypass",
+    "refuted": "denied_both",
+    "partial": "inconsistent",
+    "inconclusive": "insufficient",
+}
+#: 五值词汇 → 引擎词汇（写 finding 时复用引擎的 ``to_finding`` 分级）
+AUTHZ_ENGINE_VERDICT = {
+    "bypass": "confirmed",
+    "allowed_both": "refuted",
+    "denied_both": "refuted",
+    "inconsistent": "partial",
+    "insufficient": "inconclusive",
+}
+
+#: 测试注入点：``httpx.MockTransport``。生产恒为 None（真实网络 + egress 策略）。
+_TRANSPORT = None
+
+
+def _engine_module():
+    """延迟导入既有判定引擎。
+
+    ``app.runtime.__init__`` 会拉起整条 runtime 栈（Executor / ReasoningRuntime），
+    而 ``app.agent.executor`` 又在模块级 import 本文件——模块级导入会成环，
+    所以只在调用点导入。
+    """
+    from app.runtime import authz_compare as engine
+
+    return engine
+
+
+def _session_resolver(user_id: int):
+    """运行时会话解析器（测试可替换）：按标签从 SessionStore 取 cookie/headers。"""
+    return _engine_module().SessionResolver(user_id=user_id)
+
+
+def _authz_client(*, timeout: float, follow: bool) -> httpx.AsyncClient:
+    """对比用 httpx 客户端：不吃环境代理、有超时、跳转有上限、可注入 transport。"""
+    kwargs: dict = {
+        "trust_env": False,
+        "timeout": timeout,
+        "follow_redirects": follow,
+        "max_redirects": MAX_REDIRECTS,
+    }
+    if _TRANSPORT is not None:
+        kwargs["transport"] = _TRANSPORT
+    return httpx.AsyncClient(**kwargs)
+
+
+def _merge_params(url: str, params) -> str:
+    """把入参 params 合并进 query（同名旧值先删，避免重复参数污染对比）。"""
+    if not isinstance(params, dict) or not params:
+        return url
+    parts = urlsplit(url)
+    pairs = list(parse_qsl(parts.query, keep_blank_values=True))
+    for key, value in params.items():
+        if key is None or value is None:
+            continue
+        name = str(key)
+        pairs = [(k, v) for k, v in pairs if k != name]
+        pairs.append((name, str(value)))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path,
+                       urlencode(pairs, doseq=True), parts.fragment))
+
+
+def _normalize_identity(raw) -> dict[str, str]:
+    """把 identity_a/identity_b 的多种写法折成一张 header 表。
+
+    支持三种写法：``{"Authorization": "..."}`` 直接当 header；``{"headers": {...},
+    "cookies": {...}}``；以及 ``{'cookie': 'a=1; b=2'}``。
+    """
+    if raw is None:
+        return {}
+    if isinstance(raw, str):
+        text = raw.strip()
+        return {"Cookie": text} if text else {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, str] = {}
+    nested = raw.get("headers")
+    if isinstance(nested, dict):
+        for key, value in nested.items():
+            if key is not None and value is not None:
+                out[str(key)] = str(value)
+    jar = raw.get("cookies")
+    if isinstance(jar, dict):
+        pairs = [f"{k}={v}" for k, v in jar.items() if k is not None and v is not None]
+        if pairs and not any(k.lower() == "cookie" for k in out):
+            out["Cookie"] = "; ".join(pairs)
+    cookie = raw.get("cookie")
+    if cookie and not any(k.lower() == "cookie" for k in out):
+        out["Cookie"] = str(cookie)
+    for key, value in raw.items():
+        if str(key) in ("headers", "cookies", "cookie"):
+            continue
+        if value is None or isinstance(value, (dict, list)):
+            continue
+        out.setdefault(str(key), str(value))
+    return out
+
+
+def _side_identity(args: dict, side: str) -> dict[str, str]:
+    """取某一侧身份的 header 表（identity_X / headers_X / cookie_X 合并）。"""
+    merged = _normalize_identity(args.get(f"identity_{side}"))
+    raw_headers = args.get(f"headers_{side}")
+    if isinstance(raw_headers, dict):
+        for key, value in raw_headers.items():
+            if key is not None and value is not None:
+                merged[str(key)] = str(value)
+    cookie = args.get(f"cookie_{side}")
+    if cookie and not any(k.lower() == "cookie" for k in merged):
+        merged["Cookie"] = str(cookie)
+    return merged
+
+
+def _identity_bearing(headers: dict[str, str]) -> bool:
+    """只有"礼貌头"时不算身份（否则两次匿名请求会被当成越权对比）。"""
+    return any(str(key).lower() not in AUTHZ_BORING_HEADERS for key in headers)
+
+
+def _authz_key_headers(resp: httpx.Response) -> dict[str, str]:
+    """采集关键响应头（不是全量头，避免噪音与体积）。"""
+    out: dict[str, str] = {}
+    for name in AUTHZ_KEY_HEADERS:
+        value = resp.headers.get(name)
+        if value is not None:
+            out[name] = _short(value, 120)
+    return out
+
+
+async def _authz_probe(method: str, url: str, headers: dict[str, str], body,
+                       *, timeout: float, follow: bool) -> dict:
+    """发一次请求并压成可对比探针：status / 关键头 / 长度 / sha256 / 摘要。"""
+    started = time.perf_counter()
+    try:
+        async with _authz_client(timeout=timeout, follow=follow) as client:
+            kwargs: dict = {"headers": headers or {}}
+            if isinstance(body, (dict, list)):
+                kwargs["json"] = body
+            elif body is not None:
+                kwargs["content"] = body if isinstance(body, (str, bytes)) else str(body)
+            resp = await client.request(method, url, **kwargs)
+    except (httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
+        return {
+            "status": None, "length": 0, "sha256": "", "snippet": "", "body_text": "",
+            "headers": {}, "url": url, "error": f"{type(exc).__name__}: {exc}"[:240],
+            "elapsed_ms": int((time.perf_counter() - started) * 1000),
+            "crossing_markers": [],
+        }
+    raw = resp.content or b""
+    text = resp.text or ""
+    return {
+        "status": resp.status_code,
+        "length": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "snippet": _short(" ".join(text.split()), AUTHZ_BODY_SNIPPET),
+        "body_text": text[:AUTHZ_MAX_BODY_TEXT],
+        "headers": _authz_key_headers(resp),
+        "url": str(resp.url),
+        "error": "",
+        "elapsed_ms": int((time.perf_counter() - started) * 1000),
+        "crossing_markers": [],
+    }
+
+
+def _compact_probe(probe: dict) -> dict:
+    """对外展示用的探针（不含 body_text，避免把全文带进证据）。"""
+    return {
+        "status": probe.get("status"),
+        "length": probe.get("length"),
+        "sha256": probe.get("sha256"),
+        "snippet": probe.get("snippet"),
+        "headers": dict(probe.get("headers") or {}),
+        "url": probe.get("url"),
+        "error": probe.get("error") or None,
+        "elapsed_ms": probe.get("elapsed_ms"),
+    }
+
+
+def _authz_status(probe: dict) -> int | None:
+    status = probe.get("status")
+    if status is None:
+        return None
+    try:
+        return int(status)
+    except (TypeError, ValueError):
+        return None
+
+
+def _authz_body(probe: dict) -> str:
+    return str(probe.get("body_text") or probe.get("snippet") or "")
+
+
+def _authz_length(probe: dict, body: str) -> int:
+    try:
+        value = probe.get("length")
+        if value is not None:
+            return int(value)
+    except (TypeError, ValueError):
+        pass
+    return len(body)
+
+
+def _authz_ok(status: int | None) -> bool:
+    return status is not None and 200 <= status < 400
+
+
+def _authz_broken(status: int | None) -> bool:
+    """传输失败 / 5xx / 429：这类响应不能拿来当证据。"""
+    return status is None or status >= 500 or status == 429
+
+
+def _authz_has_business(probe: dict, body: str) -> bool:
+    """允许侧是否真的拿到了业务数据（空 body / 空 JSON 不算）。"""
+    text = (body or "").strip()
+    length = _authz_length(probe, body)
+    if text:
+        if text in AUTHZ_EMPTY_BODIES:
+            return False
+        return len(text) >= AUTHZ_MIN_BUSINESS_BYTES and length > 0
+    # 会话标签模式只回填空长度（引擎的 Probe 不带 body）：按长度判断"有数据回来"
+    return length >= AUTHZ_MIN_BUSINESS_BYTES
+
+
+def _marker_values(raw) -> list[str]:
+    """把 markers/identity 的多种写法摊平成候选标记值。"""
+    if raw is None:
+        return []
+    if isinstance(raw, (list, tuple, set)):
+        out: list[str] = []
+        for item in raw:
+            out.extend(_marker_values(item))
+        return out
+    if isinstance(raw, dict):
+        out = []
+        for value in raw.values():
+            out.extend(_marker_values(value))
+        return out
+    text = str(raw).strip()
+    return [text] if text else []
+
+
+def _identity_markers(raw, fields) -> list[str]:
+    """身份基准 → 标记值：dict 只取 ownership 字段，其他形态全摊平。"""
+    if isinstance(raw, dict):
+        wanted = {str(f).lower() for f in fields}
+        out: list[str] = []
+        for key, value in raw.items():
+            if str(key).lower() in wanted:
+                out.extend(_marker_values(value))
+        return out
+    return _marker_values(raw)
+
+
+def _dedup(values) -> list[str]:
+    out: list[str] = []
+    for value in values:
+        text = str(value or "")
+        if text and text not in out:
+            out.append(text)
+    return out[:20]
+
+
+def _authz_header_diff(headers_a, headers_b) -> dict:
+    """关键响应头差异：只报"两边不一样"的头。"""
+    left = headers_a if isinstance(headers_a, dict) else {}
+    right = headers_b if isinstance(headers_b, dict) else {}
+    out: dict = {}
+    for name in sorted({str(k).lower() for k in left} | {str(k).lower() for k in right}):
+        value_a = left.get(name)
+        value_b = right.get(name)
+        if value_a != value_b:
+            out[name] = {"a": value_a, "b": value_b}
+    return out
+
+
+def _authz_result(verdict: str, *, reason: str, confidence: float, checks: dict,
+                  allowed_side: str = "", same_resource: bool = False) -> dict:
+    return {
+        "verdict": verdict,
+        "reason": reason,
+        "confidence": round(float(confidence), 2),
+        "allowed_side": allowed_side,
+        "same_resource": bool(same_resource),
+        "checks": checks,
+    }
+
+
+def classify_authz_diff(a: dict, b: dict, *, markers_a=None, markers_b=None,
+                        identity_a=None, identity_b=None, fields=None) -> dict:
+    """纯函数：两个身份对同一请求的响应对比 → 越权判定（不联网、可离线单测）。
+
+    ``a`` / ``b`` 是探针 dict，至少含 ``status``；可选 ``length`` / ``sha256`` /
+    ``snippet`` / ``body_text`` / ``headers`` / ``crossing_markers``。
+    ``markers_b`` 是"属于身份 B 的值"（如 bob@example.test）：它出现在 A 的响应里
+    就是跨身份读到了别人的数据。返回 ``{verdict, reason, confidence, allowed_side,
+    same_resource, checks}``，verdict ∈ AUTHZ_VERDICTS。
+    """
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        raise TypeError("classify_authz_diff expects two probe dicts")
+
+    status_a, status_b = _authz_status(a), _authz_status(b)
+    body_a, body_b = _authz_body(a), _authz_body(b)
+    len_a, len_b = _authz_length(a, body_a), _authz_length(b, body_b)
+    sha_a, sha_b = str(a.get("sha256") or ""), str(b.get("sha256") or "")
+    ident_fields = tuple(fields or AUTHZ_IDENTITY_FIELDS)
+    values_a = _identity_markers(identity_a, ident_fields)
+    values_b = _identity_markers(identity_b, ident_fields)
+    marker_a = _dedup(_marker_values(markers_a) + values_a)
+    marker_b = _dedup(_marker_values(markers_b) + values_b)
+    hits_a = _dedup([m for m in marker_b if m in body_a] + list(a.get("crossing_markers") or []))
+    hits_b = _dedup([m for m in marker_a if m in body_b] + list(b.get("crossing_markers") or []))
+    same_body = bool(sha_a and sha_b and sha_a == sha_b) or (len_a == 0 and len_b == 0)
+    base = max(len_a, len_b, 1)
+    checks = {
+        "status_a": status_a,
+        "status_b": status_b,
+        "length_a": len_a,
+        "length_b": len_b,
+        "len_delta": len_a - len_b,
+        "len_delta_pct": round(abs(len_a - len_b) / base, 4),
+        "sha256_a": sha_a,
+        "sha256_b": sha_b,
+        "body_identical": same_body,
+        "denied_a": status_a in AUTHZ_DENIED_STATUSES,
+        "denied_b": status_b in AUTHZ_DENIED_STATUSES,
+        "hidden_a": status_a in AUTHZ_HIDDEN_STATUSES,
+        "hidden_b": status_b in AUTHZ_HIDDEN_STATUSES,
+        "ok_a": _authz_ok(status_a),
+        "ok_b": _authz_ok(status_b),
+        "markers_b_in_a": hits_a,
+        "markers_a_in_b": hits_b,
+        "identity_a_values": values_a[:10],
+        "identity_b_values": values_b[:10],
+        "header_diff": _authz_header_diff(a.get("headers"), b.get("headers")),
+    }
+
+    broken = [side for side, status in (("a", status_a), ("b", status_b)) if _authz_broken(status)]
+    if broken:
+        detail = "waf_or_rate_limited" if 429 in (status_a, status_b) else "transport_or_5xx"
+        return _authz_result(
+            "insufficient", confidence=0.1, checks=checks,
+            reason=(f"探针不可判（{detail}）：A={status_a}、B={status_b}"
+                    f"{'，失败侧=' + ','.join(broken) if broken else ''}；"
+                    "失败的一侧不构成越权证据，重跑或换入口再判"),
+        )
+
+    denied_a = status_a in AUTHZ_DENIED_STATUSES
+    denied_b = status_b in AUTHZ_DENIED_STATUSES
+    hidden_a = status_a in AUTHZ_HIDDEN_STATUSES
+    hidden_b = status_b in AUTHZ_HIDDEN_STATUSES
+
+    if (denied_a or hidden_a) and (denied_b or hidden_b):
+        return _authz_result(
+            "denied_both", confidence=0.6, checks=checks,
+            reason=(f"两侧都被拒（A={status_a}、B={status_b}）：端点存在但没有可用身份，"
+                    "说明这两套身份都不属于该对象的授权范围"),
+        )
+
+    if denied_a or denied_b:
+        allowed_side = "b" if denied_a else "a"
+        allowed_status = status_b if denied_a else status_a
+        allowed_probe = b if denied_a else a
+        allowed_body = body_b if denied_a else body_a
+        blocking = status_a if denied_a else status_b
+        allowed_name = "身份 B" if denied_a else "身份 A"
+        blocked_name = "身份 A" if denied_a else "身份 B"
+        if _authz_ok(allowed_status) and _authz_has_business(allowed_probe, allowed_body):
+            return _authz_result(
+                "bypass", confidence=0.9, checks=checks, allowed_side=allowed_side,
+                reason=(f"访问控制不对称：{blocked_name} 被拒（{blocking}），"
+                        f"而 {allowed_name} 拿到 {allowed_status} 且带回业务数据"
+                        f"（{len(allowed_body)} 字符）。同一对象上两套身份结果不一致 = "
+                        "对象级授权差异（bypass 判据）；再用 identity_url/markers_b 证明"
+                        "拿到的确实属于另一侧，才能写进报告"),
+            )
+        return _authz_result(
+            "inconsistent", confidence=0.35, checks=checks, allowed_side=allowed_side,
+            reason=(f"一侧被拒（{blocking}）、另一侧 {allowed_name} 返回 {allowed_status} 但没有业务数据"
+                    "（空 body/空 JSON）：不对称但不足以判越权，需要换对象或补身份基准"),
+        )
+
+    if hidden_a != hidden_b:
+        return _authz_result(
+            "inconsistent", confidence=0.35, checks=checks,
+            reason=(f"一侧 404/410、另一侧 {status_b if hidden_a else status_a}：可能是对象级可见性差异，"
+                    "也可能是路径/对象不存在。缺基准不判越权"),
+        )
+
+    if _authz_ok(status_a) and _authz_ok(status_b):
+        if same_body:
+            return _authz_result(
+                "allowed_both", confidence=0.8, checks=checks, same_resource=True,
+                reason=(f"两侧都放行且 body 摘要一致（len={len_a}，sha={sha_a or 'n/a'}）："
+                        "同一份响应 = 共享/公共资源或同一个「自己的」视图，不构成越权"),
+            )
+        if hits_a or hits_b:
+            side = "b" if hits_a else "a"
+            return _authz_result(
+                "bypass", confidence=0.85, checks=checks, allowed_side=side,
+                reason=(f"两侧都放行但响应不同，且跨身份标记出现："
+                        f"{'B 的标记出现在 A 的响应里 ' + ','.join(hits_a[:3]) if hits_a else ''}"
+                        f"{'A 的标记出现在 B 的响应里 ' + ','.join(hits_b[:3]) if hits_b else ''}"),
+            )
+        return _authz_result(
+            "inconsistent", confidence=0.4, checks=checks,
+            reason=(f"两侧都放行但响应不同（len {len_a} vs {len_b}，"
+                    f"len_delta_pct={checks['len_delta_pct']}），且没有归属标记："
+                    "可能是各自「自己的」视图（正常），也可能是越权。补 identity_url 或 "
+                    "markers_b 再判，不直接报 bypass"),
+        )
+
+    return _authz_result(
+        "inconsistent", confidence=0.3, checks=checks,
+        reason=(f"状态组合无法归因（A={status_a}、B={status_b}）：既不是拒绝也无法确认"
+                "两侧都拿到了同一资源，需人工复核"),
+    )
+
+
+def _engine_view(a: dict, b: dict, *, identity_a=None, identity_b=None,
+                 markers_b=None, fields=None) -> dict:
+    """旁证：把本次两次响应喂给既有引擎的 ``classify_direction``。"""
+    try:
+        engine = _engine_module()
+        pa = engine.Probe(role="A", url=str(a.get("url") or ""), status=_authz_status(a),
+                          length=_authz_length(a, _authz_body(a)),
+                          sha256="sha256:" + str(a.get("sha256") or ""),
+                          body=_authz_body(a))
+        pb = engine.Probe(role="B", url=str(b.get("url") or ""), status=_authz_status(b),
+                          length=_authz_length(b, _authz_body(b)),
+                          sha256="sha256:" + str(b.get("sha256") or ""),
+                          body=_authz_body(b))
+        result = engine.classify_direction(
+            pa=pa, pb=pb, expect_fields=tuple(fields or engine.DEFAULT_IDENTITY_FIELDS),
+            identity_a=identity_a, identity_b=identity_b,
+            markers_b=list(markers_b) if markers_b else None,
+        )
+        return {"verdict": result.verdict, "reason": result.reason,
+                "checks": dict(result.checks or {})}
+    except Exception as exc:  # noqa: BLE001 - 旁证失败不能拖垮主判定
+        return {"verdict": "unavailable", "reason": f"{type(exc).__name__}: {exc}", "checks": {}}
+
+
+def _authz_scope(task_id: str, url: str, method: str) -> str:
+    """证据引用前缀：任务 + 请求指纹（同一请求的引用可复现）。"""
+    seed = f"{method} {url}".encode("utf-8", "replace")
+    return f"{str(task_id or 'task')}/{hashlib.sha256(seed).hexdigest()[:12]}"
+
+
+def _expected_delta(verdict: str, checks: dict) -> str:
+    """正确的实现"应该"长什么样 —— 让人能一眼看出证据为什么成立。"""
+    status_a, status_b = checks.get("status_a"), checks.get("status_b")
+    if verdict == "bypass":
+        return (f"正确实现应两侧同为 401/403，或两侧同为同一资源视图；实测 A={status_a} / "
+                f"B={status_b}（len {checks.get('length_a')} vs {checks.get('length_b')}）→ "
+                "同一对象上出现了身份相关的放行，需在报告里给出对象 id 与两套身份的来源")
+    if verdict == "allowed_both":
+        return (f"两侧 {status_a}/{status_b} 且 body 摘要一致（sha={checks.get('sha256_a')}）→ "
+                "期望值就是「两侧等价」：这是共享资源，报告中不得写成越权")
+    if verdict == "denied_both":
+        return (f"两侧 {status_a}/{status_b} 都被拒 → 期望值是「授权生效」，除非能拿到第三套"
+                "具备权限的身份，否则不构成越权")
+    if verdict == "inconsistent":
+        return (f"两侧 {status_a}/{status_b} 但差异无法归因 → 期望值是补一个归属基准"
+                "（identity_url / markers_b）后再判；当前结果只能当线索")
+    return (f"两侧 {status_a}/{status_b} 且至少一侧不可判（失败/5xx/429）→ 期望值是重跑到"
+            "两侧都拿到确定性响应后再下结论")
+
+
+async def _compare_with_sessions(*, args: dict, url: str, method: str, label_a: str,
+                                 label_b: str, user_id: int, task_id: str,
+                                 timeout: float, scope: str) -> dict:
+    """会话标签模式：把两侧请求交给既有引擎 ``authz_compare.compare``。"""
+    try:
+        engine = _engine_module()
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"engine unavailable: {exc}",
+                "reason": "对比引擎不可用（import 失败），未发起任何请求"}
+    fields = [str(f) for f in (args.get("expect_fields") or []) if str(f).strip()]
+    markers_b = [str(m) for m in (args.get("markers_b") or []) if str(m).strip()]
+    try:
+        result = await engine.compare(
+            url, label_a=label_a, label_b=label_b, method=method,
+            expect_fields=fields or list(AUTHZ_IDENTITY_FIELDS),
+            identity_url=str(args.get("identity_url") or "") or None,
+            markers_b=markers_b or None, body=args.get("body"),
+            resolver=_session_resolver(user_id), user_id=user_id, timeout=timeout,
+        )
+    except Exception as exc:  # noqa: BLE001 - 引擎异常同样要变成结构化错误
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}",
+                "reason": "引擎执行异常，未产生证据"}
+    evidence = result.get("evidence") or {}
+    requests = [item for item in (evidence.get("requests") or []) if isinstance(item, dict)]
+    by_role = {str(item.get("role")): item for item in requests}
+    probe_a = {"status": (by_role.get("A") or {}).get("status"),
+               "length": (by_role.get("A") or {}).get("len"),
+               "sha256": str((by_role.get("A") or {}).get("sha256") or ""),
+               "crossing_markers": list((evidence.get("diff") or {}).get("b_markers_in_a_response") or []),
+               "url": evidence.get("url") or url}
+    probe_b = {"status": (by_role.get("B") or {}).get("status"),
+               "length": (by_role.get("B") or {}).get("len"),
+               "sha256": str((by_role.get("B") or {}).get("sha256") or ""),
+               "crossing_markers": [], "url": evidence.get("url") or url}
+    checks = evidence.get("checks") or {}
+    classification = classify_authz_diff(
+        probe_a, probe_b,
+        identity_a=[str(v) for v in (checks.get("identity_a") or [])],
+        identity_b=[str(v) for v in (checks.get("identity_b") or [])],
+        fields=fields or list(AUTHZ_IDENTITY_FIELDS),
+    )
+    finding = engine.to_finding(result, title=f"IDOR {classification['verdict']}: {url}")
+    return {
+        "ok": True,
+        "tool": "authz_compare",
+        "mode": "sessions",
+        "url": url,
+        "method": method,
+        "verdict": classification["verdict"],
+        "reason": classification["reason"],
+        "confidence": classification["confidence"],
+        "allowed_side": classification["allowed_side"],
+        "same_resource": classification["same_resource"],
+        "checks": classification["checks"],
+        "engine": {"verdict": result.get("verdict"),
+                   "reason": (result.get("detail") or {}).get("reason"),
+                   "forward": (result.get("detail") or {}).get("forward"),
+                   "reverse": (result.get("detail") or {}).get("reverse")},
+        "responses": {"a": dict(by_role.get("A") or {}), "b": dict(by_role.get("B") or {}),
+                      "anonymous": dict(by_role.get("anonymous") or {})},
+        "baseline_ref": f"authz://{scope}/identity-a",
+        "payload_ref": f"authz://{scope}/identity-b",
+        "expected_delta": _expected_delta(classification["verdict"], classification["checks"]),
+        "identity_pair": {
+            "a": {"label": label_a, "source": "session_store",
+                  "status": (by_role.get("A") or {}).get("status"),
+                  "length": (by_role.get("A") or {}).get("len"),
+                  "sha256": (by_role.get("A") or {}).get("sha256"),
+                  "ref": f"authz://{scope}/identity-a"},
+            "b": {"label": label_b, "source": "session_store",
+                  "status": (by_role.get("B") or {}).get("status"),
+                  "length": (by_role.get("B") or {}).get("len"),
+                  "sha256": (by_role.get("B") or {}).get("sha256"),
+                  "ref": f"authz://{scope}/identity-b"},
+        },
+        "finding": finding,
+        "task_id": task_id,
+        "user_id": user_id,
+    }
+
+
+async def authz_compare(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    """越权对比工具：同一请求、两套身份各发一次，比较响应并给出五值判定。"""
+    payload_args = args if isinstance(args, dict) else {}
+    empty_pair = {"a": {}, "b": {}}
+    url_raw = str(payload_args.get("url") or "").strip()
+    if not url_raw:
+        return {"ok": False, "error": "url required",
+                "reason": "缺少 url：越权对比必须指明被对比的同一条请求地址",
+                "baseline_ref": "", "payload_ref": "", "expected_delta": "",
+                "identity_pair": empty_pair}
+    method = str(payload_args.get("method") or "GET").strip().upper() or "GET"
+    if method not in AUTHZ_METHODS:
+        return {"ok": False, "error": f"method: {method}",
+                "reason": f"method 必须是 {'/'.join(AUTHZ_METHODS)} 之一",
+                "baseline_ref": "", "payload_ref": "", "expected_delta": "",
+                "identity_pair": empty_pair}
+    try:
+        timeout = float(payload_args.get("timeout") or TIMEOUT)
+    except (TypeError, ValueError):
+        timeout = TIMEOUT
+    timeout = max(1.0, min(timeout, 120.0))
+    follow = bool(payload_args.get("follow_redirects", False))
+    scope = _authz_scope(task_id, url_raw, method)
+    fields = [str(f) for f in (payload_args.get("expect_fields") or []) if str(f).strip()]
+
+    label_a = str(payload_args.get("session_a") or "").strip()
+    label_b = str(payload_args.get("session_b") or "").strip()
+    if label_a and label_b:
+        try:
+            url = _guard(_merge_params(url_raw, payload_args.get("params")))
+        except (ValueError, PermissionError) as exc:
+            return {"ok": False, "error": f"url: {exc}",
+                    "reason": f"url 未通过校验或出网策略：{exc}",
+                    "baseline_ref": "", "payload_ref": "", "expected_delta": "",
+                    "identity_pair": empty_pair}
+        return await _compare_with_sessions(
+            args=payload_args, url=url, method=method, label_a=label_a, label_b=label_b,
+            user_id=user_id, task_id=task_id, timeout=timeout, scope=scope,
+        )
+
+    try:
+        url = _guard(_merge_params(url_raw, payload_args.get("params")))
+    except (ValueError, PermissionError) as exc:
+        return {"ok": False, "error": f"url: {exc}",
+                "reason": f"url 未通过校验或出网策略：{exc}（未发起任何请求）",
+                "baseline_ref": "", "payload_ref": "", "expected_delta": "",
+                "identity_pair": empty_pair}
+
+    shared = _headers(payload_args.get("headers") if isinstance(payload_args.get("headers"), dict) else {})
+    side_a = _side_identity(payload_args, "a")
+    side_b = _side_identity(payload_args, "b")
+    missing = [side.upper() for side, headers in (("a", side_a), ("b", side_b))
+               if not headers or not _identity_bearing(headers)]
+    if missing:
+        return {
+            "ok": False,
+            "error": "identity required",
+            "reason": (f"缺少身份 {', '.join(missing)} 的头/会话：越权对比必须两套身份，"
+                       "用 headers_a/headers_b、identity_a/identity_b 或 cookie_a/cookie_b；"
+                       "未发起任何请求"),
+            "missing": missing,
+            "baseline_ref": f"authz://{scope}/identity-a",
+            "payload_ref": f"authz://{scope}/identity-b",
+            "expected_delta": "期望值是两套互不相同的身份（至少一侧带 Authorization/Cookie）",
+            "identity_pair": {
+                "a": {"label": "identity_a", "header_keys": sorted(side_a)},
+                "b": {"label": "identity_b", "header_keys": sorted(side_b)},
+            },
+        }
+
+    headers_a = {**shared, **side_a}
+    headers_b = {**shared, **side_b}
+    body = payload_args.get("body")
+    probe_a = await _authz_probe(method, url, _headers(headers_a), body,
+                                 timeout=timeout, follow=follow)
+    probe_b = await _authz_probe(method, url, _headers(headers_b), body,
+                                 timeout=timeout, follow=follow)
+
+    identity_payload_a = identity_payload_b = None
+    identity_url = str(payload_args.get("identity_url") or "").strip()
+    if identity_url:
+        me_url = _guard(urljoin(url, identity_url))
+        me_a = await _authz_probe("GET", me_url, _headers(headers_a), None,
+                                  timeout=timeout, follow=follow)
+        me_b = await _authz_probe("GET", me_url, _headers(headers_b), None,
+                                  timeout=timeout, follow=follow)
+        if _authz_ok(_authz_status(me_a)):
+            identity_payload_a = _safe_json_text(me_a)
+        if _authz_ok(_authz_status(me_b)):
+            identity_payload_b = _safe_json_text(me_b)
+
+    markers_a = [str(m) for m in (payload_args.get("markers_a") or []) if str(m).strip()]
+    markers_b = [str(m) for m in (payload_args.get("markers_b") or []) if str(m).strip()]
+    classification = classify_authz_diff(
+        probe_a, probe_b, markers_a=markers_a, markers_b=markers_b,
+        identity_a=identity_payload_a, identity_b=identity_payload_b,
+        fields=fields or list(AUTHZ_IDENTITY_FIELDS),
+    )
+    engine_view = _engine_view(probe_a, probe_b, identity_a=identity_payload_a,
+                               identity_b=identity_payload_b, markers_b=markers_b,
+                               fields=fields or list(AUTHZ_IDENTITY_FIELDS))
+    finding = _engine_finding(url, method, probe_a, probe_b, classification, scope)
+
+    return {
+        "ok": True,
+        "tool": "authz_compare",
+        "mode": "identities",
+        "url": url,
+        "method": method,
+        "verdict": classification["verdict"],
+        "reason": classification["reason"],
+        "confidence": classification["confidence"],
+        "allowed_side": classification["allowed_side"],
+        "same_resource": classification["same_resource"],
+        "checks": classification["checks"],
+        "engine": engine_view,
+        "responses": {"a": _compact_probe(probe_a), "b": _compact_probe(probe_b)},
+        "baseline_ref": f"authz://{scope}/identity-a",
+        "payload_ref": f"authz://{scope}/identity-b",
+        "expected_delta": _expected_delta(classification["verdict"], classification["checks"]),
+        "identity_pair": {
+            "a": {"label": "identity_a", "source": "headers",
+                  "header_keys": sorted(side_a), "auth": _mask(_authz_auth_blob(side_a)),
+                  "status": probe_a.get("status"), "length": probe_a.get("length"),
+                  "sha256": probe_a.get("sha256"),
+                  "ref": f"authz://{scope}/identity-a"},
+            "b": {"label": "identity_b", "source": "headers",
+                  "header_keys": sorted(side_b), "auth": _mask(_authz_auth_blob(side_b)),
+                  "status": probe_b.get("status"), "length": probe_b.get("length"),
+                  "sha256": probe_b.get("sha256"),
+                  "ref": f"authz://{scope}/identity-b"},
+        },
+        "finding": finding,
+        "task_id": task_id,
+        "user_id": user_id,
+    }
+
+
+def _authz_auth_blob(headers: dict[str, str]) -> str:
+    """身份凭据摘要（只用于展示，绝不回显明文）。"""
+    for key, value in (headers or {}).items():
+        if str(key).lower() in ("authorization", "cookie", "x-api-key", "x-auth-token"):
+            return f"{key}: {value}"
+    return ""
+
+
+def _safe_json_text(probe: dict) -> dict | None:
+    """把探针 body 解析成 JSON 对象（解析失败 → None，不抛）。"""
+    try:
+        payload = json.loads(_authz_body(probe) or "")
+    except (TypeError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _engine_finding(url: str, method: str, probe_a: dict, probe_b: dict,
+                    classification: dict, scope: str) -> dict:
+    """用引擎的 ``to_finding`` 把本次对比折成报告可直接落库的结构。"""
+    try:
+        engine = _engine_module()
+    except Exception:  # noqa: BLE001
+        return {}
+    evidence = {
+        "url": url,
+        "session_a": "identity_a",
+        "session_b": "identity_b",
+        "requests": [
+            {"role": "A", "url": url, "status": probe_a.get("status"),
+             "len": probe_a.get("length"), "sha256": "sha256:" + str(probe_a.get("sha256") or ""),
+             "error": probe_a.get("error") or None},
+            {"role": "B", "url": url, "status": probe_b.get("status"),
+             "len": probe_b.get("length"), "sha256": "sha256:" + str(probe_b.get("sha256") or ""),
+             "error": probe_b.get("error") or None},
+        ],
+        "diff": {
+            "len_delta": classification["checks"].get("len_delta"),
+            "len_delta_pct": classification["checks"].get("len_delta_pct"),
+            "b_markers_in_a_response": classification["checks"].get("markers_b_in_a"),
+            "foreign_field_values": classification["checks"].get("identity_b_values"),
+        },
+        "bidirectional": {"a_to_b": classification["verdict"], "b_to_a": "skipped"},
+        "evidence_ids": [],
+    }
+    engine_verdict = AUTHZ_ENGINE_VERDICT.get(classification["verdict"], "inconclusive")
+    return engine.to_finding(
+        {"verdict": engine_verdict, "evidence": evidence,
+         "detail": {"reason": classification["reason"], "method": method}},
+        title=f"IDOR {classification['verdict']}: {method} {url}",
+    )
+
+
+AUTHZ_COMPARE_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "authz_compare",
+        "description": (
+            "Object-level authorization comparator: send the SAME request twice, once as "
+            "identity A and once as identity B, then compare status / key response headers / "
+            "body length / body digest (never the whole body). Verdict is one of "
+            "bypass|denied_both|allowed_both|inconsistent|insufficient with a reason, a "
+            "confidence and allowed_side. Identical bodies are reported as allowed_both "
+            "(shared resource), never as a bypass. Both identities are mandatory: pass "
+            "headers_a/headers_b (or identity_a/identity_b, or cookie_a/cookie_b), or "
+            "session_a/session_b to reuse runtime sessions. Evidence always carries "
+            "baseline_ref / payload_ref / expected_delta / identity_pair."
+        ),
+        "parameters": {"type": "object", "properties": {
+            "url": {"type": "string", "description": "The single request URL compared under both identities"},
+            "method": {"type": "string", "enum": list(AUTHZ_METHODS),
+                       "description": "HTTP method for both sends (default GET)"},
+            "headers": {"type": "object", "additionalProperties": {"type": "string"},
+                        "description": "Headers shared by both identities (not an identity by itself)"},
+            "headers_a": {"type": "object", "additionalProperties": {"type": "string"},
+                          "description": "Identity A headers (Authorization/Cookie/...)"},
+            "headers_b": {"type": "object", "additionalProperties": {"type": "string"},
+                          "description": "Identity B headers (Authorization/Cookie/...)"},
+            "identity_a": {"type": "object",
+                           "description": "Identity A as headers, or {headers|cookie|cookies}"},
+            "identity_b": {"type": "object",
+                           "description": "Identity B as headers, or {headers|cookie|cookies}"},
+            "cookie_a": {"type": "string", "description": "Identity A Cookie header value"},
+            "cookie_b": {"type": "string", "description": "Identity B Cookie header value"},
+            "body": {"description": "Body shared by both sends (object -> JSON, string -> raw)"},
+            "params": {"type": "object", "description": "Query parameters merged into url"},
+            "follow_redirects": {"type": "boolean", "description": "Follow redirects (default false)"},
+            "timeout": {"type": "number", "description": "Per-request timeout seconds (1-120, default 12)"},
+            "identity_url": {"type": "string",
+                             "description": "Optional /me-style URL fetched per identity to build the ownership baseline"},
+            "markers_b": {"type": "array", "items": {"type": "string"},
+                          "description": "Values that belong to identity B (e.g. bob@example.test)"},
+            "markers_a": {"type": "array", "items": {"type": "string"},
+                          "description": "Values that belong to identity A"},
+            "expect_fields": {"type": "array", "items": {"type": "string"},
+                              "description": "Ownership field names used to extract identity values"},
+            "session_a": {"type": "string",
+                          "description": "Runtime session label for A (delegates to app.runtime.authz_compare.compare)"},
+            "session_b": {"type": "string", "description": "Runtime session label for B"},
+        }, "required": ["url"]},
+    },
+}
+
+#: name -> handler（与 AUTHZ_HANDLERS 同口径；单卡工具单独成表，不改 P12-A 契约集合）
+AUTHZ_COMPARE_HANDLERS = {"authz_compare": authz_compare}
+
+
+def authz_compare_spec() -> dict:
+    """工具自描述：参数/必填/证据类型/判定取值域（tools.py 注册与前端渲染共用）。"""
+    function = AUTHZ_COMPARE_SCHEMA["function"]
+    parameters = function["parameters"]
+    return {
+        "name": "authz_compare",
+        "family": "authz",
+        "description": function["description"],
+        "parameters": parameters,
+        "required": list(parameters.get("required") or []),
+        "identity_keys": ["headers_a", "headers_b", "identity_a", "identity_b",
+                          "cookie_a", "cookie_b", "session_a", "session_b"],
+        "evidence_keys": ["baseline_ref", "payload_ref", "expected_delta", "identity_pair"],
+        "verdicts": list(AUTHZ_VERDICTS),
+        "returns": ["verdict", "reason", "confidence", "allowed_side", "checks",
+                    "engine", "responses", "finding"],
+        "side_effects": "read",
+        "risk": "medium",
+        "domains": ("web", "authz"),
+    }

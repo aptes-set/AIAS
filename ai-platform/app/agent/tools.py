@@ -886,4 +886,43 @@ from app.agent.login_handoff_tool import LOGIN_HANDOFF_TOOL_SCHEMAS
 ALL_TOOLS.extend(PIVOT_TOOL_SCHEMAS)
 ALL_TOOLS.extend(LOGIN_HANDOFF_TOOL_SCHEMAS)
 
+# S1-06：对象级越权对比（authz_compare，ROE 族 = authz）
+#
+# 与 jwt_inspect 同构的登记：schema 由 authz_tools 拥有，本文件负责三件事 ——
+#   1. 挂进 LLM 可见列表（ALL_TOOLS → TOOL_NAMES）；
+#   2. 绑 handler（TOOL_HANDLERS）；
+#   3. 注册进内核注册表（invoke_tool 可执行，TOOL_NAMES 与注册表保持一致，
+#      见 tests/test_kernel.py::test_registry_matches_tool_names）。
+# 单独立表而不塞进 AUTHZ_HANDLERS：P12-A 的 schema/handler 集合被
+# tests/test_authz_tools.py 的 CONTRACT_NAMES 冻结为 5 个工具，是契约，不改。
+from app.agent.authz_tools import (
+    AUTHZ_COMPARE_SCHEMA as TOOL_AUTHZ_COMPARE,
+    authz_compare as _authz_compare_handler,
+    authz_compare_spec as _authz_compare_spec,
+)
+
+#: 工具自描述（参数 / 必填 / 证据类型 / 判定取值域），注册与前端渲染共用
+TOOL_AUTHZ_COMPARE_SPEC = _authz_compare_spec()
+
+#: name -> handler（与 AUTHZ_HANDLERS 同口径）
+TOOL_HANDLERS = {"authz_compare": _authz_compare_handler}
+
+if not any((item.get("function") or {}).get("name") == "authz_compare" for item in ALL_TOOLS):
+    ALL_TOOLS.append(TOOL_AUTHZ_COMPARE)
+
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}
+
+# 内核注册：executor._TOOL_SPECS 里没有这个工具，而 registry.ensure_builtins()
+# 只重放 executor 的规格，所以注册动作必须落在本模块（导入即注册，幂等）。
+from app.kernel.registry import register as _kernel_register
+from app.kernel.types import ToolSpec as _KernelToolSpec
+
+_kernel_register(_KernelToolSpec(
+    "authz_compare",
+    _authz_compare_handler,
+    extra=("user_id", "task_id"),
+    side_effects="read",
+    risk="medium",
+    domains=("web", "authz"),
+    description=TOOL_AUTHZ_COMPARE["function"]["description"],
+))
