@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
+from . import coldgraph, compaction
 from .models import REASONING_FIELDS, DecisionFrame, DecisionOption, TaskContext
 from .projection import projection_enabled
 from .scope import scope_summary
@@ -43,6 +45,9 @@ PAYLOAD_KEYS: tuple[str, ...] = (
     # S2-03：intent 记忆（最近 N 次 intent 及其结果）与负记忆（已证伪/已耗尽的方向）
     "recent_intents",
     "negative",
+    # S3-03：决策前的上下文预算产物 —— 视图（超预算才折）与压实 digest / saved_tokens
+    "context_view",
+    "context_digest",
 )
 # Hard caps so one long task cannot blow the prompt budget.
 PAYLOAD_LIMITS = {
@@ -568,6 +573,443 @@ def _target_model_summary(model: dict[str, Any] | None) -> dict[str, Any]:
     return summary
 
 
+# ---------------------------------------------------------------- S3-03：上下文预算（compaction + coldgraph）
+#
+# 决策前先算一次「这一步要喂给模型多少上下文」，算完再组 prompt：
+#   1. 把 TaskContext 的真实历史拼成 compaction 的 state（长任务自带的
+#      ``session["events"]`` / ``session["history"]`` 事件流优先；没有就用手上的
+#      recent_decisions + evidence_digest + exhausted_summary 合成，不凭空造数据）；
+#   2. ``compaction.liveness(state, budget=...)`` 判 active / stalled / compactable；
+#   3. ``compaction.should_compact(state, live=...)`` 决定这一轮到底压不压
+#      （冷却 / 连压上限 / 材料量 / 冷热，四闸门）；
+#   4. **只有超预算才折**：没超预算视图原样（mode=none，事件行一条不改、一条不丢）；
+#      超预算时冷节点先走 ``coldgraph.compress(graph, budget_chars=...)`` 折成块，
+#      再走 ``compaction.compress_view(state, budget=...)`` 出四段式摘要，块摘要装得下就
+#      一起进 prompt；
+#   5. 产出的 digest（四段式统计 + 冷块统计 + saved_tokens）进 payload 的
+#      ``context_digest`` 段，并进 Reasoner 的决策审计 ``last_call["context"]`` ——
+#      "到底压了多少"是被记录、可断言的，不是注释。
+#
+# 阈值与预算全部 env 可覆盖（默认值取自 compaction / coldgraph 的常量），不引新依赖。
+
+CONTEXT_BUDGET_ENV = "AIAS_CONTEXT_BUDGET"
+CONTEXT_BUDGET_DEFAULT = compaction.MAJOR_BUDGET            # 2400 token
+CONTEXT_COMPACTION_ENV = "AIAS_CONTEXT_COMPACTION"          # "0" → 关压实（对照实验 / 排障）
+COLD_AFTER_ENV = "AIAS_COLD_AFTER_S"
+COLD_MIN_HITS_ENV = "AIAS_COLD_MIN_HITS"
+COLD_BUDGET_ENV = "AIAS_COLD_BUDGET_CHARS"
+CONTEXT_HISTORY_LIMIT = 512        # 参与预算的历史事件上限（病态长流也不拖死决策）
+CONTEXT_VIEW_MAX_LINES = 400       # 进 prompt 的视图行上限（二次护栏）
+CONTEXT_VIEW_MAX_TOKENS = 32000    # 视图自身的 token 上限（二次护栏，payload 另有硬顶）
+CONTEXT_VIEW_KEY = "context_view"
+CONTEXT_DIGEST_KEY = "context_digest"
+#: digest 里透传的 compaction 统计键（可断言语义：折了多少 / 省了多少 / 第几代）。
+CONTEXT_DIGEST_DETAIL_KEYS: tuple[str, ...] = (
+    "mode", "events", "kept", "folded", "fold_lines", "archived", "duplicate", "heartbeat",
+    "silent", "evidence", "generation", "signature", "total", "open", "verifying",
+    "exhausted", "duplicate_events", "saved_tokens", "reduction",
+)
+
+
+def _env_int(name: str, default: int, *, minimum: int = 1,
+             maximum: int | None = None) -> int:
+    """读整数 env；空/非法/越界一律回落默认值（阈值不许被脏值带偏）。"""
+    import os
+
+    raw = (os.getenv(name, "") or "").strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return default
+    if value < minimum:
+        return default
+    return min(value, maximum) if maximum is not None else value
+
+
+def _env_float(name: str, default: float, *, minimum: float = 0.0) -> float:
+    """读浮点 env；空/非法/NaN/越界一律回落默认值。"""
+    import os
+
+    raw = (os.getenv(name, "") or "").strip()
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if value != value or value < minimum:
+        return default
+    return value
+
+
+def context_budget() -> int:
+    """上下文预算（token）：默认对齐 ``compaction.MAJOR_BUDGET``，env 可覆盖。"""
+    return _env_int(CONTEXT_BUDGET_ENV, CONTEXT_BUDGET_DEFAULT, minimum=1)
+
+
+def context_compaction_enabled() -> bool:
+    """``AIAS_CONTEXT_COMPACTION=0`` 时整条压实链路关闭（默认开）。"""
+    import os
+
+    raw = (os.getenv(CONTEXT_COMPACTION_ENV, "1") or "").strip().lower()
+    return raw not in ("0", "false", "off", "no")
+
+
+def cold_settings() -> dict[str, Any]:
+    """冷判定的三个阈值 + 冷块预算（都来自 env，默认取 coldgraph 的常量）。"""
+    return {
+        "cold_after_s": _env_float(COLD_AFTER_ENV, coldgraph.DEFAULT_COLD_AFTER_S),
+        "min_hits": _env_int(COLD_MIN_HITS_ENV, coldgraph.DEFAULT_MIN_HITS, minimum=0),
+        "budget_chars": _env_int(COLD_BUDGET_ENV, coldgraph.DEFAULT_BUDGET_CHARS),
+    }
+
+
+def _as_ts(item: Any) -> float | None:
+    """节点/事件的时间戳：真实 ts 优先，否则退到步号（纯函数不读时钟）。"""
+    if not isinstance(item, dict):
+        return None
+    for key in ("last_active_ts", "ts", "updated_at", "last_seen_ts", "step"):
+        value = item.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        return float(value)
+    return None
+
+
+def _synthetic_events(context: Any) -> list[dict[str, Any]]:
+    """从 TaskContext 现成字段合成事件流（结构同真实事件：step/tool/args/text/evidence）。"""
+    events: list[dict[str, Any]] = []
+    step = 0
+    for item in getattr(context, "evidence_digest", None) or []:
+        if not isinstance(item, dict):
+            continue
+        step += 1
+        summary = _text(item.get("summary"), 240)
+        events.append({
+            "step": step, "tool": _text(item.get("tool"), 60) or "evidence",
+            "kind": "observation", "status": "ok",
+            "text": f"{_text(item.get('type'), 40)} {summary}".strip(),
+            "evidence": [str(item.get("id"))] if item.get("id") else [],
+        })
+    for item in getattr(context, "recent_decisions", None) or []:
+        if not isinstance(item, dict):
+            continue
+        step += 1
+        events.append({
+            "step": step, "tool": "decision_frame", "kind": "decision", "status": "ok",
+            "args": {"required_capability": _text(item.get("required_capability"), 60)},
+            "text": f"{_text(item.get('next_action'), 240)} → {_text(item.get('decision'), 30)}",
+            "evidence": [str(one) for one in (item.get("evidence") or [])],
+        })
+    for text in getattr(context, "exhausted_summary", None) or []:
+        step += 1
+        events.append({"step": step, "tool": "note", "kind": "note", "status": "exhausted",
+                       "text": _text(text, 240), "evidence": []})
+    return events
+
+
+def context_events(context: Any) -> list[dict[str, Any]]:
+    """本任务的历史事件流：session 携带的事件流优先，否则从上下文现有字段合成。"""
+    session = getattr(context, "session", None)
+    if isinstance(session, dict):
+        for key in ("events", "history", "event_log"):
+            raw = session.get(key)
+            if not isinstance(raw, (list, tuple)):
+                continue
+            rows = [item for item in raw if isinstance(item, dict)]
+            if rows:
+                return rows[-CONTEXT_HISTORY_LIMIT:]
+    return _synthetic_events(context)[-CONTEXT_HISTORY_LIMIT:]
+
+
+def _context_bookkeeping(raw: Any) -> dict[str, Any]:
+    """压实账本（last_step/runs/generation/...）：脏值一律回落 0，别让脏账本炸决策。"""
+    source = raw if isinstance(raw, dict) else {}
+
+    def _int(key: str) -> int:
+        value = source.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return 0
+        return int(value)
+
+    digest = source.get("digest")
+    return {
+        "last_step": _int("last_step"), "runs": _int("runs"),
+        "total_runs": _int("total_runs"), "generation": _int("generation"),
+        "last_mode": str(source.get("last_mode") or ""),
+        "saved_tokens_total": _int("saved_tokens_total"),
+        "digest": dict(digest) if isinstance(digest, dict) else {},
+        "text": str(source.get("text") or ""),
+    }
+
+
+def context_state(context: Any, *, budget: int | None = None,
+                  events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """TaskContext → compaction 的 state（事件 / 尝试 / 事实 / 前沿 / 账本）。
+
+    事实来自 evidence_digest（status=open）与 exhausted_summary（status=refuted），
+    尝试来自 frontier（live 状态原样保留，结算过的按 exhausted/refuted 计）——
+    都是上下文里真有的数据，没有一条是为了让曲线好看编出来的。
+    """
+    budget = context_budget() if budget is None else compaction.check_budget(budget)
+    rows = context_events(context) if events is None else list(events)
+    frontier = [item for item in (getattr(context, "frontier", None) or [])
+                if isinstance(item, dict)]
+    attempts: list[dict[str, Any]] = []
+    for index, item in enumerate(frontier, start=1):
+        status = str(item.get("status") or "open").strip().lower()
+        raw_tries = item.get("attempts")
+        attempts.append({
+            "id": str(item.get("id") or f"H{index}"),
+            "hypothesis": _text(item.get("claim") or item.get("dimension"), 240),
+            "status": status if status in compaction.ATTEMPT_STATUSES else "open",
+            "tries": max(1, len(raw_tries) if isinstance(raw_tries, (list, tuple)) else 1),
+            "reason": _text(item.get("reason"), 120),
+            "evidence": [str(one) for one in (item.get("evidence") or [])],
+        })
+    facts: list[dict[str, Any]] = []
+    for index, item in enumerate(getattr(context, "evidence_digest", None) or [], start=1):
+        if not isinstance(item, dict):
+            continue
+        facts.append({
+            "id": str(item.get("id") or f"F{index}"),
+            "claim": f"{_text(item.get('type'), 40)} {_text(item.get('summary'), 240)}".strip(),
+            "status": "open",
+            "evidence": [str(item.get("id"))] if item.get("id") else [],
+        })
+    for index, text in enumerate(getattr(context, "exhausted_summary", None) or [], start=1):
+        facts.append({"id": f"X{index}", "claim": _text(text, 240), "status": "refuted",
+                      "evidence": []})
+    step = 0
+    for event in rows:
+        value = event.get("step")
+        if isinstance(value, bool) or not isinstance(value, int):
+            continue
+        step = max(step, value)
+    session = getattr(context, "session", None)
+    return {
+        "task_id": str(getattr(context, "task_id", "") or ""),
+        "step": step, "budget": budget, "events": rows, "attempts": attempts, "facts": facts,
+        "frontier": [_text(item.get("claim") or item.get("id"), 240) for item in frontier][:5],
+        "compaction": _context_bookkeeping(session.get("compaction")
+                                           if isinstance(session, dict) else None),
+    }
+
+
+def cold_graph(context: Any, *, events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """TaskContext → coldgraph 的图：假设=意图节点，历史=观察节点，边只取真实关系。
+
+    没有真实边表时不给假边（cf. coldgraph 支持纯节点输入）：冷热按"类型 + 结算状态 +
+    命中次数 + 静默时长"判，和有没有边无关。
+    """
+    rows = context_events(context) if events is None else list(events)
+    nodes: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _push(node: dict[str, Any]) -> None:
+        key = str(node.get("id") or "")
+        if key and key not in seen:
+            seen.add(key)
+            nodes.append(node)
+
+    for index, item in enumerate(getattr(context, "frontier", None) or [], start=1):
+        if not isinstance(item, dict):
+            continue
+        _push({"id": str(item.get("id") or f"H{index}"), "kind": "hypothesis",
+               "state": str(item.get("status") or "open").strip().lower(),
+               "text": _text(item.get("claim"), 240),
+               "dimension": _text(item.get("dimension"), 40),
+               "last_active_ts": _as_ts(item)})
+    hits: dict[str, int] = {}
+    for index, event in enumerate(rows, start=1):
+        args = event.get("args")
+        try:
+            signature = json.dumps(args, ensure_ascii=False, sort_keys=True, default=str)
+        except (TypeError, ValueError):
+            signature = str(args)
+        key = f"{event.get('tool') or ''}|{signature}"
+        hits[key] = hits.get(key, 0) + 1
+        _push({"id": f"E{index}", "kind": "observation",
+               "state": str(event.get("status") or "ok").strip().lower(),
+               "tool": str(event.get("tool") or ""),
+               "text": _text(event.get("text"), 200), "hits": hits[key],
+               "last_active_ts": _as_ts(event)})
+    edges: list[tuple[str, str, str]] = []
+    session = getattr(context, "session", None)
+    raw_edges = session.get("edges") if isinstance(session, dict) else None
+    if isinstance(raw_edges, (list, tuple)):
+        for edge in raw_edges:
+            if isinstance(edge, (list, tuple)) and len(edge) == 3:
+                edges.append((str(edge[0]), str(edge[1]), str(edge[2])))
+    return {"nodes": nodes, "edges": edges}
+
+
+def context_now(context: Any = None, now_ts: float | None = None) -> float:
+    """冷判定的时钟：显式 now_ts → session["now_ts"]（逻辑时钟）→ 真实时间。"""
+    if now_ts is not None:
+        return float(now_ts)
+    session = getattr(context, "session", None)
+    if isinstance(session, dict):
+        value = session.get("now_ts")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+    return time.time()
+
+
+def fold_cold_nodes(context: Any, *, events: list[dict[str, Any]] | None = None,
+                    now_ts: float | None = None,
+                    budget_chars: int | None = None) -> dict[str, Any]:
+    """超预算分支：冷节点走 ``coldgraph.compress`` 折成块（热节点一个字节都不动）。"""
+    settings = cold_settings()
+    chars = settings["budget_chars"] if budget_chars is None else int(budget_chars)
+    try:
+        result = coldgraph.compress(
+            cold_graph(context, events=events), now_ts=context_now(context, now_ts),
+            budget_chars=chars, cold_after_s=settings["cold_after_s"],
+            min_hits=settings["min_hits"])
+    except (TypeError, ValueError) as exc:      # 冷图脏输入不炸决策：这一次不折冷块
+        logger.warning("reasoner coldgraph skipped: %s", exc)
+        return {"blocks": [], "lines": [], "cold": 0, "folded": 0, "dropped": 0,
+                "ratio": 1.0, "saved_tokens": 0, "reason": f"error:{exc}"}
+    view = result.get("view") or {}
+    blocks = list(result.get("blocks") or [])
+    lines = [coldgraph.render_node(node) for node in view.get("hot") or []]
+    lines += [coldgraph.render_node(node) for node in view.get("kept") or []]
+    lines += [str(block.get("summary") or "") for block in blocks]
+    counts = view.get("counts") or {}
+    saved = max(0, int(result.get("est_tokens_before") or 0)
+                - int(result.get("est_tokens_after") or 0))
+    return {
+        "blocks": blocks, "lines": [line for line in lines if line.strip()],
+        "cold": int(counts.get("cold") or 0), "folded": int(counts.get("folded") or 0),
+        "dropped": int(result.get("dropped") or 0),
+        "ratio": float(result.get("ratio") or 1.0), "saved_tokens": saved, "reason": "cold",
+    }
+
+
+def _lines_tokens(lines: list[str]) -> int:
+    """视图行 → 估算 token（口径与 compaction 一致，同一函数，不另造一套）。"""
+    return compaction.estimate_tokens("\n".join(str(line) for line in lines or []))
+
+
+def _bounded_lines(lines: list[str]) -> list[str]:
+    """视图行的二次护栏：只保留下限数量与 token 上限，绝不改行内容。"""
+    out = [str(line) for line in lines or [] if str(line).strip()]
+    if len(out) > CONTEXT_VIEW_MAX_LINES:
+        out = out[-CONTEXT_VIEW_MAX_LINES:]
+    guard = 0
+    while out and _lines_tokens(out) > CONTEXT_VIEW_MAX_TOKENS and guard < 256:
+        guard += 1
+        out = out[1:]
+    return out
+
+
+def context_window(context: Any, *, budget: int | None = None,
+                   now_ts: float | None = None) -> dict[str, Any]:
+    """决策前的上下文预算：liveness → should_compact → **超预算才折**（冷块 + 四段式）。
+
+    返回值就是"这一步要进 prompt 的历史段"：``lines`` + ``tokens_after``，以及
+    ``digest`` / ``saved_tokens`` / ``compactions``（压实次数）/ 冷块统计。
+    """
+    budget = context_budget() if budget is None else compaction.check_budget(budget)
+    events = context_events(context)
+    state = context_state(context, budget=budget, events=events)
+    live = compaction.liveness(state, budget=budget)
+    allowed = bool(compaction.should_compact(state, live=live)) and context_compaction_enabled()
+    # 源体积（事件 + 事实行 + 尝试行）用 compaction 自己的口径，不另造一套。
+    compressed = compaction.compress_view(state, budget=budget)
+    tokens_before = int(compressed.get("tokens_before") or 0)
+    over_budget = tokens_before > budget
+    # 未超预算 / 闸门没开 → 视图原样：事件行一条不改（不借 compress_view 的结果偷折）。
+    raw_lines = [compaction.event_line(event)
+                 for event in compaction.normalize_events(state.get("events") or [])]
+    mode = "none"
+    digest: dict[str, Any] = {}
+    lines = raw_lines
+    saved_tokens = 0
+    compactions = 0
+    cold: dict[str, Any] = {"blocks": [], "lines": [], "cold": 0, "folded": 0, "dropped": 0,
+                            "ratio": 1.0, "saved_tokens": 0, "reason": "skipped"}
+    if over_budget and allowed:
+        mode = str(compressed.get("mode") or "none")
+        digest = dict(compressed.get("digest") or {})
+        lines = [str(line) for line in (compressed.get("lines") or [])]
+        # minor 只折低价值条目；可回源重写（major）时谁小用谁，视图才不会在预算线上抖。
+        if mode == "minor" and (state.get("attempts") or state.get("facts")):
+            major = compaction.major_compact(state, budget=budget)
+            if int(major.get("tokens_after") or 0) < _lines_tokens(lines):
+                mode, lines, digest = "major", [str(line) for line in (major.get("lines") or [])], \
+                    dict(major.get("digest") or {})
+        cold = fold_cold_nodes(context, events=events, now_ts=now_ts)
+        block_lines = [str(block.get("summary") or "") for block in cold["blocks"]
+                       if str(block.get("summary") or "").strip()]
+        if block_lines and _lines_tokens(lines + block_lines) <= budget:
+            lines = lines + ["## 冷块"] + block_lines
+        compactions = 0 if mode == "none" else 1
+    lines = _bounded_lines(lines)
+    tokens_after = _lines_tokens(lines)
+    if compactions:      # 省了多少只在真的压过时记账（没压 = 0，别把截断算成节省）
+        saved_tokens = max(0, tokens_before - tokens_after)
+    cold_blocks = [str(block.get("id") or "") for block in cold["blocks"]]
+    return {
+        "budget": budget, "mode": mode, "over_budget": over_budget,
+        "should_compact": allowed, "events": len(events),
+        "liveness": {key: live.get(key) for key in
+                     ("state", "foldable", "duplicate_rate", "pressure", "tokens_total",
+                      "trailing_no_progress", "reasons")},
+        "tokens_before": tokens_before, "tokens_after": tokens_after,
+        "saved_tokens": saved_tokens,
+        "compaction_saved_tokens": int(compressed.get("saved_tokens") or 0) if compactions else 0,
+        "cold_saved_tokens": int(cold.get("saved_tokens") or 0),
+        "compactions": compactions, "digest": digest,
+        "cold": {"cold": int(cold.get("cold") or 0), "folded": int(cold.get("folded") or 0),
+                 "dropped": int(cold.get("dropped") or 0),
+                 "blocks": len(cold_blocks),
+                 "ratio": float(cold.get("ratio") or 1.0),
+                 "saved_tokens": int(cold.get("saved_tokens") or 0),
+                 "reason": str(cold.get("reason") or "")},
+        "cold_blocks": cold_blocks,
+        "lines": lines,
+    }
+
+
+def context_digest_section(window: dict[str, Any] | None) -> dict[str, Any]:
+    """窗口 → prompt 里的 ``context_digest`` 段（压了多少 / 省了多少 / 冷热如何）。"""
+    window = window or {}
+    live = window.get("liveness") or {}
+    cold = window.get("cold") or {}
+    digest = window.get("digest") or {}
+    section: dict[str, Any] = {
+        "mode": str(window.get("mode") or "none"),
+        "budget": int(window.get("budget") or 0),
+        "over_budget": bool(window.get("over_budget")),
+        "should_compact": bool(window.get("should_compact")),
+        "tokens_before": int(window.get("tokens_before") or 0),
+        "tokens_after": int(window.get("tokens_after") or 0),
+        "saved_tokens": int(window.get("saved_tokens") or 0),
+        "compactions": int(window.get("compactions") or 0),
+        "liveness": str(live.get("state") or "active"),
+        "cold": {
+            "nodes": int(cold.get("cold") or 0),
+            "folded": int(cold.get("folded") or 0),
+            "blocks": len(window.get("cold_blocks") or []),
+            "ratio": float(cold.get("ratio") or 1.0),
+            "saved_tokens": int(cold.get("saved_tokens") or 0),
+        },
+    }
+    detail = {key: digest[key] for key in CONTEXT_DIGEST_DETAIL_KEYS if key in digest}
+    if detail:
+        section["digest"] = detail
+    return section
+
+
+def safe_context_window(context: Any, **kwargs: Any) -> dict[str, Any] | None:
+    """脏上下文不许炸决策：预算算不出来就返回 None（payload 少一段，其余原样）。"""
+    try:
+        return context_window(context, **kwargs)
+    except (TypeError, ValueError) as exc:
+        logger.warning("reasoner context budget skipped: %s", exc)
+        return None
+
+
 def build_prompt_payload(context: TaskContext,
                          tried_actions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Assemble the only thing the Reasoner is allowed to send (P3-09).
@@ -640,6 +1082,19 @@ def build_prompt_payload(context: TaskContext,
         payload.pop("negative", None)
         if payload_bytes(payload) > PAYLOAD_MAX_BYTES:
             payload.pop("recent_intents", None)
+    # S3-03：决策前的上下文预算产物进 prompt —— 历史视图（超预算才折成摘要/冷块）
+    # 与 digest/saved_tokens 段。视图本身也有二次护栏（行数 / token 上限）。
+    window = safe_context_window(context)
+    if window is not None:
+        view_lines = list(window.get("lines") or [])
+        if view_lines:
+            payload[CONTEXT_VIEW_KEY] = view_lines
+        payload[CONTEXT_DIGEST_KEY] = context_digest_section(window)
+        # 视图与 digest 同样不许把 payload 顶过上限：先丢视图，再丢 digest，其余不动。
+        if payload_bytes(payload) > PAYLOAD_MAX_BYTES:
+            payload.pop(CONTEXT_VIEW_KEY, None)
+            if payload_bytes(payload) > PAYLOAD_MAX_BYTES:
+                payload.pop(CONTEXT_DIGEST_KEY, None)
     return {key: payload[key] for key in PAYLOAD_KEYS if key in payload}
 
 
@@ -713,7 +1168,10 @@ class Reasoner:
 
     async def decide(self, context: TaskContext,
                      tried_actions: list[dict[str, Any]] | None = None) -> DecisionFrame:
-        self.last_call = {"retried": False, "stripped": [], "fallback": False}
+        # S3-03：上下文预算的 digest 进决策审计（last_call["context"]），回落帧也带着，
+        # 这样"这一步压了多少 / 省了多少 token"在决策事件里可查、可断言。
+        self.last_call = {"retried": False, "stripped": [], "fallback": False,
+                          "context": context_digest_section(safe_context_window(context))}
         self.last_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         self._tried_actions = list(tried_actions or [])
         frame = await self._from_provider(context)
