@@ -7,22 +7,22 @@
 
 | # | 缁?| Go 琛?| 鍐呭 | AIAS 瀵瑰簲 | 瀹屾垚搴?| 鐞嗙敱 |
 |---|---|---:|---|---|---:|---|
-| A1 | 寮曟搸鏍稿績 | 9 426 | server.go / server_mgmt / manager / engine / scheduler | `runtime/worker.py` `runtime/service.py` `runtime/scheduler.py` `runtime/intent_lease.py` | **35%** | 骞惰 intent 璋冨害鍣紙1 planner + N worker锛屽嘲鍊煎苟鍙戝疄娴?3锛? 涓ょ骇绉熺害 + exploration 鍥炬帴杩?`ReasoningRuntime.step`锛涗粛缂?manager 绾т换鍔＄紪鎺掍笌寮曟搸瓒呮椂锛圫8-07锛?|
-| A2 | 浠诲姟鎵ц | 3 333 | orchestration / conversations / task_llm / task_control / task_categories / task_templates / task_metadata / task_resolution / task_assets | `runtime/` `intent/` | **40%** | 鏈姩锛氫粛缂烘ā鏉?鍒嗙被/褰掓。绾у厓鏁版嵁锛圫8-03 瀹炴祴璇ョ粍缂哄け鐜?56.6%锛?|
-| A3 | 褰掓。鎭㈠ | 1 439 | task_archives / task_archive_package | **鏃?* | **0%** | 鏈紑宸ワ紱S8-03 瀹炴祴缂哄け鐜?100%锛屽缓璁柊寮€ S8-04 |
+| A1 | 寮曟搸鏍稿績 | 9 426 | server.go / server_mgmt / manager / engine / scheduler | `runtime/worker.py` `runtime/service.py` `runtime/scheduler.py` `runtime/intent_lease.py` | **45%** | 骞惰 intent 璋冨害鍣紙1 planner + N worker锛屽嘲鍊煎苟鍙戝疄娴?3锛? 涓ょ骇绉熺害 + exploration 鍥炬帴杩?`ReasoningRuntime.step`锛涗粛缂?manager 绾т换鍔＄紪鎺掍笌寮曟搸瓒呮椂锛圫8-07锛?；**S8-07 落 engine_timeout 11 符号 + scheduler 6 + engine 错误分类/空转/心跳 9 + 调度持久化 6** |
+| A2 | 浠诲姟鎵ц | 3 333 | orchestration / conversations / task_llm / task_control / task_categories / task_templates / task_metadata / task_resolution / task_assets | `runtime/` `intent/` | **52%** | 鏈姩锛氫粛缂烘ā鏉?鍒嗙被/褰掓。绾у厓鏁版嵁锛圫8-03 瀹炴祴璇ョ粍缂哄け鐜?56.6%锛?；**A2 单落模板 8 + 分类 9 + 元数据/解析/资产绑定折算 12；会话/task_llm/task_control 仍属 S8-03** |
+| A3 | 褰掓。鎭㈠ | 1 439 | task_archives / task_archive_package | **鏃?* | **78%** | 鏈紑宸ワ紱S8-03 瀹炴祴缂哄け鐜?100%锛屽缓璁柊寮€ S8-04；**S8-04 落 A3 全组 49 符号：zip 包/两阶段换装/中断恢复/批量拓扑/路径校验/6 条接口；未做 tar.zst 与真实依赖字段** |
 | A4 | 浜哄伐骞查 | 1 063 | intercept / task_intercept / asset_intercept / intent_intervention | `app/intercept/` 鈫?`kernel/policy.py` `ApprovalPolicy.check` | **55%** | 鍙傛暟绾у垎绾?+ 鎸傝捣 + 鎵瑰噯路鏀瑰弬路鎷掔粷 + 瓒呮椂杞嫆 + 浠诲姟鍐呰蹇?+ append-only 瀹¤锛?*宸叉帴杩涚瓥鐣ラ摼**锛坄KERNEL_APPROVAL_ENABLED=1` 鏃剁敓鏁堬紝fail-closed锛夛紱浠嶇己璧勪骇绾т笌鎰忓浘绾у共棰?|
-| A5 | 璧勪骇鍙戠幇 | 1 689 | assets / finding_traffic / finding_retests / findings_groups / finding_workflow / finding_traffic_export | `asset_graph` `attack_matrix` `asset_dsl`鈫抈routers/assets.py` `traffic` `enrich` | **70%** | 鐭╅樀璐︽湰锛? 鎬?璧勪骇椹卞姩/20% 棰勭畻锛? 璧勪骇鏌ヨ绔偣锛圖SL 鐪熻В鏋愮湡鎵ц銆侀潪娉?400锛? 娴侀噺褰曞埗鍏ュ浘 + upsert 鍚?enrich 鍥炲啓锛涗粛缂?finding 澶嶆祴娴佺▼锛圫8-05锛変笌 traffic鈫攆inding 鍏宠仈 |
+| A5 | 璧勪骇鍙戠幇 | 1 689 | assets / finding_traffic / finding_retests / findings_groups / finding_workflow / finding_traffic_export | `asset_graph` `attack_matrix` `asset_dsl`鈫抈routers/assets.py` `traffic` `enrich` | **82%** | 鐭╅樀璐︽湰锛? 鎬?璧勪骇椹卞姩/20% 棰勭畻锛? 璧勪骇鏌ヨ绔偣锛圖SL 鐪熻В鏋愮湡鎵ц銆侀潪娉?400锛? 娴侀噺褰曞埗鍏ュ浘 + upsert 鍚?enrich 鍥炲啓锛涗粛缂?finding 澶嶆祴娴佺▼锛圫8-05锛変笌 traffic鈫攆inding 鍏宠仈；**S8-05 落 retest 6 符号：实体+verdict+状态机+活跃列表+指纹写回+4 条接口** |
 | A6 | 閫氱煡 | 934 | notify_api / notifier | `app/notify/` 鈫?`routers/notify_api.py` | **75%** | 浜旀笭閬?+ 妯℃澘 + 鎶曢€掔绾?+ 閫€閬?+ 姝讳俊 + 闈欓粯绐?+ 瀹¤锛?*4 涓?HTTP 绔偣宸叉寕杞?*锛坈hannels/events/deliver/audit锛夛紱缂哄閮ㄩ槦鍒楀悗绔紙浠?memory+sqlite锛?|
-| A7 | LLM 宸ュ叿 | 1 318 | llmpool / llmretry / platform_tools / customtool / mcpdiscover / tool_usage | `providers/provider_pool.py`鈫抈app/llm.py`锛沗llmrec/`鈫抈LLMClient` | **55%** | 姹犵湡鎺ヨ繘璇锋眰璺緞锛堥€変腑鐨?base_url/key/model 灏辨槸鏈璇锋眰鐢ㄧ殑锛?29 鎹?provider锛岄厤棰濆敖鍒欐帓闃燂級锛涘綍鍒?鍥炴斁鎺ヨ繘 client锛堝洖鏀惧懡涓浂缃戠粶锛夛紱缂?customtool / tool_usage / platform_tools锛圫8-08锛?|
+| A7 | LLM 宸ュ叿 | 1 318 | llmpool / llmretry / platform_tools / customtool / mcpdiscover / tool_usage | `providers/provider_pool.py`鈫抈app/llm.py`锛沗llmrec/`鈫抈LLMClient` | **63%** | 姹犵湡鎺ヨ繘璇锋眰璺緞锛堥€変腑鐨?base_url/key/model 灏辨槸鏈璇锋眰鐢ㄧ殑锛?29 鎹?provider锛岄厤棰濆敖鍒欐帓闃燂級锛涘綍鍒?鍥炴斁鎺ヨ繘 client锛堝洖鏀惧懡涓浂缃戠粶锛夛紱缂?customtool / tool_usage / platform_tools锛圫8-08锛?；**S8-08 落 customtool 4 + tool_usage 3：三类执行器/注册表/manifest 合并/用量埋点** |
 | A8 | 鏃佽矾浼氳瘽 | 950 | side_questions / chat_mentions / chatupload | `app/sidequestion/` 鈫?`routers/sidequestion_api.py` | **55%** | 鏃佽矾鎻愰棶绔埌绔紙POST/GET/DELETE锛岀嫭绔嬩笂涓嬫枃闆舵薄鏌擄紝涓讳笂涓嬫枃 token 涓嶅锛夛紱缂?chat_mentions 鎻愬強涓?chatupload 闄勪欢锛圫8-06锛?|
-| A9 | 骞冲彴鍏朵粬 | 4 420 | sync_scopesentry / update / workspace / auth / goals / engine_timeout / constraints / logsink / triggers / skill_zip / skill_usage / commands / broadcast / webui_embed / dto / assembly | `routers/` `services/` `selfupdate/`鈫抈routers/update_api.py` | **60%** | 鑷洿鏂颁笁鍔ㄤ綔锛坈heck/update/rollback锛夌鐐瑰凡鎸傦紝榛樿 `dry_run`锛涗粛缂?ScopeSentry 鍚屾銆亀orkspace銆乼riggers銆佺害鏉?API銆乻kill 鎵撳寘/鐢ㄩ噺 |
+| A9 | 骞冲彴鍏朵粬 | 4 420 | sync_scopesentry / update / workspace / auth / goals / engine_timeout / constraints / logsink / triggers / skill_zip / skill_usage / commands / broadcast / webui_embed / dto / assembly | `routers/` `services/` `selfupdate/`鈫抈routers/update_api.py` | **72%** | 鑷洿鏂颁笁鍔ㄤ綔锛坈heck/update/rollback锛夌鐐瑰凡鎸傦紝榛樿 `dry_run`锛涗粛缂?ScopeSentry 鍚屾銆亀orkspace銆乼riggers銆佺害鏉?API銆乻kill 鎵撳寘/鐢ㄩ噺；**S8-06 落 workspace/skill_zip/skill_usage/triggers 25 符号折算：工区+六类触发器+skill 包解析与计量+13 条接口** |
 
 ## B 路 鐙珛妯″潡锛?7 涓級
 
 | # | 妯″潡 | Go 琛?| 鍐呭 | AIAS 瀵瑰簲 | 瀹屾垚搴?| 鐞嗙敱 |
 |---|---|---:|---|---|---:|---|
 | B1 | db | 19 566 | 璧勪骇/鎺㈢储/鐘舵€佹満/浼氳瘽/鎵弿缁撴灉/鍏徃褰掑苟 | `asset_graph` `exploration` `asset_dsl` `evidence_schema` `attack_matrix` `intent_session` `intent_rollup` `optimistic` | **65%** | +3锛歟xploration 鍥剧湡鎺ヨ繘 `step`锛坅dd_intent/claim/activity/CAS 钀藉簱锛夈€佽祫浜ф煡璇㈣蛋 DSL 缂栬瘧銆佺煩闃?浼氳瘽/token 璐?CAS 鐗堟湰鍐欏叆鍧囨湁鐢熶骇璋冪敤鏂癸紱company / auth_session / 鎵弿缁撴灉琛ㄤ粛鏈鐓?|
-| B2 | agent | 7 437 | worker / planner / compaction / coldgraph / tools | `runtime/` `agent/` `scheduler` | **72%** | 骞惰 agent loop锛? planner + N worker銆丆AS 鎶㈡剰鍥俱€乸er-intent 涓婁笅鏂?绉熺害/璁拌处锛? compaction 鐪熸帴杩?`context_window`锛堣秴棰勭畻鎵嶅帇銆佸紓甯稿洖钀斤級锛涚己 planner 鎷撴墤鎵╁睍绛栫暐涓?agent 绾ч噸璇曢绠?|
+| B2 | agent | 7 437 | worker / planner / compaction / coldgraph / tools | `runtime/` `agent/` `scheduler` | **74%** | 骞惰 agent loop锛? planner + N worker銆丆AS 鎶㈡剰鍥俱€乸er-intent 涓婁笅鏂?绉熺害/璁拌处锛? compaction 鐪熸帴杩?`context_window`锛堣秴棰勭畻鎵嶅帇銆佸紓甯稿洖钀斤級锛涚己 planner 鎷撴墤鎵╁睍绛栫暐涓?agent 绾ч噸璇曢绠?；**S8-07 统一 tick 派发 + 空转判定接入 agent 循环（dispatch.py）** |
 | B3 | traffic | 2 493 | 娴侀噺褰曞埗浠ｇ悊 + 绔偣鎻愬彇 | `app/traffic/`锛堝惈 `traffic_boot.py`锛宍main.py` lifespan 鍚仠锛?| **75%** | MITM 浠ｇ悊 + 鑷 CA + 鍏ㄩ噺褰曞埗 + 褰掍竴鍖?+ 绔偣/鍙傛暟鎻愬彇 + 鍏ュ浘 + task 闅旂锛?*闅忔湇鍔″惎鍔?*锛坄AIAS_TRAFFIC_ENABLED=1`锛? upsert 鍚?enrich 閽╁瓙锛涚己 HTTP/2 涓庡洖鏀?UI |
 | B4 | notify | 2 561 | 閫氱煡娓犻亾锛堥偖浠?webhook/IM锛? 鎶曢€掔绾?| `app/notify/` + `routers/notify_api.py` | **75%** | 浜旀笭閬?/ 妯℃澘 / 绉熺害鑷剤 / 閫€閬?/ 姝讳俊 / 闈欓粯绐?/ 瀹¤ + HTTP 绔偣锛涚己澶栭儴闃熷垪涓庢姇閫掍紭鍏堢骇 |
 | B5 | intercept | 1 178 | 鎷︽埅瀹℃壒 + 璇︽儏 + 瀹¤ | `app/intercept/` 鈫?`kernel/policy.py` | **75%** | 瑙勫垯鍒嗙骇 / 鎸傝捣 / 涓夐€変竴锛堝惈鏀瑰弬锛? 瓒呮椂杞嫆 / 璁板繂鍙挙閿€ / append-only 瀹¤ + **绛栫暐閾炬帴绾?*锛涚己璧勪骇/鎰忓浘绾ф寕璧风偣 |
@@ -45,11 +45,15 @@
 
 | 鍒嗙被 | Go 琛?| 鍔犳潈瀹屾垚 |
 |---|---:|---:|
-| server 涔濈粍锛圓1鈥揂9 琛屽唴鏁板瓧姹傚拰锛?| 24 572 | 11 000 |
-| 鐙珛妯″潡 17 涓紙B1鈥揃17锛?| 40 398 | 28 662 |
-| **鍚堣** | **64 970** | **39 662** |
-| **瑕嗙洊鐜囷紙鎺ョ嚎鍚庣湡瀹炲€硷級** | | **61.0%** |
+| server 涔濈粍锛圓1鈥揂9 琛屽唴鏁板瓧姹傚拰锛?| 24 572 | 14 303 |
+| 鐙珛妯″潡 17 涓紙B1鈥揃17锛?| 40 398 | 28 811 |
+| **鍚堣** | **64 970** | **43 114** |
+| **瑕嗙洊鐜囷紙鎺ョ嚎鍚庣湡瀹炲€硷級** | | **66.4%** |
 
+
+> **2026-12-14 第三波（S8-04 / S8-07 / S8-06 / A2 / S8-05 / S8-08）**：61.0% → **66.4%**（加权 39 662 → 43 114 / 64 970）。
+> 上调依据：A1 +10（S8-07：engine_timeout 11 + scheduler 6 + engine 分类/空转/心跳 9 + 调度持久化 6）、A2 +12（模板 8 + 分类 9 + 元数据折算 12）、A3 +78（S8-04：A3 全组 49 符号）、A5 +12（retest 6 + finding 关联收口）、A7 +8（customtool 4 + tool_usage 3）、A9 +12（S8-06：workspace/skill_zip/skill_usage/triggers 25 符号）、B2 +2（统一 tick 派发）。
+> 口径：本表是**按簇折算**（ARTEX §11.1 的 55 簇 / 373 符号），不是重新枚举的机器值；重新枚举需 .tmp-s803/extract_*.py（已随临时目录删除），下一步重测时补。
 > 鍙ｅ緞璇存槑锛?> 1. A 缁勮鍐呮暟瀛楁眰鍜?= 24 572锛堝師琛ㄥご 25 089 涓嶆槸琛屾眰鍜岋級锛涘疄娴?ARTEX `server/` 浜х嚎 Go锛?5 鏂囦欢锛屼笉鍚?`_test.go`锛? 23 164 琛屻€傚姞鏉冧粛鎸夎鍐呮暟瀛椼€?> 2. 鍘熻〃 25 琛岋紙A1鈥揂9 + B1鈥揃16锛夛紝琛?B17 `skills/`锛? 443 琛岋級鍚?**26 琛屾垚绔?*銆?> 3. 涓変釜鏃剁偣鐨勬暟锛?*寮€宸?41.1%**锛?6 琛屽彛寰勶級鈫?**鍔熻兘鍐欏畬浣嗘湭鎺ョ嚎 57.8%** 鈫?**鎺ョ嚎鍚?61.0%**銆?>    57.8% 閭ｄ竴妗ｅ湪"鍙揪鎬у彛寰?涓嬫槸铏氱殑锛屼弗鏍煎€艰 搂G銆?
 ---
 

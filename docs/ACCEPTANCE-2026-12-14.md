@@ -247,3 +247,58 @@ python scripts/acceptance_gate.py S2-06 G-FINAL --with-slow
 | ARTEX `skills/scopesentry/SKILL.md` | 366 |
 
 新测数字与上表不符 → 以本表为准，先查测量方法（PowerShell 全线禁用）。
+
+---
+
+## 14. 阶段 8 · 平台补齐（S8-01 ~ S8-08）
+
+门禁已扩到 **65 项**，阶段 8 占 10 项：
+
+```bash
+python scripts/acceptance_gate.py --phase 8
+```
+
+| 单 | gate 键 | DoD | 行数下限 | 状态 |
+|---|---|---|---:|---|
+| S8-01 通知 | `S8-01` | 渠道 + 投递租约 + 重试 + 去重 | 960 | ✅ |
+| S8-02 自更新 | `S8-02` | check + sha256 + 冒烟 + 换装 + 回滚 | 540 | ✅ |
+| S8-03 server 对照 | `S8-03` | `docs/ARTEX-SERVER-PARITY.md` 含 A1–A9 九组 | 2400 | ✅ |
+| **S8-04 归档恢复** | `S8-04` | export / import / list / delete + 包格式（zip/tar）| 900 | ✅ `3bf6d01` |
+| **S8-05 复测** | `S8-05` | retest 入口 + verdict + finding 关联 | 130 | ✅ `d433feb` |
+| **S8-06 A9 补齐** | `S8-06` | workspace + triggers + skill 包三件都要有 | 1300 | ✅ `6f17120` |
+| **S8-07 A1 补齐** | `S8-07` | engine timeout/watchdog + scheduler | 1300 | ✅ `c6b49ce` |
+| **S8-08 A7 补齐** | `S8-08` | 自定义工具注册 + 工具用量统计 | 200 | ✅ `3b3d21b` |
+| **A2 任务执行补齐** | 无 gate 键 | 模板 / 分类 / 元数据（以测试为判据，同 S2.5-02/04 先例）| — | ✅ `180896e` |
+
+### 14.1 WIRING 口径（第 60 项，每阶段必跑）
+
+**定义**：核心模块/包必须被**自身包外**的文件 import，或被以 `mod.attr` 方式调用。
+只被自己包 `__init__.py` re-export 的，算**死代码**，该行完成度记 0。
+
+**为什么需要它**：存在性门禁看不到"功能写了但没人调用"。本轮回溯：接线前 12 个模块 16 159 行不可达，名义完成度 57.8%、真实仅 42.5%。
+
+```bash
+python scripts/acceptance_gate.py WIRING   # 必须 PASS，零孤儿
+```
+
+**已知边界**（写进 HANDOFF）：
+- intercept 仅在 `KERNEL_APPROVAL_ENABLED=1` 时从入口生效
+- traffic 默认不启动，且只做 HTTP/1.1
+- llmpool 配额是进程内账（重启归零）
+
+### 14.2 进度汇报格式（每次回复第一行）
+
+```
+【进度】真实 X.X% ｜ 名义 Y.Y% ｜ 接线 N/12 ｜ 门禁 P/65 PASS ｜ 剩余 ≈ D 天
+```
+
+**真实 = Σ(26 行权重 × 完成度 × 接线率)**；接线率 0 或 1。
+两个数都报：名义说"写了多少代码"，真实说"有多少能用"。
+
+### 14.3 剩余（56 天）
+
+| 段 | 内容 | 天 |
+|---|---|---:|
+| 第 2 段 | S8-04 → S8-07 → S8-06 → A2 → S8-05 → S8-08 | 25.5 |
+| 第 3 段 | B1 db 其余表 21 + B2 并行 agent loop 6 + B17 skills 3 | 30 |
+| 人工 | G-MANUAL 四项（AI 不得代签） | — |

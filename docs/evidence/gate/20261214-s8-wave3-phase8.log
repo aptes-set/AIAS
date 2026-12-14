@@ -1,0 +1,10 @@
+﻿TRUTH    PASS       5 repo anchors ok
+WIRING   PASS       11 files + 13 packages wired
+S8-01    PASS       channels + lease + retry + dedupe
+S8-02    PASS       check + sha256 + smoke + rollback
+S8-03    PASS       A1-A9 parity groups documented
+S8-04    PASS       export/import/list/delete + package format
+S8-05    PASS       retest + verdict + finding link
+S8-06    PASS       workspace + triggers + skill packaging
+S8-07    PASS       engine timeout + scheduler
+S8-08    PASS       custom tool + usage accounting

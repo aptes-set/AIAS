@@ -175,3 +175,67 @@ python scripts/acceptance_gate.py --all            # 确认 26 PASS / 11 FAIL �
 git log --oneline -3                               # 确认 HEAD = 7ac8ab1 之后无外部改动
 python scripts/acceptance_gate.py S2.5-03          # 从这张单开始
 ```
+
+---
+
+## 7. 第三波（2026-12-14 13:50 → 20:10）：阶段 8 六张单闭合
+
+### 7.1 结果
+
+```text
+26 行总账：61.0% → 66.4%（加权 39 662 → 43 114 / 64 970）；满分行 4→5；0% 行 A3 归零
+           server 44.8% → 58.2%；独立模块 71.0% → 71.3%
+门禁 65 项：--all 63 项里 62 PASS / 1 FAIL（G-MANUAL 人工）/ 2 SKIPPED（S2-06 已单跑 5 passed；
+           G-FINAL 需人工签核）→ 报告口径 63/65 PASS
+全量测试：3224 passed / 38 skipped / 0 failed（本轮前 2857；+367）
+WIRING：7 files + 7 packages → 11 files + 13 packages（新模块全部纳入孤儿检查，零孤儿）
+未 git push
+```
+
+| 单 | commit | gate | 实交行数（代码） | 接线点 |
+|---|---|---|---:|---|
+| S8-04 归档恢复 | `3bf6d01` | `S8-04 PASS` | 4 624（4 123） | `task_registry.py:491 delete()` → `auto_archive_task` |
+| S8-07 引擎超时·调度器 | `c6b49ce` | `S8-07 PASS` | 4 001（3 084） | `worker.py:1042/1127` → `_engine_tick` / `_engine_record_result` |
+| S8-06 工区·触发器·skill 包 | `6f17120` | `S8-06 PASS` | 7 258（6 023） | `planner.py:737/1198` → `trigger_service.evaluate_and_fire` / `workspace.write_file` |
+| A2 模板·分类·元数据 | `180896e` | 无键（测试判据） | 4 184（3 895） | `routers/runtime.py:914` → `create_task_from_template` → `registry.create_task` |
+| S8-05 复测 | `d433feb` | `S8-05 PASS` | 1 291（913） | `verifier.py:465-474 write_back` → `register_retest_candidate` |
+| S8-08 自定义工具·用量 | `3b3d21b` | `S8-08 PASS` | 2 609（1 704） | `manifest.py all_manifests()` + `executor.py:78` → `run_custom_tool` / `tool_usage_record` |
+
+**接线证明**：`ai-platform/tests/test_wiring_wave3.py`（7 条）只驱动生产入口 `main._register_routers`，
+OpenAPI 断言 24 条代表路径 + 4 条真实往返（工区写读删 / 自定义工具注册→真跑子进程→用量→注销 /
+触发器建→列→fire / 模板建→渲染），另加 operationId 唯一性。
+
+### 7.2 事故：两次整树删除（必须记住）
+
+- **现象**：13:50 与 13:53，`ai-platform` 下 774→809 个已跟踪文件整树消失，未跟踪新文件一并丢失。
+- **根因**（S8-06 自查确认）：`app/skillpkg/skill_service.py` 的 install 里「已换走」哨兵写成
+  `tmp = Path()`——`Path('.')` 是真值且 `.exists()` 为真，`finally: shutil.rmtree(tmp)` 删掉了
+  **进程 CWD**；跑 pytest/smoke 时 CWD 就是 `ai-platform`，于是每跑一次测试整树少一次。
+- **修法**：哨兵改 `None`；新增 `_safe_rmtree(path, require_prefix=)` 四道守卫（拒 CWD 及其祖先、
+  拒盘根、拒非本模块前缀、只收 `Path`/`None`）。
+- **本轮教训（已变成协议）**：
+  1. 任何 `rmtree` 的路径必须能被证明「既是绝对路径又在预期根之下」，`Path()`/`Path('.')` 这种哨兵一律用 `None`；
+  2. 并行会话里**每写完一个文件立刻 `git add`**——本轮 4 张单的产出正是靠 index 才没白干；
+  3. 事故期间用一个守护循环（每 3s 检查 `git ls-files -d` 并从 index 恢复）可以止血，但**不能替代修根因**。
+
+### 7.3 本轮新增已知边界
+
+1. **无 `python-multipart`**：`/skills/install` 收**裸 body**（zip 字节流），不接受 multipart 表单；不许为此加依赖。
+2. **归档包是 zip 不是 tar.zst**（ARTEX 用 tar.zst）；语义（清单/逐成员 sha/整包 sha/原子改名/journal/拓扑序）逐点对齐。
+3. **超时终态是映射**：AIAS `TaskState` 只有 `done/stopped/failed`，ARTEX 的 `timeout` 落 `stopped` + 原因码 `wall_clock_exhausted`。
+4. **`AIAS_ENGINE_TICK=0`** 完全回退 worker 旧顺序（引擎层异常也降级为旧顺序，不 500）。
+5. **taskmeta / retest 的仓储是进程内**：重启即丢（任务本体仍落 `data/agent_tasks/*.json`）；换 DB 只替换存储层，语义不变。
+6. **26 行上调是按簇折算**，不是重新枚举的机器值（`.tmp-s803/extract_*.py` 已随临时目录删除）；下次重测要重新枚举。
+7. **`tests/conftest.py` 的全局 pytest 文件锁**会让并行会话排队（默认等 1800s）；并行开发时用 `AIAS_PYTEST_LOCK` 各自分锁。
+
+### 7.4 下一会话开工三步
+
+```bash
+cd D:\projects\AIAS
+$env:PYTHONIOENCODING='utf-8'
+python scripts/acceptance_gate.py --phase 8        # 10 项应全 PASS
+python scripts/coverage_report.py --brief          # 应 66.4%
+python scripts/acceptance_gate.py G-GIT TRUTH WIRING ARTEX
+# 然后进第 3 段：B1 db 其余表（21 天）→ B2 并行 agent loop（6 天）→ B17 skills（3 天）
+```
+
