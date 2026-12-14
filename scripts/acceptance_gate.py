@@ -92,6 +92,7 @@ LOC_FLOOR = {
     "A1-10": 300,
     "A2-03": 120,
     "A9-05": 250,
+    "A1-11": 200,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -632,6 +633,8 @@ CORE_FILES = [
     "runtime/llm_config.py",
     # A9-05：commands / LLM records / usage 视图
     "runtime/usage_views.py",
+    # A1-11：MCP tool discovery/cache
+    "mcp/discover.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2889,6 +2892,47 @@ def c_A9_05():
                   "commands/tool stats from tool_usage; webui manifest; router mounted")
 
 
+def c_A1_11():
+    """A1-11: MCP tool discovery/cache (discoverAndCacheMCP / pgMCPTools) + routes."""
+    mod = "ai-platform/app/mcp/discover.py"
+    api = "ai-platform/app/routers/mcp_tools_api.py"
+    main = "ai-platform/app/main.py"
+    tests = "ai-platform/tests/test_mcp_discover.py"
+    for rel in (mod, api, main, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    m = read(REPO / mod)
+    for needle, label in (
+        ("class MCPToolCache", "MCPToolCache"),
+        ("def discover_server_tools", "discover_server_tools"),
+        ("def list_cached_tools", "list_cached_tools"),
+        ("def get_tool_cache", "singleton"),
+        ("StdioMcpClient", "client"),
+        ("error_ttl", "error cache"),
+        ("input_schema", "tool schema"),
+    ):
+        if needle not in m:
+            return FAIL, f"mcp/discover missing {label}"
+    a = read(REPO / api)
+    for needle, label in (
+        ('"/mcp/{server_name}/tools"', "tools route"),
+        ('"/mcp/{server_name}/refresh"', "refresh route"),
+        ('"/mcp/tools-cache"', "cache route"),
+        ("discover_server_tools(", "discover call"),
+    ):
+        if needle not in a:
+            return FAIL, f"mcp_tools_api missing {label}"
+    if "mcp_tools_api" not in read(REPO / main):
+        return FAIL, "main.py 没有注册 mcp_tools_api"
+    t = read(REPO / tests)
+    for needle in ("MCPToolCache", "discover_server_tools", "list_cached_tools", "get_tool_cache",
+                   "/mcp/", "/tools", "refresh", "unknown MCP server", "input_schema"):
+        if needle not in t:
+            return FAIL, f"mcp discover 测试缺 {needle} 口径"
+    return PASS, ("MCP tool cache (ok/error TTL) + discover via StdioMcpClient with cap/normalize + "
+                  "cache/list/refresh HTTP routes mounted")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2917,7 +2961,7 @@ CHECKS = {
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
-    "A1-09": c_A1_09, "A1-10": c_A1_10,
+    "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
     "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
@@ -2942,13 +2986,13 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A2-01", "A2-02", "A2-03", "A4-02", "A8-01",
+          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "A4-02", "A8-01",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11",
               "A2-01", "A2-02", "A2-03", "A4-02", "A8-01",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
