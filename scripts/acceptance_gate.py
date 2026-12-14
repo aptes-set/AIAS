@@ -570,6 +570,69 @@ def c_S7_02():
     return PASS, "record + prompt hash + replay"
 
 
+CORE_FILES = [
+    "runtime/asset_graph.py", "runtime/asset_dsl.py", "runtime/exploration.py",
+    "runtime/compaction.py", "runtime/coldgraph.py", "runtime/payload_index.py",
+    "providers/provider_pool.py",
+]
+CORE_PACKAGES = [
+    "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
+]
+
+
+def _importers(mod: str, self_path: pathlib.Path | None = None,
+               skip_prefix: str = "") -> list[str]:
+    """Files importing `mod`. Same-directory imports count as wiring."""
+    out = []
+    for q in APP.rglob("*.py"):
+        if self_path is not None and q == self_path:
+            continue
+        rel = str(q.relative_to(APP)).replace("\\", "/")
+        if skip_prefix and rel.startswith(skip_prefix):
+            continue
+        try:
+            s = q.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        if re.search(rf"(from|import)\s+[\w.]*\b{re.escape(mod)}\b", s):
+            out.append(rel)
+    return out
+
+
+def c_WIRING():
+    """Every core module/package must be imported from outside its own file/package.
+
+    Same-directory import is real wiring; only a package's own __init__.py
+    re-export does not count. Existence gates cannot see dead code.
+    """
+    orphans = []
+    for rel in CORE_FILES:
+        p = APP / rel
+        if not p.exists():
+            continue
+        # exclude only the sibling __init__.py of the same package
+        sib_init = p.parent / "__init__.py"
+        skip = str(sib_init.relative_to(APP)).replace("\\", "/") if sib_init.exists() else ""
+        hits = [h for h in _importers(p.stem, self_path=p, skip_prefix=skip + "|") if h != skip]
+        if not hits:
+            orphans.append(rel)
+    for pkg in CORE_PACKAGES:
+        d = APP / pkg
+        if not d.exists():
+            continue
+        wired = False
+        for p in d.rglob("*.py"):
+            hits = [h for h in _importers(p.stem, skip_prefix=pkg + "/") if not h.endswith("__init__.py")]
+            if hits:
+                wired = True
+                break
+        if not wired:
+            orphans.append(pkg + "/")
+    if orphans:
+        return FAIL, f"orphan modules (built but never imported): {orphans}"
+    return PASS, f"{len(CORE_FILES)} files + {len(CORE_PACKAGES)} packages wired"
+
+
 def c_S8_01():
     """Notify: channels + lease-based delivery + retry + dedupe."""
     cands = list(APP.glob("**/*notif*.py")) + list(APP.glob("**/*webhook*.py"))
@@ -1079,7 +1142,7 @@ def c_G_FINAL():
 
 
 CHECKS = {
-    "TRUTH": c_TRUTH, "ARTEX": c_ARTEX,
+    "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "S0-01": c_S0_01, "S0-02": c_S0_02, "S0-03": c_S0_03, "S0-04": c_S0_04,
     "S1-01": c_S1_01, "S1-02": c_S1_02, "S1-03": c_S1_03, "S1-04": c_S1_04,
     "S1-05": c_S1_05, "S1-06": c_S1_06, "S1-07": c_S1_07, "S1-08": c_S1_08,
@@ -1102,22 +1165,22 @@ CHECKS = {
 }
 
 PHASES = {
-    "0": ["TRUTH", "S0-01", "S0-02", "S0-03", "S0-04"],
-    "1": ["TRUTH", "S1-01", "S1-02", "S1-03", "S1-04", "S1-05", "S1-06",
+    "0": ["TRUTH", "WIRING", "S0-01", "S0-02", "S0-03", "S0-04"],
+    "1": ["TRUTH", "WIRING", "S1-01", "S1-02", "S1-03", "S1-04", "S1-05", "S1-06",
           "S1-07", "S1-08", "S1-09", "S1-10"],
-    "2.5": ["TRUTH", "S2.5-01", "S2.5-03", "S2.5-05"],
-    "2.6": ["TRUTH", "S2.6-01"],
-    "2": ["TRUTH", "S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07"],
-    "3": ["TRUTH", "S3-01", "S3-02", "S3-03"],
-    "4": ["TRUTH", "P4-01", "P4-02", "P4-03", "P4-04", "P4-05"],
-    "5": ["TRUTH", "S5-01", "S5-01b", "S5-01c", "S5-01d", "S5-02", "S5-03",
+    "2.5": ["TRUTH", "WIRING", "S2.5-01", "S2.5-03", "S2.5-05"],
+    "2.6": ["TRUTH", "WIRING", "S2.6-01"],
+    "2": ["TRUTH", "WIRING", "S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07"],
+    "3": ["TRUTH", "WIRING", "S3-01", "S3-02", "S3-03"],
+    "4": ["TRUTH", "WIRING", "P4-01", "P4-02", "P4-03", "P4-04", "P4-05"],
+    "5": ["TRUTH", "WIRING", "S5-01", "S5-01b", "S5-01c", "S5-01d", "S5-02", "S5-03",
           "S5-04", "S5-05", "S5-06", "S5-06b", "S5-07"],
-    "6": ["TRUTH", "S6-01", "S6-02"],
-    "5.5": ["TRUTH", "S5.5-01", "S5.5-02"],
-    "5.6": ["TRUTH", "S5.6-01"],
-    "7": ["TRUTH", "S7-01", "S7-02"],
-    "8": ["TRUTH", "S8-01", "S8-02", "S8-03"],
-    "final": ["TRUTH", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
+    "6": ["TRUTH", "WIRING", "S6-01", "S6-02"],
+    "5.5": ["TRUTH", "WIRING", "S5.5-01", "S5.5-02"],
+    "5.6": ["TRUTH", "WIRING", "S5.6-01"],
+    "7": ["TRUTH", "WIRING", "S7-01", "S7-02"],
+    "8": ["TRUTH", "WIRING", "S8-01", "S8-02", "S8-03"],
+    "final": ["TRUTH", "WIRING", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
 ORDER = list(CHECKS)

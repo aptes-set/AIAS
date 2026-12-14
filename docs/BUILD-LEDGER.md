@@ -108,16 +108,46 @@ EXIT=1
 
 ## 中断记录
 
-### 本轮（2026-12-14 12:41 → 13:12）
+### 本轮 · 第二波：12 项接线（2026-12-14 13:13 → 13:45）
+
+> 门禁新增第 60 项 `WIRING`（7 core files + 7 packages，零孤儿才 PASS）。开工时 12 个孤儿 / 16 159 行不可达。
+> 每项都要求"调用真的发生"：新测 86 条全部打真实入口（不 mock 被测对象）。
+
+```text
+接线前：WIRING  FAIL  orphan: ['runtime/asset_dsl.py','runtime/exploration.py','runtime/compaction.py',
+        'runtime/payload_index.py','providers/provider_pool.py','notify/','traffic/','intercept/',
+        'enrich/','selfupdate/','sidequestion/','llmrec/']
+接线后：WIRING  PASS  7 files + 7 packages wired
+全量测试：2857 passed / 36 skipped / 0 failed（接线前 2771）
+26 行：严格口径 42.5%（不可达记 0）→ 61.0%；门禁 57 PASS / 1 FAIL（G-MANUAL）/ 2 SKIPPED（已单独跑到 PASS）
+```
+
+| # | 接线项 | 门禁 | commit | 真实调用点 | 证明测试 |
+|---|---|---|---|---:|
+| 1 | exploration → `service.py` | `WIRING PASS` | `38d8986` | `service.py:642 _exploration_begin` → `graph.add_intent` / `claim_intent` / `compare_and_set_intent_state`（另 activity_open/close、CAS→DONE、降级可见） | `test_wiring_service.py` 8 |
+| 2 | compaction → `reasoner.py` | `WIRING PASS` | `0a9ed9a` | `reasoner.py:960 compaction.compress_view` + `:966 major_compact`；超预算才压，异常回落不 500 | `test_wiring_reasoner.py` 11 |
+| 3 | payload_index → 取参路径 | `WIRING PASS` | `38d8986` | `service.py:1284 self._index_for(tf).lookup(...)` → args 出现索引原文 + `payload_ref`，空索引回落即兴 | 同上（第 8 例） |
+| 4 | asset_dsl → 资产查询 | `WIRING PASS` | `6b02b12` | `routers/assets.py:95` → `asset_service.query_assets` → `asset_dsl.parse/to_where`（where/params 可审计，非法 400） | `test_wiring_assets.py` 26 |
+| 5 | provider_pool → worker/llm | `WIRING PASS` | `53b1fd8` | `llm.py:504 pool.acquire` → 选中 key 的 base_url/model 用于 `httpx.post`；429 换 provider；`report_success` 记 intent | `test_wiring_llm.py` 15 |
+| 6 | notify → router + 事件总线 | `WIRING PASS` | `65bb661` | `routers/notify_api.py:135 publish` → `Notifier.emit`；4 端点真投递（本地 http.server 收到报文+签名） | `test_wiring_platform.py` 21 |
+| 7 | intercept → `kernel/policy.py` | `WIRING PASS` | `65bb661` | `policy.py:285 ApprovalPolicy.check` → `:259 classify` → `:263 InterceptGate.before_call` → `Decision.defer/deny`（fail-closed） | 同上 |
+| 8 | enrich → upsert 后触发 | `WIRING PASS` | `6b02b12` | `asset_service:444 enrich_asset`（先分发 upsert 再补全）；`traffic_extract._run_enrich_hook` | `test_wiring_assets.py` 26 |
+| 9 | traffic → 启动起代理 | `WIRING PASS` | `6b02b12` + `d207650` | `main.py:178 lifespan` → `traffic_boot.start_traffic_recorder`（真监听 127.0.0.1，开关关则不 bind） | `test_wiring_main.py` 5 + assets 26 |
+| 10 | selfupdate → update 端点 | `WIRING PASS` | `65bb661` | `routers/update_api.py:131/153/179` → `SelfUpdateService.handle`（默认 dry_run，文件 bytes/mtime 不变） | `test_wiring_platform.py` 21 |
+| 11 | sidequestion → 端点 | `WIRING PASS` | `65bb661` | `routers/sidequestion_api.py:160` → `SideQuestionManager.ask/export_for_asker/delete_history` | 同上 |
+| 12 | llmrec → LLM 中间件 | `WIRING PASS` | `53b1fd8` | `llm.py:431 recorder.lookup(prompt_hash)` 命中零网络返回；`:566 _persist_record` 落库 | `test_wiring_llm.py` 15 |
+
+**多路由注册**：`main.py` 把 `notify_api / update_api / sidequestion_api / assets` 加进既有 try-import 循环（少一个模块不拖垮服务），
+由 `test_wiring_main.py` 用 OpenAPI 路径断言**真的挂上了**（不靠 import 文本）。
+
+### 本轮 · 第一波：13 张单（2026-12-14 12:41 → 13:12）
 
 ```text
 开工口径：docs/ARTEX-COVERAGE-CHECKLIST.md 26 行（先补 B17 skills 使 26 行成立）
-完成：13 张单 + 1 次口径修正；门禁 58 PASS / 1 FAIL（G-MANUAL 人工）/ 0 SKIPPED
-      （--all 显示 56 PASS / 1 FAIL / 2 SKIPPED，S2-06 与 G-FINAL 已单独 --with-slow 跑到 PASS）
-测试：ai-platform 全量 2771 passed / 36 skipped / 0 failed（开工前 2222 passed）
-26 行：41.1% → 57.8%；0% 行只剩 A3（归档恢复）
-未解决：三处「包已建、调用方未接」（intercept / provider_pool / notify router）
-        + ARTEX-SERVER-PARITY §11 五张新单建议（S8-04..S8-08）+ G-MANUAL 4 项待人签
+完成：13 张单 + 1 次口径修正
+测试：ai-platform 全量 2771 passed / 36 skipped / 0 failed
+26 行：41.1% → 57.8%（该档未计可达性，严格值见第二波 42.5%）
+未解决：三处「包已建、调用方未接」→ 已在第二波全部接完
 未 git push
 ```
 

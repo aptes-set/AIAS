@@ -1,49 +1,43 @@
-# HANDOFF · 新一轮（2026-12-14 12:41 → 13:12）· 26 行口径首次成立
+# HANDOFF · 2026-12-14 12:41 → 13:45 · 26 行口径成立 + 全部接线闭合
 
-> 开工口径改为 **`docs/ARTEX-COVERAGE-CHECKLIST.md` 26 行**（不再用"计划完成 X%"）。
-> 会话开始先做口径修正（原表 25 行 → 补 B17 `skills/`），再按四档优先级开工。
+> 开工口径改为 **`docs/ARTEX-COVERAGE-CHECKLIST.md` 26 行**（不再用"计划完成 X%"），
+> 并新增可达性口径：**建了但没被生产代码调用 = 0%**，机器判据是门禁第 60 项 `WIRING`。
 
 ## 0. 本轮结果（先看这个）
 
 ```text
-26 行总账：41.1% → 57.8%（加权 37 549 / 64 970 行；server 41.9% / 独立模块 67.5%）
-满分行 5/26；0% 行只剩 A3（归档恢复，建议新开 S8-04）
-门禁 59 项：58 PASS / 1 FAIL（G-MANUAL，人工签字，AI 不得代填）/ 0 SKIPPED
-            （--all 时显示 56 PASS / 1 FAIL / 2 SKIPPED；S2-06 + G-FINAL 单独 --with-slow 均 PASS）
-全量测试：2771 passed / 36 skipped / 0 failed（开工前 2222 passed）
-未 git push（§7 第 4 条）
+26 行总账：开工 41.1% → 功能写完 57.8%（未计可达性）→ 严格口径 42.5% → 接线后 61.0%
+          加权 39 662 / 64 970 行（server 44.8% / 独立模块 71.0%）；满分行 5/26；0% 行只剩 A3
+门禁 60 项：57 PASS / 1 FAIL（G-MANUAL，人工签字）/ 2 SKIPPED
+           （S2-06 + G-FINAL 已 --with-slow 跑到 PASS；WIRING PASS 7 files + 7 packages）
+全量测试：2857 passed / 36 skipped / 0 failed（开工前 2222）
+未 git push
 ```
 
-**本轮完成 13 张单 + 1 次口径修正**（每单：gate 键 PASS + commit 含单号 + 台账四项含 RED 证据）：
-
-| 单 | gate 键 | commit | 新增行 |
-|---|---|---|---:|
-| S5-03b 工具选择表 | `S5-03` | `59bf23c` | +419（4 份 playbook） |
-| S8-02 自更新 | `S8-02` | `a0347de` | +2582 |
-| S5-02 攻击矩阵 | `S5-02` | `55852f6` | +1211 |
-| S2.5-02/04/05 + S6-02 | `S2.5-05` `S6-02` | `3260357` | +1426 |
-| S8-03 server 对照表 | `S8-03` | `90e980d` | +3246（1087 接口） |
-| S8-01 通知 | `S8-01` | `a41c5ae` | +4523 |
-| S5.6-01 人工在环 | `S5.6-01` | `bceaee4` | +2241 |
-| S5.5-02 资产补全 | `S5.5-02` | `0b31e6a` | +1865 |
-| S7-02 LLM 录制回放 | `S7-02` | `142ebff` | +1239 |
-| S2.5-03 + S6-01 并行调度/两级租约 | `S2.5-03` `S6-01` | `f05d00c` | +1316 |
-| S7-01 旁路提问 | `S7-01` | `53048de` | +1547 |
-| S2.6-01 LLM 池 | `S2.6-01` | `20a927c` | +919 |
-| S5.5-01 流量录制 | `S5.5-01` | `e1427bf` | +3461 |
+**两波交付**：
+1. **第一波 13 张单**（S5-03b / S8-02 / S5-02 / S2.5-02·04·05+S6-02 / S8-03 / S8-01 / S5.6-01 / S5.5-02 / S7-02 / S2.5-03+S6-01 / S7-01 / S2.6-01 / S5.5-01），每单 gate 键 PASS + commit 含单号 + 台账四项（含 RED 证据）。
+2. **第二波 12 项接线**：`runtime/exploration`→service、`compaction`→reasoner、`payload_index`→取参、`asset_dsl`→资产查询、`provider_pool`→llm、`notify`→router+总线、`intercept`→policy、`enrich`→upsert 后、`traffic`→lifespan、`selfupdate`→端点、`sidequestion`→端点、`llmrec`→client 中间件。
+   每项都有"调用真的发生"的测试：`test_wiring_{service,reasoner,llm,platform,assets,main}.py` 共 **86 条**。
 
 ## 0.1 下一张单第一件事
 
 ```text
-1. 接线（不是新功能，是三处「包已建、调用方未接」）：
-   a. intercept → kernel/policy.py + agent/executor.py（S5.6-01 只交包）
-   b. provider_pool → runtime/worker.py / app/llm.py（S2.6-01 池子无调用方）
-   c. notify → routers/notify_api.py（S8-01 缺 HTTP 路由）
-2. 然后按 ARTEX-SERVER-PARITY.md §11 的开单建议接：
-   S8-04 归档恢复（A3，0%）→ S8-05 finding 复测 → S8-06 工作区/触发器/skill 包
-   → S8-07 引擎超时+调度器 → S8-08 自定义工具+用量
-3. G-MANUAL 4 项仍需人签（P4-03 / S1-09 / S5-03 / G-FINAL），AI 不得代填。
+按 ARTEX-SERVER-PARITY.md §11 的缺口开单（这五张是 S8-03 实测出来的真缺口，不是拍脑袋）：
+  S8-04 归档恢复（A3，唯一 0% 行；task_archives + archive_package 导入导出）
+  S8-05 finding 复测（finding_retests + traffic↔finding 关联）
+  S8-06 工作区/触发器/skill 包（workspace + triggers + skill_zip/skill_usage + ScopeSentry 同步）
+  S8-07 引擎超时 + 调度器补齐（engine_timeout 对照）
+  S8-08 自定义工具 + 用量统计（customtool + tool_usage + platform_tools）
+G-MANUAL 4 项仍需人签（P4-03 / S1-09 / S5-03 / G-FINAL），AI 不得代填。
+其余待补：HTTP/2 帧级录制、notify 外部队列、llmpool 多进程共享配额、chat_mentions/chatupload。
 ```
+
+## 0.2 已知边界（如实记录）
+
+- intercept 只在 `KERNEL_APPROVAL_ENABLED=1`（compose 默认开）时从调用入口生效；flag 关闭时直接被调用仍会分级。
+- traffic 默认不启动（`AIAS_TRAFFIC_ENABLED=1` 才起代理），且只做 HTTP/1.1。
+- provider_pool 的配额是进程内账，多副本部署下不共享。
+- `routers/assets.py` 同时注册 `/assets` 与 `/api/v1/assets` 双前缀，OpenAPI 会出现重复 operationId 警告（功能无影响）。
 
 ---
 
