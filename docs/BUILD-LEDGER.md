@@ -2357,6 +2357,44 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## B2-04 worker / compaction / coldgraph 核对（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B2-04 compaction wiring** | DONE | `B2-04 PASS compaction/coldgraph/context budget wired in reasoner, worker fan-out step_many + intent_parallel/topology present` | `4028eac` | `test_b2_worker_compaction_wiring.py` 2 条门禁用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red B2-04
+B2-04    RED(ok)    missing ai-platform/tests/test_b2_worker_compaction_wiring.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py B2-04 WIRING SAFE_RMTREE
+B2-04    PASS       compaction/coldgraph/context budget wired in reasoner, worker fan-out step_many + intent_parallel/topology present
+WIRING   PASS       34 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_b2_worker_compaction_wiring.py -q
+2 passed in 0.37s
+
+$ cd ai-platform && python -m pytest tests/test_b2_worker_compaction_wiring.py tests/test_compaction.py tests/test_coldgraph.py tests/test_fanout_runner.py tests/test_intent_parallel.py -q
+101 passed in 1.57s
+```
+
+**上调依据**：B2 权重 7 437；核对 `compaction.compress_view/should_compact/liveness/check_state/
+empty_state`、`coldgraph.compress`，reasoner 已真实调用 `compaction.compress_view`、
+`coldgraph.compress`、`compaction.should_compact` 并使用 `context_budget`；worker 已接
+`intent_parallel`、`topology`、`step_many`。B2 最后 7% 经核对为已实现+已有测试，补 2 条门禁
+用例后 93%→100%（+521 加权点），满分 12/26。
+**边界**：门禁核对 API/源码接线，具体压缩与冷块算法由既有 101 条测试覆盖；不新增算法；
+worker 并发默认行为未改。
+
+---
+
 ## 收尾门禁快照（2026-12-15 05:00，HANDOFF 同刻）
 
 ```text
