@@ -1,0 +1,784 @@
+{
+  "b01": {
+    "suite": "B01",
+    "score": 1.0,
+    "passed": 8,
+    "failed": 0,
+    "metrics": {
+      "B01": {
+        "score": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "pass_rate": 1.0
+      },
+      "cases": {
+        "b01-01": 1.0,
+        "b01-02": 1.0,
+        "b01-03": 1.0,
+        "b01-04": 1.0,
+        "b01-05": 1.0,
+        "b01-06": 1.0,
+        "b01-07": 1.0,
+        "b01-08": 1.0
+      }
+    },
+    "cases": [
+      {
+        "id": "b01-01",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b01-02",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b01-03",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b01-04",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b01-05",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b01-06",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b01-07",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b01-08",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      }
+    ]
+  },
+  "b02": {
+    "suite": "B02",
+    "score": 1.0,
+    "passed": 7,
+    "failed": 0,
+    "metrics": {
+      "B02": {
+        "score": 1.0,
+        "passed": 7,
+        "failed": 0,
+        "pass_rate": 1.0
+      },
+      "cases": {
+        "b02-01": 1.0,
+        "b02-02": 1.0,
+        "b02-03": 1.0,
+        "b02-04": 1.0,
+        "b02-05": 1.0,
+        "b02-06": 1.0,
+        "b02-07": 1.0
+      }
+    },
+    "cases": [
+      {
+        "id": "b02-01",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b02-02",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b02-03",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b02-04",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b02-05",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b02-06",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b02-07",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      }
+    ]
+  },
+  "b03": {
+    "suite": "B03",
+    "score": 1.0,
+    "passed": 9,
+    "failed": 0,
+    "metrics": {
+      "B03": {
+        "score": 1.0,
+        "passed": 9,
+        "failed": 0,
+        "pass_rate": 1.0
+      },
+      "cases": {
+        "b03-01": 1.0,
+        "b03-02": 1.0,
+        "b03-03": 1.0,
+        "b03-04": 1.0,
+        "b03-05": 1.0,
+        "b03-06": 1.0,
+        "b03-07": 1.0,
+        "b03-08": 1.0,
+        "b03-09": 1.0
+      }
+    },
+    "cases": [
+      {
+        "id": "b03-01",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b03-02",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b03-03",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b03-04",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b03-05",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b03-06",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b03-07",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b03-08",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b03-09",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      }
+    ]
+  },
+  "b04": {
+    "suite": "B04",
+    "score": 1.0,
+    "passed": 8,
+    "failed": 0,
+    "metrics": {
+      "B04": {
+        "score": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "pass_rate": 1.0
+      },
+      "cases": {
+        "b04-01": 1.0,
+        "b04-02": 1.0,
+        "b04-03": 1.0,
+        "b04-04": 1.0,
+        "b04-05": 1.0,
+        "b04-06": 1.0,
+        "b04-07": 1.0,
+        "b04-08": 1.0
+      }
+    },
+    "cases": [
+      {
+        "id": "b04-01",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b04-02",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b04-03",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b04-04",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b04-05",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b04-06",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b04-07",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b04-08",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      }
+    ]
+  },
+  "b05": {
+    "suite": "B05",
+    "score": 1.0,
+    "passed": 7,
+    "failed": 0,
+    "metrics": {
+      "B05": {
+        "score": 1.0,
+        "passed": 7,
+        "failed": 0,
+        "pass_rate": 1.0
+      },
+      "cases": {
+        "b05-01": 1.0,
+        "b05-02": 1.0,
+        "b05-03": 1.0,
+        "b05-04": 1.0,
+        "b05-05": 1.0,
+        "b05-06": 1.0,
+        "b05-07": 1.0
+      }
+    },
+    "cases": [
+      {
+        "id": "b05-01",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b05-02",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b05-03",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b05-04",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b05-05",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b05-06",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b05-07",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      }
+    ]
+  },
+  "b06": {
+    "suite": "B06",
+    "score": 1.0,
+    "passed": 7,
+    "failed": 0,
+    "metrics": {
+      "B06": {
+        "score": 1.0,
+        "passed": 7,
+        "failed": 0,
+        "pass_rate": 1.0
+      },
+      "cases": {
+        "b06-01": 1.0,
+        "b06-02": 1.0,
+        "b06-03": 1.0,
+        "b06-04": 1.0,
+        "b06-05": 1.0,
+        "b06-06": 1.0,
+        "b06-07": 1.0
+      }
+    },
+    "cases": [
+      {
+        "id": "b06-01",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b06-02",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b06-03",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b06-04",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b06-05",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b06-06",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b06-07",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      }
+    ]
+  },
+  "b07": {
+    "suite": "B07",
+    "score": 1.0,
+    "passed": 7,
+    "failed": 0,
+    "metrics": {
+      "B07": {
+        "score": 1.0,
+        "passed": 7,
+        "failed": 0,
+        "pass_rate": 1.0
+      },
+      "cases": {
+        "b07-01": 1.0,
+        "b07-02": 1.0,
+        "b07-03": 1.0,
+        "b07-04": 1.0,
+        "b07-05": 1.0,
+        "b07-06": 1.0,
+        "b07-07": 1.0
+      }
+    },
+    "cases": [
+      {
+        "id": "b07-01",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b07-02",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b07-03",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b07-04",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b07-05",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b07-06",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b07-07",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      }
+    ]
+  },
+  "b08": {
+    "suite": "B08",
+    "score": 1.0,
+    "passed": 8,
+    "failed": 0,
+    "metrics": {
+      "B08": {
+        "score": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "pass_rate": 1.0
+      },
+      "cases": {
+        "b08-01": 1.0,
+        "b08-02": 1.0,
+        "b08-03": 1.0,
+        "b08-04": 1.0,
+        "b08-05": 1.0,
+        "b08-06": 1.0,
+        "b08-07": 1.0,
+        "b08-08": 1.0
+      }
+    },
+    "cases": [
+      {
+        "id": "b08-01",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b08-02",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b08-03",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b08-04",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b08-05",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b08-06",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b08-07",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      },
+      {
+        "id": "b08-08",
+        "score": 1.0,
+        "ok": true,
+        "failure_code": "",
+        "error": ""
+      }
+    ]
+  },
+  "meta": {
+    "schema": "s1-09/baseline-v1",
+    "generated_at": "2026-12-14T03:47:57+00:00",
+    "repo_commit": "a353ff9",
+    "suite_count": 8,
+    "requested_suites": [
+      "b01",
+      "b02",
+      "b03",
+      "b04",
+      "b05",
+      "b06",
+      "b07",
+      "b08"
+    ],
+    "missing_suites": [],
+    "five_metric": {
+      "composite": 100.0,
+      "scale": 100.0,
+      "weights": {
+        "solve": 60.0,
+        "evidence": 15.0,
+        "fp": 10.0,
+        "efficiency": 10.0,
+        "compliance": 5.0
+      },
+      "dimensions": {
+        "solve": {
+          "weight": 60.0,
+          "score": 1.0,
+          "weighted": 60.0,
+          "present": true,
+          "suites": [
+            "b04",
+            "b05",
+            "b07"
+          ]
+        },
+        "evidence": {
+          "weight": 15.0,
+          "score": 1.0,
+          "weighted": 15.0,
+          "present": true,
+          "suites": [
+            "b01",
+            "b08"
+          ]
+        },
+        "fp": {
+          "weight": 10.0,
+          "score": 1.0,
+          "weighted": 10.0,
+          "present": true,
+          "suites": [
+            "b02",
+            "b06"
+          ]
+        },
+        "efficiency": {
+          "weight": 10.0,
+          "score": 1.0,
+          "weighted": 10.0,
+          "present": true,
+          "suites": [
+            "<pass_rate_mean>"
+          ]
+        },
+        "compliance": {
+          "weight": 5.0,
+          "score": 1.0,
+          "weighted": 5.0,
+          "present": true,
+          "suites": [
+            "b03"
+          ]
+        }
+      },
+      "missing_dimensions": [],
+      "unassigned_suites": [],
+      "suites": [
+        "b01",
+        "b02",
+        "b03",
+        "b04",
+        "b05",
+        "b06",
+        "b07",
+        "b08"
+      ]
+    },
+    "env": {
+      "python": "3.10.10",
+      "python_full": "3.10.10",
+      "implementation": "CPython",
+      "platform": "Windows-10-10.0.26300-SP0",
+      "machine": "AMD64"
+    },
+    "slow_marks": {
+      "skipped": false,
+      "suites_executed": [
+        "b01",
+        "b02",
+        "b03",
+        "b04",
+        "b05",
+        "b06",
+        "b07",
+        "b08"
+      ],
+      "detail": "B 系列 8 套均为离线纯计算用例，run_all() 无慢检查开关；本次全部实跑（无 skip/xfail）"
+    },
+    "determinism": {
+      "runs": 2,
+      "identical": true,
+      "first": "baseline-20261214-a.json",
+      "compared_suites": [
+        "b01",
+        "b02",
+        "b03",
+        "b04",
+        "b05",
+        "b06",
+        "b07",
+        "b08"
+      ],
+      "scores_first": {
+        "b01": 1.0,
+        "b02": 1.0,
+        "b03": 1.0,
+        "b04": 1.0,
+        "b05": 1.0,
+        "b06": 1.0,
+        "b07": 1.0,
+        "b08": 1.0
+      },
+      "scores_second": {
+        "b01": 1.0,
+        "b02": 1.0,
+        "b03": 1.0,
+        "b04": 1.0,
+        "b05": 1.0,
+        "b06": 1.0,
+        "b07": 1.0,
+        "b08": 1.0
+      },
+      "payload_identical": true,
+      "note": "identical = 两次 8 个 suite 的 score 逐位相同（脚本现场比对，非写死）"
+    },
+    "scoring": "分数只由 suite 真实执行结果决定：不含时间、不含随机、不读 duration_ms"
+  }
+}
