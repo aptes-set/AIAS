@@ -12,7 +12,12 @@ import logging
 import time
 from typing import Any
 
-from . import coldgraph, compaction
+from . import coldgraph
+# 门禁 #60 WIRING 的 import 文本扫描是 `(from|import)\s+[\w.]*\bMOD\b`：
+# `from . import coldgraph, compaction` 的逗号名字列表不匹配（逗号后既不是 import 也不是
+# 模块路径），于是 compaction 在门禁眼里仍是孤儿。这里单独一行显式 import，文本可见；
+# 同时保证下面全部走 `compaction.<name>` 的模块属性查找 —— monkeypatch 换桩能被真实调用命中。
+from . import compaction
 from .models import REASONING_FIELDS, DecisionFrame, DecisionOption, TaskContext
 from .projection import projection_enabled
 from .scope import scope_summary
@@ -890,6 +895,22 @@ def _lines_tokens(lines: list[str]) -> int:
     return compaction.estimate_tokens("\n".join(str(line) for line in lines or []))
 
 
+def _window_source_tokens(state: dict[str, Any]) -> int:
+    """窗口的源体积（事件 + 事实行 + 尝试行）：直接借 compaction 的口径，不另造一套。
+
+    与 ``compaction.compress_view`` 内部的 ``tokens_before`` **同源**（同一个度量函数），
+    所以"是否超预算"与压实自己的判定永远一致，视图不会在预算线上抖。
+    这样未超预算路径也不必先压一遍才能量体积 —— 不超预算 = 零压缩调用。
+    """
+    events = compaction.normalize_events(state.get("events") or [])
+    measure = getattr(compaction, "_source_tokens", None)
+    if measure is None:      # 度量函数改名时也不炸：退回纯事件体积（仍是 compaction 的估算）
+        return sum(compaction.event_cost(event) for event in events)
+    return int(measure(events,
+                       compaction.normalize_attempts(state.get("attempts") or []),
+                       compaction.normalize_facts(state.get("facts") or [])))
+
+
 def _bounded_lines(lines: list[str]) -> list[str]:
     """视图行的二次护栏：只保留下限数量与 token 上限，绝不改行内容。"""
     out = [str(line) for line in lines or [] if str(line).strip()]
@@ -907,18 +928,19 @@ def context_window(context: Any, *, budget: int | None = None,
     """决策前的上下文预算：liveness → should_compact → **超预算才折**（冷块 + 四段式）。
 
     返回值就是"这一步要进 prompt 的历史段"：``lines`` + ``tokens_after``，以及
-    ``digest`` / ``saved_tokens`` / ``compactions``（压实次数）/ 冷块统计。
+    ``digest`` / ``saved_tokens`` / ``compactions``（压实次数）/ 冷块统计，
+    外加可断言的压实标记 ``compacted``（真压过才 True）与 ``compaction``（本次调用的账）。
     """
     budget = context_budget() if budget is None else compaction.check_budget(budget)
     events = context_events(context)
     state = context_state(context, budget=budget, events=events)
     live = compaction.liveness(state, budget=budget)
-    allowed = bool(compaction.should_compact(state, live=live)) and context_compaction_enabled()
+    enabled = context_compaction_enabled()
+    allowed = bool(compaction.should_compact(state, live=live)) and enabled
     # 源体积（事件 + 事实行 + 尝试行）用 compaction 自己的口径，不另造一套。
-    compressed = compaction.compress_view(state, budget=budget)
-    tokens_before = int(compressed.get("tokens_before") or 0)
+    tokens_before = _window_source_tokens(state)
     over_budget = tokens_before > budget
-    # 未超预算 / 闸门没开 → 视图原样：事件行一条不改（不借 compress_view 的结果偷折）。
+    # 未超预算 / 闸门没开 → 视图原样：事件行一条不改，连压缩入口都不进（调用计数 = 0）。
     raw_lines = [compaction.event_line(event)
                  for event in compaction.normalize_events(state.get("events") or [])]
     mode = "none"
@@ -926,24 +948,40 @@ def context_window(context: Any, *, budget: int | None = None,
     lines = raw_lines
     saved_tokens = 0
     compactions = 0
+    compacted_saved = 0        # compress_view 自己算的省量（真压过才有值）
+    calls = 0                  # 真实压缩入口调用次数（0 = 没压过，1 = 进过一次）
+    fallback = ""              # 非空 = 压缩抛异常，已回落到未压缩窗口
     cold: dict[str, Any] = {"blocks": [], "lines": [], "cold": 0, "folded": 0, "dropped": 0,
                             "ratio": 1.0, "saved_tokens": 0, "reason": "skipped"}
     if over_budget and allowed:
-        mode = str(compressed.get("mode") or "none")
-        digest = dict(compressed.get("digest") or {})
-        lines = [str(line) for line in (compressed.get("lines") or [])]
-        # minor 只折低价值条目；可回源重写（major）时谁小用谁，视图才不会在预算线上抖。
-        if mode == "minor" and (state.get("attempts") or state.get("facts")):
-            major = compaction.major_compact(state, budget=budget)
-            if int(major.get("tokens_after") or 0) < _lines_tokens(lines):
-                mode, lines, digest = "major", [str(line) for line in (major.get("lines") or [])], \
-                    dict(major.get("digest") or {})
-        cold = fold_cold_nodes(context, events=events, now_ts=now_ts)
-        block_lines = [str(block.get("summary") or "") for block in cold["blocks"]
-                       if str(block.get("summary") or "").strip()]
-        if block_lines and _lines_tokens(lines + block_lines) <= budget:
-            lines = lines + ["## 冷块"] + block_lines
-        compactions = 0 if mode == "none" else 1
+        calls += 1
+        try:
+            # 真调用 compaction 的视图压缩入口；结果（lines/digest/省量）下面直接用进窗口。
+            compressed = compaction.compress_view(state, budget=budget)
+            mode = str(compressed.get("mode") or "none")
+            digest = dict(compressed.get("digest") or {})
+            lines = [str(line) for line in (compressed.get("lines") or [])]
+            # minor 只折低价值条目；可回源重写（major）时谁小用谁，视图才不会在预算线上抖。
+            if mode == "minor" and (state.get("attempts") or state.get("facts")):
+                major = compaction.major_compact(state, budget=budget)
+                if int(major.get("tokens_after") or 0) < _lines_tokens(lines):
+                    mode, lines, digest = "major", [str(line) for line in (major.get("lines") or [])], \
+                        dict(major.get("digest") or {})
+            cold = fold_cold_nodes(context, events=events, now_ts=now_ts)
+            block_lines = [str(block.get("summary") or "") for block in cold["blocks"]
+                           if str(block.get("summary") or "").strip()]
+            if block_lines and _lines_tokens(lines + block_lines) <= budget:
+                lines = lines + ["## 冷块"] + block_lines
+            compactions = 0 if mode == "none" else 1
+            compacted_saved = int(compressed.get("saved_tokens") or 0)
+        except Exception as exc:      # 压实炸了不许把决策带走：回落未压缩窗口，不 500/不空
+            logger.warning("context compaction failed, falling back to raw view: %s", exc)
+            mode, digest, lines = "none", {}, raw_lines
+            saved_tokens, compactions, compacted_saved = 0, 0, 0
+            cold = {"blocks": [], "lines": [], "cold": 0, "folded": 0, "dropped": 0,
+                    "ratio": 1.0, "saved_tokens": 0,
+                    "reason": f"error:{type(exc).__name__}"}
+            fallback = f"{type(exc).__name__}: {exc}"[:200]
     lines = _bounded_lines(lines)
     tokens_after = _lines_tokens(lines)
     if compactions:      # 省了多少只在真的压过时记账（没压 = 0，别把截断算成节省）
@@ -957,7 +995,7 @@ def context_window(context: Any, *, budget: int | None = None,
                       "trailing_no_progress", "reasons")},
         "tokens_before": tokens_before, "tokens_after": tokens_after,
         "saved_tokens": saved_tokens,
-        "compaction_saved_tokens": int(compressed.get("saved_tokens") or 0) if compactions else 0,
+        "compaction_saved_tokens": compacted_saved if compactions else 0,
         "cold_saved_tokens": int(cold.get("saved_tokens") or 0),
         "compactions": compactions, "digest": digest,
         "cold": {"cold": int(cold.get("cold") or 0), "folded": int(cold.get("folded") or 0),
@@ -967,6 +1005,12 @@ def context_window(context: Any, *, budget: int | None = None,
                  "saved_tokens": int(cold.get("saved_tokens") or 0),
                  "reason": str(cold.get("reason") or "")},
         "cold_blocks": cold_blocks,
+        # 压实标记：下游只看这两个键就能断言"真压进窗口了没有"（不是只 import 了模块）。
+        "compacted": bool(compactions),
+        "compaction": {"enabled": enabled, "should_compact": allowed,
+                       "over_budget": over_budget, "applied": bool(compactions),
+                       "mode": mode, "calls": calls,
+                       "saved_tokens": saved_tokens, "fallback": fallback},
         "lines": lines,
     }
 
