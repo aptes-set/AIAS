@@ -95,6 +95,15 @@ ADJUDICATED: dict[tuple[str, int], str] = {
     ("runtime/service.py", 89): "tree",
     # realization docstring: "internal pivot (application layer)" -> P7 semantics
     ("planner/realize.py", 294): "internal",
+    # S5/P4 新增模块的词汇边界（2026-12-14，S2-02 复跑时抓到，逐行裁决）：
+    # labs/lab_verifier.py 的 L2 条目描述的是**真实 L2 靶场**（labs/L2/app_internal.py:5
+    # 真的回 flag{pivot_...}），判据必须逐字匹配该 flag 形态，故属 P7 内网侧，不得改名。
+    ("labs/lab_verifier.py", 403): "internal",
+    ("labs/lab_verifier.py", 408): "internal",
+    ("labs/lab_verifier.py", 409): "internal",
+    # coldgraph 的关键词→阶段表里 "pivot" 是通用"横向/转向"语义（与 sandbox/kernel/egress 并列），
+    # 不是 P7 通道资产，按 tree 处置（将来若改名属 S2-02 范围）。
+    ("runtime/coldgraph.py", 138): "tree",
 }
 
 
