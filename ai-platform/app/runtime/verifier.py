@@ -462,6 +462,16 @@ class Verifier:
                       "finding_id": result.get("finding_id") or finding.get("id") or "",
                       "confidence_before": out["confidence_before"], "confidence_after": after,
                       "evidence_ref": ref, "negative_written": written})
+        # S8-05 接线：写回成功后把这条 finding 登记为「复测候选」。
+        # 旁路调用——登记失败（模块缺失 / 存储不可用 / 缺 id）绝不影响写回结果，
+        # 也不改 out 本身（幂等断言要求同一 result 两次写回逐字段相同）。
+        # 指纹关联由 retest_service 按 finding 字段自己算，verifier 不参与。
+        try:
+            from app.retest.retest_service import register_retest_candidate
+
+            register_retest_candidate(out)
+        except Exception:  # noqa: BLE001 - 复测登记是旁路，不能污染写回
+            pass
         return out
 
     def _finalize(self, request: VerificationRequest, group: EvidenceGroup,
