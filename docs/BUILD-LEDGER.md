@@ -2767,6 +2767,46 @@ task_id 精确归属，不做通配任务。
 
 ---
 
+## A1-14 引擎/编排残余核对（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-14 engine residual** | DONE | `A1-14 PASS engine control (classification/pause/delete/heartbeat/empty-turn) + orchestrator (lifecycle/queue/two-phase delete) + control routes wired` | `90b480c` | `test_a1_engine_residual_wiring.py` 2 条门禁用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-14
+A1-14    RED(ok)    missing ai-platform/tests/test_a1_engine_residual_wiring.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-14 WIRING SAFE_RMTREE
+A1-14    PASS       engine control (classification/pause/delete/heartbeat/empty-turn) + orchestrator (lifecycle/queue/two-phase delete) + control routes wired
+WIRING   PASS       37 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_a1_engine_residual_wiring.py -q
+2 passed in 1.39s
+
+$ cd ai-platform && python -m pytest tests/test_a1_engine_residual_wiring.py tests/test_engine_control.py tests/test_task_orchestrator.py -q
+36 passed in 1.56s
+```
+
+**上调依据**：A1 权重 9 426；checklist 尾项（manager 级任务编排、引擎超时/错误分类/空转/心跳、
+调度持久化）在 A1-01/A1-02 已落，但缺少专门回归锁。核对并通过门禁：
+`EngineControl`（start/can_run/pause/resume、classify_worker_error、is_thinking_only_turn、
+snapshot/get_engine_control）、`TaskOrchestrator` 与 `SQLiteTaskStore`（delete_task 两阶段删除）、
+worker 的 `get_engine_control/can_run/begin_llm_call` 接线、runtime 控制路由
+（`/tasks/control`、pause/resume、batch-control pause/resume）。旧 36 条 engine/orchestrator 测试
+通过；A1 最后 7% 为已实现+已测项，补 2 条门禁用例后 93%→100%（+660 加权点），满分 17/26。
+**边界**：门禁核对 API/源码接线与控制路由注册，具体状态机/CAS/两阶段删除行为由既有
+test_engine_control/test_task_orchestrator 覆盖；不改 worker 调度与默认并发。
+
+---
+
 ## 收尾门禁快照（2026-12-15 06:30，HANDOFF 同刻）
 
 ```text
