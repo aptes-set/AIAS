@@ -1151,6 +1151,45 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full6b'; python -m pytes
 
 ---
 
+## A1-10 运行时 LLM 配置 / 模型列表（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-10 LLM 配置** | DONE | `A1-10 PASS runtime LLM config (blank key keeps old, proxy validated, window cap, redacted view) + models listing + LLMClient/worker live overlay + HTTP` | `21faa3e` | `runtime/llm_config.py` 334 行；`llm.py` 运行时覆盖；`worker.py` 每步刷新；`routers/runtime.py` 3 条路由；`test_llm_config.py` 178 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-10
+A1-10    RED(ok)    missing ai-platform/app/runtime/llm_config.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-10 WIRING SAFE_RMTREE
+A1-10    PASS       runtime LLM config (blank key keeps old, proxy validated, window cap, redacted view) + models listing + LLMClient/worker live overlay + HTTP
+WIRING   PASS       28 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_llm_config.py -q
+7 passed in 1.58s
+
+$ cd ai-platform && python -m pytest tests/test_llm_config.py tests/test_runtime_settings.py tests/test_pool_control.py tests/test_byok_invalid_key.py tests/test_worker_step_cost.py -q
+43 passed in 2.31s
+```
+
+**上调依据**：A1 权重 9 426；`llm_config.py` 334 + 测试 178 行；覆盖 ARTEX `getLLM`/`setLLM`/
+`pgListModels`：空 api_key 保留旧值、proxy 校验与脱敏、context_window_k 上限 1000、限速非负、
+provider 默认 base_url、JSON 原子持久化；模型列表支持 OpenAI 与 Anthropic（x-api-key +
+anthropic-version，含 OpenAI 回退）；`LLMClient.apply_runtime_llm_config` 与 worker 每步刷新接进
+真实请求路径，新增 `/api/v1/runtime/llm` GET/PUT 与 `/models`。按新增约 6 个已接线符号折 +4%
+（79%→83%，+377 加权点）。
+**边界**：provider 构造的完整 SDK 校验不等价于 ARTEX；已发出的请求不回滚；worker 只刷新
+当前持有的 LLMClient；模型列表网络失败返回 ok=false 而 HTTP 200。
+
+---
+
 ## 收尾门禁快照（2026-12-14 23:10，HANDOFF 同刻）
 
 ```text

@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 85.6% ｜ 名义 85.6% ｜ 接线 12/12 ｜ 门禁 88/91 PASS ｜ 剩余 ≈ 15 天
+【进度】真实 86.2% ｜ 名义 86.2% ｜ 接线 12/12 ｜ 门禁 89/92 PASS ｜ 剩余 ≈ 14 天
 ```
 
-上次更新：2026-12-14 23:00（A1-09 任务 LLM 链更新 + frontier；A1 77%→79%；门禁 88/91）
+上次更新：2026-12-14 23:30（A1-10 runtime LLM 配置 + models + LLMClient/worker 刷新；A1 79%→83%；门禁 89/92）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -142,6 +142,7 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-14 A4-02** | **84.7%** | **84.7%** | **86/89**（G-MANUAL 人工 + 2 slow skip） | **A4-02 默认链装配：`build_policy_chain` 注入 asset/intent 单例；A4 55%→65%（+106）、B5 75%→85%（+118）；WIRING 25 files + 16 packages** |
 | **12-14 A1-08** | **85.3%** | **85.3%** | **87/90**（G-MANUAL 人工 + 2 slow skip） | **A1-08 图 registry + rerun/refs：`graph_registry.py` 111 + `rerun.py` 161 + 3 条路由；A1 73%→77%（+377）；WIRING 27 files + 16 packages** |
 | **12-14 A1-09** | **85.6%** | **85.6%** | **88/91**（G-MANUAL 人工 + 2 slow skip） | **A1-09 LLM 链/frontier：`task_llm.py` validate/update + 2 条路由；A1 77%→79%（+189）；WIRING 27 files + 16 packages** |
+| **12-14 A1-10** | **86.2%** | **86.2%** | **89/92**（G-MANUAL 人工 + 2 slow skip） | **A1-10 runtime LLM 配置：`llm_config.py` 334 行 + models 列表 + LLMClient/worker 刷新 + 3 条路由；A1 79%→83%（+377）；WIRING 28 files + 16 packages** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 
