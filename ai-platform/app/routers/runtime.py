@@ -25,6 +25,11 @@ from app.captcha import helper_client as captcha_helper
 from app.llm import LLMClient
 from app.runtime.client import TaskRuntimeClient
 from app.runtime.engine_control import get_engine_control
+from app.runtime.llm_config import (
+    LLMConfigError,
+    fetch_models,
+    get_llm_config_manager,
+)
 from app.runtime.local_login import fetch_captcha, login as local_login
 from app.runtime.prompt_registry import (
     PromptError,
@@ -1293,6 +1298,50 @@ async def get_task_frontier(task_id: str, limit: int = Query(20, ge=1, le=500)) 
         }
         for n in nodes
     ]}
+
+
+# ---------------------------------------------------------------- A1-10 运行时 LLM 配置 / 模型列表
+class RuntimeLLMConfigRequest(BaseModel):
+    provider: str = Field(min_length=1, max_length=80)
+    model: str = Field(min_length=1, max_length=120)
+    base_url: str = Field(default="", max_length=2048)
+    api_key: str = Field(default="", max_length=4096)
+    proxy: str = Field(default="", max_length=2048)
+    rate_per_second: float = 0.0
+    rate_per_minute: float = 0.0
+    context_window_k: int = 0
+    thinking_type: str = Field(default="", max_length=64)
+    reasoning_effort: str = Field(default="", max_length=64)
+
+
+@router.get("/llm")
+async def get_runtime_llm_config() -> dict[str, Any]:
+    return get_llm_config_manager().view()
+
+
+@router.put("/llm")
+async def set_runtime_llm_config(request: RuntimeLLMConfigRequest) -> dict[str, Any]:
+    manager = get_llm_config_manager()
+    try:
+        view = manager.set_config(
+            provider=request.provider, model=request.model, base_url=request.base_url,
+            api_key=request.api_key, proxy=request.proxy,
+            rate_per_second=request.rate_per_second,
+            rate_per_minute=request.rate_per_minute,
+            context_window_k=request.context_window_k,
+            thinking_type=request.thinking_type,
+            reasoning_effort=request.reasoning_effort)
+    except LLMConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # 当前进程里能看到的 LLMClient 在下一轮 task 开始前自行刷新（worker hook）；
+    # 这里不遍历全局 client 列表，避免偷偷改到一次正在进行的请求。
+    return view
+
+
+@router.get("/models")
+async def list_runtime_models() -> dict[str, Any]:
+    """按运行时 LLM 配置拉模型列表；未配置时返回 ok=false（HTTP 仍 200，与 ARTEX 一致）。"""
+    return await fetch_models()
 
 
 # ---------------------------------------------------------------- A1-03 prompt 版本管理

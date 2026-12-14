@@ -30,6 +30,7 @@ import httpx
 
 
 from app.config import settings
+from app.runtime.llm_config import get_llm_config_manager
 from app.runtime.runtime_settings import get_runtime_settings
 
 
@@ -179,6 +180,8 @@ class LLMClient:
             bool(self.api_key)
             and bool(self.base_url)
         )
+        # A1-10：运行时 LLM 配置（/api/v1/runtime/llm）优先于 env；未配置则保持原值。
+        self.apply_runtime_llm_config()
 
 
         # 最近一次调用的真实 token 用量与模型（计费/监控口径，
@@ -214,6 +217,24 @@ class LLMClient:
         self.default_intent_id = ((os.getenv("LLM_INTENT_ID") or "").strip() or "platform")
 
 
+
+    def apply_runtime_llm_config(self) -> bool:
+        """读取并覆盖运行时 LLM 配置（A1-10）；未配置/读取失败返回 False，不抛。"""
+        try:
+            cfg = get_llm_config_manager().raw()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime llm config unavailable: %s", exc)
+            return False
+        if not (str(cfg.get("provider") or "").strip()
+                and str(cfg.get("model") or "").strip()
+                and str(cfg.get("base_url") or "").strip()
+                and str(cfg.get("api_key") or "").strip()):
+            return False
+        self.api_key = str(cfg["api_key"]).strip()
+        self.base_url = str(cfg["base_url"]).strip().rstrip("/")
+        self.model = str(cfg["model"]).strip()
+        self.available = True
+        return True
 
     async def health_check(self):
 

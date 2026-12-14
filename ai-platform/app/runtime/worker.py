@@ -1155,6 +1155,13 @@ class RuntimeWorker:
         if not self.task_orchestrator.is_runnable(task_id):
             logger.info("runtime task %s skipped: orchestrator paused/queued/terminal", task_id)
             return
+        # A1-10：运行期改过 /api/v1/runtime/llm 后，下一步开始前刷新到当前 LLMClient。
+        try:
+            llm = self._llm()
+            if llm is not None and hasattr(llm, "apply_runtime_llm_config"):
+                llm.apply_runtime_llm_config()
+        except Exception as exc:  # noqa: BLE001 - 配置读取失败沿用旧 client
+            logger.warning("runtime llm config refresh failed for %s: %s", task_id, exc)
         self.engine_control.touch(task_id)
         if not await self._claim(task_id):
             return

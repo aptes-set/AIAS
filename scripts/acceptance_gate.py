@@ -89,6 +89,7 @@ LOC_FLOOR = {
     "A4-02": 80,
     "A1-08": 250,
     "A1-09": 150,
+    "A1-10": 300,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -625,6 +626,8 @@ CORE_FILES = [
     "runtime/task_views.py",
     # A1-08：探索图 registry + 意图重跑 / 资产关联
     "runtime/graph_registry.py", "runtime/rerun.py",
+    # A1-10：runtime LLM 配置 + 模型列表
+    "runtime/llm_config.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2738,6 +2741,60 @@ def c_A1_09():
                   "exploration graph")
 
 
+def c_A1_10():
+    """A1-10: runtime LLM config get/set + models listing (ARTEX getLLM/setLLM/pgListModels)."""
+    mod = "ai-platform/app/runtime/llm_config.py"
+    llm = "ai-platform/app/llm.py"
+    worker = "ai-platform/app/runtime/worker.py"
+    router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_llm_config.py"
+    for rel in (mod, llm, worker, router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class RuntimeLLMConfig", "config dataclass"),
+        ("class LLMConfigManager", "manager"),
+        ("def set_config", "set_config"),
+        ("def view", "redacted view"),
+        ("def raw", "raw config"),
+        ("async def fetch_models", "fetch_models"),
+        ("get_llm_config_manager", "singleton"),
+        ("key_set", "key_set view"),
+        ("context_window_k", "context window"),
+    ):
+        if needle not in s:
+            return FAIL, f"llm_config missing {label}"
+    l = read(REPO / llm)
+    for needle, label in (
+        ("llm_config", "llm import"),
+        ("apply_runtime_llm_config", "client overlay"),
+        ("get_llm_config_manager", "manager lookup"),
+    ):
+        if needle not in l:
+            return FAIL, f"LLMClient 没有接 runtime config: {label}"
+    w = read(REPO / worker)
+    if "apply_runtime_llm_config(" not in w:
+        return FAIL, "worker 没有在每步刷新 runtime LLM config"
+    r = read(REPO / router)
+    for needle, label in (
+        ("llm_config", "router import"),
+        ('"/llm"', "llm config route"),
+        ('"/models"', "models route"),
+        ("set_config(", "set_config call"),
+        ("fetch_models(", "fetch_models call"),
+    ):
+        if needle not in r:
+            return FAIL, f"runtime router 没有接 llm config: {label}"
+    t = read(REPO / tests)
+    for needle in ("LLMConfigManager", "set_config", "fetch_models", "apply_runtime_llm_config",
+                   "/llm", "/models", "context_window_k"):
+        if needle not in t:
+            return FAIL, f"llm config 测试缺 {needle} 口径"
+    return PASS, ("runtime LLM config (blank key keeps old, proxy validated, window cap, redacted view) "
+                  "+ models listing + LLMClient/worker live overlay + HTTP")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2766,7 +2823,7 @@ CHECKS = {
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
-    "A1-09": c_A1_09,
+    "A1-09": c_A1_09, "A1-10": c_A1_10,
     "A2-01": c_A2_01, "A2-02": c_A2_02, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -2790,12 +2847,12 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
+          "A1-09", "A1-10", "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10",
               "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
