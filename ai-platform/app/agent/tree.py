@@ -199,39 +199,163 @@ def recompute_stats(tree: dict[str, Any]) -> None:
         "duplicates": int((tree.get("stats") or {}).get("duplicates", 0)),
     }
     tree["stats"] = stats
+    # 写 stats 的同一次把聚合块刷出来：状态只在这两处被读（计数/前沿首选），
+    # 提示词侧只消费聚合块，谁都不必再逐条筛状态。
+    tree["digest"] = aggregate_digest(tree, stats)
     tree["updated_at"] = now()
 
 
-def summary(tree: dict[str, Any] | None) -> str:
-    if not tree:
-        return "目标模型尚未建立。"
-    target = tree.get("target") or {}
-    hyps = tree.get("hypotheses") or []
-    active = next_hypothesis(tree)
+def summary(tree: dict[str, Any] | None, context: Any = None) -> str:
+    """把树渲染成提示词里的「业务模型/假设树」段（S2-04）。
+
+    提示词只吃**聚合 digest** 与**最近意图记忆**，不再逐条读假设的 ``status``。
+    已排除方向由 ``context.exhausted_summary`` 与计划行负责，不在这里逐条筛；
+    计数/前沿/证据规模来自 ``tree["digest"]``（缺则 ``tree["stats"]`` 现算），
+    最近意图走 ``recent_intents`` 的结果聚合词（confirmed/refuted/…/duplicate）。
+    两者都缺时退化成一行"无树摘要"。状态字段改名、增删状态都不影响这段提示词。
+    """
+    node = tree if isinstance(tree, dict) else {}
+    target = node.get("target") or {}
+    digest = digest_of(node)             # tree["digest"] → tree["stats"] → {}
+    intents = intent_memory(context if context is not None else node)  # recent_intents
     lines = [
         f"目标：{target.get('url', '')}",
         f"应用类型：{target.get('app_type', 'unknown')}",
-        (f"当前活动假设：{active.get('id')} [{active.get('status')}] "
-         f"{active.get('claim', '')[:160]}" if active else
-         "当前没有 open 假设：必须提出一个新的、不同攻击面的假设"),
-        "已建假设：",
     ]
-    for h in hyps[:20]:
-        lines.append(
-            f"- {h.get('id')} [{h.get('status')}] "
-            f"failures={h.get('failure_count', 0)} {h.get('claim', '')[:160]}")
-    exhausted = [h for h in hyps if h.get("status") == STATUS_EXHAUSTED]
-    if exhausted:
-        lines.append("已排除方向（禁止重复）：")
-        for h in exhausted[:20]:
-            lines.append(f"- {h.get('id')} {h.get('claim', '')[:120]}")
-        exhausted_tools = sorted({
-            str(a.get("tool")) for h in exhausted for a in (tree.get("attempts") or [])
-            if a.get("hypothesis_id") == h.get("id")
-        })
-        if exhausted_tools:
-            lines.append("已排除方向使用过的工具（禁止原样重试）：" + ", ".join(exhausted_tools))
+    if digest:
+        lines.append("树摘要：" + " ".join(
+            f"{key}={digest.get(key, 0)}" for key in DIGEST_COUNT_KEYS))
+        lines.append(f"前沿={digest.get('frontier', 0)}"
+                     f" 证据={digest.get('attempts', 0)}"
+                     f" 重复={digest.get('duplicates', 0)}")
+        top = digest.get("frontier_top1") or {}
+        if top.get("id"):
+            lines.append(f"当前推进：{top.get('id')} {str(top.get('claim') or '')[:160]}")
+        else:
+            lines.append("当前没有可推进的前沿：必须提出一个新的、不同攻击面的假设")
+    if intents:
+        counts = intents.get("counts") or {}
+        lines.append(f"最近意图 {intents.get('total', 0)} 次：" + " ".join(
+            f"{word}={count}" for word, count in counts.items() if count))
+        lines.extend(f"- {item}" for item in intents.get("goals") or [])
+    if not digest and not intents:
+        lines.append("无树摘要：树与 intent 记忆都还没就绪，先做一次信息收集再提出假设。")
     return "\n".join(lines)
+
+
+# ------------------------------------------------- S2-04：提示词侧的聚合读口
+#
+# 提示词不再按假设状态逐条筛选（旧代码对状态字段命名过度耦合：字段一改名，整段
+# 提示词就失效）。现在只有一处读状态——``aggregate_digest``（以及它复用的
+# ``next_hypothesis``）——产出聚合块；``summary`` 只消费这个块和最近意图记忆。
+
+#: 最近意图的结果词表（固定词表：不随假设状态改名而变化，认不出的结果记 unknown）。
+INTENT_RESULT_WORDS: tuple[str, ...] = ("confirmed", "refuted", "exhausted", "unknown")
+#: 提示词展示的聚合计数键（顺序即渲染顺序；重复数在渲染处单独取值）。
+DIGEST_COUNT_KEYS: tuple[str, ...] = (
+    "total", "open", "verifying", "verified", STATUS_EXHAUSTED, "rejected",
+    "candidate",
+)
+#: 最近意图最多消费多少条（再多也只是计数，提示词长度有界）。
+INTENT_WINDOW = 8
+#: 上游各种写法 → 结果词：排除类写法收敛到 exhausted，重复类写法收敛到同一个重复词。
+INTENT_RESULT_ALIASES: dict[str, str] = {
+    "confirmed": "confirmed", "verified": "confirmed", "success": "confirmed",
+    "refuted": "refuted", "rejected": "refuted", "failed": "refuted",
+    "exhausted": "exhausted", "blocked": "exhausted",
+    "duplicate": "duplicate", "dup": "duplicate",
+}
+
+
+def aggregate_digest(tree: dict[str, Any] | None,
+                     stats: dict[str, Any] | None = None) -> dict[str, Any]:
+    """把树压成提示词能吃的聚合块：计数 + 前沿 + 证据规模。
+
+    状态只在 ``stats`` 的计数与 ``next_hypothesis`` 的前沿首选中被读到；
+    返回值里没有任何逐条假设的列表，所以下游拿不到"按状态筛过的清单"。
+    """
+    node = tree if isinstance(tree, dict) else {}
+    counts = stats if isinstance(stats, dict) and stats else (node.get("stats") or {})
+    view: dict[str, Any] = {}
+    for key in DIGEST_COUNT_KEYS:
+        try:
+            view[key] = int(counts.get(key) or 0)
+        except (TypeError, ValueError):
+            view[key] = 0
+    try:
+        view["duplicates"] = int(counts.get("duplicates") or 0)
+    except (TypeError, ValueError):
+        view["duplicates"] = 0
+    attempts = [a for a in node.get("attempts") or [] if isinstance(a, dict)]
+    view["attempts"] = len(attempts)
+    view["unknown_attempts"] = sum(1 for a in attempts if str(a.get("status")) == "unknown")
+    view["frontier"] = view["open"] + view["verifying"]
+    head = next_hypothesis(node) if node else None
+    view["frontier_top1"] = ({
+        "id": str(head.get("id") or ""),
+        "claim": str(head.get("claim") or ""),
+        "dimension": str(head.get("dimension") or ""),
+    } if isinstance(head, dict) else {})
+    return view
+
+
+def digest_of(tree: dict[str, Any] | None) -> dict[str, Any]:
+    """提示词读的口：``tree["digest"]`` 优先；缺了就用 ``tree["stats"]`` 现算一份。"""
+    node = tree if isinstance(tree, dict) else {}
+    stored = node.get("digest")
+    if isinstance(stored, dict) and stored:
+        view = dict(stored)
+        try:
+            view["frontier"] = int(view.get("frontier") or (
+                int(view.get("open") or 0) + int(view.get("verifying") or 0)))
+        except (TypeError, ValueError):
+            view["frontier"] = 0
+        if not isinstance(view.get("frontier_top1"), dict):
+            view["frontier_top1"] = {}
+        return view
+    stats = node.get("stats")
+    if isinstance(stats, dict) and stats:
+        return aggregate_digest(node, stats)
+    return {}
+
+
+def intent_memory(context: Any = None) -> dict[str, Any]:
+    """最近意图的结果聚合：计数（固定四个结果词）+ 最近几条目标文本。
+
+    只读 ``context.recent_intents``（S2-03 的字段语义，缺则看 ``session`` 里的同名
+    summary），不 import reasoner 的私有函数；记录可以是 dict 也可以是纯字符串。
+    ``context`` 也接受直接带 ``recent_intents`` 的 dict（树自己带着记忆时用）。
+    """
+    raw: Any = None
+    if isinstance(context, dict):
+        raw = context.get("recent_intents")
+    elif context is not None:
+        raw = getattr(context, "recent_intents", None)
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        session = getattr(context, "session", None) if context is not None else None
+        raw = session.get("recent_intents") if isinstance(session, dict) else None
+    records = list(raw)[-INTENT_WINDOW:] if isinstance(raw, (list, tuple)) else []
+    if not records:
+        return {}
+    counts = {word: 0 for word in INTENT_RESULT_WORDS}
+    goals: list[str] = []
+    for item in records:
+        if isinstance(item, str):
+            word, goal = "unknown", item
+        elif isinstance(item, dict):
+            word = INTENT_RESULT_ALIASES.get(
+                str(item.get("result") or item.get("outcome") or "").strip().lower(),
+                "unknown")
+            goal = str(item.get("goal") or item.get("action") or item.get("claim") or "")
+        else:
+            continue
+        counts[word] = counts.get(word, 0) + 1
+        text = goal.strip()[:120]
+        if text:
+            goals.append(f"{word}: {text}")
+    return {"total": len(records), "counts": counts, "goals": goals[-3:]}
 
 
 def escalate_failures(hyp: dict[str, Any], limit: int = 3) -> None:
