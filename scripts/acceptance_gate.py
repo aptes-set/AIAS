@@ -76,6 +76,8 @@ LOC_FLOOR = {
     "A1-02": 400,
     "A1-03": 350,
     "A1-04": 350,
+    "A8-01": 400,
+    "A9-01": 500,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -592,6 +594,8 @@ CORE_FILES = [
     "runtime/prompt_registry.py",
     # A1-04：manager 运行设置 + LLM 策略
     "runtime/runtime_settings.py",
+    # A9-01：ScopeSentry 数据源同步
+    "scopesentry.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",

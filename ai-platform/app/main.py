@@ -485,5 +485,22 @@ def _register_routers(app: FastAPI):
 
             logger.exception("router not mounted: %s", _module_path)
 
+    # 第五批（2026-12-14 A9 接线）：ScopeSentry 数据源同步（status / datasource /
+    # projects / tasks / sync）。数据源是外部 MCP，没配 url 时各路由按 400 回，
+    # 挂载本身不该失败——同样单独 try。
+    for _module_path in ("app.routers.scopesentry_api",):
+
+        try:
+
+            _module = __import__(_module_path, fromlist=["router"])
+
+            app.include_router(_module.router)
+
+            logger.info("router mounted: %s", _module_path)
+
+        except Exception:
+
+            logger.exception("router not mounted: %s", _module_path)
+
 
 app = create_app()
