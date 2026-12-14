@@ -153,19 +153,139 @@ class ReadOnlyPolicy(Policy):
         return Decision.allow()
 
 
+# --------------------------------------------------------------------- intercept
+# 危险动作人工在环（``app.intercept``）的接线点：
+# 参数级分级（DangerClassifier）→ high/critical 才交给 InterceptGate 挂起。
+# 门实例默认**懒建**（首次真的遇到危险动作才建），因此安全动作的路径与
+# 接线前逐位一致：classifier 判为 safe/low 时直接落回下面的原有逻辑。
+_INTERCEPT_GATE = None
+_INTERCEPT_CLASSIFIER = None
+
+
+def get_intercept_classifier():
+    """进程级惰性单例：``DangerClassifier``（默认规则表）。
+
+    延迟导入只在真的要做危险分级时发生：``policy.py`` 被 import 时不牵连
+    ``app.intercept.*``，因此内核启动路径一个字节都没变重。
+    """
+    global _INTERCEPT_CLASSIFIER
+    if _INTERCEPT_CLASSIFIER is None:
+        from app.intercept.intercept_rules import DangerClassifier
+
+        _INTERCEPT_CLASSIFIER = DangerClassifier()
+    return _INTERCEPT_CLASSIFIER
+
+
+def get_intercept_gate():
+    """进程级惰性单例：``InterceptGate``（首次进入危险动作时才建）。"""
+    global _INTERCEPT_GATE
+    if _INTERCEPT_GATE is None:
+        from app.intercept.intercept_gate import InterceptGate
+
+        _INTERCEPT_GATE = InterceptGate(classifier=get_intercept_classifier())
+    return _INTERCEPT_GATE
+
+
+def set_intercept_gate(gate) -> None:
+    """替换人工在环门（测试/灰度注入）。传 None → 下次调用重新懒建。"""
+    global _INTERCEPT_GATE
+    _INTERCEPT_GATE = gate
+
+
+def set_intercept_classifier(classifier) -> None:
+    """替换危险分级器（测试/灰度注入）。传 None → 下次调用重新懒建。"""
+    global _INTERCEPT_CLASSIFIER
+    _INTERCEPT_CLASSIFIER = classifier
+
+
+def _intercept_target(inv: Invocation) -> str:
+    """危险分级用的"目标"：与 ScopePolicy 同源的 url/target/host，多认 path。"""
+    args = inv.effective_args or {}
+    for key in ("url", "target", "host", "endpoint", "path"):
+        value = args.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
 class ApprovalPolicy(Policy):
-    """高风险动作审批（P1）。
+    """高风险动作审批（P1）+ 危险动作人工在环（S5.6-01 接线）。
 
     打开前：全部放行（现有行为）。
     打开后：``spec.requires_approval`` 且未在 ``ctx.approved`` /
     ``ctx.extra["approved_actions"]`` 里 → 挂起。
+
+    ``check`` 的**第一步**是参数级危险分级（``DangerClassifier.classify``）：
+    high/critical 的动作交给 ``InterceptGate.before_call``，按门的结论映射成
+    既有 ``Decision`` 语义（allowed → allow；suspended → defer + request_id；
+    其余 → deny）。safe/low 动作不进这道门，继续走下面的原有审批逻辑，
+    因此**没有危险动作时行为逐位不变**。
+
+    ``gate`` / ``classifier`` 可构造注入；默认走模块级懒建单例。
     """
 
     name = "approval"
     env_flag = "KERNEL_APPROVAL_ENABLED"
     fail_closed = True
 
+    def __init__(self, gate=None, *, classifier=None, intercept_enabled: bool = True) -> None:
+        # 无参构造保持可用（既有调用点全都这么用）
+        self._gate = gate
+        self._classifier = classifier
+        self.intercept_enabled = bool(intercept_enabled)
+
+    # ---------------------------------------------------------- 注入入口
+    @property
+    def gate(self):
+        return self._gate if self._gate is not None else get_intercept_gate()
+
+    @property
+    def classifier(self):
+        return (
+            self._classifier
+            if self._classifier is not None
+            else get_intercept_classifier()
+        )
+
+    # ---------------------------------------------------------- intercept 接线
+    def intercept(self, inv: Invocation) -> Decision | None:
+        """危险动作走 InterceptGate。返回 None = 不接管，交给既有逻辑。"""
+        if not self.intercept_enabled:
+            return None
+        from app.intercept.intercept_rules import CRITICAL, HIGH
+
+        args = dict(inv.effective_args or {})
+        target = _intercept_target(inv)
+        verdict = self.classifier.classify(inv.name, args, target)
+        if verdict.danger not in (HIGH, CRITICAL):
+            return None  # safe/low：零副作用，行为与接线前一致
+        try:
+            outcome = self.gate.before_call(
+                inv.name, args, target, task_id=inv.ctx.task_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - fail-closed，语义同 Policy.fail_closed
+            logger.exception("intercept gate failed tool=%s", inv.name)
+            return Decision.deny(
+                "intercept.error",
+                f"人工在环门异常，按拒绝处理（fail-closed）：{exc}",
+            )
+        if outcome.allowed:
+            # allowed / allowed_low / remembered 都等价于"可以执行"
+            return Decision.allow()
+        if outcome.suspended:
+            return Decision.defer(
+                "intercept.suspended",
+                approval_id=outcome.request_id,
+                reason=outcome.note or "危险动作已挂起，等待人工决策",
+            )
+        return Decision.deny(
+            "intercept.rejected", outcome.note or "人工在环门拒绝了该动作"
+        )
+
     async def check(self, inv: Invocation) -> Decision:
+        intercepted = self.intercept(inv)
+        if intercepted is not None:
+            return intercepted
         if not self.enabled:
             return Decision.allow()
         if not inv.spec.requires_approval:
