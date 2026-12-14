@@ -16,7 +16,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * B1：把 V1…V38 整条 Flyway 链在**真 MySQL** 上跑一遍，验证 `V38__b1_company_finding_retests.sql`。
+ * B1：把 V1…V39 整条 Flyway 链在**真 MySQL** 上跑一遍，验证 `V38__b1_company_finding_retests.sql`
+ * 与 V39 状态机 / db 余表。
  *
  * <p>为什么不用 full Spring 上下文：{@code @SpringBootTest} 会连 Redis / RabbitMQ，
  * 本机验证库只起了 MySQL 时那两样连不上，红的原因就不是迁移本身。</p>
@@ -85,8 +86,8 @@ class B1MysqlFlywayIT {
         assertThat(result.success).isTrue();
         // 文件是 V1 + V19..V38 共 22 个（V2–V18 从来没有过，不是缺文件）：
         // 断言「跑完停在 V38」而不是「跑了 38 条」，否则以后加版本这条断言会假红。
-        assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(22);
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("38");
+        assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(23);
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("39");
 
         // 3) 再跑一遍：整份脚本必须幂等（V27/V29/V38 都是这个口径）
         MigrateResult second = flyway.migrate();
@@ -106,6 +107,28 @@ class B1MysqlFlywayIT {
                     .contains("uq_sv2_domain", "uq_sv2_net", "uq_sv2_value");
             // finding_retests 的"活跃唯一"由生成列上的唯一键等价实现
             assertThat(indexNames(conn, "finding_retests")).contains("uq_finding_retests_active");
+
+            // ---------------- V39：状态机三表 + db 余表 + append-only 触发器 ----------------
+            assertThat(tableExists(conn, "task_state")).isTrue();
+            assertThat(tableExists(conn, "task_transition")).isTrue();
+            assertThat(tableExists(conn, "finding_status_history")).isTrue();
+            assertThat(tableExists(conn, "scan_result")).isTrue();
+            assertThat(tableExists(conn, "asset_snapshot")).isTrue();
+
+            assertThat(triggerExists(conn, "trg_task_transition_no_update")).isTrue();
+            assertThat(triggerExists(conn, "trg_task_transition_no_delete")).isTrue();
+            assertThat(triggerExists(conn, "trg_finding_status_history_no_update")).isTrue();
+            assertThat(triggerExists(conn, "trg_finding_status_history_no_delete")).isTrue();
+
+            // 状态词表：TaskStatus 五档之外的 state 被 CHECK 拒绝
+            assertThat(columnNames(conn, "task_state"))
+                    .containsExactlyInAnyOrder("task_id", "state", "version", "updated_at");
+            // task_transition 的 (task_id, id) 索引复用 V18 已有的 idx_transition_task
+            assertThat(indexColumns(conn, "task_transition", "idx_transition_task"))
+                    .containsExactly("task_id", "id");
+            assertThat(indexColumns(conn, "finding_status_history",
+                    "idx_finding_status_history_finding"))
+                    .containsExactly("finding_id", "id");
         }
 
         // 4) 约束真的生效：kind 白名单 / payload 二选一 / 活跃复测唯一
@@ -121,6 +144,60 @@ class B1MysqlFlywayIT {
             assertThat(throwsSql(st, "INSERT INTO company_scope(company_id, kind, domain, raw) "
                     + "SELECT id, 'domain', 'acme.example', 'dup' FROM companies LIMIT 1")).isTrue();
         }
+
+        // 5) V39 约束真的生效：state CHECK / task_transition append-only（SQLState 45000）
+        try (Connection conn = DriverManager.getConnection(schemaUrl(schema), user, password);
+             Statement st = conn.createStatement()) {
+            assertThat(throwsSql(st, "INSERT INTO task_state(task_id, state, version, updated_at) "
+                    + "VALUES ('it-task-bad', 'DONE', 0, NOW(3))")).isTrue();
+            st.execute("INSERT INTO task_state(task_id, state, version, updated_at) "
+                    + "VALUES ('it-task-v39', 'WAITING', 0, NOW(3))");
+            assertThat(throwsSql(st, "INSERT INTO task_state(task_id, state, version, updated_at) "
+                    + "VALUES ('it-task-v39', 'WAITING', 0, NOW(3))")).isTrue();
+
+            st.execute("INSERT INTO task_transition(task_id, from_state, to_state, actor, reason, created_at) "
+                    + "VALUES ('it-task-v39', 'WAITING', 'RUNNING', 'it', 'start', NOW(3))");
+            SQLException update = sqlError(st,
+                    "UPDATE task_transition SET to_state = 'FINISHED' WHERE task_id = 'it-task-v39'");
+            assertThat((Object) update).isNotNull();
+            assertThat(update.getSQLState()).isEqualTo("45000");
+            SQLException delete = sqlError(st,
+                    "DELETE FROM task_transition WHERE task_id = 'it-task-v39'");
+            assertThat((Object) delete).isNotNull();
+            assertThat(delete.getSQLState()).isEqualTo("45000");
+            // 触发器拒绝改删后，原行还在
+            assertThat(query(conn, "SELECT COUNT(*) FROM task_transition "
+                    + "WHERE task_id = 'it-task-v39'")).isEqualTo(1);
+
+            st.execute("INSERT INTO finding_status_history(finding_id, from_status, to_status, actor, created_at) "
+                    + "VALUES (1, 'open', 'confirmed', 'it', NOW(3))");
+            SQLException historyUpdate = sqlError(st,
+                    "UPDATE finding_status_history SET to_status = 'fixed' WHERE finding_id = 1");
+            assertThat((Object) historyUpdate).isNotNull();
+            assertThat(historyUpdate.getSQLState()).isEqualTo("45000");
+        }
+    }
+
+    /** 执行 SQL，返回异常对象（成功返回 null）；用于断言具体 SQLState。 */
+    private static SQLException sqlError(Statement st, String sql) {
+        try {
+            st.execute(sql);
+            return null;
+        } catch (SQLException expected) {
+            return expected;
+        }
+    }
+
+    private static List<String> indexColumns(Connection conn, String table, String index)
+            throws SQLException {
+        return strings(conn, "SELECT COLUMN_NAME FROM information_schema.STATISTICS "
+                + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + table
+                + "' AND INDEX_NAME = '" + index + "' ORDER BY SEQ_IN_INDEX");
+    }
+
+    private static boolean triggerExists(Connection conn, String trigger) throws SQLException {
+        return query(conn, "SELECT COUNT(*) FROM information_schema.TRIGGERS "
+                + "WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = '" + trigger + "'") == 1;
     }
 
     private static boolean throwsSql(Statement st, String sql) {

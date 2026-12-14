@@ -469,5 +469,21 @@ def _register_routers(app: FastAPI):
 
             logger.exception("router not mounted: %s", _module_path)
 
+    # 第四批（2026-12-14 A4 接线）：资产级 / 意图级人工干预的 HTTP 面。
+    for _module_path in ("app.routers.asset_intercept_api",
+                         "app.routers.intent_intervention_api"):
+
+        try:
+
+            _module = __import__(_module_path, fromlist=["router"])
+
+            app.include_router(_module.router)
+
+            logger.info("router mounted: %s", _module_path)
+
+        except Exception:
+
+            logger.exception("router not mounted: %s", _module_path)
+
 
 app = create_app()

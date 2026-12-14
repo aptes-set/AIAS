@@ -10,10 +10,19 @@
 
 | 项 | 值 |
 |---|---|
-| 迁移文件 | `V1` + `V19`…`V38` 共 **22 个**（`V2`–`V18` 从未存在，不是缺文件） |
-| 最新版本 | **38**（`V38__b1_company_finding_retests.sql`） |
+| 迁移文件 | `V1` + `V19`…`V39` 共 **23 个**（`V2`–`V18` 从未存在，不是缺文件） |
+| 最新版本 | **39**（`V39__b1_state_machine_and_db_tables.sql`） |
 | 校验 | `validate-on-migrate: true`、`baseline-on-migrate: false`、`clean-disabled: true` |
 | 迁移器 | `backend/.../config/FlywayConfig.java`（Spring Boot 4 不再自动装配 Flyway，这里是显式 bean） |
+
+`V39` 新增（B1 状态机 + 其余 db 表）：
+
+```text
+task_state / task_transition（既有表原地对齐：actor 32→64、reason NOT NULL）
+finding_status_history / scan_result / asset_snapshot
+4 个 append-only 触发器（trg_task_transition_no_update / no_delete /
+  trg_finding_status_history_no_update / no_delete）
+```
 
 `V38` 新增（B1 的 MySQL 侧）：
 
@@ -67,10 +76,22 @@ mvn -Dflyway.url=... -Dflyway.user=... -Dflyway.password=... flyway:repair
 > `flyway:repair` 只重写 `flyway_schema_history` 里的 checksum / 删除失败记录，
 > **不重放、不改表、不动数据**。这一步是可重入的，跑多遍没有副作用。
 >
-> 如果 pom 里没有 flyway-maven-plugin（本仓当前就没有，只有 `flyway-core` 依赖），
-> 等价做法是用任意 Flyway CLI/镜像跑一次 `repair`，或直接
-> `DELETE FROM flyway_schema_history WHERE version='1'; ALTER TABLE ... ` —— 后者不推荐，
-> 手工改历史表容易把 `installed_rank` 弄乱，得不偿失。
+> **本仓 pom 里没有 flyway-maven-plugin**（只有 `flyway-core` 依赖），所以上面的
+> `mvn flyway:repair` 跑不起来。等价且已经实跑过的工具是
+> `backend/src/test/java/com/sentinel/sentinel_x/migration/FlywayRepairIT.java`：
+> 它用同一个 Flyway API 做同一件事（重写 history 的 checksum + 删失败记录，不重放、不改表）。
+>
+> ```powershell
+> $env:B1_FLYWAY_REPAIR='1'                 # 默认跳过；设 1 才执行（手动升级工具）
+> $env:MYSQL_HOST='127.0.0.1'; $env:MYSQL_PORT='3307'
+> $env:MYSQL_USERNAME='root';   $env:MYSQL_PASSWORD='aiasroot'
+> $env:MYSQL_DATABASE='aias'                # 或 MYSQL_TEST_DATABASE
+> cd backend; mvn -o test -Dtest=FlywayRepairIT
+> # 输出：repair: actions=[Aligned applied migration checksums] ; migrate: executed=1 now=39
+> ```
+>
+> 不要手工 `DELETE FROM flyway_schema_history` —— 容易把 `installed_rank` 弄乱，
+> 得不偿失。
 
 ### 2.2 空库部署（新 volume / 新 schema）
 
@@ -128,11 +149,15 @@ mvn -o test -Dtest=B1MysqlFlywayIT           # 空库 → v38 → 再跑 0 个
 
 ```text
 $ mvn -o test -Dtest=B1MysqlFlywayIT
-Successfully applied 22 migrations to schema `aias_b1_flyway`, now at version v38
+Successfully applied 23 migrations to schema `aias_b1_flyway`, now at version v39
 Schema `aias_b1_flyway` is up to date. No migration necessary.      # 幂等
 
+$ mvn -o test -Dtest=FlywayRepairIT          # 对已有库（aias，旧 V1 checksum）实跑 repair
+repair: actions=[Aligned applied migration checksums] ; migrate: executed=1 now=39
+
 $ mysql -e "SELECT MAX(version), COUNT(*) FROM aias.flyway_schema_history WHERE success=1"
-38      22
+39      23
+$ mysql -e "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='aias'"   # 4 个 append-only 触发器
 
 $ mysql -e "SHOW TABLES IN aias LIKE 'compan%'"
 companies

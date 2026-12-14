@@ -10,6 +10,17 @@
 - BudgetPolicy    P1  请求/时间/token 三线
 - EgressPolicy    P4  唯一出站口 + 白名单
 
+``ApprovalPolicy.check`` 的调用顺序（A4 接线后）：
+
+    intervention（资产级 ``app.intercept.asset_intercept`` /
+                  意图级 ``app.intercept.intent_intervention``）
+        → classify（参数级危险分级）
+        → intercept gate（``InterceptGate`` 挂起/三选一）
+        → approval（既有 ``requires_approval`` 后端审批）
+
+资产级/意图级策略默认不注入（``asset_policy=None`` / ``intent_policy=None``），
+此时 ``_intervention`` 立即返回 ``None``，``check`` 逐字走原有链路。
+
 注意：策略**只能**返回 Decision，不能执行工具，也不能改结果。
 """
 from __future__ import annotations
@@ -208,6 +219,69 @@ def _intercept_target(inv: Invocation) -> str:
     return ""
 
 
+def _intervention_target(inv: Invocation) -> str:
+    """干预层目标：与 ``ScopePolicy._target_of`` 同口径（url/target/host）。"""
+    args = inv.effective_args or {}
+    for key in ("url", "target", "host"):
+        value = args.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _decision_field(decision, name: str, default=""):
+    """读干预层 Decision 字段（兼容对象与映射）。"""
+    if isinstance(decision, dict):
+        return decision.get(name, default)
+    return getattr(decision, name, default)
+
+
+def _map_intervention_decision(
+    layer: str, outcome, *, fallback_id: str, inv: Invocation,
+) -> Decision | None:
+    """把资产级/意图级 ``Decision`` 映射成内核 ``Decision``。
+
+    - ``allow`` → ``None``（不接管，继续原链）；
+    - ``deny`` / ``stop`` → ``Decision.deny``，rule（code）与 reason 都带 rule id；
+    - ``ask`` / ``suspend`` / ``pause`` / ``wait`` / ``force_report`` / ``report``
+      → ``Decision.defer``（approval_id 取 request_id 或意图 id）；
+    - 未知 kind → fail-closed 拒绝。
+    """
+    kind = str(_decision_field(outcome, "kind", "") or "").strip().lower()
+    if not kind or kind == "allow":
+        return None
+    rule_id = str(_decision_field(outcome, "rule_id", "") or "").strip()
+    reason = str(_decision_field(outcome, "reason", "") or "")
+    if rule_id and rule_id not in reason:
+        reason = f"{reason}（规则 {rule_id}）" if reason else f"规则 {rule_id}"
+    code = f"{layer}.{kind}"
+    if rule_id:
+        code += f":{rule_id}"
+
+    if kind in ("deny", "stop"):
+        return Decision.deny(code, reason or "干预策略拒绝该调用")
+
+    if kind in ("ask", "suspend", "pause", "wait", "force_report", "report"):
+        request_id = str(_decision_field(outcome, "request_id", "") or "").strip()
+        approval_id = (
+            request_id
+            or fallback_id
+            or rule_id
+            or str(inv.ctx.extra.get("approval_id") or "")
+            or f"{inv.ctx.task_id}:{inv.name}"
+        )
+        return Decision.defer(
+            code,
+            approval_id=approval_id,
+            reason=reason or "干预策略要求挂起，等待人工决策",
+        )
+
+    return Decision.deny(
+        f"{layer}.unknown:{kind}",
+        reason or f"未知干预结论 {kind!r}，按拒绝处理（fail-closed）",
+    )
+
+
 class ApprovalPolicy(Policy):
     """高风险动作审批（P1）+ 危险动作人工在环（S5.6-01 接线）。
 
@@ -222,17 +296,25 @@ class ApprovalPolicy(Policy):
     因此**没有危险动作时行为逐位不变**。
 
     ``gate`` / ``classifier`` 可构造注入；默认走模块级懒建单例。
+
+    A4 干预层（``asset_policy`` / ``intent_policy``）同样构造注入，默认 ``None``：
+    不注入时 ``_intervention`` 直接返回 ``None``，既有调用点零行为变化。
+    两个策略对象都不是懒建单例——只有显式注入才会生效。
     """
 
     name = "approval"
     env_flag = "KERNEL_APPROVAL_ENABLED"
     fail_closed = True
 
-    def __init__(self, gate=None, *, classifier=None, intercept_enabled: bool = True) -> None:
+    def __init__(self, gate=None, *, classifier=None, intercept_enabled: bool = True,
+                 asset_policy=None, intent_policy=None) -> None:
         # 无参构造保持可用（既有调用点全都这么用）
         self._gate = gate
         self._classifier = classifier
         self.intercept_enabled = bool(intercept_enabled)
+        # A4：资产级/意图级干预策略；None = 不启用（逐字走原路径）
+        self._asset_policy = asset_policy
+        self._intent_policy = intent_policy
 
     # ---------------------------------------------------------- 注入入口
     @property
@@ -246,6 +328,83 @@ class ApprovalPolicy(Policy):
             if self._classifier is not None
             else get_intercept_classifier()
         )
+
+    @property
+    def asset_policy(self):
+        """注入的资产级策略；``None`` 表示该层未启用。"""
+        return self._asset_policy
+
+    @property
+    def intent_policy(self):
+        """注入的意图级策略；``None`` 表示该层未启用。"""
+        return self._intent_policy
+
+    # ---------------------------------------------------------- 干预层接线
+    def _intervention(self, inv: Invocation) -> Decision | None:
+        """资产级/意图级干预前置层。返回 None = 不接管，继续走原链。
+
+        调用顺序在 ``intercept()``（危险分级 + gate）**之前**：
+        资产级先看目标资产（``url``/``target``/``host``，与 ``ScopePolicy`` 同口径），
+        意图级再看 ``inv.ctx.extra`` 里的 ``intent_id`` / ``intent_kind``。
+        任一层给出非 allow 结论即刻返回；策略自身异常按 fail-closed 拒绝。
+        """
+        if self._asset_policy is None and self._intent_policy is None:
+            return None
+
+        if self._asset_policy is not None:
+            target = _intervention_target(inv)
+            if target:
+                try:
+                    from app.intercept.asset_intercept import asset_view
+
+                    view = asset_view(target)
+                    outcome = self._asset_policy.check(view, tool=inv.name)
+                except Exception as exc:  # noqa: BLE001 - fail-closed
+                    logger.exception("asset intercept policy failed tool=%s", inv.name)
+                    return Decision.deny(
+                        "asset_intercept.error",
+                        f"资产级干预策略异常，按拒绝处理（fail-closed）：{exc}",
+                    )
+                mapped = _map_intervention_decision(
+                    "asset_intercept", outcome,
+                    fallback_id="", inv=inv,
+                )
+                if mapped is not None:
+                    return mapped
+
+        if self._intent_policy is not None:
+            extra = inv.ctx.extra or {}
+            intent_id = str(extra.get("intent_id") or "").strip()
+            intent_kind = str(extra.get("intent_kind") or "").strip()
+            if intent_id or intent_kind:
+                intent: dict[str, str] = {}
+                if intent_id:
+                    intent["intent_id"] = intent_id
+                if intent_kind:
+                    intent["intent_kind"] = intent_kind
+                try:
+                    # 用意图模块自己的字段口径归一（小写、跳过节点类别噪声）。
+                    from app.intercept.intent_intervention import intent_kind as _intent_kind_of
+
+                    normalized = _intent_kind_of(intent)
+                    if normalized:
+                        intent["intent_kind"] = normalized
+                    else:
+                        intent.pop("intent_kind", None)
+                    outcome = self._intent_policy.before_attempt(intent)
+                except Exception as exc:  # noqa: BLE001 - fail-closed
+                    logger.exception("intent intervention policy failed tool=%s", inv.name)
+                    return Decision.deny(
+                        "intent_intervention.error",
+                        f"意图级干预策略异常，按拒绝处理（fail-closed）：{exc}",
+                    )
+                mapped = _map_intervention_decision(
+                    "intent_intervention", outcome,
+                    fallback_id=intent_id, inv=inv,
+                )
+                if mapped is not None:
+                    return mapped
+        return None
 
     # ---------------------------------------------------------- intercept 接线
     def intercept(self, inv: Invocation) -> Decision | None:
@@ -283,6 +442,10 @@ class ApprovalPolicy(Policy):
         )
 
     async def check(self, inv: Invocation) -> Decision:
+        # 顺序：intervention（资产/意图）→ classify → intercept gate → approval
+        intervened = self._intervention(inv)
+        if intervened is not None:
+            return intervened
         intercepted = self.intercept(inv)
         if intercepted is not None:
             return intercepted

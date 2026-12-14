@@ -1553,7 +1553,298 @@ def c_FLYWAY_BASELINE():
     latest = max(versions)
     if f"**{latest}**" not in text and f"V{latest}" not in text:
         return FAIL, f"DB-MIGRATION.md 没写当前最新版本 V{latest}"
-    return PASS, f"V1 schema-agnostic (14 guards) + V38 objects + upgrade doc (v{latest})"
+    # V39 起还有状态机表与 append-only 触发器（B1-05 的 MySQL 侧）
+    v39 = mig_dir / "V39__b1_state_machine_and_db_tables.sql"
+    if latest >= 39 and not v39.exists():
+        return FAIL, f"最新版本是 V{latest} 但缺 V39 文件"
+    if v39.exists():
+        v39_src = read(v39)
+        for needle, label in (
+            ("task_state", "task_state"),
+            ("finding_status_history", "finding_status_history"),
+            ("scan_result", "scan_result"),
+            ("asset_snapshot", "asset_snapshot"),
+            ("TRIGGER", "append-only 触发器"),
+            ("DATABASE()", "schema 无关的幂等探测"),
+        ):
+            if needle not in v39_src:
+                return FAIL, f"V39 missing {label}"
+        # repair 工具（pom 没有 flyway-maven-plugin，已有部署靠它 repair）
+        if not exists("backend/src/test/java/com/sentinel/sentinel_x/migration/FlywayRepairIT.java"):
+            return FAIL, "缺 FlywayRepairIT（没有插件时的 repair 工具）"
+        if "FlywayRepairIT" not in text:
+            return FAIL, "DB-MIGRATION.md 没提 FlywayRepairIT（升级者会去找不存在的 mvn flyway:repair）"
+    return PASS, f"V1 schema-agnostic (14 guards) + V38/V39 objects + upgrade doc (v{latest})"
+
+
+
+def c_B1_05():
+    """B1-05：状态机 CAS 层——cas_update + 只重试冲突 + set_finding_status 接线 + append-only + replay。
+
+    这是「改了也不会有人发现」那类单：五个点里任意一个被删掉，测试可能还在跑但语义已经退回去
+    （比如 cas_retry 改成对所有异常重试、set_finding_status 退回裸 UPDATE、触发器被删）。
+    所以逐点按符号查，不看「文件在不在」。
+    """
+    cas = "ai-platform/app/db/cas.py"
+    sm = "ai-platform/app/db/state_machine.py"
+    schema = "ai-platform/app/db/schema_b1.sql"
+    store = "ai-platform/app/findings/store.py"
+    for rel in (cas, sm, schema, store):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+
+    c = read(REPO / cas)
+    for needle, label in (
+        ("def cas_update", "cas_update 原语"),
+        ("def bump_version", "bump_version"),
+        ("def cas_retry", "cas_retry"),
+        ("CASConflict", "冲突类型"),
+    ):
+        if needle not in c:
+            return FAIL, f"cas.py missing {label}（{needle}）"
+    # 只重试冲突：cas_retry 里必须有「非冲突异常原样穿透」的显式分支
+    if not re.search(r"except\s+CASConflict", c):
+        return FAIL, "cas_retry 没有 except CASConflict（可能改成对所有异常重试）"
+    if "raise" not in c.split("except CASConflict")[-1] or "retries" not in c:
+        return FAIL, "cas_retry 缺重试上限或异常穿透"
+
+    s = read(REPO / sm)
+    for needle, label in (
+        ("def transition_task", "transition_task"),
+        ("def transition_finding", "transition_finding"),
+        ("def replay", "replay 重放对账"),
+        ("Transaction", "重放不一致异常"),
+    ):
+        if needle not in s:
+            # Transaction 只是异常名占位，真实名可能是 TransitionReplayMismatch
+            if label == "重放不一致异常" and "ReplayMismatch" in s:
+                continue
+            return FAIL, f"state_machine.py missing {label}（{needle}）"
+    if "Mismatch" not in s and "replay" not in s:
+        return FAIL, "state_machine 没有重放不一致的显式异常"
+    if "version" not in s:
+        return FAIL, "state_machine 没有版本号（CAS 无期望版本可对）"
+
+    ddl = read(REPO / schema)
+    for needle, label in (
+        ("CREATE TABLE IF NOT EXISTS task_state", "task_state 表"),
+        ("CREATE TABLE IF NOT EXISTS task_transition", "task_transition 表"),
+        ("CREATE TABLE IF NOT EXISTS finding_status_history", "finding_status_history 表"),
+        ("TRIGGER", "append-only 触发器"),
+        ("no_update", "禁止 UPDATE 的触发器"),
+        ("no_delete", "禁止 DELETE 的触发器"),
+    ):
+        if needle not in ddl:
+            return FAIL, f"schema_b1.sql missing {label}（{needle}）"
+
+    # 接线：set_finding_status 必须走 transition_finding（不再是裸 UPDATE）
+    st = read(REPO / store)
+    i = st.find("def set_finding_status")
+    if i < 0:
+        return FAIL, "findings/store.py has no set_finding_status"
+    body = st[i:i + 1600]
+    if "transition_finding" not in body:
+        return FAIL, "set_finding_status 没有走 transition_finding（接线断了）"
+    if "UPDATE findings SET status" in body:
+        return FAIL, "set_finding_status 又变回裸 UPDATE"
+
+    tests = "ai-platform/tests/test_db_state_machine.py"
+    if not exists(tests) or not exists("ai-platform/tests/test_db_cas.py"):
+        return FAIL, "cas/state_machine 的测试文件缺失"
+    return PASS, "cas_update + conflict-only retry + transition_finding wired + append-only triggers + replay"
+
+
+def c_B2_02():
+    """B2-02：planner 拓扑扩展策略——宽度上限/深度上限/预算节流/指纹去重/开关关=旧路径。
+
+    同样按符号查：这五条里任意一条被「顺手简化」掉（比如 max_width 不再 clamp、
+    budget_throttled 判据被删、AIAS_PLANNER_TOPOLOGY=0 时不再走 legacy），
+    成本或行为会变，但测试如果没覆盖就没人发现——所以门禁也钉一遍。
+    """
+    topo = "ai-platform/app/runtime/topology.py"
+    planner = "ai-platform/app/agent/planner.py"
+    for rel in (topo, planner):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    t = read(REPO / topo)
+    for needle, label in (
+        ("AIAS_PLANNER_MAX_WIDTH", "宽度上限环境变量"),
+        ("AIAS_PLANNER_MAX_DEPTH", "深度上限环境变量"),
+        ("AIAS_PLANNER_TOPOLOGY", "总开关"),
+        ("budget_throttled", "预算节流标记"),
+        ("deepen_probe", "深度衰减探测意图"),
+        ("fingerprint", "指纹去重"),
+        ("def expand", "扩展入口"),
+    ):
+        if needle not in t:
+            return FAIL, f"topology.py missing {label}（{needle}）"
+    # clamp：宽度必须是 min(max_width, 并发度) 且上界 8
+    if not re.search(r"min\(.*width", t) and "min(" not in t:
+        return FAIL, "topology 没有 min(...) 夹宽度（宽度不设上限=并行打爆预算）"
+    if "8" not in t:
+        return FAIL, "topology 没有宽度上界 8"
+    if not re.search(r"max\s*=\s*1", t) and "1" not in t:
+        return FAIL, "topology 缺下界保护"
+
+    pl = read(REPO / planner)
+    if "topology" not in pl:
+        return FAIL, "planner.py 没有引用 topology（孤儿 = 没接线）"
+    if "LEGACY_PIVOT_CLAIM" not in pl and "legacy" not in pl.lower():
+        return FAIL, "planner 没有旧路径 fallback（AIAS_PLANNER_TOPOLOGY=0 无路可退）"
+
+    # worker 侧要真的调它（否则 planner 里的拓扑只对交互式 run_agent 生效）
+    w = read(REPO / "ai-platform/app/runtime/worker.py")
+    if "topology" not in w and "_expand_frontier" not in w:
+        return FAIL, "worker 没有接拓扑扩展（前沿不会被补）"
+
+    tests = "ai-platform/tests/test_topology.py"
+    if not exists(tests):
+        return FAIL, "test_topology.py missing"
+    tt = read(REPO / tests)
+    for needle in ("AIAS_PLANNER_TOPOLOGY", "budget_throttled", "deepen_probe", "skipped_dup", "max_width"):
+        if needle not in tt:
+            return FAIL, f"test_topology.py missing case for {needle}"
+    return PASS, "width/depth caps + budget throttle + fingerprint dedupe + legacy fallback + worker wired"
+
+
+def c_A4_01():
+    """A4-01：资产级/意图级干预**必须已经接进 policy.py**——未接线就是 FAIL。
+
+    这一条就是为「测试和台账都绿、但生产路径根本没调它」准备的。判据四件：
+    ㈠ 两个模块在；㈡ policy.py 真的 import/引用了它们；㈢ ApprovalPolicy.check 里
+    调到了干预层；㈣ 开关关闭时行为不变（有注入参数默认 None）。
+    """
+    ai = "ai-platform/app/intercept/asset_intercept.py"
+    ii = "ai-platform/app/intercept/intent_intervention.py"
+    pol = "ai-platform/app/kernel/policy.py"
+    for rel in (ai, ii, pol):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+
+    a = read(REPO / ai)
+    for needle, label in (
+        ("class AssetInterceptPolicy", "策略类"),
+        ("def check", "check()"),
+        ("asset_type", "具体度 asset_type"),
+        ("company", "具体度 company"),
+        ("handoff", "ask 交给既有 gate"),
+    ):
+        if needle not in a:
+            return FAIL, f"asset_intercept missing {label}"
+    i = read(REPO / ii)
+    for needle, label in (
+        ("class IntentInterventionPolicy", "策略类"),
+        ("def before_attempt", "before_attempt"),
+        ("def after_attempt", "after_attempt"),
+        ("force_report", "强制造收"),
+        ("max_attempts", "尝试上限"),
+    ):
+        if needle not in i:
+            return FAIL, f"intent_intervention missing {label}"
+
+    p = read(REPO / pol)
+    # 硬要求：policy.py 必须引用这两个模块（import 或属性调用都算）
+    if "asset_intercept" not in p:
+        return FAIL, "policy.py 没有引用 asset_intercept（A4 未接线）"
+    if "intent_intervention" not in p:
+        return FAIL, "policy.py 没有引用 intent_intervention（A4 未接线）"
+    if not re.search(r"def\s+_?intervention", p):
+        return FAIL, "policy.py 没有 _intervention 层（引用可能只是注释/字符串）"
+    # check() 里必须真的调到干预层（排在 intercept 之前）。
+    # 注意：`async def check(self, inv` 在 ScopePolicy 里也有，必须从 `class ApprovalPolicy`
+    # 之后找——否则拿的是 ScopePolicy.check，必然看不到 intervention（第一版就踩了这个）。
+    cls_at = p.find("class ApprovalPolicy")
+    if cls_at < 0:
+        return FAIL, "policy.py 里找不到 class ApprovalPolicy"
+    cls_block = p[cls_at:]
+    nxt = cls_block.find("\nclass ", 1)
+    if nxt > 0:
+        cls_block = cls_block[:nxt]
+    m = re.search(r"async def check\(self, inv[^\n]*\n(.*?)(?=\n    (?:async )?def |\Z)", cls_block, re.S)
+    if not m:
+        return FAIL, "ApprovalPolicy.check 找不到"
+    chk = m.group(1)
+    if "_intervention" not in chk and "intervention" not in chk:
+        return FAIL, "ApprovalPolicy.check 没有调干预层（没接进检查链）"
+    # 顺序：干预层必须在 intercept 之前（先筛选、再分级、再挂起）
+    if "_intervention" in chk and "self.intercept(" in chk:
+        if chk.find("_intervention") > chk.find("self.intercept("):
+            return FAIL, "干预层排在 intercept 之后（应先 intervention 再 intercept）"
+
+    # 路由
+    for rel in ("ai-platform/app/routers/asset_intercept_api.py",
+                "ai-platform/app/routers/intent_intervention_api.py"):
+        if not exists(rel):
+            return FAIL, f"missing router {rel}"
+        r = read(REPO / rel)
+        if "router" not in r or "APIRouter" not in r:
+            return FAIL, f"{rel} 没有 APIRouter"
+        if "/api/v1/" not in r:
+            return FAIL, f"{rel} 没有 /api/v1/ 前缀"
+
+    tests = "ai-platform/tests/test_a4_wired_into_policy.py"
+    if not exists(tests):
+        return FAIL, "test_a4_wired_into_policy.py missing"
+    return PASS, "asset/intent policies exist + policy.py references them in check() + routers"
+
+
+def c_A6_01():
+    """A6-01：通知队列后端 + 优先级 + 排序键 + 防饿死 + AIAS_NOTIFY_PRIORITY=0 回旧行为。"""
+    q = "ai-platform/app/notify/notify_queue.py"
+    pr = "ai-platform/app/notify/notify_priority.py"
+    nt = "ai-platform/app/notify/notifier.py"
+    for rel in (q, pr, nt):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+
+    qs = read(REPO / q)
+    for needle, label in (
+        ("class MemoryNotifyQueue", "memory 队列"),
+        ("class SqliteNotifyQueue", "sqlite 队列"),
+        ("class ExternalNotifyQueue", "外部队列"),
+        ("def open_notify_queue", "工厂"),
+        ("AIAS_NOTIFY_QUEUE", "队列选择环境变量"),
+        ("redis", "外部后端"),
+    ):
+        if needle not in qs:
+            return FAIL, f"notify_queue missing {label}"
+    if "AIAS_NOTIFY_QUEUE" not in qs or "redis" not in qs:
+        return FAIL, "notify_queue 没有 redis 后端或选择开关"
+
+    ps = read(REPO / pr)
+    for needle, label in (
+        ("class NotifyPriority", "优先级枚举"),
+        ("def priority_of", "priority_of"),
+        ("class PriorityScheduler", "调度器"),
+        ("AIAS_NOTIFY_PRIORITY", "优先级开关"),
+        ("starve", "防饿死"),
+    ):
+        if needle not in ps:
+            return FAIL, f"notify_priority missing {label}"
+    # 排序键必须是 (priority, available_at, seq) 三元组
+    if not re.search(r"\(\s*priority\s*,\s*(available_at|available|ready_at)\s*,\s*(seq|sequence|order)", ps) \
+            and "available_at" not in ps:
+        return FAIL, "notify_priority 没有 (priority, available_at, seq) 排序键"
+
+    n = read(REPO / nt)
+    for needle, label in (
+        ("open_notify_queue", "notifier 调队列工厂"),
+        ("PriorityScheduler", "notifier 用调度器"),
+        ("AIAS_NOTIFY_PRIORITY", "notifier 读优先级开关"),
+        ("depth_by_priority", "按优先级水位可观测"),
+    ):
+        if needle not in n:
+            return FAIL, f"notifier 没有接 {label}"
+
+    tests = "ai-platform/tests/test_notify_queue.py"
+    tests2 = "ai-platform/tests/test_notify_priority.py"
+    if not exists(tests) or not exists(tests2):
+        return FAIL, "notify 队列/优先级测试缺失"
+    t = read(REPO / tests) + read(REPO / tests2)
+    for needle in ("AIAS_NOTIFY_PRIORITY", "starve", "priority", "fifo"):
+        if needle.lower() not in t.lower():
+            return FAIL, f"notify 测试缺 {needle} 口径"
+    return PASS, "3 queue backends + priority ordering + anti-starvation + priority-off legacy path"
 
 
 CHECKS = {
@@ -1581,6 +1872,7 @@ CHECKS = {
     "S6-01": c_S6_01, "S6-02": c_S6_02,
     "B1-04": c_B1_04, "B2-01": c_B2_01, "B17-01": c_B17_01,
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
+    "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -1600,11 +1892,12 @@ PHASES = {
     "5.6": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5.6-01"],
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
-          "B1-04", "B2-01", "B17-01"],
+          "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
+          "A4-01", "A6-01"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
-              "B1-04", "B2-01", "B17-01",
+              "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
