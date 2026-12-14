@@ -1,4 +1,4 @@
-# HANDOFF · 2026-12-14 23:45 · 真实 86.2% / 56 003 加权点
+# HANDOFF · 2026-12-15 00:15 · 真实 86.7% / 56 336 加权点
 
 > 本轮按 `docs/PROMPT-FINISH-100.md` 推进；工作树干净（未跟踪的 `docs/PROMPT-FINISH-100.md`、
 > `docs/blog/` 为会话开始前已存在，未提交）。**未 git push、未改 G-MANUAL**。
@@ -6,18 +6,18 @@
 ## 0. 一行进度
 
 ```
-【进度】真实 86.2% ｜ 名义 86.2% ｜ 接线 12/12 ｜ 门禁 89/92 PASS ｜ 剩余 ≈ 14 天
+【进度】真实 86.7% ｜ 名义 86.7% ｜ 接线 12/12 ｜ 门禁 90/93 PASS ｜ 剩余 ≈ 14 天
 ```
 
-- 真实完成度：`56 003 / 64 970 = 86.2%`（`python scripts/coverage_report.py --brief`）
-- 门禁：92 个键；89 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
-- 全量测试：`3967 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
+- 真实完成度：`56 336 / 64 970 = 86.7%`（`python scripts/coverage_report.py --brief`）
+- 门禁：93 个键；90 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
+- 全量测试：`3971 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
 - 接线：`WIRING PASS 28 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
 
 ## 1. 停在哪一行
 
 - **批 1 · A1 引擎核心：83%**（45% → 83%，+A1-01..A1-10；未清完，账面剩余 17% ≈ 1 600 加权点；剩余接口已与 A2/A9 重叠）
-- **批 2 · A2 任务执行：65%**（52% → 65%，+A2-01 / A2-02；未清完）
+- **批 2 · A2 任务执行：75%**（52% → 75%，+A2-01 / A2-02 / A2-03；未清完）
 - **批 2 · A9 平台其他：86%**（72% → 86%，+A9-01..A9-04；仍缺 commands/assembly/dto 等）
 - A4 人工干预：65%（55% → 65%，+A4-02 默认策略链注资）；B5 intercept：85%（75% → 85%）
 - A8 旁路会话：75%（55% → 75%，+A8-01）
@@ -47,29 +47,26 @@
 | A1-08 | A1 图 registry + rerun/refs | 73→77 | `A1-08` | `4e9c319` | `runtime/graph_registry.py` 111 + `runtime/rerun.py` 161 + 测试 162 + 3 条路由 |
 | A1-09 | A1 LLM 链更新 + frontier | 77→79 | `A1-09` | `5a6f740` | `task_llm.py` validate/update + 2 条路由 + 测试 3 用例 |
 | A1-10 | A1 runtime LLM 配置/models | 79→83 | `A1-10` | `21faa3e` | `runtime/llm_config.py` 334 + 测试 178；`llm.py`/`worker.py` 刷新 + 3 条路由 |
+| A2-03 | A2 任务 LLM 链实时故障转移 | 65→75 | `A2-03` | `74c3615` | `llm.py` task chain 解析/推进 + `worker.py` chain_exhausted→waiting_user + 测试 144 |
 
 本轮所有新 gate 的 RED 证据与 GREEN 原文已逐单贴进 `docs/BUILD-LEDGER.md`；
 checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据」。
 
 ## 3. 下一步第一件事
 
-A1 已到 83%，剩余接口与 A2/A9 重叠；按 §4 推进 **批 2**：开单 `A2-03`，把 task LLM 解析与
-额度故障转移接进 worker/LLMClient 的每次请求异常路径。
+继续 **批 2**：开单 `A9-05`，补 ARTEX 的 commands 历史 / assembly / dto / webui_embed 接口组。
 
-1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` A2 行与 `docs/ARTEX-PARITY-MATRIX.md` / `task_llm.go`；
-2. 在 `LLMClient._completion()` 捕获到明确的额度耗尽错误（复用 `task_llm.is_quota_exhausted_error`）时，
-   通过当前任务上下文（`app.kernel.context.task_context` / intent 上下文）找到 task_id，调用
-   `task_llm.advance_task_llm_failover(task_orchestrator, task_id, failed_profile_id, reason)`；
-   成功推进后刷新路由再试下一个 profile，耗尽时把 `chain_exhausted` 交给 worker 转人工/停止；
-   普通 429/401/5xx/网络错误保持现有 provider 池重试，不换任务链；
-3. 给 `LLMClient` 增加可注入的 task-context provider（默认从 kernel context 取），避免测试真调网络；
-   新增 `tests/test_task_llm_live.py` 覆盖 quota→advance→next profile、non-quota→no rotation、
-   chain exhausted→surface；路由/观测用 `GET /api/v1/runtime/tasks/{id}/llm-resolution`；
-4. 先加 `A2-03` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
-   跑 `--expect-red A2-03` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 / checklist / PROGRESS。
-
-随后：`A9-05`（commands / assembly / dto / webui_embed）、`A1-11`（server_mgmt MCP tool discovery +
-findings 导出），再进批 3 `B1 剩余 db 表 + B2 剩余`。
+1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` A9 行与 `docs/ARTEX-SERVER-PARITY.md`，对照 ARTEX
+   `commands.go`、`assembly.go`、`dto.go`、`webui_embed.go`；
+2. 落点建议：`app/runtime/commands.py`（从 tool_usage/append_event 或独立 JSON 读命令历史的只读
+   聚合 + 过滤/分页）、`app/runtime/assembly.py`（agent manifest + 工具/MCP/profile 的装配视图，
+   复用 `agent_registry`/`agent.manifest`）、dto 视图（task/node/finding 的 camelCase 映射）与
+   `webui_embed`（静态资源存在性清单，不把大文件塞进仓库）；
+3. 路由加到 `routers/runtime.py` 或新 router 并在 `main.py` 注册；先加 gate `A9-05`（CHECKS +
+   PHASES["b"] + PHASES["final"]），跑 `--expect-red A9-05` 留红原文；实现 + 测试 + WIRING 零孤儿 +
+   commit / 台账 / checklist / PROGRESS；
+4. 之后 `A1-11`：MCP tool discovery/cache（`pgMCPTools` / discoverAndCacheMCP）与 findings 导出，
+   再进批 3 `B1 剩余 db 表 + B2 剩余`。
 
 ## 4. 未解决阻塞与注意项
 
@@ -106,6 +103,8 @@ findings 导出），再进批 3 `B1 剩余 db 表 + B2 剩余`。
      不重排意图，也不触发模型重建。
    - A1-10 runtime LLM 配置只覆盖当前进程里新建/worker 持有的 LLMClient；已发出的请求不回滚；
      provider 构造没有完整 SDK 校验；models 网络失败返回 ok=false（HTTP 200）。
+   - A2-03 任务链优先于 worker 的 BYOK 凭据；只有 quota 白名单触发推进；已发出请求不回滚；
+     worker 的 chain_exhausted handoff 只发事件/转 waiting_user，不自动清空失败 profile。
 6. **依赖/环境**：Windows 控制台仍须 `$env:PYTHONIOENCODING='utf-8'`；并行 pytest 用
    `AIAS_PYTEST_LOCK` 分锁（本轮锁文件已清理）。
 
@@ -113,21 +112,21 @@ findings 导出），再进批 3 `B1 剩余 db 表 + B2 剩余`。
 
 ```text
 $ python scripts/coverage_report.py --brief
-26 行总账 86.2% （server 78.3% / 独立模块 91.0%）；加权 56003/64970 行；满分行 6/26；0% 行 0: []
+26 行总账 86.7% （server 79.6% / 独立模块 91.0%）；加权 56336/64970 行；满分行 6/26；0% 行 0: []
 
 $ python scripts/acceptance_gate.py --all
 TRUTH    PASS       5 repo anchors ok
 ARTEX    PASS       11 ARTEX anchors exact
 WIRING   PASS       28 files + 16 packages wired
 SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
-A1-01..A1-10 / A2-01 / A2-02 / A4-02 / A8-01 / A9-01..A9-04  PASS
-G-GIT    PASS       61 cards committed above floor
+A1-01..A1-10 / A2-01..A2-03 / A4-02 / A8-01 / A9-01..A9-04  PASS
+G-GIT    PASS       62 cards committed above floor
 G-MANUAL FAIL       0/4 items signed
 G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
-（92 键：89 PASS / 1 FAIL / 2 SKIPPED）
+（93 键：90 PASS / 1 FAIL / 2 SKIPPED）
 
-$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full8'; python -m pytest tests -q
-3967 passed, 39 skipped, 310 warnings in 292.09s (0:04:52)
+$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full9'; python -m pytest tests -q
+3971 passed, 39 skipped, 310 warnings in 292.87s (0:04:52)
 ```
 
 ## 6. 开工三步
