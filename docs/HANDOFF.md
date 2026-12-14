@@ -1,4 +1,4 @@
-# HANDOFF · 2026-12-15 05:30 · 真实 94.6% / 61 482 加权点
+# HANDOFF · 2026-12-15 05:45 · 真实 95.5% / 62 069 加权点
 
 > 本轮按 `docs/PROMPT-FINISH-100.md` 推进；工作树干净（未跟踪的 `docs/PROMPT-FINISH-100.md`、
 > `docs/blog/` 为会话开始前已存在，未提交）。**未 git push、未改 G-MANUAL**。
@@ -6,12 +6,12 @@
 ## 0. 一行进度
 
 ```
-【进度】真实 94.6% ｜ 名义 94.6% ｜ 接线 12/12 ｜ 门禁 109/112 PASS ｜ 剩余 ≈ 5 天
+【进度】真实 95.5% ｜ 名义 95.5% ｜ 接线 12/12 ｜ 门禁 110/113 PASS ｜ 剩余 ≈ 4 天
 ```
 
-- 真实完成度：`61 482 / 64 970 = 94.6%`（`python scripts/coverage_report.py --brief`）
-- 门禁：112 个键；109 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
-- 全量测试：`4027 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
+- 真实完成度：`62 069 / 64 970 = 95.5%`（`python scripts/coverage_report.py --brief`）
+- 门禁：113 个键；110 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
+- 全量测试：`4029 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
 - 接线：`WIRING PASS 34 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
 - 环境注意：本机系统代理 `http://127.0.0.1:7897` 会让 localhost HTTP 测试返回 502；
   跑全量 pytest 前设置 `$env:NO_PROXY='127.0.0.1,localhost'`（本次 3995 绿是在此之下取得）。
@@ -27,7 +27,7 @@
 - B5 intercept：100%（75% → 100%，B5-01 审计查询 + B5-02 记住/撤销 HTTP）
 - **批 2 · A2 任务执行：100%**（52% → 100%，+A2-01..A2-05）
 - **B2 agent：100%**（90% → 100%，+B2-03 planner 约束注入、B2-04 compaction/coldgraph/worker 核对）
-- **B1 db：97%**（94% → 97%，B1-02 补齐 sqlite scan_result / asset_snapshot）
+- **B1 db：100%**（94% → 100%，B1-02 scan_result/asset_snapshot + B1-03 schema parity/append-only 触发器）
 - **批 2 · A9 平台其他：92%**（72% → 92%，+A9-01..A9-05 与 planner 开关接线）
 - A4 人工干预：80%（55% → 80%，+A4-02 默认链注资、A4-03 审批 HTTP）；B5 intercept：95%（75% → 95%）
 - A8 旁路会话：85%（55% → 85%，+A8-01 / A8-02）
@@ -77,25 +77,26 @@
 | B5-02 | B5 记住/撤销 HTTP | 95→100 | `B5-02` | `0f43051` | `intercept_gate_api.py` remembered list/remember/forget + `main.py` 挂载 + 测试 2 条 |
 | B2-04 | B2 worker/compaction 核对 | 93→100 | `B2-04` | `4028eac` | `test_b2_worker_compaction_wiring.py` 2 条门禁用例 |
 | A2-05 | A2 taskmeta/resolution 核对 | 80→100 | `A2-05` | `08b9d7b` | `test_a2_taskmeta_resolution.py` 2 条门禁用例 |
+| B1-03 | B1 schema parity + 触发器 | 97→100 | `B1-03` | `da93cd8`（修正 `e3a1ab9`） | `schema_b1.sql` finding history 2 触发器 + 去 FK 级联；`test_b1_schema_parity.py` 2 条 |
 
 本轮所有新 gate 的 RED 证据与 GREEN 原文已逐单贴进 `docs/BUILD-LEDGER.md`；
 checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据」。
 
 ## 3. 下一步第一件事
 
-继续 **批 3**：开 `B1-03`，核对「其余 db 表」是否已全部对齐（B1 当前 97%，权重 19 566，
-剩余 3% 占 587 加权点）。当前 sqlite `schema_b1.sql` 已含 companies/company_scope/assets/
-findings/finding_retests/证据快照与绑定/auth_session/task_state/task_transition/
-finding_status_history/scan_result/asset_snapshot；MySQL 已有 V29/V38/V39。
+继续 **批 3**：开 `A1-12`，核对 A1 剩余 15%（A1 权重 9 426，15% = 1 414 加权点）。
+A1 已补 engine/task/llm/graph/rerun/prompt/settings/agent admin/mcp discover/conversation 等，
+剩余集中在 server.go / server_mgmt.go 的哪些 HTTP 面尚未覆盖。
 
-1. 读 checklist B1 行、`app/db/schema_b1.sql` 与 backend `V29/V38/V39`，用脚本列出
-   表名集合差异（sqlite vs MySQL）；若表名/关键列都齐，补 `B1-03` 门禁/测试锁住表集合与
-   关键列（AUTOINCREMENT/CHECK/触发器/索引不丢），并把 B1 升到 100%；
-2. 若有缺失表/列，先补 DDL + store/路由/测试再上调，不虚报；
-3. 先加 `B1-03` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
-   跑 `--expect-red B1-03` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
+1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` A1 行与 `docs/ARTEX-REFERENCE.md` / ARTEX
+   `server*.go` 的端点清单，对照 AIAS `app/routers/runtime.py`、`agent_admin_api.py`、
+   `findings_api.py`、`observability_api.py` 等，列出真正缺失的端点（不要重造已 PASS 的）；
+2. 选一个可独立闭环的缺口实现 + 测试；若核对后剩余项均已实现，则补 `A1-12` 门禁/测试证明
+   （路由表 + TestClient），并更新 A1 到 100%；
+3. 先加 `A1-12` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
+   跑 `--expect-red A1-12` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
    checklist / PROGRESS；
-4. 之后按 §4 推进 `A1/A4/A5/A8/A9/B3/B8` 等残余行（A1 权重 9 426、B3 权重 2 493）。
+4. 之后按 §4 推进 `B3 HTTP/2`、`A4/A5/A8/A9/B8` 残余行。
 
 ## 4. 未解决阻塞与注意项
 
@@ -172,6 +173,9 @@ finding_status_history/scan_result/asset_snapshot；MySQL 已有 V29/V38/V39。
      worker 并发默认行为未改。
    - A2-05 门禁覆盖路由注册/解析返回形状，不跑 taskmeta 全量 CRUD（既有 test_task_templates
      覆盖）；解析在无任务记录时会尝试后端 TaskRuntimeClient；不回显 profile key。
+   - B1-03 `finding_status_history.finding_id` 去掉 FK 级联（对齐 MySQL V39），否则 append-only
+     DELETE 触发器会挡住 finding 删除；已补「删 finding 后 history 保留」测试。旧 sqlite 库若已建
+     带 FK 的表，需重建该表才能获得同样行为（`ensure_schema` 只 CREATE IF NOT EXISTS）。
 6. **依赖/环境**：Windows 控制台仍须 `$env:PYTHONIOENCODING='utf-8'`；并行 pytest 用
    `AIAS_PYTEST_LOCK` 分锁（本轮锁文件已清理）。
 
@@ -179,21 +183,21 @@ finding_status_history/scan_result/asset_snapshot；MySQL 已有 V29/V38/V39。
 
 ```text
 $ python scripts/coverage_report.py --brief
-26 行总账 94.6% （server 91.0% / 独立模块 96.8%）；加权 61482/64970 行；满分行 13/26；0% 行 0: []
+26 行总账 95.5% （server 91.0% / 独立模块 98.3%）；加权 62069/64970 行；满分行 14/26；0% 行 0: []
 
 $ python scripts/acceptance_gate.py --all
 TRUTH    PASS       5 repo anchors ok
 ARTEX    PASS       11 ARTEX anchors exact
 WIRING   PASS       34 files + 16 packages wired
 SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
-A1-01..A1-11 / A2-01..A2-05 / B2-03..B2-04 / B3-01 / B4-01..B4-02 / A3-01..A3-02 / A5-01 / A7-01..A7-02 / A4-02..A4-03 / B1-02 / B5-01..B5-02 / A8-01..A8-02 / A9-01..A9-05  PASS
-G-GIT    PASS       81 cards committed above floor
+A1-01..A1-11 / A2-01..A2-05 / B2-03..B2-04 / B3-01 / B4-01..B4-02 / A3-01..A3-02 / A5-01 / A7-01..A7-02 / A4-02..A4-03 / B1-02..B1-03 / B5-01..B5-02 / A8-01..A8-02 / A9-01..A9-05  PASS
+G-GIT    PASS       82 cards committed above floor
 G-MANUAL FAIL       0/4 items signed
 G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
-（112 键：109 PASS / 1 FAIL / 2 SKIPPED）
+（113 键：110 PASS / 1 FAIL / 2 SKIPPED）
 
-$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full28'; python -m pytest tests -q
-4027 passed, 39 skipped, 345 warnings in 291.10s (0:04:51)
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full30'; python -m pytest tests -q
+4029 passed, 39 skipped, 345 warnings in 290.56s (0:04:50)
 ```
 
 ## 6. 开工三步

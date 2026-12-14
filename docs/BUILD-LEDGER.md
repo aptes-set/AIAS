@@ -2519,6 +2519,10 @@ sqlite 表覆盖全部迁移表；但 sqlite 只给 `task_transition` 建了 app
 改写、事务回滚。B1 最后 3% 为 schema 对齐缺口，修复后 97%→100%（+587 加权点），满分 14/26。
 **边界**：触发器是 sqlite 语义（RAISE ABORT）；既有库重开 `ensure_schema` 时 `IF NOT EXISTS` 会补建；
 不改 MySQL；不改 finding 状态转换业务逻辑。
+**回归修正（e3a1ab9）**：全量测试暴露 `finding_status_history` 原 FK
+`REFERENCES findings(id) ON DELETE CASCADE` 在 append-only 触发器下会挡住 finding 删除；
+对齐 MySQL V39 去掉该 FK（历史作为 append-only 事实在 finding 删除后保留），并补测试
+「删除 finding 后 history 行仍在」。`B1-03` 触发器/表集合核对不受影响。
 
 ---
 
@@ -2541,6 +2545,39 @@ G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
 
 $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full28'; python -m pytest tests -q
 4027 passed, 39 skipped, 345 warnings in 291.10s (0:04:51)
+```
+
+**本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
+
+---
+
+## 收尾门禁快照（2026-12-15 05:45，HANDOFF 同刻）
+
+```text
+$ python scripts/coverage_report.py --brief
+26 行总账 95.5% （server 91.0% / 独立模块 98.3%）；加权 62069/64970 行；满分行 14/26；0% 行 0: []
+
+$ python scripts/acceptance_gate.py --all
+TRUTH    PASS       5 repo anchors ok
+ARTEX    PASS       11 ARTEX anchors exact
+WIRING   PASS       34 files + 16 packages wired
+SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
+A1-01..A1-11 / A2-01..A2-05 / B2-03..B2-04 / B3-01 / B4-01..B4-02 / A3-01..A3-02 / A5-01 / A7-01..A7-02 / A4-02..A4-03 / B1-02..B1-03 / B5-01..B5-02 / A8-01..A8-02 / A9-01..A9-05  PASS
+G-GIT    PASS       82 cards committed above floor
+G-MANUAL FAIL       0/4 items signed
+G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
+（113 键：110 PASS / 1 FAIL / 2 SKIPPED）
+
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full29'; python -m pytest tests -q
+4028 passed, 1 failed（finding_status_history FK 级联被 append-only 触发器挡住）, 39 skipped
+```
+
+**全量测试失败修正（e3a1ab9）**：`findings_api::test_delete_finding` 暴露由级联删除被 append-only
+触发器拒绝；对齐 MySQL 去掉 `finding_status_history.finding_id` 的 FK 级联后全量通过：
+
+```text
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full30'; python -m pytest tests -q
+4029 passed, 39 skipped, 345 warnings in 290.56s (0:04:50)
 ```
 
 **本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
