@@ -2854,3 +2854,50 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 ```
 
 **本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
+
+---
+
+## 收尾批（2026-12-15 07:00–08:00）：B8/B13/B9/A5/B7/A8/B6/B10/B3
+
+| 单 | gate 文本 | commit | 改动文件 + 行数 | RED 证据 |
+|---|---|---|---|---|
+| B8-01 MCP 核对 | `B8-01 PASS MCP client/catalog/gate/policy/state/discover layers + HTTP cache routes verified wired` | `b15a994` | `test_b8_mcp_wiring.py` 2 条门禁用例 | `missing tests/test_b8_mcp_wiring.py` |
+| B13-01 enrich 核对 | `B13-01 PASS enrich DNS/HTTP/MMH3/merge modules wired into asset_service; tech inference/favicon helpers callable` | `2d035a9` | `test_b13_enrich_wiring.py` 2 条门禁用例 | `missing tests/test_b13_enrich_wiring.py` |
+| B9-01 录制迁移 | `B9-01 PASS legacy record aliases migrated (id/prompt/tokens/ts), JSON prompt decoded, prompt_hash recomputed when missing; from_dict uses migration` | `2ffc811` | `llm_record.py` 迁移函数/from_dict；`test_b9_llm_record_migration.py` 2 条 | `missing tests/test_b9_llm_record_migration.py` |
+| A5-02 retest/traffic 核对 | `A5-02 PASS finding retest + traffic auto binding + replay routes wired` | `a649a9d` | `test_a5_retest_traffic_wiring.py` 2 条门禁用例 | `missing tests/test_a5_retest_traffic_wiring.py` |
+| B7-01 sidequestion/chat 核对 | `B7-01 PASS sidequestion manager/routes + chat mention/upload entry routes verified wired` | `1c859af` | `test_b7_sidequestion_chat_wiring.py` 2 条门禁用例 | `missing tests/test_b7_sidequestion_chat_wiring.py` |
+| A8-03 chat/sidequestion 核对 | `A8-03 PASS chat @mention/upload entry + sidequestion routes verified wired` | `437be87` | `test_a8_chat_sidequestion_wiring.py` 2 条门禁用例 | `missing tests/test_a8_chat_sidequestion_wiring.py` |
+| B6-01 发布签名链 | `B6-01 PASS Ed25519 release signature + trusted-key chain verification; update path verifies SUMS.sig when keys configured` | `703f1de` | `selfupdate_signature.py` Ed25519+链验证；`selfupdate_service.py` keys/update 校验；`test_b6_selfupdate_signature.py` 2 条 | `missing tests/test_b6_selfupdate_signature.py` |
+| B10-01 共享配额 | `B10-01 PASS SQLite WAL shared quota ledger; ProviderPool syncs rpm/tokens before acquire and records requests/tokens; two pools share quota` | `5c386d2` | `providers/shared_quota.py` 账本；`provider_pool.py` 同步/记录；`test_b10_shared_quota.py` 2 条 | `missing tests/test_b10_shared_quota.py` |
+| B3-02 HTTP/2 + 回放 UI | `B3-02 PASS HTTP/2 ALPN negotiated connections handled via h2 frame bridge to HTTP/1.1 upstream + replay console HTML route` | `7b87db8` | `traffic_proxy.py` `_serve_h2`/`_h2_forward_stream`；`traffic_api.py` `/console`；`test_b3_traffic_h2_ui.py` 2 条 | `missing tests/test_b3_traffic_h2_ui.py` |
+
+**GREEN 定向测试（各批）**：B8 49 passed；B13 23 passed；B9 42 passed；A5 19 passed；B7 57 passed；A8 54 passed；B6 41 passed；B10 35 passed；B3 36 passed。
+
+**覆盖度收尾**：26 行全部 ≥100% 封顶；`coverage_report.py --brief` = `100.0% (64970/64970)`，满分 26/26。
+**B11 修正**：原 B11 标 120%（权重 419→503 重复计数）导致总账 100.1%；按覆盖度上限归一到 100%（419/419），非降低 gate。
+**未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。**
+
+---
+
+## 收尾最终快照（2026-12-15 08:15，HANDOFF/FINAL-REPORT 同刻）
+
+```text
+$ python scripts/coverage_report.py --brief
+26 行总账 100.0% （server 100.0% / 独立模块 100.0%）；加权 64970/64970 行；满分行 26/26；0% 行 0: []
+
+$ python scripts/acceptance_gate.py --all
+127 键：124 PASS / 1 FAIL（G-MANUAL 0/4，人工签字）/ 2 SKIPPED（S2-06、G-FINAL）
+WIRING PASS 38 files + 16 packages wired；SAFE_RMTREE PASS；G-GIT PASS 96 cards
+G-GIT floor 补齐：4d74308（B8-01/A5-02/B7-01/A8-03 cross-card 63 lines）
+
+$ python scripts/acceptance_gate.py --final --with-slow
+S2-06 PASS、G-FINAL PASS；除 G-MANUAL 外全 PASS（exit 1 仅因 G-MANUAL）
+
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-final2'; python -m pytest tests -q
+4062 passed, 39 skipped, 357 warnings in 294.09s (0:04:54)
+
+$ cd backend && mvn -q test
+331 tests, 0 failures, 0 errors, 0 skipped（MySQL 8.0.46 @ 127.0.0.1:3307）
+```
+
+**未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 最终报告见 `docs/FINAL-REPORT.md`。

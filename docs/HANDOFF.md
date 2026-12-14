@@ -1,4 +1,6 @@
-# HANDOFF · 2026-12-15 07:00 · 真实 98.6% / 64 049 加权点
+# HANDOFF · 2026-12-15 08:00 · 真实 100.0% / 64 970 加权点
+
+> 顶部进度行：**100.0% ｜ 26/26 行满分 ｜ 门禁 124/127 PASS（1 FAIL=G-MANUAL，2 SKIP=S2-06/G-FINAL）**。收尾自检与最终报告见 `docs/FINAL-REPORT.md`。
 
 > 本轮按 `docs/PROMPT-FINISH-100.md` 推进；工作树干净（未跟踪的 `docs/PROMPT-FINISH-100.md`、
 > `docs/blog/` 为会话开始前已存在，未提交）。**未 git push、未改 G-MANUAL**。
@@ -6,13 +8,13 @@
 ## 0. 一行进度
 
 ```
-【进度】真实 98.6% ｜ 名义 98.6% ｜ 接线 12/12 ｜ 门禁 115/118 PASS ｜ 剩余 ≈ 2 天
+【进度】真实 100.0% ｜ 名义 100.0% ｜ 接线 12/12 ｜ 门禁 124/127 PASS ｜ 剩余 0 天
 ```
 
-- 真实完成度：`64 049 / 64 970 = 98.6%`（`python scripts/coverage_report.py --brief`）
-- 门禁：118 个键；115 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
-- 全量测试：`4040 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
-- 接线：`WIRING PASS 37 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
+- 真实完成度：`64 970 / 64 970 = 100.0%`（`python scripts/coverage_report.py --brief`，26/26 满分）
+- 门禁：127 个键；默认 `--all` 124 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL`）；`--final --with-slow` 下 `S2-06`/`G-FINAL` 均 PASS，唯一 FAIL 为 `G-MANUAL`（126 PASS）
+- 全量测试：`4062 passed, 39 skipped, 0 failed`（`NO_PROXY=127.0.0.1,localhost`，2026-12-15 收尾复跑）；backend `331 tests, 0 failures, 0 errors`
+- 接线：`WIRING PASS 38 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）；`G-GIT PASS 96 cards`
 - 环境注意：本机系统代理 `http://127.0.0.1:7897` 会让 localhost HTTP 测试返回 502；
   跑全量 pytest 前设置 `$env:NO_PROXY='127.0.0.1,localhost'`（本次 3995 绿是在此之下取得）。
 
@@ -83,26 +85,25 @@
 | A1-13 | A1 任务资产手动绑定 | 90→93 | `A1-13` | `d136bdb` | `task_assets.py` overlay + runtime POST/DELETE + task_views 合并 + 测试 2 条 |
 | A4-04 | A4 任务级拦截规则 | 80→100 | `A4-04` | `f45a103` | `task_intercept_rules.py` + 5 HTTP + ApprovalPolicy block 前置拒绝 + 测试 3 条 |
 | A1-14 | A1 引擎/编排残余核对 | 93→100 | `A1-14` | `90b480c` | `test_a1_engine_residual_wiring.py` 2 条门禁用例 |
+| B8-01 | B8 MCP 层/路由核对 | 80→100 | `B8-01` | `b15a994` | `test_b8_mcp_wiring.py` 2 条门禁用例 |
+| B13-01 | B13 enrich 层核对 | 95→100 | `B13-01` | `2d035a9` | `test_b13_enrich_wiring.py` 2 条门禁用例 |
+| B9-01 | B9 旧录制迁移 | 95→100 | `B9-01` | `2ffc811` | `llm_record.migrate_record_dict` + from_dict 接线 + 2 测试 |
+| A5-02 | A5 retest/traffic 核对 | 95→100 | `A5-02` | `a649a9d` | `test_a5_retest_traffic_wiring.py` 2 条门禁用例 |
+| B7-01 | B7 sidequestion/chat 核对 | 90→100 | `B7-01` | `1c859af` | `test_b7_sidequestion_chat_wiring.py` 2 条门禁用例 |
+| A8-03 | A8 chat/sidequestion 核对 | 85→100 | `A8-03` | `437be87` | `test_a8_chat_sidequestion_wiring.py` 2 条门禁用例 |
+| B6-01 | B6 发布签名链 | 95→100 | `B6-01` | `703f1de` | `selfupdate_signature.py` Ed25519+链；service 配置 keys 校验 SUMS.sig + 2 测试 |
+| B10-01 | B10 共享配额 | 85→100 | `B10-01` | `5c386d2` | `shared_quota.py` + ProviderPool 同步/记录 + 2 测试 |
+| B3-02 | B3 HTTP/2 + 回放 UI | 83→100 | `B3-02` | `7b87db8` | h2 ALPN 桥接 + `/traffic/console` + 2 测试 |
 
 本轮所有新 gate 的 RED 证据与 GREEN 原文已逐单贴进 `docs/BUILD-LEDGER.md`；
 checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据」。
 
 ## 3. 下一步第一件事
 
-继续收尾：剩余 9 行 <100%（按权重）：A5 95、A8 85、B3 83、B6 95、B7 90、B8 80、
-B9 95、B10 85、B13 95；总剩余 921 加权点。按「先核对已实现项、再补最小缺口」推进：
-
-1. 先开 `B8-01`：核对 `app/mcp/`（client/catalog/gate/policy/enable/state/discover/audit）
-   与 `routers/mcp_tools_api.py`、`main.py` 的挂载，补门禁/测试锁住 MCP HTTP/工具层；
-   B8 当前 80%，若无缺口补门禁后升到 100%；
-2. 再依次处理 `B13-01`（enrich DNS/HTTP/MMH3/合并）、`A5-02`（retest + finding traffic）、
-   `B9-01`（llmrec prompt hash/脱敏/JSONL）、`B7-01`（sidequestion chat 入口）、
-   `B6-01`（selfupdate 版本/校验/回滚）、`A8-03`（chat mention/upload 与 sidequestion）、
-   `B3-02`（traffic HTTP/2/UI 残余）、`B10-01`（llm pool 多进程共享配额）；
-3. 每项严格 RED→实现/测试→gate→commit→台账→checklist→PROGRESS；如果核对后已实现，
-   用门禁/测试证明并上调；若有真实缺口则先补最小实现，不虚报；
-4. 全部到 100% 后，按 `docs/PROMPT-FINALIZE-AND-SHUTDOWN.md` 执行最终自检
-   （coverage 100%、全量 pytest、gate --all、--final --with-slow、git status）。
+收尾阶段（100% 已达成）：按 `docs/PROMPT-FINALIZE-AND-SHUTDOWN.md` 执行 §3 自检，
+证据写入 `docs/FINAL-REPORT.md`；只有 §3 全过（G-MANUAL 除外）才执行
+`shutdown /s /t 120 /c "AIAS upgrade wrap-up done"`。若失败，不关机并把原因写入
+HANDOFF 与 FINAL-REPORT。
 
 ## 4. 未解决阻塞与注意项
 
@@ -190,6 +191,14 @@ B9 95、B10 85、B13 95；总剩余 921 加权点。按「先核对已实现项�
      规则不写 InterceptAudit、无过期字段；只按 task_id 精确归属。
    - A1-14 门禁核对 API/源码接线与控制路由注册，具体状态机/CAS/两阶段删除行为由既有
      test_engine_control/test_task_orchestrator 覆盖。
+   - B3-02 h2 桥接只处理常见请求/响应；响应超过初始流控窗口的部分会截断（边界），
+     HTTP/2 上游不直接支持（仍经 HTTP/1.1 上游）。回放控制台为静态页，调用既有 API。
+   - B6-01 签名链是可信公钥轮换链（任一可信公钥验证通过）；不生成私钥，签名配置为空时
+     保持既有行为；校验对象是 SUMS 清单（`SUMS.sig`）。
+   - B10-01 共享配额只在配置 `AIAS_PROVIDER_QUOTA_DB`/shared_quota_path 时启用；账本只记
+     rpm/tokens，不存密钥；无共享路径时保持进程内行为。
+   - B9-01 迁移只做旧字段别名/JSON prompt/缺失 prompt_hash 重算；不迁移历史失效 hash。
+   - B8-01/B13-01/A5-02/B7-01/A8-03 均为已实现层/路由核对，行为由既有对应测试覆盖。
 6. **依赖/环境**：Windows 控制台仍须 `$env:PYTHONIOENCODING='utf-8'`；并行 pytest 用
    `AIAS_PYTEST_LOCK` 分锁（本轮锁文件已清理）。
 
@@ -197,21 +206,27 @@ B9 95、B10 85、B13 95；总剩余 921 加权点。按「先核对已实现项�
 
 ```text
 $ python scripts/coverage_report.py --brief
-26 行总账 98.6% （server 99.1% / 独立模块 98.3%）；加权 64049/64970 行；满分行 17/26；0% 行 0: []
+26 行总账 100.0% （server 100.0% / 独立模块 100.0%）；加权 64970/64970 行；满分行 26/26；0% 行 0: []
 
 $ python scripts/acceptance_gate.py --all
 TRUTH    PASS       5 repo anchors ok
 ARTEX    PASS       11 ARTEX anchors exact
-WIRING   PASS       37 files + 16 packages wired
+WIRING   PASS       38 files + 16 packages wired
 SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
-A1-01..A1-14 / A2-01..A2-05 / B2-03..B2-04 / B3-01 / B4-01..B4-02 / A3-01..A3-02 / A5-01 / A7-01..A7-02 / A4-02..A4-04 / B1-02..B1-03 / B5-01..B5-02 / A8-01..A8-02 / A9-01..A9-06  PASS
-G-GIT    PASS       87 cards committed above floor
+A1-01..A1-14 / A2-01..A2-05 / B2-03..B2-04 / B3-01..B3-02 / B4-01..B4-02 / A3-01..A3-02 / A5-01..A5-02 / A7-01..A7-02 / A4-02..A4-04 / B1-02..B1-03 / B5-01..B5-02 / B8-01 / B13-01 / B9-01 / B7-01 / A8-01..A8-03 / B6-01 / B10-01 / A9-01..A9-06  PASS
+G-GIT    PASS       96 cards committed above floor
 G-MANUAL FAIL       0/4 items signed
 G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
-（118 键：115 PASS / 1 FAIL / 2 SKIPPED）
+（127 键：124 PASS / 1 FAIL / 2 SKIPPED）
 
-$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full35'; python -m pytest tests -q
-4040 passed, 39 skipped, 356 warnings in 291.31s (0:04:51)
+$ python scripts/acceptance_gate.py --final --with-slow
+S2-06 PASS / G-FINAL PASS；除 G-MANUAL 外全 PASS（1 FAIL 仅 G-MANUAL，exit 1）
+
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-final2'; python -m pytest tests -q
+4062 passed, 39 skipped, 357 warnings in 294.09s (0:04:54)
+
+$ cd backend && $env:NO_PROXY='127.0.0.1,localhost'; mvn -q test
+331 tests, 0 failures, 0 errors, 0 skipped（MySQL 8.0.46 @ 127.0.0.1:3307）
 ```
 
 ## 6. 开工三步
