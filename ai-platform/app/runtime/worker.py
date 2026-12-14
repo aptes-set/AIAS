@@ -31,6 +31,12 @@ from app.providers.context import UserCredentials, use as use_user_creds
 
 from . import intent_parallel, topology
 from .client import TaskRuntimeClient
+from .engine_control import (
+    EngineControl,
+    classify_worker_error,
+    get_engine_control,
+    is_retryable_model_error,
+)
 from .intent_lease import INTENT_PREFIX, IntentLease
 from .reasoner import Reasoner
 from .service import ReasoningRuntime
@@ -276,8 +282,11 @@ def _is_llm_auth_error(exc: BaseException) -> bool:
 class RuntimeWorker:
     def __init__(self, runtime: ReasoningRuntime | None = None, client: TaskRuntimeClient | None = None,
                  interval: float | None = None, max_steps: int | None = None,
-                 redis: object | None = None):
+                 redis: object | None = None,
+                 engine_control: EngineControl | None = None):
         self.client = client or TaskRuntimeClient()
+        # A1-01：与 reasoner / 控制路由共享同一份引擎控制面（暂停、删除屏障、心跳）。
+        self.engine_control = engine_control or get_engine_control()
         if runtime is None:
             from app.llm import LLMClient
             runtime = ReasoningRuntime(reasoner=Reasoner(LLMClient()), client=self.client)
@@ -1122,6 +1131,11 @@ class RuntimeWorker:
             return
         if not task_id or task_id in self.active:
             return
+        # A1-01 引擎屏障：暂停/删除中的任务不开始新的 step（ARTEX IsPaused/IsDeleting）。
+        if not self.engine_control.can_run(task_id):
+            logger.info("runtime task %s skipped: engine paused/deleting", task_id)
+            return
+        self.engine_control.touch(task_id)
         if not await self._claim(task_id):
             return
 
@@ -1162,23 +1176,29 @@ class RuntimeWorker:
                 with use_user_creds(user_creds):
                     hint = self.intent_quota_hint(task_id)
                     plan = await self._intent_plan(task_id, state, hint=hint, limits=limits)
-                    if plan.serial:
-                        # 逐字退回旧行为（需求 5）：一次 ``runtime.step``，同一份 budget、
-                        # 同一份 user_intent。AIAS_FANOUT=0 / 并发度 1 / 前沿不够 / 图坏了
-                        # 都走这条分支 —— 它与改动前逐字一致。
-                        result = await self.runtime.step(
-                            task_id, budget=plan.budget, user_intent=plan.user_intent)
-                        executed = 1
-                        if plan.degraded:
-                            # 需求 6：降级不抛，但要留事件（任务继续跑）。
-                            await self._record_intent_parallel_event(task_id, {
-                                "degraded": plan.degraded,
-                                "reason": plan.reason,
-                                "fallback": "single_step",
-                            })
-                    else:
-                        result, parallel_note = await self._parallel_step(task_id, plan)
-                        executed = self._executed_steps(plan, parallel_note)
+                    # A1-01：plan 本身可能查图/扩前沿；从这里开始才计一次真实推理调用。
+                    self.engine_control.begin_llm_call(task_id)
+                    try:
+                        if plan.serial:
+                            # 逐字退回旧行为（需求 5）：一次 ``runtime.step``，同一份 budget、
+                            # 同一份 user_intent。AIAS_FANOUT=0 / 并发度 1 / 前沿不够 / 图坏了
+                            # 都走这条分支 —— 它与改动前逐字一致。
+                            result = await self.runtime.step(
+                                task_id, budget=plan.budget, user_intent=plan.user_intent)
+                            executed = 1
+                            if plan.degraded:
+                                # 需求 6：降级不抛，但要留事件（任务继续跑）。
+                                await self._record_intent_parallel_event(task_id, {
+                                    "degraded": plan.degraded,
+                                    "reason": plan.reason,
+                                    "fallback": "single_step",
+                                })
+                        else:
+                            result, parallel_note = await self._parallel_step(task_id, plan)
+                            executed = self._executed_steps(plan, parallel_note)
+                    finally:
+                        self.engine_control.end_llm_call(task_id)
+            self.engine_control.touch(task_id)
             # 步数记账（2026-12-14 B2 修正）：**并行轮按实际执行的意图数收费**。
             # 原来这里不论 N 都 +1，等于「并发 3 只花 1 步」—— 成本墙
             # （``_budget_exhausted`` 的 steps 档 + ``self.steps`` 上报）对并行任务形同虚设。
@@ -1213,7 +1233,11 @@ class RuntimeWorker:
             await self._save_state(task_id, state)
             self.steps[task_id] = int(state["steps"])
         except Exception as exc:
-            logger.warning("runtime step %s failed: %s", task_id, exc)
+            # A1-01：错误先分类再决定路径；可重试的模型抖动只记日志等下个 tick，
+            # 凭据错误仍走 BYOK 交还用户，其余保持原有重试语义。
+            error_kind = classify_worker_error(exc)
+            logger.warning("runtime step %s failed (%s retryable_model=%s): %s",
+                           task_id, error_kind.value, is_retryable_model_error(exc), exc)
             # N-18 / BYOK-04：LLM 鉴权失败（错 key / 无权限）不能原地空转。
             # 之前这里只记日志，任务停在 running 且还在产出 evidence —— 用户看到"在跑"，
             # 其实每一步都用错 key。现在转 waiting_user + 事件，让用户去改 key；

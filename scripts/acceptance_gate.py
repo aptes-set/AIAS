@@ -71,6 +71,8 @@ LOC_FLOOR = {
     "S2.6-01": 210, "S5.5-01": 1080, "S5.5-02": 210,
     "S5.6-01": 360, "S7-01": 240, "S7-02": 180,
     "S6-01": 150, "S6-02": 90,
+    # A1 引擎核心：新单按代码 + 测试的实交新增行计下限（2026-12-14）
+    "A1-01": 400,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -579,6 +581,8 @@ CORE_FILES = [
     # 2026-12-14 第三波（S8-07 / S8-08）：引擎超时·调度器、自定义工具·用量
     "runtime/engine_timeout.py", "runtime/dispatch.py",
     "runtime/tool_custom.py", "runtime/tool_usage.py",
+    # A1-01：引擎控制面（暂停/删除屏障、心跳、错误分类、空转续跑）
+    "runtime/engine_control.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -1847,6 +1851,64 @@ def c_A6_01():
     return PASS, "3 queue backends + priority ordering + anti-starvation + priority-off legacy path"
 
 
+def c_A1_01():
+    """A1-01: engine control plane (ARTEX engine.go control/empty-turn/error parity).
+
+    只查“文件存在”会假绿：必须证明控制面被 worker 每 tick 调用、空转续跑被
+    reasoner 接进真实 LLM 调用链、错误分类有非空测试覆盖。
+    """
+    mod = "ai-platform/app/runtime/engine_control.py"
+    worker = "ai-platform/app/runtime/worker.py"
+    reasoner = "ai-platform/app/runtime/reasoner.py"
+    tests = "ai-platform/tests/test_engine_control.py"
+    for rel in (mod, worker, reasoner, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class EngineControl", "EngineControl"),
+        ("def is_fk_violation", "is_fk_violation"),
+        ("def drop_reason", "drop_reason"),
+        ("def is_retryable_model_error", "is_retryable_model_error"),
+        ("def is_thinking_only_turn", "is_thinking_only_turn"),
+        ("EMPTY_TURN_NUDGE", "empty-turn nudge"),
+        ("def begin_llm_call", "begin_llm_call"),
+        ("def end_llm_call", "end_llm_call"),
+        ("def last_activity", "last_activity"),
+        ("def begin_delete", "begin_delete"),
+        ("def pause", "pause"),
+        ("def resume", "resume"),
+    ):
+        if needle not in s:
+            return FAIL, f"engine_control missing {label}"
+    w = read(REPO / worker)
+    for needle, label in (
+        ("engine_control", "worker import"),
+        ("can_run(", "worker barrier"),
+        ("begin_llm_call(", "worker LLM begin"),
+        ("end_llm_call(", "worker LLM end"),
+        ("touch(", "worker activity heartbeat"),
+        ("is_retryable_model_error(", "worker error classification"),
+    ):
+        if needle not in w:
+            return FAIL, f"worker 没有接 engine control: {label}"
+    r = read(REPO / reasoner)
+    for needle, label in (
+        ("engine_control", "reasoner import"),
+        ("EMPTY_TURN_NUDGE", "reasoner nudge text"),
+        ("observe_empty_turn(", "reasoner empty-turn detection"),
+    ):
+        if needle not in r:
+            return FAIL, f"reasoner 没有接空转续跑: {label}"
+    t = read(REPO / tests)
+    for needle in ("is_fk_violation", "is_retryable_model_error", "is_thinking_only_turn",
+                   "observe_empty_turn", "pause", "begin_llm_call"):
+        if needle not in t:
+            return FAIL, f"engine control 测试缺 {needle} 口径"
+    return PASS, ("engine control + pause/delete barrier + heartbeat + FK/retryable classification "
+                  "+ thinking-only nudge wired in worker/reasoner")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -1873,6 +1935,7 @@ CHECKS = {
     "B1-04": c_B1_04, "B2-01": c_B2_01, "B17-01": c_B17_01,
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
+    "A1-01": c_A1_01,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -1893,11 +1956,12 @@ PHASES = {
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
-          "A4-01", "A6-01"],
+          "A4-01", "A6-01", "A1-01"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
+              "A1-01",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

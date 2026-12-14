@@ -13,6 +13,7 @@ import time
 from typing import Any
 
 from . import coldgraph
+from .engine_control import EMPTY_TURN_NUDGE, get_engine_control
 # 门禁 #60 WIRING 的 import 文本扫描是 `(from|import)\s+[\w.]*\bMOD\b`：
 # `from . import coldgraph, compaction` 的逗号名字列表不匹配（逗号后既不是 import 也不是
 # 模块路径），于是 compaction 在门禁眼里仍是孤儿。这里单独一行显式 import，文本可见；
@@ -1263,9 +1264,16 @@ class Reasoner:
                        else build_prompt_payload(context))
             self.last_call["payload_bytes"] = payload_bytes(payload)
             extra = anti_repeat_note(context) if anti_repeat_enabled() else ""
-            raw = await self.llm.chat_json(
-                SYSTEM_PROMPT + guard_note(context) + note + extra, payload)
+            system_prompt = SYSTEM_PROMPT + guard_note(context) + note + extra
+            raw = await self.llm.chat_json(system_prompt, payload)
             self._accumulate_usage()
+            # A1-01：模型只思考/返回空 JSON 时补一条"直接执行"的提醒再请求一次；
+            # 续跑额度按 task 记在引擎控制面，真正有产出的下一轮自动刷新。
+            control = get_engine_control()
+            if control.observe_empty_turn(context.task_id, raw):
+                self.last_call["empty_turn_nudged"] = True
+                raw = await self.llm.chat_json(system_prompt + EMPTY_TURN_NUDGE, payload)
+                self._accumulate_usage()
             clean, stripped = strip_reasoning_fields(raw)
             if stripped:
                 self.last_call["stripped"] = stripped
