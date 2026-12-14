@@ -343,3 +343,79 @@ $ python scripts/ci_local_skills.py --skip 安装依赖
 - **B17 的 workflow 未在真 GitHub runner 上跑过**：本地复跑了 4 个 `run` 步骤，
   `安装依赖` 因本机无 Python 3.11 跳过；`uses:` 步骤（checkout / setup-python / upload-artifact）未验证。
 - 第一次本地复跑用了 WSL bash（`C:\Windows\system32\bash.exe`），`python` 找不到 → 已改成优先 Git Bash。
+
+### 第 3 段第四批：补 4 个门禁键 + 余量（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B1-05 门禁键** | DONE | `B1-05    PASS       cas_update + conflict-only retry + transition_finding wired + append-only triggers + replay` | `578c9a6` | `acceptance_gate.py` +`c_B1_05`（约 70 行） | 2026-12-14 |
+| **B2-02 门禁键** | DONE | `B2-02    PASS       width/depth caps + budget throttle + fingerprint dedupe + legacy fallback + worker wired` | `578c9a6` | `acceptance_gate.py` +`c_B2_02`（约 50 行） | 2026-12-14 |
+| **A4-01 门禁键 + 接线** | DONE | `A4-01    PASS       asset/intent policies exist + policy.py references them in check() + routers` | `578c9a6` | `policy.py` 627（+`_intervention` / 注入参数 / 映射）、`asset_intercept_api.py` 180、`intent_intervention_api.py` 179、`test_a4_wired_into_policy.py` 715、`main.py` 挂 2 个路由 | 2026-12-14 |
+| **A6-01 门禁键 + 真 Redis** | DONE | `A6-01    PASS       3 queue backends + priority ordering + anti-starvation + priority-off legacy path` | `578c9a6` | `acceptance_gate.py` +`c_A6_01`；`scripts/verify_notify_redis.py` 150 | 2026-12-14 |
+| **B1 MySQL V39** | DONE | gate 以 `B1MysqlFlywayIT` + `TaskStateMachineServiceTest` 为判据：1 + 5 passed；全量 329 tests 绿 | `578c9a6` | `V39__b1_state_machine_and_db_tables.sql` 142、实体 3（133）、Mapper 3（58）、`TaskStateMachineService(+Impl)` 346、`FlywayRepairIT` 97、`B1MysqlFlywayIT` +V39 断言 | 2026-12-14 |
+| **B17 docker 3.11** | 见下 | `scripts/ci_pip311.sh` 在 `python:3.11-slim` 里 `pip install -r requirements.txt` | 见下 | `ci_pip311.sh` | 2026-12-14 |
+
+**RED 证据（实现前）**
+
+```text
+# 四个门禁键此前不存在（只有测试 + 台账自述）
+$ python scripts/acceptance_gate.py B1-05 B2-02 A4-01 A6-01
+B1-05    BLOCKED  no check implemented (gate bug)
+B2-02    BLOCKED  no check implemented (gate bug)
+A4-01    BLOCKED  no check implemented (gate bug)
+A6-01    BLOCKED  no check implemented (gate bug)
+
+# A4 接线前（补键后第一次跑）
+$ python scripts/acceptance_gate.py A4-01
+A4-01    FAIL       policy.py 没有引用 asset_intercept（A4 未接线）
+
+# 第一版 A4-01 检查自身踩的坑（已修）：`async def check(self, inv` 在 ScopePolicy 也有，
+# 取了 ScopePolicy.check 所以看不到 intervention。现在从 `class ApprovalPolicy` 之后找。
+$ python scripts/acceptance_gate.py A4-01
+A4-01    FAIL       ApprovalPolicy.check 没有调干预层（没接进检查链）
+
+# V39 之前：主库 aias 停在 38，且因 V1 checksum 变更 validate 直接拒
+$ mvn -o test -Dtest=SentinelXApplicationTests
+Caused by: org.flywaydb.core.api.exception.FlywayValidateException: Validate failed: Migrations have failed validation
+
+# 容器验证的环境阻力（如实记）
+$ docker pull python:3.11-slim
+failed to resolve reference ... dial tcp 67.228.235.93:443: connectex: A connection attempt failed
+（本机已有 python:3.11-slim / redis:7-alpine 镜像，改用本地镜像）
+$ docker run ... python:3.11-slim pip install -r requirements.txt
+ReadTimeoutError: HTTPSConnectionPool(host='files.pythonhosted.org', port=443): Read timed out.
+# 换清华源重试：
+SSLError: UNEXPECTED_EOF_WHILE_READING
+ERROR: Could not find a version that satisfies the requirement fastapi ...
+```
+
+**GREEN 证据（实现后）**
+
+```text
+$ python scripts/acceptance_gate.py --all
+PASS 71 / FAIL 1 / SKIP 2        # 74 项；唯一 FAIL 是 G-MANUAL
+B1-05  PASS / B2-02 PASS / A4-01 PASS / A6-01 PASS
+
+$ python -m pytest tests -q                      # ai-platform 全量
+3753 passed, 39 skipped
+
+$ mvn -o test                                    # backend 全量（3307 真 MySQL）
+Tests run: 329, Failures: 0, Errors: 0, Skipped: 0
+
+$ mvn -o test -Dtest=FlywayRepairIT              # 对 aias（旧 V1 checksum）
+repair: actions=[Aligned applied migration checksums] ; migrate: executed=1 now=39
+# aias: MAX(version)=39, 23 迁移, 4 个 append-only 触发器 + task_state/finding_status_history/
+#       scan_result/asset_snapshot 都在
+
+$ python scripts/verify_notify_redis.py --redis-url redis://127.0.0.1:16379/0
+出队顺序: ['critical', 'normal', 'low-a', 'low-b']
+{"redis": "...", "queue": "redis", "degraded": false, "depth_after": 0}
+```
+
+**本批遗留**
+
+- B17 的 `python:3.11-slim` + `pip install -r requirements.txt`：容器出网到 PyPI 文件站超时/镜像 SSL 失败，
+  尚待一次联网成功的容器安装（见本条下方补充）。
+- B1 还余 1 天（其余 db 表）；B17 还余 0.25 天（真 GitHub runner）。
+- A4 的策略默认注入为 None（既有调用点零变化），要生效需在装配处注入 `asset_policy`/`intent_policy`
+  （HTTP 路由自带单例，装配点接线留作下一步）。

@@ -21,8 +21,8 @@
 
 | # | 妯″潡 | Go 琛?| 鍐呭 | AIAS 瀵瑰簲 | 瀹屾垚搴?| 鐞嗙敱 |
 |---|---|---:|---|---|---:|---|
-| B1 | db | 19 566 | 资产/探索/状态机/会话/扫描结果/公司归并 | `app/db/` `app/company/` `app/findings/` `app/auth/session_vault.py` + backend `V38` / `Company*` | **90%** | 2026-12-14 三批：①sqlite 九表 + 51 端点；②MySQL V38 + Java company 栈（真库 3307 迁到 v38）；③`B1-05` 状态机 CAS：`cas.py`（cas_update/bump_version/cas_retry 只重试冲突）+ `state_machine.py`（task_state/task_transition/finding_status_history + append-only 触发器 + replay 对账），`findings.store.set_finding_status` 已改走 `transition_finding`（留历史 + 状态 CAS，3 次冲突重试），53 条用例。**仍缺**：MySQL 侧状态机、其余 db 表（约 4 天） |
-| B2 | agent | 7 437 | worker / planner / compaction / coldgraph / tools | `runtime/fanout*.py` `runtime/intent_parallel.py` `runtime/topology.py` | **90%** | 2026-12-14 三批：①bounded fan-out；②意图级并行接进 `_process_task`；③**步数按实际执行意图数收费**（并行 N → N 步，退化单步 → 1 步，成本墙 steps 档真生效，有 6 条用例含 `steps_limit=3` 一轮顶满第二轮被拦）+ `topology.py`（宽度 min(max_width,并发度)、深度衰减 deepen_probe、预算节流 B<c×width、指纹去重、开关关闭走逐字旧路径），23 条用例 |
+| B1 | db | 19 566 | 资产/探索/状态机/会话/扫描结果/公司归并 | `app/db/` `app/company/` `app/findings/` `app/auth/session_vault.py` + backend `V38`/`V39` | **94%** | 2026-12-14 四批：①sqlite 九表 + 51 端点；②MySQL V38 + Java company 栈；③`B1-05` sqlite 状态机 CAS + `set_finding_status` 接线；④MySQL `V39`（task_state 乐观锁 / task_transition 原地对齐 / finding_status_history / scan_result / asset_snapshot / 4 append-only 触发器）+ Java 仓储/服务 + `FlywayRepairIT`；`aias` 库实迁 v39（23 迁移），后端 329 tests 绿。余 1 天：其余 db 表 |
+| B2 | agent | 7 437 | worker / planner / compaction / coldgraph / tools | `runtime/fanout*.py` `runtime/intent_parallel.py` `runtime/topology.py` | **90%** | 2026-12-14 三批：bounded fan-out → 意图级并行接进 `_process_task` → 步数按实际执行意图数收费（成本墙生效）+ `topology.py` 宽度/深度/预算/去重/开关旧路径；`B2-01`/`B2-02` 门禁 PASS |
 | B3 | traffic | 2 493 | 娴侀噺褰曞埗浠ｇ悊 + 绔偣鎻愬彇 | `app/traffic/`锛堝惈 `traffic_boot.py`锛宍main.py` lifespan 鍚仠锛?| **75%** | MITM 浠ｇ悊 + 鑷 CA + 鍏ㄩ噺褰曞埗 + 褰掍竴鍖?+ 绔偣/鍙傛暟鎻愬彇 + 鍏ュ浘 + task 闅旂锛?*闅忔湇鍔″惎鍔?*锛坄AIAS_TRAFFIC_ENABLED=1`锛? upsert 鍚?enrich 閽╁瓙锛涚己 HTTP/2 涓庡洖鏀?UI |
 | B4 | notify | 2 561 | 閫氱煡娓犻亾锛堥偖浠?webhook/IM锛? 鎶曢€掔绾?| `app/notify/` + `routers/notify_api.py` | **75%** | 浜旀笭閬?/ 妯℃澘 / 绉熺害鑷剤 / 閫€閬?/ 姝讳俊 / 闈欓粯绐?/ 瀹¤ + HTTP 绔偣锛涚己澶栭儴闃熷垪涓庢姇閫掍紭鍏堢骇 |
 | B5 | intercept | 1 178 | 鎷︽埅瀹℃壒 + 璇︽儏 + 瀹¤ | `app/intercept/` 鈫?`kernel/policy.py` | **75%** | 瑙勫垯鍒嗙骇 / 鎸傝捣 / 涓夐€変竴锛堝惈鏀瑰弬锛? 瓒呮椂杞嫆 / 璁板繂鍙挙閿€ / append-only 瀹¤ + **绛栫暐閾炬帴绾?*锛涚己璧勪骇/鎰忓浘绾ф寕璧风偣 |
@@ -135,6 +135,8 @@
 **鏈疆鎺ョ嚎娴嬭瘯锛堣瘉鏄?璋冪敤鍙戠敓浜?锛屼笉鏄彧 import锛?*锛?`tests/test_wiring_service.py` 8 路 `test_wiring_reasoner.py` 11 路 `test_wiring_llm.py` 15 路
 `test_wiring_platform.py` 21 路 `test_wiring_assets.py` 26 路 `test_wiring_main.py` 5 = **86 鏉?*銆?
 **鏂板缂哄彛锛圫8-03 瀹炴祴 373 绗﹀彿锛岃 `docs/ARTEX-SERVER-PARITY.md` 搂11锛?*锛歋8-04 褰掓。鎭㈠锛圓3锛屽敮涓€ 0% 琛岋級銆?S8-05 finding 澶嶆祴銆丼8-06 宸ヤ綔鍖?瑙﹀彂鍣?skill 鍖呫€丼8-07 寮曟搸瓒呮椂+璋冨害鍣ㄣ€丼8-08 鑷畾涔夊伐鍏?鐢ㄩ噺銆?
+> **2026-12-14 第六波（补门禁键 + V39 + A4 接线 + 真 Redis）**：77.4% → **78.8%**（加权 50 292 → 51 204 / 64 970）。
+> B1 90→94（+783：V39 状态机 MySQL + scan_result/asset_snapshot）、A4 57→63（+64：接进 policy + 路由）、A6 88→95（+65：真 Redis 实跑）。门禁 70 → 74 项（B1-05 / B2-02 / A4-01 / A6-01）。
 > **2026-12-14 第五波（步数记账 / FLYWAY_BASELINE / 状态机 CAS / 拓扑 / A4 / A6 / B17 CI）**：74.9% → **77.4%**（加权 48 676 → 50 292 / 64 970）。
 > B1 85→90（+978：状态机 CAS + 接进 findings 状态写）、B2 84→90（+446：步数记账 + 拓扑扩展）、A4 55→57（+21：策略层，未接线只加 2 点）、A6 75→88（+121：队列后端 + 优先级）、B17 97→99（+49：CI 本地复跑）。
 > **2026-12-14 第四波·二批（B1-04 / B2-01 / B17-01）**：72.1% → **74.9%**（加权 46 836 → 48 676 / 64 970）。
