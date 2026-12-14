@@ -637,3 +637,45 @@ X-API-Key、分页 `list_assets`、5000/类型上限、subdomain/app/service 映
 按 A9 166 个接口中约 12 个已接线符号折 +7%（72%→79%，+309 加权点）。
 **边界**：不发 MCP initialize/session；SSE 按整段挑 id；filter 形状与 Go 一致；app/ip 的公司归属沿用
 资产图现有规则（不做后置 RecomputeAttribution）。
+
+---
+
+## A2-01 会话线程 / 消息历史（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A2-01 会话线程** | DONE | `A2-01 PASS conversation entity + thread store + message CRUD/since cursor + answer turn wired into /api/v1/conversations` | `b60f987`（A8 follow-up `f71373a`） | `conversations.py` 878 行；`routers/conversations_api.py` 359 行；`main.py` +17 行；`test_conversations.py` 670 行；`acceptance_gate.py` 加 `A2-01` 键 + `CORE_FILES` + 400 行下限 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A2-01
+A2-01    RED(ok)    missing ai-platform/app/conversations.py
+```
+
+**GREEN 证据（实现后）：**
+
+```text
+$ python scripts/acceptance_gate.py A2-01 A1-01 A1-02 A1-03 A1-04 A8-01 A9-01 WIRING SAFE_RMTREE
+A2-01    PASS       conversation entity + thread store + message CRUD/since cursor + answer turn wired into /api/v1/conversations
+A1-01    PASS       engine control + pause/delete barrier + heartbeat + FK/retryable classification + thinking-only nudge wired in worker/reasoner
+A1-02    PASS       task lifecycle/admission/queue + guarded terminal + first-run/deadline + LLM chain rev + two-phase safe file delete + triggers; wired worker + HTTP control
+A1-03    PASS       prompt versions + variable whitelist + preview + reset-to-default + wrapup/task-timeout overrides; wired reasoner + HTTP
+A1-04    PASS       runtime settings store (memory/sqlite) + proxy validation/redaction + workers/concurrency + LLM pool/record/retry switches wired to worker/LLM/HTTP
+A8-01    PASS       @mention parser/snapshot/ref resolver + bounded multi-upload store/manifest wired into chat router
+A9-01    PASS       ScopeSentry MCP datasource + status/projects/tasks + paged sync (subdomain/app/service, cap, company, errors) wired into router
+WIRING   PASS       17 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_conversations.py -q
+27 passed, 2 warnings in 2.99s
+
+$ cd ai-platform && python -m pytest tests/test_conversations.py tests/test_chat_mentions_upload.py tests/test_scopesentry_sync.py -q
+98 passed, 4 warnings in 4.22s
+```
+
+**上调依据**：A2 权重 3 333；`conversations.py` 878 + `routers/conversations_api.py` 359 + 测试 670 行，覆盖
+ARTEX `conversations.go` 的会话实体、消息 CRUD、`since` 游标、标题/请求/消息上限、原子 JSON 持久化与
+answer_turn（user 先落库、answer 失败不伪造 assistant）。按 A2 组新增约 14 个已接线符号折 +8%
+（52%→60%，+267 加权点）。**边界**：不实现 ChatAgent 工具循环，answer_turn 复用
+`app.services.chat.answer`（RAG 问答）；会话与任务图独立，不同步 task_context。
