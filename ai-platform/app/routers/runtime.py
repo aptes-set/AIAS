@@ -1186,6 +1186,12 @@ async def get_task_coverage_graph(task_id: str) -> dict[str, Any]:
     return task_views.coverage_graph(task_id)
 
 
+@router.get("/tasks/{task_id}/assets")
+async def get_task_assets(task_id: str) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    return task_views.list_task_assets(task_id)
+
+
 @router.get("/tasks/{task_id}/scope")
 async def list_task_scope(task_id: str) -> dict[str, Any]:
     await _ensure_control_record(task_id)

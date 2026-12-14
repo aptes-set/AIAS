@@ -382,6 +382,16 @@ def coverage_graph(task_id: str, *, graph: Any | None = None,
     }
 
 
+def list_task_assets(task_id: str, *, graph: Any | None = None,
+                     scope_store: TaskScopeStore | None = None) -> dict[str, Any]:
+    """A2-04：任务资产绑定视图（复用 coverage_graph 的 asset 节点 + in_scope/tested）。"""
+    data = coverage_graph(task_id, graph=graph, scope_store=scope_store)
+    assets = [node for node in data["nodes"] if node.get("kind") == "asset"]
+    assets.sort(key=lambda node: int(node.get("asset_id") or 0))
+    return {"task_id": data["task_id"], "assets": assets, "count": len(assets),
+            "scope_applied": bool(data.get("scope_applied"))}
+
+
 # ---------------------------------------------------------------- 单例
 _LOCK = threading.RLock()
 _DEFAULT: TaskScopeStore | None = None
@@ -412,6 +422,6 @@ def reset_task_scope_store() -> None:
 __all__ = [
     "ENV_SCOPE_PATH", "MAX_SCOPE_ROWS", "SCOPE_KINDS", "ScopeError", "ScopeLimitError",
     "ScopeNotFound", "ScopeRow", "TaskScopeStore", "coverage_graph",
-    "get_task_scope_store", "normalize_scope_kind", "reset_task_scope_store",
-    "set_task_scope_store", "task_coverage",
+    "get_task_scope_store", "list_task_assets", "normalize_scope_kind",
+    "reset_task_scope_store", "set_task_scope_store", "task_coverage",
 ]

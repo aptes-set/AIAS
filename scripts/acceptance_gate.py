@@ -102,6 +102,7 @@ LOC_FLOOR = {
     "B5-01": 60,
     "A7-01": 100,
     "A3-02": 40,
+    "A2-04": 60,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -3247,6 +3248,30 @@ def c_A3_02():
                   "record, restore_many topology puts dependencies first")
 
 
+def c_A2_04():
+    """A2-04: task assets binding view (from task coverage graph)."""
+    views = "ai-platform/app/runtime/task_views.py"
+    router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_task_assets_view.py"
+    for rel in (views, router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    v = read(REPO / views)
+    for needle in ("def list_task_assets", "coverage_graph(", "in_scope"):
+        if needle not in v:
+            return FAIL, f"task_views missing {needle}"
+    r = read(REPO / router)
+    for needle in ('"/tasks/{task_id}/assets"', "list_task_assets("):
+        if needle not in r:
+            return FAIL, f"runtime router missing {needle}"
+    t = read(REPO / tests)
+    for needle in ("list_task_assets", "/tasks/", "/assets", "in_scope", "asset_id"):
+        if needle not in t:
+            return FAIL, f"task assets 测试缺 {needle} 口径"
+    return PASS, ("task assets view lists in-scope/tested asset nodes from task coverage graph; "
+                  "HTTP wired")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -3276,7 +3301,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "B2-03": c_B2_03, "B3-01": c_B3_01, "B4-01": c_B4_01, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A4-02": c_A4_02, "B5-01": c_B5_01,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "B2-03": c_B2_03, "B3-01": c_B3_01, "B4-01": c_B4_01, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A4-02": c_A4_02, "B5-01": c_B5_01,
     "A8-01": c_A8_01, "A8-02": c_A8_02, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3300,14 +3325,14 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A4-02", "B5-01", "A8-01", "A8-02",
+          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A4-02", "B5-01", "A8-01", "A8-02",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11",
-              "A2-01", "A2-02", "A2-03", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A4-02", "B5-01", "A8-01", "A8-02",
+              "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A4-02", "B5-01", "A8-01", "A8-02",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
