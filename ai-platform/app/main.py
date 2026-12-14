@@ -451,6 +451,23 @@ def _register_routers(app: FastAPI):
 
             logger.exception("router not mounted: %s", _module_path)
 
+    # 第三批（2026-12-14 B1）：db 其余表三块——company 归并 / auth_session 会话保险箱 /
+    # 扫描结果（findings + 复测 + 证据绑定 + 资产树）。同样逐模块 try：
+    # 这三块的库是 sqlite（`AIAS_DB_PATH`），没配库时用进程内内存库，不该拖垮别的路由。
+    for _module_path in ("app.routers.company_api", "app.routers.findings_api",
+                         "app.routers.auth_session_api"):
+
+        try:
+
+            _module = __import__(_module_path, fromlist=["router"])
+
+            app.include_router(_module.router)
+
+            logger.info("router mounted: %s", _module_path)
+
+        except Exception:
+
+            logger.exception("router not mounted: %s", _module_path)
 
 
 app = create_app()

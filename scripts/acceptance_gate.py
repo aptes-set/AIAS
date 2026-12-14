@@ -584,6 +584,8 @@ CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
     # 2026-12-14 第三波：S8-04 归档 / S8-05 复测 / S8-06 工作区·触发器·skill 包 / A2 任务元数据
     "archive", "retest", "workspace", "triggers", "skillpkg", "taskmeta",
+    # 2026-12-14 B1：db 其余表三块（company / auth_session / 扫描结果）的持久层
+    "db", "company", "findings",
 ]
 
 
