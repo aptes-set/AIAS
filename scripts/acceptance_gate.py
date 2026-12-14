@@ -26,6 +26,14 @@ import re
 import subprocess
 import sys
 
+# Windows GBK console cannot print CJK details: force UTF-8 on stdout/stderr.
+if sys.platform == 'win32':
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 APP = REPO / "ai-platform" / "app"
 TESTS = REPO / "ai-platform" / "tests"
@@ -57,6 +65,7 @@ LOC_FLOOR = {
     "P4-03": 120, "P4-04": 180, "P4-05": 180,
     "S5-01": 700, "S5-01d": 270, "S5-02": 240, "S5-03": 1062, "S5-04": 180,
     "S5-05": 36, "S5-06": 270, "S5-07": 900,
+    "S8-01": 960, "S8-02": 540, "S8-03": 2400,
     "S2.6-01": 210, "S5.5-01": 1080, "S5.5-02": 210,
     "S5.6-01": 360, "S7-01": 240, "S7-02": 180,
     "S6-01": 150, "S6-02": 90,
@@ -561,6 +570,46 @@ def c_S7_02():
     return PASS, "record + prompt hash + replay"
 
 
+def c_S8_01():
+    """Notify: channels + lease-based delivery + retry + dedupe."""
+    cands = list(APP.glob("**/*notif*.py")) + list(APP.glob("**/*webhook*.py"))
+    if not cands:
+        return FAIL, "no notify module"
+    s = "\n".join(read(p) for p in cands)
+    for need, label in ((r"webhook|email|smtp|wecom|dingtalk|feishu", "channel"),
+                        (r"lease", "delivery lease"),
+                        (r"retry|backoff", "retry"),
+                        (r"dedup|dedupe|window", "dedupe")):
+        if not re.search(need, s, re.I):
+            return FAIL, f"notify missing {label}"
+    return PASS, "channels + lease + retry + dedupe"
+
+
+def c_S8_02():
+    """Self-update: check + sha256 + swap + rollback."""
+    cands = list(APP.glob("**/*update*.py")) + list(APP.glob("**/selfupdate*.py"))
+    if not cands:
+        return FAIL, "no self-update module"
+    s = "\n".join(read(p) for p in cands)
+    for need, label in ((r"sha256", "sha256 verify"), (r"rollback", "rollback"),
+                        (r"smoke|dry_run|-h", "smoke test")):
+        if not re.search(need, s, re.I):
+            return FAIL, f"self-update missing {label}"
+    return PASS, "check + sha256 + smoke + rollback"
+
+
+def c_S8_03():
+    """Server parity: nine A-group comparison tables must exist."""
+    doc = REPO / "docs" / "ARTEX-SERVER-PARITY.md"
+    if not doc.exists():
+        return FAIL, "docs/ARTEX-SERVER-PARITY.md missing (9 groups A1-A9)"
+    s = read(doc)
+    miss = [f"A{i}" for i in range(1, 10) if f"A{i}" not in s]
+    if miss:
+        return FAIL, f"server parity doc missing groups: {miss}"
+    return PASS, "A1-A9 parity groups documented"
+
+
 def c_S3_01():
     rel = "ai-platform/app/runtime/coldgraph.py"
     if not exists(rel):
@@ -855,7 +904,22 @@ def c_S5_03():
     small = [d.name for d in roles if nlines(d / "SKILL.md") < 300]
     if small:
         return FAIL, f"playbooks under 300 lines: {small}"
-    return PASS, f"{len(roles)} playbooks, all >=300 lines"
+    # three-section structure is mandatory (PROMPT-FINAL §5 批 2 item 6)
+    missing = {}
+    for d in roles:
+        t = read(d / "SKILL.md")
+        gaps = []
+        if not re.search(r"失败模式|失败|failure|anti-pattern", t, re.I):
+            gaps.append("failure-modes")
+        if not re.search(r"判据|停止条件|abandon|stop when|criteri", t, re.I):
+            gaps.append("stop-criteria")
+        if not re.search(r"工具选择|tool selection|选工具|用哪个工具", t, re.I):
+            gaps.append("tool-selection")
+        if gaps:
+            missing[d.name] = gaps
+    if missing:
+        return FAIL, f"playbooks missing required sections: {missing}"
+    return PASS, f"{len(roles)} playbooks, all >=300 lines with 3 sections"
 
 
 def c_S5_04():
@@ -1032,6 +1096,7 @@ CHECKS = {
     "S5.5-01": c_S5_5_01, "S5.5-02": c_S5_5_02,
     "S5.6-01": c_S5_6_01,
     "S7-01": c_S7_01, "S7-02": c_S7_02,
+    "S8-01": c_S8_01, "S8-02": c_S8_02, "S8-03": c_S8_03,
     "S6-01": c_S6_01, "S6-02": c_S6_02,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
@@ -1051,6 +1116,7 @@ PHASES = {
     "5.5": ["TRUTH", "S5.5-01", "S5.5-02"],
     "5.6": ["TRUTH", "S5.6-01"],
     "7": ["TRUTH", "S7-01", "S7-02"],
+    "8": ["TRUTH", "S8-01", "S8-02", "S8-03"],
     "final": ["TRUTH", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

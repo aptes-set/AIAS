@@ -1,4 +1,4 @@
-﻿# 构建台账 · AIAS 全量构建
+# 构建台账 · AIAS 全量构建
 
 > 规则见 `ACCEPTANCE-2026-12-14.md §3`。每完成一张单追加一行，四项缺一不可。
 > **门禁输出必须原样粘贴**，包括 RED 那次。写"符合预期"的单抽查作废。
@@ -79,6 +79,22 @@ EXIT=1
 | S1-05 | DONE | `S1-05    PASS       report.py 36 funcs: section mapping + negative` | `cc48057` | `agent/report.py` 130→1085（SECTION_MAP 10 章 + B_METRIC_SECTIONS b01–b08 + build_negative_section/render_sections/summarize_findings）、`tests/test_report_sections.py` 259（commit +1215）。9 passed；"未采集"口径要求下游判 0 | 2026-12-14 |
 | S2-01 | DONE | `S2-01    PASS       analyze_intent unique; profile_ref + budget slice present` | `2339167` | `runtime/models.py` 234→354（profile_ref/intent_budget/validator/remaining）、`intent/planner.py` 500→621（intent_profile_id/budget_slice 最大余数法）、`runtime/service.py` +16 生产构造点、`tests/test_intent_profile_attach.py` 209（commit +506）。17 passed | 2026-12-14 |
 | S1-08 | DONE | `S1-08    PASS       suites ['b01', 'b02', 'b03', 'b04']` | `9a58cf1` | `bench/b_series.py` 249 + `_case_template.md` 148 + `b01.py` 293 + `b02.py` 260 + `b03.py` 346 + `b04.py` 295（commit +1591）。`run_all()` b01–b04 全 1.0，两次逐位相同；改坏 fixture 实测掉分（0.875/0.857/0.926/0.875） | 2026-12-14 |
+| S5-03b | DONE | `S5-03    PASS       4 playbooks, all >=300 lines with 3 sections` | `59bf23c` | 4 份 `skills/*/SKILL.md` 1370→1789（commit +419：auth +106 / input +102 / recon +107 / verify +104）。新增 `## 工具选择表` + 决策树 + 反例 + 降级顺序 + 不重复调用判据 + 成本口径；47 个被引工具名全仓 `ai-platform/**/*.py` 校验 `missing: []`。**RED 证据**（`--all` 基线 2026-12-14，原件 `docs/evidence/gate/20261214-baseline-before-wave1.log`）：`S5-03    FAIL       playbooks missing required sections: {'input': ['tool-selection'], 'recon': ['tool-selection'], 'verify': ['tool-selection']}` | 2026-12-14 |
+| S8-02 | DONE | `S8-02    PASS       check + sha256 + smoke + rollback` | `a0347de` | 新建 `app/selfupdate/`：`__init__` 171 + `selfupdate_version` 296 + `selfupdate_manifest` 264 + `selfupdate_swap` 646 + `selfupdate_service` 612 + `tests/test_selfupdate.py` 593（commit +2582，代码 1989）。39 passed。实测：坏包 SHA 不符拒装且现件零字节变化；连败 3 次自动回滚、坏件留 `.failed`、state 事件流 `['update','start_attempt'×3,'rollback']`。**RED 证据**：`S8-02    FAIL       no self-update module` | 2026-12-14 |
+| S5-02 | DONE | `S5-02    PASS       4 cell states, no dead, asset-driven + budget-capped` | `55852f6` | 新建 `runtime/attack_matrix.py` 668（4 态 / 6 族 / `cell_eligible` / `matrix_budget` 0.2 / 前沿 / CAS claim / 预算截断 / JSON 往返）+ `asset_graph.py` 仅追加 84（`MATRIX_CELL_STATES`、`MATRIX_BUDGET_FRACTION`、`MatrixBridge`、写回 `matrix_cell_ids`）+ `tests/test_attack_matrix.py` 459（commit +1211）。41 passed（矩阵 18 + 资产图 23）；`asset_graph.py` 全文 `dead` 命中数 0；相邻 S5-01/01b/01c/01d 仍 PASS；实测 `intent_budget=1000 → budget=200.0`、9 cell、预算耗尽返回 None 且剩余仍 queued。**RED 证据**：`S5-02    FAIL       missing cell states: ['queued', 'done', 'blocked', 'abandoned']` | 2026-12-14 |
+| S2.5-02 / S2.5-04 | DONE | （无 gate 键，以测试为判据）`56 passed` | `3260357` | 新建 `runtime/intent_session.py` 288（每 intent 独立 session `{task}-worker-{n}` / identity / workdir + `assert_isolated` + `leaks()`）、`runtime/optimistic.py` 302（`VersionedTree.apply` 真 CAS 冲突重试 3 次后 `requeue=True`、`finding_fingerprint` + `EvidenceDeduper` 幂等）、`tests/test_intent_session.py` 191 + `tests/test_optimistic.py` 219（同 commit）。实测：8 线程竞态去重只建 1 行；异写法 URL 同指纹；CAS 被插写时树不被半写 | 2026-12-14 |
+| S2.5-05 | DONE | `S2.5-05  PASS       intent-level token rollup` | `3260357` | 新建 `runtime/intent_rollup.py` 248（`IntentRollup` + 模块级 `intent_token_rollup`，先 intent 后汇总 task，快照往返）+ `tests/test_intent_rollup.py` 178。实测 `by_intent={i1:150,i2:15}` / `by_task=165`；8 线程 200 次记账零丢失。**RED 证据**：`S2.5-05  FAIL       no per-intent token rollup` | 2026-12-14 |
+| S6-02 | DONE | `S6-02    PASS       isolation in intent_session.py` | `3260357` | 同上一 commit：`intent_session.py` 承载 intent 级会话隔离（session/identity/workdir 三件套互不重叠，跨权限不串用）。**RED 证据**：`S6-02    FAIL       no intent-level session isolation module` | 2026-12-14 |
+| S8-01 | DONE | `S8-01    PASS       channels + lease + retry + dedupe` | `a41c5ae` | 新建 `app/notify/`：`__init__` 204 + `notify_models` 714 + `notify_templates` 348 + `notify_channels` 827 + `notify_store` 972 + `notifier` 429 + `tests/test_notify.py` 1029（commit +4523，代码 3494）。81 passed。五渠道（webhook HMAC 签名头 / 邮件 smtplib+`.eml` / 企微 4096 截断 / 钉钉加签 ActionCard / 飞书卡片）；实测崩溃自愈：`lease_owner=worker-crashed` → 时钟 +181s → `requeued=2, claimed=2, sent=2` 不丢不重；100 条同 finding 压成 1 条。**RED 证据**：`S8-01    FAIL       no notify module` | 2026-12-14 |
+| S5.6-01 | DONE | `S5.6-01  PASS       suspend + approve/modify/reject + audit` | `bceaee4` | 新建 `app/intercept/`：`__init__` 88 + `intercept_rules` 525 + `intercept_gate` 649 + `intercept_audit` 409 + `tests/test_intercept.py` 570（commit +2241，代码 1671）。47 passed。对照现状（`kernel/policy.py:156 ApprovalPolicy` 工具级布尔 → 本单补参数级危险分级 / modify 分支 / 30 分钟超时转拒 / 任务内记忆可撤销 / append-only 审计含 sqlite `BEFORE UPDATE` 触发器）。**RED 证据**：`S5.6-01  FAIL       no intercept/approval module` | 2026-12-14 |
+| S8-03 | DONE | `S8-03    PASS       A1-A9 parity groups documented` | `90e980d` | 新建 `docs/ARTEX-SERVER-PARITY.md` 3246 行（commit +3246）：从 55 个产线 `.go` 实测枚举 **1087 接口**（226 函数 + 616 方法 + 245 路由），逐符号落到 97 个经存在性校验的 AIAS 真符号。九组缺失率：A1 19.9% / A2 56.6% / A3 100% / A4 44.3% / A5 10.8% / A6 19.5% / A7 20.3% / A8 100% / A9 42.2%，合计 34.3%，达标 3/9；缺口 373 符号 → 建议新开 S8-04（归档）/ S8-05（复测）/ S8-06（工作区/触发器/skill 包）/ S8-07（引擎超时+调度器）/ S8-08（自定义工具+用量）。**RED 证据**：`S8-03    FAIL       docs/ARTEX-SERVER-PARITY.md missing (9 groups A1-A9)` | 2026-12-14 |
+| S5.5-02 | DONE | `S5.5-02  PASS       DNS + HTTP + favicon + tech` | `0b31e6a` | 新建 `app/enrich/`：`__init__` 39 + `enrich_mmh3` 153 + `enrich_dns` 296 + `enrich_probe` 465 + `enrich_asset` 404 + `tests/test_enrich.py` 508（commit +1865，代码 1357）。21 passed。纯 Python MMH3 x86_32（golden：`b"hello"`=613153351）；51 条技术栈指纹带 header/cookie/body 证据；实测 10 资产一轮 10/10 补齐、二轮 42→42 不增行（归并幂等）、失败只加 `enrich_error` 三字段不动。**RED 证据**：`S5.5-02  FAIL       no enrich module` | 2026-12-14 |
+| S7-02 | DONE | `S7-02    PASS       record + prompt hash + replay` | `142ebff` | 新建 `app/llmrec/`：`__init__` 90 + `llm_record` 761 + `tests/test_llm_record.py` 388（commit +1239，代码 851）。40 passed（memory/sqlite 参数化各一遍）。命中回放零调用（fn 传 `raise AssertionError` 也不抛）；sqlite 跨重开仍按 `prompt_hash` 命中（索引在 `PRAGMA index_info`）；成本按 intent/provider 分账 18.0/3.0；`Bearer/sk-` 落库前打码。**RED 证据**：`S7-02    FAIL       no LLM record module` | 2026-12-14 |
+| S2.5-03 | DONE | `S2.5-03  PASS       N workers + concurrency primitive` | `f05d00c` | 新建 `runtime/scheduler.py` 488（`SchedulerConfig.max_workers=3`、`create_task`+`Semaphore`+2 条 `Queue`、planner 只扩不执行、异常隔离、`shutdown()` 无残留）+ `tests/test_parallel_scheduler.py` 198（commit 合计 +1316）。实测：3 worker 处理 10 意图峰值并发**恰为 3**、每意图只执行一次；N=1 峰值 1；`max_workers` 0/33 抛错。**RED 证据**：`S2.5-03  FAIL       no worker-count configuration` | 2026-12-14 |
+| S6-01 | DONE | `S6-01    PASS       two-level lease present` | `f05d00c` | 新建 `runtime/intent_lease.py` 322（`runtime:leader` + `runtime:intent:<id>`，CAS/过期抢占/注入时钟/InMemoryLeaseStore）+ `worker.py` **+101 行**（`tick()` 变 leader 网关、每 step 前抢 intent 租约、redis 不可用 fail-open）+ `tests/test_intent_lease.py` 207。34 passed（另回归 worker 相关 9 个既有测试 99 passed）。**RED 证据**：`S6-01    FAIL       no leader lease` | 2026-12-14 |
+| S7-01 | DONE | `S7-01    PASS       isolated context` | `53048de` | 新建 `app/sidequestion/`：`__init__` 75 + `side_question` 904 + `tests/test_side_question.py` 568（commit +1547，代码 979）。15 passed。零容器共享（`_collect_container_ids` 求交集）+ 深拷贝切片 + 基线只存标量指纹；反向对照：往主上下文塞回答案 → `assert_isolated` 抛 `IsolationBreachError`、`main_context_untouched` 翻 False；实测 20 条消息/1420 tokens 问 3 问后 count/tokens/digest/对象 id 全等，`main_charged=0`。**RED 证据**：`S7-01    FAIL       no side-question module` | 2026-12-14 |
+| S2.6-01 | DONE | `S2.6-01  PASS       pool + failover + quota rotation` | `20a927c` | 新建 `app/providers/provider_pool.py` 474 + `tests/test_provider_pool.py` 445（commit +919，代码 474）。26 passed。实测：轮转 `openai/o1 → deepseek/d1 → deepseek/d2 → openai/o1`；401 整机隔离换家；429 冷却 2→4→8s 封顶 8、冷却期只返 `QUEUED+ETA` 永不抛；400 次选点权重 1:3 = 100:300 精确；记账挂 intent 租约（晚到回报必须显式传 `intent_id`，有专门用例钉住）。**已知接线缺口**：池子尚无调用方（`runtime/worker.py` 未接线，随 S2.5-03 之后单独一张接线单）。**RED 证据**：`S2.6-01  FAIL       no provider pool registry` | 2026-12-14 |
+| S5.5-01 | DONE | `S5.5-01  PASS       proxy + CA + capture + endpoint->asset` | `e1427bf` | 新建 `app/traffic/`：`__init__` 84 + `traffic_ca` 524 + `traffic_record` 631 + `traffic_proxy` 910 + `traffic_extract` 467 + `tests/test_traffic.py` 845（commit +3461，代码 2616）。31 passed。实测两条链路都录到：明文 `GET /api/items 200` 与 `CONNECT` MITM 解出的 `GET /v1/secure?token=abc 200 tls=True`；归一化后合并 1 个 endpoint 并被 `AssetGraph.upsert_endpoint` 收下（`task_source='traffic'`），另一 task 查回空；上游挂掉 `502+upstream_unreachable`。已知边界：只 HTTP/1.1（ALPN 固定）、body 各 512KB 上限标 `truncated`。**RED 证据**：`S5.5-01  FAIL       traffic recorder missing CA` | 2026-12-14 |
 
 ---
 
@@ -91,6 +107,21 @@ EXIT=1
 ---
 
 ## 中断记录
+
+### 本轮（2026-12-14 12:41 → 13:12）
+
+```text
+开工口径：docs/ARTEX-COVERAGE-CHECKLIST.md 26 行（先补 B17 skills 使 26 行成立）
+完成：13 张单 + 1 次口径修正；门禁 58 PASS / 1 FAIL（G-MANUAL 人工）/ 0 SKIPPED
+      （--all 显示 56 PASS / 1 FAIL / 2 SKIPPED，S2-06 与 G-FINAL 已单独 --with-slow 跑到 PASS）
+测试：ai-platform 全量 2771 passed / 36 skipped / 0 failed（开工前 2222 passed）
+26 行：41.1% → 57.8%；0% 行只剩 A3（归档恢复）
+未解决：三处「包已建、调用方未接」（intercept / provider_pool / notify router）
+        + ARTEX-SERVER-PARITY §11 五张新单建议（S8-04..S8-08）+ G-MANUAL 4 项待人签
+未 git push
+```
+
+### 上一轮（2026-12-14 11:10 起）
 
 ```text
 最后 DONE 的单：S2-02b（pivot 裁决修复）；最后 PASS 的单：S5-07
