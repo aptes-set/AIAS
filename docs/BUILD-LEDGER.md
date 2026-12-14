@@ -892,7 +892,40 @@ lifespan 安装。按新增约 5 个已接线符号折 +2%（82%→84%，+88 加
 
 ---
 
-## 收尾门禁快照（2026-12-14 21:10，HANDOFF 同刻）
+## A9-04 任务操作约束 + 注入（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A9-04 constraints** | DONE | `A9-04 PASS task constraints CRUD (allow/deny, human/agent origin, per-task store) + planner/worker injection switches wired into reasoner + HTTP` | `cedfba4` | `runtime/task_constraints.py` 294 行；`runtime_settings.py` 注入开关；`reasoner.py` 注入；`routers/runtime.py` 4 条约束路由；`test_task_constraints.py` 183 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A9-04
+A9-04    RED(ok)    missing ai-platform/app/runtime/task_constraints.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A9-04 WIRING SAFE_RMTREE
+A9-04    PASS       task constraints CRUD (allow/deny, human/agent origin, per-task store) + planner/worker injection switches wired into reasoner + HTTP
+WIRING   PASS       24 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_constraints.py -q
+5 passed in 1.40s
+
+$ cd ai-platform && python -m pytest tests/test_task_constraints.py tests/test_runtime_settings.py tests/test_prompt_registry.py tests/test_engine_control.py -q
+42 passed in 1.76s
+```
+
+**上调依据**：A9 权重 4 420；`task_constraints.py` 294 + 测试 183 行；覆盖 ARTEX `constraints_api.go`
+的 per-task allow/deny CRUD、allow 在前的稳定排序、人工/agent origin、空文本/非法 kind/数量上限拒绝、
+JSON 原子持久化；注入开关 `constraints_inject_planner/worker`（runtime settings 默认开）接入
+`reasoner._from_provider`，`render_for_task` 输出"仅提示、不构成授权"段。按新增约 5 个已接线符号
+折 +2%（84%→86%，+88 加权点）。**边界**：reasoner 当前只走 worker 注入开关；planner 独立角色
+尚未拆分出独立调用路径。
 
 ```text
 $ python scripts/coverage_report.py --brief
