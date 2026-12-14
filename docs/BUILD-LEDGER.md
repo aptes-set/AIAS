@@ -1724,6 +1724,45 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full15'; python -m pytes
 
 ---
 
+## A5-01 traffic → finding 自动关联（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A5-01 find traffic auto** | DONE | `A5-01 PASS traffic exchange -> evidence snapshot (hash/headers/body lens) -> idempotent finding binding; HTTP auto route with task isolation` | `5d08f08` | `findings/service.py` +put_exchange_snapshot/bind_exchange；`findings_api.py` `/traffic/auto`；`test_finding_traffic_auto.py` 3 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A5-01
+A5-01    RED(ok)    missing ai-platform/tests/test_finding_traffic_auto.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A5-01 WIRING SAFE_RMTREE
+A5-01    PASS       traffic exchange -> evidence snapshot (hash/headers/body lens) -> idempotent finding binding; HTTP auto route with task isolation
+WIRING   PASS       32 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_finding_traffic_auto.py -q
+3 passed in 1.48s
+
+$ cd ai-platform && python -m pytest tests/test_finding_traffic_auto.py tests/test_findings_api.py tests/test_finding_traffic_binding.py tests/test_finding_retest_store.py -q
+54 passed in 2.40s
+```
+
+**上调依据**：A5 权重 1 689；`put_exchange_snapshot` 把 HttpExchange 的 req/resp body 哈希、
+headers、状态、长度、source_traffic_id 写入证据快照（沿用内容去重），`bind_exchange` 复用既有
+`bind_traffic` 幂等顺序绑定，返回 created/snapshot_id/bindings；HTTP 新增
+`POST /api/v1/exploration/findings/{id}/traffic/auto`（按 finding task 或显式 task_id 取录制，
+跨 task 404、无录制 503、角色走 EvidenceError 映射）。S8-05 retest 已在仓库并由现有 54 条
+findings/retest 用例复核。按新增约 5 个已接线符号折 +13%（82%→95%，+220 加权点）。
+**边界**：只从活录制 TrafficStore 取 exchange（不读落盘 SQLite 历史）；不自动从响应内容提取
+finding；快照复用内容哈希，同一内容不同 exchange id 会复用同一快照；不改变 retest 状态机。
+
+---
+
 ## 收尾门禁快照（2026-12-15 02:30，HANDOFF 同刻）
 
 ```text
