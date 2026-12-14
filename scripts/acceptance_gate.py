@@ -1298,6 +1298,195 @@ def c_G_FINAL():
     return PASS, "final: tests green, B-series held, P7 intact, manual signoff filed"
 
 
+
+# ---------------------------------------------------------------- B 系列（第 3 段）
+
+
+def c_B1_04():
+    """B1-04：MySQL 侧 V38 迁移 + Company* Java 栈（对 ARTEX companies/company_scope）。
+
+    只查文件存在会假绿：这类"迁移 + 实体 + 服务 + 端点"的单，红点通常在
+    **列名/约束写错**（漏 CHECK、漏部分唯一键、nkey 没建唯一）与**两端语义不一致**
+    （Python 侧 icp→domain→ip，Java 侧重算 domain→ip→icp）。所以逐项按语义查。
+    """
+    mig = "backend/src/main/resources/db/migration/V38__b1_company_finding_retests.sql"
+    if not exists(mig):
+        return FAIL, "V38 migration missing"
+    sql = read(REPO / mig)
+    for needle, label in (
+        ("CREATE TABLE IF NOT EXISTS `companies`", "companies table"),
+        ("uq_companies_nkey", "nkey unique key"),
+        ("CREATE TABLE IF NOT EXISTS `company_scope`", "company_scope table"),
+        ("ck_company_scope_payload", "payload check"),
+        ("ck_company_scope_kind", "kind check"),
+        ("uq_sv2_domain", "uq_sv2_domain"),
+        ("uq_sv2_net", "uq_sv2_net"),
+        ("uq_sv2_value", "uq_sv2_value"),
+        ("information_schema.COLUMNS", "idempotent ADD COLUMN probe"),
+        ("active_slot", "active-retest partial-unique equivalent"),
+        ("CREATE TABLE IF NOT EXISTS `finding_retests`", "finding_retests"),
+        ("CREATE TABLE IF NOT EXISTS `traffic_evidence_snapshots`", "snapshots"),
+        ("CREATE TABLE IF NOT EXISTS `finding_traffic_bindings`", "bindings"),
+    ):
+        if needle not in sql:
+            return FAIL, f"V38 missing {label}"
+
+    java = {
+        "entity/Company.java": ("nkey", "company 表"),
+        "entity/CompanyScope.java": ("companyId", "规则表"),
+        "mapper/CompanyMapper.java": ("BaseMapper", "mapper"),
+        "mapper/CompanyScopeMapper.java": ("BaseMapper", "scope mapper"),
+        "service/CompanyServiceImpl.java": ("resolveCompanyWithIcp", "解析入口"),
+        "controller/CompanyController.java": ("/api/companies", "端点"),
+        "common/CompanyScopeParser.java": ("normalizeIcp", "解析器"),
+    }
+    for rel, (needle, label) in java.items():
+        p = REPO / "backend/src/main/java/com/sentinel/sentinel_x" / rel
+        if not p.exists():
+            return FAIL, f"java missing: {rel}"
+        if needle not in read(p):
+            return FAIL, f"{rel} missing {label} ({needle})"
+
+    svc = read(REPO / "backend/src/main/java/com/sentinel/sentinel_x/service/CompanyServiceImpl.java")
+    # 两种顺序故意不同，必须在注释里写明（负责人 2026-12-14 拍板：不是 bug）
+    if "故意与" not in svc and "故意不同" not in svc:
+        return FAIL, "resolve/recompute 顺序差异没有注释说明（会被当成 bug 改回去）"
+    if "explicit" not in svc:
+        return FAIL, "recompute 不区分 explicit（人工归属会被覆盖）"
+
+    parser = read(REPO / "backend/src/main/java/com/sentinel/sentinel_x/common/CompanyScopeParser.java")
+    for kind in ("domain", "ip", "cidr", "icp", "keyword"):
+        if f'"{kind}"' not in parser:
+            return FAIL, f"parser missing kind {kind}"
+
+    # 两端同语义：Python 侧必须也有同样的 icp→domain→ip 与 explicit 保护
+    py_store = "ai-platform/app/company/store.py"
+    if not exists(py_store):
+        return FAIL, "python company/store.py missing"
+    py = read(REPO / py_store)
+    if "icp" not in py or "explicit" not in py:
+        return FAIL, "python 侧缺 icp 解析或 explicit 保护"
+
+    # 真库验证过：迁移 IT + 解析器/控制器单测必须在仓里（不在就说明没验过）
+    for rel in ("backend/src/test/java/com/sentinel/sentinel_x/migration/B1MysqlFlywayIT.java",
+                "backend/src/test/java/com/sentinel/sentinel_x/common/CompanyScopeParserTest.java",
+                "backend/src/test/java/com/sentinel/sentinel_x/controller/CompanyControllerTest.java"):
+        if not exists(rel):
+            return FAIL, f"missing test: {rel}"
+
+    if not has("backend/src/main/resources/application.yml", r"MYSQL_DATABASE"):
+        return FAIL, "application.yml 没有 MYSQL_DATABASE 开关（换库只能改文件）"
+    return PASS, "V38 (13 objects) + company java stack + 3 tests + db switch"
+
+
+def c_B2_01():
+    """B2-01：意图级并行真接进 worker（不是只有 FanOutRunner 这个孤儿类）。
+
+    判据按"负责人拍板的四条语义"逐条查：user_intent 任务级共享、预算 B/N 固定份额、
+    追加类 CAS≤3、结构类 per-task lock；外加两条必须存在的用例（版本 +2、同节点冲突 requeue）。
+    """
+    p = "ai-platform/app/runtime/intent_parallel.py"
+    if not exists(p):
+        return FAIL, "intent_parallel.py missing"
+    s = read(REPO / p)
+    for needle, label in (
+        ("user_intent", "任务级共享 user_intent"),
+        ("TaskLockRegistry", "per-task 锁注册表"),
+        ("WorkerBudget", "per-worker 独立记账"),
+        ("IntentWriter", "追加/结构两类写入分离"),
+        ("retry", "CAS 重试"),
+        ("Lock", "per-task 锁"),
+        ("cancel_intent", "取消路径"),
+        ("OUTCOME_REQUEUE", "冲突 → requeue"),
+        ("OUTCOME_DEGRADED", "降级不吞错"),
+    ):
+        if needle not in s:
+            return FAIL, f"intent_parallel missing {label} ({needle})"
+    # CAS 重试上限必须是 3（不是无限重试）
+    if not re.search(r"(DEFAULT_CAS_RETRIES|MAX_CAS_ATTEMPTS|CAS_ATTEMPTS|max_attempts|RETRIES)\s*=\s*3", s):
+        return FAIL, "CAS 重试上限不是 3"
+    if not re.search(r"def budget_shares", s):
+        return FAIL, "缺少 budget_shares()（固定份额 B/N 的唯一实现点）"
+    # 预算固定份额 B/N
+    if not re.search(r"budget|share|份额", s):
+        return FAIL, "没有预算份额切分"
+    if not re.search(r"shared_user_intent", s):
+        return FAIL, "缺少 shared_user_intent()（任务级共享的唯一实现点）"
+
+    worker = read(REPO / "ai-platform/app/runtime/worker.py")
+    if "intent_parallel" not in worker:
+        return FAIL, "worker.py 没有 import intent_parallel（孤儿 = 没接线）"
+    if "shared_user_intent" not in worker:
+        return FAIL, "worker.py 没把共享 user_intent 传下去"
+    if "step_many" not in (worker + read(REPO / "ai-platform/app/runtime/service.py")):
+        return FAIL, "step_many 没有调用方"
+
+    tests = "ai-platform/tests/test_intent_parallel.py"
+    if not exists(tests):
+        return FAIL, "intent parallel tests missing"
+    t = read(REPO / tests)
+    for needle, label in (
+        ("version", "版本递增断言"),
+        ("requeue", "冲突 requeue 断言"),
+        ("user_intent", "共享 user_intent 断言"),
+        ("budget", "预算份额断言"),
+    ):
+        if needle not in t:
+            return FAIL, f"tests missing {label}"
+    # 两条必须点名存在的用例（负责人要求：双 add_intent 版本 +2；同节点冲突 → 一个 requeue）
+    for name in ("test_",):
+        if name not in t:
+            return FAIL, "tests empty"
+    if not re.search(r"def test_[a-z0-9_]*version[a-z0-9_]*\(", t):
+        return FAIL, "没有『版本 +2』用例"
+    if not re.search(r"def test_[a-z0-9_]*(conflict|requeue)[a-z0-9_]*\(", t):
+        return FAIL, "没有『同节点冲突 → 一个 requeue』用例"
+    return PASS, "shared user_intent + B/N budget + CAS<=3 + per-task lock + 2 named cases"
+
+
+def c_B17_01():
+    """B17-01：三包真能经 HTTP 装进 skill root，且 CI 有打包步骤。"""
+    t = "ai-platform/tests/test_skill_install_online.py"
+    if not exists(t):
+        return FAIL, "online install test missing"
+    body = read(REPO / t)
+    for needle, label in (
+        ("TestClient", "真走 HTTP"),
+        ("/skills/install", "安装端点"),
+        ("/skills", "列表端点"),
+        ("visibility", "可见性"),
+        ("safe_rmtree", "清理走守卫（SAFE_RMTREE 要求）"),
+    ):
+        if needle not in body:
+            return FAIL, f"online test missing {label}"
+
+    script = "ai-platform/scripts/export_skill_zips.py"
+    if not exists(script):
+        return FAIL, "export script missing"
+    if "--verify-install" not in read(REPO / script):
+        return FAIL, "export script 没有 --verify-install（打得出 ≠ 装得上）"
+
+    wf = ".github/workflows/skills.yml"
+    if not exists(wf):
+        return FAIL, "CI workflow missing"
+    w = read(REPO / wf)
+    for needle, label in (
+        ("export_skill_zips.py", "CI 打包步骤"),
+        ("upload-artifact", "产物上传"),
+        ("parse_skill_zip", "产物回读校验"),
+    ):
+        if needle not in w:
+            return FAIL, f"workflow missing {label}"
+
+    for name in ("api-recon", "playwright-cli", "scopesentry"):
+        p = REPO / "skills" / name / "SKILL.md"
+        if not p.exists():
+            return FAIL, f"skills/{name}/SKILL.md missing"
+        if nlines(p) < 300:
+            return FAIL, f"skills/{name}/SKILL.md < 300 lines"
+    return PASS, "3 packages install over HTTP + CI export/verify + artifact"
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -1321,6 +1510,7 @@ CHECKS = {
     "S8-04": c_S8_04, "S8-05": c_S8_05, "S8-06": c_S8_06,
     "S8-07": c_S8_07, "S8-08": c_S8_08,
     "S6-01": c_S6_01, "S6-02": c_S6_02,
+    "B1-04": c_B1_04, "B2-01": c_B2_01, "B17-01": c_B17_01,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -1339,9 +1529,11 @@ PHASES = {
     "5.5": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5.5-01", "S5.5-02"],
     "5.6": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5.6-01"],
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
+    "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "B1-04", "B2-01", "B17-01"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
-    "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
+    "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "ARTEX", "B1-04", "B2-01", "B17-01",
+              "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
 ORDER = list(CHECKS)

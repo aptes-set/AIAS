@@ -3,7 +3,6 @@ package com.sentinel.sentinel_x.migration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
-import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -169,14 +168,9 @@ class AuthSessionMigrationIdempotencyTest {
     private record DbTarget(String hostPort, String user, String password) {
 
         static DbTarget fromClasspathProperties() {
-            Properties properties = new Properties();
-            try (InputStream in = AuthSessionMigrationIdempotencyTest.class
-                    .getResourceAsStream("/application.properties")) {
-                assertNotNull(in, "缺少 src/test/resources/application.properties");
-                properties.load(in);
-            } catch (Exception e) {
-                throw new IllegalStateException("读取测试数据源配置失败", e);
-            }
+            // B1-04：配置里的 host/port/账号/密码已是 ${ENV:default} 形式，
+            // 纯 JUnit 不走 Spring，必须自己解析占位符（否则 JDBC 拿到的就是字面量）。
+            Properties properties = TestDatasourceProperties.load();
             String url = properties.getProperty("spring.datasource.url", "");
             Matcher matcher = JDBC_URL.matcher(url);
             if (!matcher.matches()) {

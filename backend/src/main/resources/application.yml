@@ -23,7 +23,9 @@ spring:
     name: sentinel-x
   datasource:
     # 支持环境变量覆盖（IDE 直跑可注入 MYSQL_HOST/PORT/USERNAME/PASSWORD，免改本文件）
-    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/sentinel_x?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    # `MYSQL_DATABASE` 是 2026-12-14 加的：本机验证库叫 `aias`（compose 里是 `sentinel_x`），
+    # 不给这个开关就只能改本文件，而改本文件又会让 compose 部署跟着漂。
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:sentinel_x}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: ${MYSQL_USERNAME:root}
     password: ${MYSQL_PASSWORD:root}
     driver-class-name: com.mysql.cj.jdbc.Driver

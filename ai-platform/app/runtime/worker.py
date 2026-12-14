@@ -29,6 +29,7 @@ import time
 from app.kernel.context import task_context
 from app.providers.context import UserCredentials, use as use_user_creds
 
+from . import intent_parallel
 from .client import TaskRuntimeClient
 from .intent_lease import INTENT_PREFIX, IntentLease
 from .reasoner import Reasoner
@@ -1108,6 +1109,12 @@ class RuntimeWorker:
         为什么要拆出来：并发调度需要"一个任务 = 一个协程"，而循环体里那些 ``continue``
         的语义正好是"这个任务到此为止" —— 换成 ``return`` 后行为完全一样，``finally``
         照样维护 ``self.active``（并发下它是"同 tick 内不重复处理同一任务"的唯一护栏）。
+
+        B2 意图级并行（需求 5）：中间那一段不再是"一次 ``self.runtime.step(...)``"，而是
+        「取本任务 frontier（上限 = 并发度）→ ``step_many``（FanOutRunner 并发执行 + 归并）
+        → 合并结果交给下面的落库链」。``AIAS_FANOUT=0`` 或并发度 1 时 ``plan.serial`` 为真，
+        走的仍是**原来那一行** ``runtime.step``（budget/user_intent 逐字相同），
+        所以"关掉并行 = 回到旧行为"是可断言的，而不是"看起来差不多"。
         """
         task_id = str(task.get("taskId") or "")
         if task.get("mode") == "login":
@@ -1147,35 +1154,47 @@ class RuntimeWorker:
 
         self.active.add(task_id)
         try:
-            # 只包住这一次 step：退出 with 就等价于 use(None)，不会漏给下一个任务。
+            # 只包住这一次推理轮：退出 with 就等价于 use(None)，不会漏给下一个任务。
             # user_creds=None → get_current() 为 None → provider 层走 env（原行为）。
             # P14：任务上下文决定检索租户（engagement:<id> / public），
             # 检索与机制查询都在这个上下文里工作，缺上下文才 fail-closed。
             with task_context(task_id, _engagement_of(task)):
                 with use_user_creds(user_creds):
                     hint = self.intent_quota_hint(task_id)
-                    result = await self.runtime.step(
-                        task_id,
-                        budget={**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
-                                **{f"max_{k}": v for k, v in self.budgets().items()}},
-                        user_intent=os.getenv(
-                            "RUNTIME_USER_INTENT",
-                            "按树前沿验证；优先产出可复现证据；未完成目标不要停",
-                        ) + (f"\n{hint}" if hint else ""),
-                    )
+                    plan = await self._intent_plan(task_id, state, hint=hint, limits=limits)
+                    if plan.serial:
+                        # 逐字退回旧行为（需求 5）：一次 ``runtime.step``，同一份 budget、
+                        # 同一份 user_intent。AIAS_FANOUT=0 / 并发度 1 / 前沿不够 / 图坏了
+                        # 都走这条分支 —— 它与改动前逐字一致。
+                        result = await self.runtime.step(
+                            task_id, budget=plan.budget, user_intent=plan.user_intent)
+                        if plan.degraded:
+                            # 需求 6：降级不抛，但要留事件（任务继续跑）。
+                            await self._record_intent_parallel_event(task_id, {
+                                "degraded": plan.degraded,
+                                "reason": plan.reason,
+                                "fallback": "single_step",
+                            })
+                    else:
+                        result, _note = await self._parallel_step(task_id, plan)
             state["steps"] = int(state["steps"]) + 1
             # 登录墙：转人工（命中则本 tick 不再推进这个任务）
             # 2026-12-10 审计 NEW-08：这里原来是 `return`，会连带跳过本 tick 的其它任务。
             # B2：循环体搬进 _process_task 后 `continue` 换成 `return` —— 语义与那时一致。
-            if await self._maybe_login_handoff(task_id, task, result):
-                await self._save_state(task_id, state)
-                self.steps[task_id] = int(state["steps"])
-                return
+            # B2 意图级并行：并行的每个子意图都会带回自己的 observation，登录墙/验证码
+            # 必须**逐条**探测（聚合摘要里没有 url/status，只看聚合体一定会漏）。
+            candidates = intent_parallel.handoff_candidates(result)
+            for candidate in candidates:
+                if await self._maybe_login_handoff(task_id, task, candidate):
+                    await self._save_state(task_id, state)
+                    self.steps[task_id] = int(state["steps"])
+                    return
             # 验证码：同样转人工（waiting_captcha），不再把"空证据"记成成功
-            if await self._maybe_captcha_wait(task_id, task, result):
-                await self._save_state(task_id, state)
-                self.steps[task_id] = int(state["steps"])
-                return
+            for candidate in candidates:
+                if await self._maybe_captcha_wait(task_id, task, candidate):
+                    await self._save_state(task_id, state)
+                    self.steps[task_id] = int(state["steps"])
+                    return
             await self._apply_step_result(task_id, state, result)
             # P4.5：先刷新 service 在这次 step 里写过的 context，再保存计数，
             # 否则旧副本会把停滞计数/机制计数覆盖掉（重启即失效）。
@@ -1197,6 +1216,147 @@ class RuntimeWorker:
             # S6-01：本轮结束就放掉 intent 租约（异常/登录墙/验证码路径都会走到）
             await self._release_intent_lease(task_id)
             self.active.discard(task_id)
+
+    # ---------------------------------------------------------------- B2 意图级并行
+
+    def _step_budget(self, state: dict[str, object]) -> dict[str, int]:
+        """一次推理轮的 ``budget`` 参数（**逐字**保留改动前的表达式）。
+
+        串行路径必须与改动前完全一致，所以这行表达式原样留着：
+        不"顺手"加字段、不改键序（它在 service 的 projection/projection_source 里
+        会原样落进 context）。
+        """
+        return {**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
+                **{f"max_{k}": v for k, v in self.budgets().items()}}
+
+    def _shared_user_intent(self, hint: str = "") -> str:
+        """任务级 ``user_intent``：整个任务取**一次**，本轮所有意图共用这一份（需求 1）。
+
+        与改动前的表达式逐字同值（``RUNTIME_USER_INTENT`` 或默认串，再拼 intent 配额提示）；
+        变化只在"它被算一次然后发给每个子意图"，不再由各意图按自己的 summary 改写。
+        """
+        return intent_parallel.shared_user_intent(
+            os.getenv("RUNTIME_USER_INTENT", intent_parallel.DEFAULT_USER_INTENT), hint)
+
+    def _fanout_config(self):
+        """意图级并行的开关/并发度：``AIAS_FANOUT`` / ``AIAS_FANOUT_CONCURRENCY``。
+
+        配置写错（例如并发度 99）不能把 worker 打瘸：``FanOutConfig`` 对越界值会抛
+        （那是给服务层的严格校验），tick 这里接住并回落默认配置 + 记 warning ——
+        本轮退化成串行单步，而不是整轮 tick 失败。
+        """
+        from .fanout import FanOutConfig
+
+        try:
+            return FanOutConfig.from_env()
+        except Exception as exc:  # noqa: BLE001 配置坏了 = 本轮不并行，不是 tick 失败
+            logger.warning("fanout config invalid, fall back to defaults: %s", exc)
+            return FanOutConfig()
+
+    async def _intent_plan(self, task_id: str, state: dict[str, object], *,
+                           hint: str = "",
+                           limits: dict[str, int] | None = None
+                           ) -> "intent_parallel.IntentPlan":
+        """本 tick 的意图级并行计划：串行还是并行、并行哪些意图、每人分多少。
+
+        串行判定的三条正常来源：``AIAS_FANOUT=0``、并发度 1、前沿不足 2 条；
+        图不可用 / 前沿取不到 / 预算耗尽 → 同样是串行但带 ``degraded``（需求 6：
+        不抛、记事件、任务继续）。
+        """
+        config = self._fanout_config()
+        graph = None
+        graph_note = ""
+        try:
+            graph_for = getattr(self.runtime, "graph_for", None)
+            if callable(graph_for):
+                graph = await graph_for(task_id)
+        except Exception as exc:  # noqa: BLE001 图坏了 → 降级回旧单步
+            graph = None
+            graph_note = f"graph_unavailable: {type(exc).__name__}: {exc}"[:300]
+        # ``limits`` 由调用方（_process_task）已经算好：预算口径在这里只解析一次，
+        # 免得"本步预算"和"剩余预算 B"来自两次不同的解析。
+        resolved = limits
+        if resolved is None:
+            context = state.get("context") if isinstance(state.get("context"), dict) else None
+            resolved = self.budgets(context)
+        used = int(state.get("tokens") or 0)
+        remaining = max(0, int(resolved.get("tokens") or 0) - used)
+        plan = intent_parallel.build_plan(
+            task_id=task_id,
+            graph=graph,
+            enabled=bool(config.enabled),
+            concurrency=int(config.limit),
+            user_intent=self._shared_user_intent(hint),
+            budget=self._step_budget(state),
+            remaining_tokens=remaining,
+            used_tokens=used,
+        )
+        if graph_note:
+            # 具体异常比 build_plan 的通用原因更有排障价值（"图坏了" + 到底为什么）。
+            plan.degraded = graph_note
+            plan.reason = plan.reason or "graph_unavailable"
+        return plan
+
+    async def _parallel_step(self, task_id: str, plan: "intent_parallel.IntentPlan"
+                             ) -> tuple[dict, dict]:
+        """意图级并行跑一轮：frontier → ``step_many``（FanOutRunner）→ 归并 → 交给下游落库。
+
+        任何失败（runtime 没有 ``step_many`` / ``step_many`` 自己抛 / 归并炸了）都
+        **不往上抛**：记一条 ``intent_parallel`` 事件 + 退化成本轮单步
+        （``runtime.step`` 一次，与旧行为一致），任务继续（需求 6）。
+        """
+        started = time.time()
+        try:
+            step_many = getattr(self.runtime, "step_many", None)
+            if not callable(step_many):
+                raise RuntimeError("runtime has no step_many")
+            out = await step_many(
+                task_id,
+                intents=list(plan.frontier),
+                concurrency=int(plan.limit),
+                user_intent=plan.user_intent,
+                budget=plan.budget,
+                budget_shares=list(plan.shares),
+            )
+            data = out if isinstance(out, dict) else {}
+            merged = data.get("merged") if isinstance(data.get("merged"), dict) else {}
+            budget_report = data.get("budget") if isinstance(data.get("budget"), dict) else {}
+            parallel = data.get("parallel") if isinstance(data.get("parallel"), dict) else {}
+            note = {
+                "intents": len(plan.frontier),
+                "concurrency": int(plan.limit),
+                "shares": list(plan.shares),
+                "done": int(merged.get("done") or 0),
+                "failed": int(merged.get("failed") or 0),
+                "skipped": int(merged.get("skipped") or 0),
+                "tokens": int(merged.get("tokens") or 0),
+                "evidence_written": int(merged.get("evidence_written") or 0),
+                "over_budget": list(budget_report.get("over") or []),
+                "requeues": int(parallel.get("requeues") or 0),
+                "degraded": str(data.get("degraded") or plan.degraded or "")[:300],
+                "elapsed": round(time.time() - started, 3),
+            }
+            await self._record_intent_parallel_event(task_id, note)
+            aggregate = data.get("aggregate")
+            return (aggregate if isinstance(aggregate, dict) else {}), note
+        except Exception as exc:  # noqa: BLE001 并行这一层永远不许把任务打停
+            reason = f"parallel_failed: {type(exc).__name__}: {exc}"[:300]
+            logger.warning("runtime intent parallel %s degraded, fall back to single step: %s",
+                           task_id, reason)
+            note = {"degraded": reason, "fallback": "single_step",
+                    "intents": len(plan.frontier), "concurrency": int(plan.limit),
+                    "elapsed": round(time.time() - started, 3)}
+            await self._record_intent_parallel_event(task_id, note)
+            result = await self.runtime.step(task_id, budget=plan.budget,
+                                             user_intent=plan.user_intent)
+            return result, note
+
+    async def _record_intent_parallel_event(self, task_id: str, note: dict) -> None:
+        """一轮意图级并行的收口事件（尽力而为：审计写失败只告警，不影响推理）。"""
+        try:
+            await self.client.append_event(str(task_id), "intent_parallel", dict(note))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime intent_parallel event %s failed: %s", task_id, exc)
 
     async def _redis_client(self):
         """Resolve a Redis client; None means "no cross-instance lease"."""

@@ -1117,6 +1117,10 @@ class ReasoningRuntime:
 
     # ------------------------------------------------- B2 并行 agent loop
 
+    async def graph_for(self, task_id: str) -> Any:
+        """本任务的探索图（**只读**取用点：worker 取前沿用，图坏了由调用方降级）。"""
+        return self._graph_for(str(task_id))
+
     async def step_many(
         self,
         task_id: str,
@@ -1124,6 +1128,10 @@ class ReasoningRuntime:
         intents: list[Any] | None = None,
         concurrency: int | None = None,
         deadline_at: float | None = None,
+        user_intent: str = "",
+        budget: dict[str, Any] | None = None,
+        budget_shares: list[int] | None = None,
+        cancel: Any = None,
     ) -> dict[str, Any]:
         """一个 tick 里并发跑 N 个意图（bounded fan-out），返回结果 + 归并报告。
 
@@ -1136,12 +1144,32 @@ class ReasoningRuntime:
         - ``intents`` 为空 → 取探索图前沿（``graph.frontier(limit=N)``，N = 本次并发度）；
         - 图不可用 → ``degraded`` 写明原因 + 落 ``fanout_degraded`` 事件，**不抛**：
           图取不到前沿只是"没法从图里挑意图"，不是"不能跑"；
-        - 返回 ``{"task_id", "results", "merged", "degraded"}``：``results`` 是
-          ``FanOutResult.as_dict()`` 列表（默认保序 = 输入顺序），``merged`` 是
-          ``MergeReport.as_dict()``（写了多少证据、折了多少重复、花了多少 token）。
+        - 返回 ``{"task_id", "results", "merged", "degraded", "aggregate", "budget",
+          "parallel"}``：``results`` 是 ``FanOutResult.as_dict()`` 列表（默认保序 =
+          输入顺序），``merged`` 是 ``MergeReport.as_dict()``，``aggregate`` 是把 N 个
+          子结果合成**一个** ``step`` 形态结果的视图（worker 的下游只认那一种形状），
+          ``budget`` 是各 worker 的份额账。
+
+        B2 意图级并行的三条写入语义（实现在 ``app/runtime/intent_parallel.py``）：
+
+        1. **``user_intent`` 任务级共享**：``user_intent`` 非空时，**每个**子意图拿到的
+           就是这一份（逐字相同、不按意图改写）；空串才退回旧口径（意图自己的 summary）。
+        2. **预算固定份额**：``budget_shares`` 给每个 worker 一份 ``B/N``；每份只影响
+           自己那一格（:class:`intent_parallel.BudgetBook`），超支不会牵连兄弟。
+        3. **写入分两类**：结构类（``claim_intent`` / ``release_lease`` / ``add_intent``）
+           走 ``intent_parallel.SerializedGraph`` → per-task 锁内串行；追加类
+           （``token_spend`` / ``add_fact`` / 证据 / 事件）并发 + CAS 重试 ≤3 次。
         """
         from .fanout import FanOutConfig, FanOutRunner
-        from .fanout_merge import intent_fields, merge_results
+        from .fanout_merge import intent_fields, intent_id_of, merge_results
+        from .intent_parallel import (
+            BudgetBook,
+            IntentWriter,
+            SerializedGraph,
+            aggregate_step_result,
+            child_budget,
+            tokens_of,
+        )
 
         tid = str(task_id)
         degraded = ""
@@ -1169,6 +1197,18 @@ class ReasoningRuntime:
             except Exception as exc:  # noqa: BLE001 审计写失败不能拖垮主循环
                 logger.warning("record fanout_degraded failed: %s", exc)
 
+        # 1) 任务级 user_intent：一份字符串，所有子意图逐字相同。
+        shared_intent = str(user_intent or "")
+        # 2) 每 worker 的固定份额 B/N（空列表 = 不分份额，退回"整份 budget"）。
+        shares = [max(0, int(value or 0)) for value in (budget_shares or [])]
+        share_by_id: dict[str, int] = {}
+        for index, item in enumerate(items):
+            if index < len(shares):
+                # 按意图 id 对齐份额；没有 id 的意图（退化输入）不参与分账 → 拿整份
+                # budget（宁可给足预算，也不要因为"分不出格"把它算成 0）。
+                share_by_id[intent_id_of(item, fallback=f"#{index}")] = shares[index]
+        book = BudgetBook(share_by_id) if share_by_id else None
+
         async def execute(intent: Any) -> dict[str, Any]:
             """意图 → ``step`` 参数：只翻 tool/args/summary，缺什么就不传什么。
 
@@ -1176,28 +1216,70 @@ class ReasoningRuntime:
             "乱跑"），所以空字段一律不传，让 step 按 frame 自己决定工具。
             """
             fields = intent_fields(intent)
+            key = fields["intent_id"] or intent_id_of(intent)
             kwargs: dict[str, Any] = {}
             if fields["tool"]:
                 kwargs["tool_name"] = fields["tool"]
             if fields["args"]:
                 kwargs["tool_args"] = dict(fields["args"])
-            if fields["summary"]:
+            if shared_intent:
+                # 任务级共享：**不**用意图自己的 summary 覆盖（需求 1）。
+                kwargs["user_intent"] = shared_intent
+            elif fields["summary"]:
                 kwargs["user_intent"] = fields["summary"][:400]
-            return await self.step(tid, **kwargs)
+            if budget is not None:
+                kwargs["budget"] = child_budget(budget, share_by_id.get(key))
+            value = await self.step(tid, **kwargs)
+            if book is not None:
+                # 各 worker 独立计数：超自己份额只影响这一格，不回收、不牵连兄弟。
+                book.book(key, tokens_of(value))
+            return value
 
-        runner = FanOutRunner(execute, graph=graph, client=self.client,
+        # 3) 写入分类：结构类（claim/release/add_intent）走 per-task 锁串行；
+        #    追加类（token 记账/事实/证据/事件）并发 + CAS 重试。runner 与 merge
+        #    都拿这个门面，而不是裸图 —— 否则"结构类串行"只写在文档里。
+        writer = IntentWriter(graph, client=self.client)
+        runner_graph = SerializedGraph(graph, writer, task_id=tid) if graph is not None else None
+        runner = FanOutRunner(execute, graph=runner_graph, client=self.client,
                               config=config, name=f"fanout-{tid}",
                               owner=f"runtime:{tid}")
-        results = await runner.run(items, task_id=tid, deadline_at=deadline_at)
-        report = await merge_results(results, graph=graph, client=self.client,
+        results = await runner.run(items, task_id=tid, deadline_at=deadline_at,
+                                   cancel=cancel)
+        report = await merge_results(results, graph=runner_graph, client=self.client,
                                      task_id=tid)
         if graph is None and not degraded:
             degraded = "graph_unavailable: no exploration graph for task"
+        writer_degraded = writer.degraded()
+        if writer_degraded:
+            degraded = "; ".join([item for item in [degraded] + writer_degraded if item])[:600]
+            try:
+                await self.client.append_event(tid, "intent_parallel_degraded", {
+                    "reasons": writer_degraded[:5],
+                    "intents": len(items),
+                    "concurrency": int(config.limit),
+                })
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("record intent_parallel_degraded failed: %s", exc)
+        stats = writer.stats()
         return {
             "task_id": tid,
             "results": [item.as_dict() for item in results],
             "merged": report.as_dict(),
             "degraded": degraded,
+            "aggregate": aggregate_step_result(tid, results),
+            "budget": book.report() if book is not None else {
+                "workers": 0, "shares": {}, "spent": {}, "over": [],
+                "total_share": 0, "total_spent": 0,
+            },
+            "parallel": {
+                "concurrency": int(config.limit),
+                "intents": len(items),
+                "shares": shares,
+                "user_intent_shared": bool(shared_intent),
+                "appends": int(stats.get("appends") or 0),
+                "structurals": int(stats.get("structurals") or 0),
+                "requeues": int(stats.get("requeues") or 0),
+            },
         }
 
     # ------------------------------------------------- WIRING(60) 探索图 / 弹药索引

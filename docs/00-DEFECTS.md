@@ -31,6 +31,52 @@ backend AdminAccountInitializer  新类，Flyway 之后自举 admin（ADMIN_PASS
 
 ---
 
+---
+
+## B1（2026-12-14）：V1__baseline.sql 把 schema 名写死，非 `aias` 库 + MySQL ≥8.0.16 必炸
+
+**症状**（三条，都是同一个根因）：
+
+```text
+# ① 换库名就炸：约束名在同一 schema 内重复
+Caused by: java.sql.SQLException: Duplicate check constraint name 'ck_exp_result'.
+  Location : db/migration/V1__baseline.sql (Line 857)
+
+# ② 库名对上、但别的库先建过表 → 守卫查的是「aias 里有没有」，于是跳过 ADD COLUMN
+Error Code : 1054
+Message    : Unknown column 'source' in 'check constraint ck_exch_source expression'
+
+# ③ 校验和变了之后再跑 → 历史库直接 refuses
+Caused by: org.flywaydb.core.api.exception.FlywayValidateException:
+  Validate failed: Migrations have failed validation
+```
+
+**根因**：V1 里 14 处幂等守卫把库名写死成 `'aias'`（`CONSTRAINT_SCHEMA='aias'` 12 处、
+`TABLE_SCHEMA='aias'` 2 处）。
+
+- MySQL **8.0.16 起才强制**「同一 schema 内 CHECK 约束名唯一」。写死 `'aias'` 时，在
+  `aias_test` / `sentinel_x` 等库上守卫查不到自己的约束 → 重复 ADD → ①。
+- `TABLE_SCHEMA='aias'` 更隐蔽：**只要 `aias` 库里已经有那两列**，守卫就判定「已存在」并
+  跳过 `ADD COLUMN source`，于是后面引用 `source` 的 CHECK 直接 1054 → ②。
+  这正是「先迁过 aias、再迁 aias_test」时才会踩到的顺序依赖。
+
+**修复**：14 处全部改成 `DATABASE()`（当前 schema），语义不变、与库名解耦。
+V38 新增的 `information_schema` 探测从一开始就用 `DATABASE()`。
+
+**影响与升级动作**：
+
+- 空库部署（`clean` / 新 volume）：无需动作，直接迁到 V38。
+- **已有部署**：V1 的 checksum 变了，必须先
+  `flyway repair`（或让 `FlywayConfig` 跑一次 repair），否则 validate 直接拒（③）。
+  本次在 `aias` / `aias_test` 两个库上都是 `repair` 后重跑通过的。
+- 回归证据：`B1MysqlFlywayIT`（`aias` 与随机 schema 两条路径各跑一遍，22 个迁移 → v38，
+  再跑一次 0 个；`asset` 的 `company_id/company_source`、`company_scope` 三个部分唯一键、
+  `finding_retests` 的活跃唯一键都逐一断言）；后端全量 324 tests 在 3307 上绿。
+
+**为什么记成缺陷而不是「环境问题」**：写死库名让「空 volume 部署」只在**恰好叫 aias 且
+MySQL < 8.0.16** 的组合下成立，而 compose 里库名是 `sentinel_x`——这条链路一直是靠
+老版本 MySQL 的宽松行为兜住的，不是靠代码正确。
+
 ## P1（2026-12-09 收口：除“旧控制面”外全部修复）
 
 > 本轮修复证据与逐项说明见 [archive/2026-12/P1-FIX-REPORT-2026-12-09.md](archive/2026-12/P1-FIX-REPORT-2026-12-09.md)。

@@ -1,0 +1,112 @@
+# B17 skill 三包（api-recon / playwright-cli / scopesentry）的上线验证 + CI 打包。
+#
+# 为什么值得一条独立 workflow：skill 三包的「落库」不等于「装得上」。测试与打包必须在
+# 同一条管道里连续跑，任何一环红都让产物不上传——否则会出现「artifact 在，但没人验证过
+# 它能不能被安装链路吃下去」这种最坏的绿色。
+#
+# 三步口径（与 tests/test_skill_install_online.py 的模块 docstring 对应）：
+#   1. pytest：包结构（test_skill_packages）+ 真走 HTTP 的上线安装（test_skill_install_online）
+#   2. export：scripts/export_skill_zips.py 打三包，`--verify-install` 顺带真装一遍
+#   3. 回读：脱离导出进程，独立用 parse_skill_zip 再读一遍磁盘上的产物
+#
+# 说明：仓库此前没有 `.github/workflows/`，本文件是该目录下的第一个 workflow，
+# 因此风格按仓库自身约定取值——Python 与 Dockerfile 的 `ARG PYTHON_VERSION=3.11` 对齐，
+# 步骤名与注释用中文（全仓注释语言），工作目录统一 `ai-platform`（子目录才是 Python 工程根）。
+
+name: skills
+
+'on':
+  push:
+    paths:
+      - 'skills/**'
+      - 'ai-platform/app/skillpkg/**'
+      - 'ai-platform/scripts/export_skill_zips.py'
+      - 'ai-platform/tests/test_skill_packages.py'
+      - 'ai-platform/tests/test_skill_install_online.py'
+      - '.github/workflows/skills.yml'
+  pull_request:
+    paths:
+      - 'skills/**'
+      - 'ai-platform/app/skillpkg/**'
+      - 'ai-platform/scripts/export_skill_zips.py'
+      - 'ai-platform/tests/test_skill_packages.py'
+      - 'ai-platform/tests/test_skill_install_online.py'
+      - '.github/workflows/skills.yml'
+  workflow_dispatch:
+
+# 只读仓库：打包产物走 artifact，不写回仓库。
+permissions:
+  contents: read
+
+# 同一分支连推时取消上一次，避免两个 job 抢同一个 artifact 名。
+concurrency:
+  group: skills-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: 验证并打包 skill 三包
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        # Python 工程根是 ai-platform/（pytest.ini、requirements.txt、app/、scripts/ 都在这里）。
+        working-directory: ai-platform
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: ai-platform/requirements.txt
+
+      - name: 安装依赖
+        # 用整份 requirements.txt 而不是最小集：本 job 里的测试会 `from app.main import create_app`，
+        # 装配四十来个 router；缺任何一个依赖，create_app 会走它的 try/except 降级分支，
+        # 于是「测试绿了但装配是残的」。整份装是让 CI 与容器/本机保持同一套依赖。
+        # 若某些 pin 在 runner 上取不到，可临时降级为最小集：
+        #   python -m pip install fastapi httpx pydantic pyyaml pytest pytest-asyncio
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: 跑 skill 测试（包结构 + 上线安装）
+        run: python -m pytest tests/test_skill_packages.py tests/test_skill_install_online.py -q
+
+      - name: 导出三包 zip 并真装校验
+        # --verify-install：每个 zip 装进系统临时目录的一次性 skill root，
+        # 比对 name/version/entry/files 与清单后立刻 safe_rmtree 清掉（不碰仓库 skills/）。
+        run: python scripts/export_skill_zips.py --out dist/skills --verify-install
+
+      - name: 回读校验产物（独立进程，只读磁盘上的 zip）
+        # 与上一步不同源：这里不 import 导出脚本，直接用 app.skillpkg.skill_zip.parse_skill_zip
+        # 读 dist 下的成品。导出脚本哪天把「回读」写坏了，这一步仍然能抓住。
+        run: |
+          set -euo pipefail
+          for name in api-recon playwright-cli scopesentry; do
+            python -c "import sys; from app.skillpkg.skill_zip import parse_skill_zip; p='dist/skills/$name.zip'; b=open(p,'rb').read(); pkg=parse_skill_zip(b, filename=p); assert pkg.name=='$name', f'包内 name={pkg.name}'; assert pkg.manifest.entry=='SKILL.md', pkg.manifest.entry; assert 'SKILL.md' in pkg.files; print(f'OK $name files={len(pkg.files)} bytes={len(b)} entry={pkg.manifest.entry}')"
+          done
+
+      - name: 确认仓库 skills/ 未被测试污染
+        # 与 ai-platform/tests/test_skill_install_online.py 的 repo_skills_untouched 呼应：
+        # 测试里断言一次，CI 里再用 git 断言一次（跨进程，防「只在 pytest 里干净」）。
+        working-directory: .
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain -- skills)" ]; then
+            git status --porcelain -- skills
+            echo "::error::仓库 skills/ 被测试或打包写入了内容"
+            exit 1
+          fi
+          echo "仓库 skills/ 干净"
+
+      - name: 上传三包 zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: skills-zips
+          # 注意：actions 的路径是仓库根相对路径，不受 defaults.run.working-directory 影响。
+          path: ai-platform/dist/skills/*.zip
+          if-no-files-found: error
+          retention-days: 14

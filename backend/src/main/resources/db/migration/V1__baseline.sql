@@ -780,7 +780,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_task_cols()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
-                 WHERE TABLE_SCHEMA='aias' AND TABLE_NAME='scan_task' AND COLUMN_NAME='authorization_ref') THEN
+                 WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='scan_task' AND COLUMN_NAME='authorization_ref') THEN
     ALTER TABLE scan_task
       ADD COLUMN authorization_ref varchar(255) DEFAULT NULL COMMENT '授权书编号/存档路径',
       ADD COLUMN token_budget int DEFAULT NULL COMMENT 'LLM token 上限；NULL=取全局默认',
@@ -831,7 +831,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_exch_cols()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
-                 WHERE TABLE_SCHEMA='aias' AND TABLE_NAME='http_exchange' AND COLUMN_NAME='body_truncated') THEN
+                 WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='http_exchange' AND COLUMN_NAME='body_truncated') THEN
     ALTER TABLE http_exchange
       ADD COLUMN body_truncated tinyint(1) NOT NULL DEFAULT 0 COMMENT '1=body truncated',
       ADD COLUMN body_omitted tinyint(1) NOT NULL DEFAULT 0 COMMENT '1=body not stored',
@@ -849,7 +849,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_exp_result()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='attack_experience' AND CONSTRAINT_NAME='ck_exp_result') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='attack_experience' AND CONSTRAINT_NAME='ck_exp_result') THEN
     ALTER TABLE attack_experience ADD CONSTRAINT ck_exp_result CHECK (result IN ('success','failed','partial'));
   END IF;
 END//
@@ -862,7 +862,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_state_attempts()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='attack_state' AND CONSTRAINT_NAME='ck_state_attempts') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='attack_state' AND CONSTRAINT_NAME='ck_state_attempts') THEN
     ALTER TABLE attack_state ADD CONSTRAINT ck_state_attempts CHECK (attempts >= 0 AND max_attempts > 0);
   END IF;
 END//
@@ -875,7 +875,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_state_fact()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='attack_state' AND CONSTRAINT_NAME='ck_state_fact') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='attack_state' AND CONSTRAINT_NAME='ck_state_fact') THEN
     ALTER TABLE attack_state ADD CONSTRAINT ck_state_fact CHECK (node_type <> 'fact' OR fact_type IS NOT NULL);
   END IF;
 END//
@@ -888,7 +888,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_state_node_type()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='attack_state' AND CONSTRAINT_NAME='ck_state_node_type') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='attack_state' AND CONSTRAINT_NAME='ck_state_node_type') THEN
     ALTER TABLE attack_state ADD CONSTRAINT ck_state_node_type CHECK (node_type IN ('fact','intent'));
   END IF;
 END//
@@ -901,7 +901,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_state_status()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='attack_state' AND CONSTRAINT_NAME='ck_state_status') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='attack_state' AND CONSTRAINT_NAME='ck_state_status') THEN
     ALTER TABLE attack_state ADD CONSTRAINT ck_state_status CHECK (status IN ('pending','verifying','confirmed','rejected','needs_human'));
   END IF;
 END//
@@ -914,7 +914,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_finding_conf()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='finding' AND CONSTRAINT_NAME='ck_finding_conf') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='finding' AND CONSTRAINT_NAME='ck_finding_conf') THEN
     ALTER TABLE finding ADD CONSTRAINT ck_finding_conf CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 1));
   END IF;
 END//
@@ -927,7 +927,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_finding_severity()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='finding' AND CONSTRAINT_NAME='ck_finding_severity') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='finding' AND CONSTRAINT_NAME='ck_finding_severity') THEN
     ALTER TABLE finding ADD CONSTRAINT ck_finding_severity CHECK (severity IN ('critical','high','medium','low','info'));
   END IF;
 END//
@@ -940,7 +940,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_finding_status()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='finding' AND CONSTRAINT_NAME='ck_finding_status') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='finding' AND CONSTRAINT_NAME='ck_finding_status') THEN
     ALTER TABLE finding ADD CONSTRAINT ck_finding_status CHECK (status IN ('candidate','confirmed','needs_human','false_positive'));
   END IF;
 END//
@@ -953,7 +953,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_finding_verified()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='finding' AND CONSTRAINT_NAME='ck_finding_verified') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='finding' AND CONSTRAINT_NAME='ck_finding_verified') THEN
     ALTER TABLE finding ADD CONSTRAINT ck_finding_verified CHECK (verified_by IN ('auto','human'));
   END IF;
 END//
@@ -966,7 +966,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_exch_source()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='http_exchange' AND CONSTRAINT_NAME='ck_exch_source') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='http_exchange' AND CONSTRAINT_NAME='ck_exch_source') THEN
     ALTER TABLE http_exchange ADD CONSTRAINT ck_exch_source CHECK (source IN ('engine','nuclei','sqlmap','nikto','manual','import'));
   END IF;
 END//
@@ -979,7 +979,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_task_asset()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='scan_task' AND CONSTRAINT_NAME='ck_task_asset') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='scan_task' AND CONSTRAINT_NAME='ck_task_asset') THEN
     ALTER TABLE scan_task ADD CONSTRAINT ck_task_asset CHECK (asset_type IN ('sandbox','real'));
   END IF;
 END//
@@ -992,7 +992,7 @@ DELIMITER //
 CREATE PROCEDURE __v8_add_ck_ck_task_asset_real()
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
-                 WHERE CONSTRAINT_SCHEMA='aias' AND TABLE_NAME='scan_task' AND CONSTRAINT_NAME='ck_task_asset_real') THEN
+                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='scan_task' AND CONSTRAINT_NAME='ck_task_asset_real') THEN
     ALTER TABLE scan_task ADD CONSTRAINT ck_task_asset_real CHECK (asset_type <> 'real' OR (authorization_ref IS NOT NULL AND authorization_ref <> ''));
   END IF;
 END//
