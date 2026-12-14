@@ -1916,6 +1916,44 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## A3-02 归档依赖字段核对（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A3-02 archive deps** | DONE | `A3-02 PASS archive dependency fields derived (snake/camel/parent), exported in manifest/record, restore_many topology puts dependencies first` | `2e84760` | `test_archive_dependencies.py` 3 条门禁用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A3-02
+A3-02    RED(ok)    missing ai-platform/tests/test_archive_dependencies.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A3-02 WIRING SAFE_RMTREE
+A3-02    PASS       archive dependency fields derived (snake/camel/parent), exported in manifest/record, restore_many topology puts dependencies first
+WIRING   PASS       33 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_archive_dependencies.py -q
+3 passed in 0.39s
+
+$ cd ai-platform && python -m pytest tests/test_archive_dependencies.py tests/test_archive.py tests/test_archive_zst.py -q
+54 passed in 1.81s
+```
+
+**上调依据**：A3 权重 1 439；代码既有 `derive_dependencies`（source_task_ids/sourceTaskIds/
+parent_task_id/derived_from）、`export_task` 写入 manifest 与 record、`restore_many` 用
+`topo_order(..., restore=True)` 依赖优先；新增 3 条门禁用例锁住：字段扫描与坏依赖丢弃、zip 包
+manifest/record 保留 source_task_ids、批量恢复顺序 [B,A]、环退化为输入顺序。A3 最后 12% 缺口
+（真实依赖字段）经核对已在仓库并测试，补 gate 后 88%→100%（+173 加权点），满分 7/26。
+**边界**：只读兼容既有 `AgentTask` 字段（缺失不报错）；依赖 ID 非法会丢弃；循环依赖退化为
+输入顺序而非报错；依赖只影响批量恢复顺序，不自动拉取缺失任务。
+
+---
+
 ## 收尾门禁快照（2026-12-15 03:15，HANDOFF 同刻）
 
 ```text
