@@ -95,6 +95,7 @@ LOC_FLOOR = {
     "A1-11": 200,
     "B2-03": 40,
     "B4-01": 100,
+    "B3-01": 150,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -639,6 +640,8 @@ CORE_FILES = [
     "mcp/discover.py",
     # B4-01：notify 模板预览
     "notify/notify_preview.py",
+    # B3-01：traffic 回放
+    "traffic/traffic_replay.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -3007,6 +3010,49 @@ def c_B4_01():
                   "channels/templates/silence/priority/external queue verified present")
 
 
+def c_B3_01():
+    """B3-01: traffic list + replay HTTP API built from recorded HttpExchange."""
+    replay = "ai-platform/app/traffic/traffic_replay.py"
+    api = "ai-platform/app/routers/traffic_api.py"
+    boot = "ai-platform/app/traffic/traffic_boot.py"
+    main = "ai-platform/app/main.py"
+    tests = "ai-platform/tests/test_traffic_replay.py"
+    for rel in (replay, api, boot, main, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    r = read(REPO / replay)
+    for needle, label in (
+        ("def build_replay_request", "build_replay_request"),
+        ("def replay_exchange", "replay_exchange"),
+        ("def replay_from_store", "replay_from_store"),
+        ("HOP_BY_HOP", "hop-by-hop filter"),
+        ("body_bytes", "body bytes"),
+        ("httpx.AsyncClient", "client"),
+    ):
+        if needle not in r:
+            return FAIL, f"traffic_replay missing {label}"
+    a = read(REPO / api)
+    for needle, label in (
+        ('"/tasks/{task_id}/exchanges"', "list route"),
+        ('"/tasks/{task_id}/exchanges/{exchange_id}/replay"', "replay route"),
+        ("replay_from_store(", "replay call"),
+        ("get_active_traffic_store(", "store lookup"),
+    ):
+        if needle not in a:
+            return FAIL, f"traffic_api missing {label}"
+    if "def get_active_traffic_store" not in read(REPO / boot):
+        return FAIL, "traffic_boot 没有 get_active_traffic_store"
+    if "traffic_api" not in read(REPO / main):
+        return FAIL, "main.py 没有注册 traffic_api"
+    t = read(REPO / tests)
+    for needle in ("build_replay_request", "replay_exchange", "replay_from_store",
+                   "HOP_BY_HOP", "/traffic/tasks/", "/replay", "CrossTaskAccessError"):
+        if needle not in t:
+            return FAIL, f"traffic replay 测试缺 {needle} 口径"
+    return PASS, ("traffic exchange list/replay API + hop-by-hop filtering + injected client; "
+                  "active recorder store getter wired")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -3036,7 +3082,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "B2-03": c_B2_03, "B4-01": c_B4_01, "A4-02": c_A4_02,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "B2-03": c_B2_03, "B3-01": c_B3_01, "B4-01": c_B4_01, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3060,14 +3106,14 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "B2-03", "B4-01", "A4-02", "A8-01",
+          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "B2-03", "B3-01", "B4-01", "A4-02", "A8-01",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11",
-              "A2-01", "A2-02", "A2-03", "B2-03", "B4-01", "A4-02", "A8-01",
+              "A2-01", "A2-02", "A2-03", "B2-03", "B3-01", "B4-01", "A4-02", "A8-01",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }

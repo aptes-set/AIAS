@@ -241,6 +241,11 @@ async def stop_traffic_recorder() -> dict[str, Any]:
     return info
 
 
+def get_active_traffic_store():
+    """B3-01：当前录制器持有的 TrafficStore（未启动返回 None）。"""
+    return _recorder["store"] if _recorder is not None else None
+
+
 def traffic_status() -> dict[str, Any]:
     """当前录制器状态（健康检查/面板用，不改变任何状态）。"""
     if _recorder is None:
