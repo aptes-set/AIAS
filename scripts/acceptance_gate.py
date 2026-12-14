@@ -57,6 +57,8 @@ LOC_FLOOR = {
     "P4-03": 120, "P4-04": 180, "P4-05": 180,
     "S5-01": 700, "S5-01d": 270, "S5-02": 240, "S5-03": 1062, "S5-04": 180,
     "S5-05": 36, "S5-06": 270, "S5-07": 900,
+    "S2.6-01": 210, "S5.5-01": 1080, "S5.5-02": 210,
+    "S5.6-01": 360, "S7-01": 240, "S7-02": 180,
     "S6-01": 150, "S6-02": 90,
 }
 
@@ -448,6 +450,117 @@ def c_S2_07():
 
 
 # ------------------------------------------------------------------ phase 3
+# phase 2.5: parallel intent workers (ARTEX parity: 1 planner + N workers)
+def c_S25_01():
+    """Intent lease with CAS semantics (ClaimIntent parity)."""
+    cands = list(APP.glob("**/*intent*.py")) + list(APP.glob("**/*lease*.py")) + \
+            list(APP.glob("runtime/*.py"))
+    s = "\n".join(read(p) for p in cands)
+    if not re.search(r"def claim_intent", s):
+        return FAIL, "no claim_intent (CAS claim)"
+    if not re.search(r"compare_and_set|compare_and_swap|def cas_|\bcas\b", s):
+        return FAIL, "no CAS primitive (two claims must not both win)"
+    return PASS, "claim_intent + CAS primitive"
+
+
+def c_S25_03():
+    """Parallel scheduler: N>1 workers actually startable."""
+    cands = list(APP.glob("runtime/*.py")) + list(APP.glob("**/*worker*.py"))
+    s = "\n".join(read(p) for p in cands)
+    if not re.search(r"max_workers|num_workers|n_workers", s):
+        return FAIL, "no worker-count configuration"
+    if not re.search(r"asyncio\.gather|create_task|ThreadPool|Semaphore|Queue", s):
+        return FAIL, "no concurrency primitive"
+    return PASS, "N workers + concurrency primitive"
+
+
+def c_S25_05():
+    """Token / audit rollup per intent."""
+    cands = list(APP.glob("runtime/*.py")) + list(APP.glob("services/*.py"))
+    s = "\n".join(read(p) for p in cands)
+    if not re.search(r"def (intent_token|token_by_intent|intent_token_rollup)", s):
+        return FAIL, "no per-intent token rollup"
+    return PASS, "intent-level token rollup"
+
+
+def c_S2_6_01():
+    """LLM pool: provider registry + failover + quota rotation (ARTEX llmpool parity)."""
+    cands = list(APP.glob("**/*llm*.py")) + list(APP.glob("**/*provider*.py"))
+    s = "\n".join(read(p) for p in cands)
+    if not re.search(r"class \w*Pool|def (register_provider|add_provider)", s):
+        return FAIL, "no provider pool registry"
+    if not re.search(r"failover|fallback|switch_provider", s, re.I):
+        return FAIL, "no failover"
+    if not re.search(r"quota|rate_?limit|rotate", s, re.I):
+        return FAIL, "no quota rotation"
+    return PASS, "pool + failover + quota rotation"
+
+
+def c_S5_5_01():
+    """Traffic recorder: proxy + CA + capture + endpoint into asset graph (ARTEX parity)."""
+    cands = list(APP.glob("**/*traffic*.py")) + list(APP.glob("**/*proxy*.py"))
+    if not cands:
+        return FAIL, "no traffic/proxy recorder module"
+    s = "\n".join(read(p) for p in cands)
+    for need, label in ((r"\bca\b|cert", "CA"), (r"capture|record", "capture"),
+                        (r"endpoint", "endpoint")):
+        if not re.search(need, s, re.I):
+            return FAIL, f"traffic recorder missing {label}"
+    if not re.search(r"upsert_endpoint|asset_graph|AssetStore", s):
+        return FAIL, "captured traffic not wired into asset graph"
+    return PASS, "proxy + CA + capture + endpoint->asset"
+
+
+def c_S5_5_02():
+    """Asset enrichment: DNS + HTTP + favicon + tech (ARTEX enrich parity)."""
+    cands = list(APP.glob("**/*enrich*.py"))
+    if not cands:
+        return FAIL, "no enrich module"
+    s = "\n".join(read(p) for p in cands)
+    for need, label in ((r"\bdns\b", "DNS"), (r"favicon|mmh3", "favicon"),
+                        (r"technolog|tech_stack", "tech")):
+        if not re.search(need, s, re.I):
+            return FAIL, f"enrich missing {label}"
+    return PASS, "DNS + HTTP + favicon + tech"
+
+
+def c_S5_6_01():
+    """Intercept: suspend dangerous call + detail + approve/modify/reject + audit."""
+    cands = list(APP.glob("**/*intercept*.py")) + list(APP.glob("**/*approval*.py"))
+    if not cands:
+        return FAIL, "no intercept/approval module"
+    s = "\n".join(read(p) for p in cands)
+    for need, label in ((r"pending|suspend|pause", "suspend"), (r"approve", "approve"),
+                        (r"reject|deny", "reject"), (r"audit|record_decision", "audit")):
+        if not re.search(need, s, re.I):
+            return FAIL, f"intercept missing {label}"
+    return PASS, "suspend + approve/modify/reject + audit"
+
+
+def c_S7_01():
+    """Side question: isolated context, must not touch main task context."""
+    cands = list(APP.glob("**/*sideq*.py")) + list(APP.glob("**/*side_question*.py"))
+    if not cands:
+        return FAIL, "no side-question module"
+    s = "\n".join(read(p) for p in cands)
+    if not re.search(r"isolat|separate|fresh_context|own_context", s, re.I):
+        return FAIL, "side question does not isolate context"
+    return PASS, "isolated context"
+
+
+def c_S7_02():
+    """LLM record/replay: request+response persisted, replay by prompt hash."""
+    cands = list(APP.glob("**/*llmrec*.py")) + list(APP.glob("**/*llm_record*.py"))
+    if not cands:
+        return FAIL, "no LLM record module"
+    s = "\n".join(read(p) for p in cands)
+    if not re.search(r"prompt_hash|request_hash|hash.*prompt", s, re.I):
+        return FAIL, "no prompt hash for replay"
+    if not re.search(r"replay", s, re.I):
+        return FAIL, "no replay path"
+    return PASS, "record + prompt hash + replay"
+
+
 def c_S3_01():
     rel = "ai-platform/app/runtime/coldgraph.py"
     if not exists(rel):
@@ -909,11 +1022,16 @@ CHECKS = {
     "S1-09": c_S1_09, "S1-10": c_S1_10,
     "S2-01": c_S2_01, "S2-02": c_S2_02, "S2-03": c_S2_03, "S2-04": c_S2_04,
     "S2-05": c_S2_05, "S2-06": c_S2_06, "S2-07": c_S2_07,
+    "S2.5-01": c_S25_01, "S2.5-03": c_S25_03, "S2.5-05": c_S25_05,
     "S3-01": c_S3_01, "S3-02": c_S3_02, "S3-03": c_S3_03,
     "P4-01": c_P4_01, "P4-02": c_P4_02, "P4-03": c_P4_03, "P4-04": c_P4_04, "P4-05": c_P4_05,
     "S5-01": c_S5_01, "S5-01b": c_S5_01b, "S5-01c": c_S5_01c, "S5-01d": c_S5_01d,
     "S5-02": c_S5_02, "S5-03": c_S5_03, "S5-04": c_S5_04,
     "S5-05": c_S5_05, "S5-06": c_S5_06, "S5-06b": c_S5_06b, "S5-07": c_S5_07,
+    "S2.6-01": c_S2_6_01,
+    "S5.5-01": c_S5_5_01, "S5.5-02": c_S5_5_02,
+    "S5.6-01": c_S5_6_01,
+    "S7-01": c_S7_01, "S7-02": c_S7_02,
     "S6-01": c_S6_01, "S6-02": c_S6_02,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
@@ -922,12 +1040,17 @@ PHASES = {
     "0": ["TRUTH", "S0-01", "S0-02", "S0-03", "S0-04"],
     "1": ["TRUTH", "S1-01", "S1-02", "S1-03", "S1-04", "S1-05", "S1-06",
           "S1-07", "S1-08", "S1-09", "S1-10"],
+    "2.5": ["TRUTH", "S2.5-01", "S2.5-03", "S2.5-05"],
+    "2.6": ["TRUTH", "S2.6-01"],
     "2": ["TRUTH", "S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07"],
     "3": ["TRUTH", "S3-01", "S3-02", "S3-03"],
     "4": ["TRUTH", "P4-01", "P4-02", "P4-03", "P4-04", "P4-05"],
     "5": ["TRUTH", "S5-01", "S5-01b", "S5-01c", "S5-01d", "S5-02", "S5-03",
           "S5-04", "S5-05", "S5-06", "S5-06b", "S5-07"],
     "6": ["TRUTH", "S6-01", "S6-02"],
+    "5.5": ["TRUTH", "S5.5-01", "S5.5-02"],
+    "5.6": ["TRUTH", "S5.6-01"],
+    "7": ["TRUTH", "S7-01", "S7-02"],
     "final": ["TRUTH", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
