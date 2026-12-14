@@ -287,8 +287,13 @@ def slice_context(
     }
 
 
-def build_side_prompt(question: str, snapshot: dict[str, Any], *, asker: str = "") -> str:
-    """把切片与问题拼成旁路提示词。提示词只进旁路上下文，不进主上下文。"""
+def build_side_prompt(question: str, snapshot: dict[str, Any], *, asker: str = "",
+                      history: Sequence[dict[str, Any]] | None = None) -> str:
+    """把切片、可选的同提问者旁路历史与问题拼成旁路提示词。
+
+    历史只来自 ``SideStore`` 中同一 asker 已回答的旁路问题（不触碰主上下文）；
+    调用方需显式传 ``history``（A8-02 由 ``include_history`` 开关控制）。
+    """
     facts = snapshot.get("facts") or []
     lines = [
         "# 旁路提问（独立上下文，答案只回给提问者，不写回主任务）",
@@ -300,6 +305,12 @@ def build_side_prompt(question: str, snapshot: dict[str, Any], *, asker: str = "
     if facts:
         lines.append("## 已知事实")
         lines.extend(f"- {fact}" for fact in facts)
+    if history:
+        lines.append("## 旁路历史（同一提问者的先前旁路问答，仅供延续，不是主任务事实）")
+        for item in history:
+            q = str(item.get("question") or "")[:500]
+            a = str(item.get("answer") or "")[:800]
+            lines.extend([f"Q: {q}", f"A: {a}"])
     lines.extend(["", "## 问题", question, "", "## 回答"])
     return "\n".join(lines)
 
@@ -539,6 +550,19 @@ class SideQuestionManager:
 
     # -------------------------------------------------- 主流程
 
+    def _history_for_prompt(self, asker: str, *, limit: int = 5) -> list[dict[str, Any]]:
+        """同一 asker 已回答的旁路历史（旁路 store，不含主上下文）。"""
+        try:
+            rows = self.store.for_asker(asker, states=(STATE_ANSWERED,))
+        except Exception:  # noqa: BLE001
+            return []
+        out = []
+        for row in rows[-max(1, int(limit)):]:
+            if not row.answer:
+                continue
+            out.append({"question": row.question[:500], "answer": row.answer[:800]})
+        return out
+
     def ask(
         self,
         question: str,
@@ -546,6 +570,8 @@ class SideQuestionManager:
         context_provider: Callable[[], Any],
         *,
         intent_id: str | None = None,
+        include_history: bool = False,
+        history_limit: int = 5,
     ) -> SideQuestion:
         """提一个旁路问题。
 
@@ -598,7 +624,11 @@ class SideQuestionManager:
             snapshot = self._isolated_snapshot(context_provider)
             sq.context = snapshot
             sq.context_digest = str(snapshot.get("source_digest", ""))
-            prompt = self.prompt_builder(text, snapshot, asker=asker)
+            history = self._history_for_prompt(asker, limit=history_limit) if include_history else []
+            if history:
+                prompt = self.prompt_builder(text, snapshot, asker=asker, history=history)
+            else:
+                prompt = self.prompt_builder(text, snapshot, asker=asker)
             sq.prompt_digest = sha256_hex(prompt)
             try:
                 answer, tokens = self._call_answer_fn(prompt)

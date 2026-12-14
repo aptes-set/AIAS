@@ -154,6 +154,8 @@ class SideQuestionIn(BaseModel):
     question: str = Field(..., min_length=1, max_length=4000)
     asker: str = Field(..., min_length=1, max_length=128)
     intent_id: str = ""
+    include_history: bool = False
+    history_limit: int = Field(5, ge=1, le=20)
 
 
 # --------------------------------------------------------------------- 路由
@@ -174,6 +176,8 @@ def ask_side_question(task_id: str, body: SideQuestionIn) -> dict[str, Any]:
             body.asker,
             lambda: _CONFIG["context_provider"](manager.task_id),
             intent_id=body.intent_id or None,
+            include_history=body.include_history,
+            history_limit=body.history_limit,
         )
     except AccessDeniedError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
