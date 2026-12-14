@@ -186,3 +186,87 @@ G-MANUAL FAIL 0/4（人工签字，AI 不得代签）  G-FINAL SKIPPED(slow)
 
 **门禁打印缺陷（待人工修）**：GBK 控制台下 `--all` 会因 detail 含非 GBK 字符抛 `UnicodeEncodeError` 中断，
 必须 `PYTHONIOENCODING=utf-8`；AI 不得改 gate，已记入 `docs/HANDOFF.md §5-1`。
+
+### 第 3 段第二批（2026-12-14）：B1-04 / B2-01 / B17-01
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B1-04** MySQL V38 + Company* | DONE | `B1-04    PASS       V38 (13 objects) + company java stack + 3 tests + db switch` | `ccfc239` | `V38__b1_company_finding_retests.sql` 268 + `Company.java` 52 + `CompanyScope.java` 78 + `CompanyMapper/CompanyScopeMapper` 20 + `CompanyService.java` 51 + `CompanyServiceImpl.java` 515 + `CompanyController.java` 121 + `CompanyScopeParser.java` 383 + `CompanyDTO/CompanyScopeInputDTO` 79 + `B1MysqlFlywayIT` 165 + `CompanyScopeParserTest` 96 + `CompanyControllerTest` 159 + `TestDatasourceProperties` 75；另 `V1__baseline.sql` 14 处写死库名改 `DATABASE()`、`application.yml` 加 `MYSQL_DATABASE`、测试数据源改 `${MYSQL_*:默认}` | 2026-12-14 |
+| **B2-01** 意图级并行 | DONE | `B2-01    PASS       shared user_intent + B/N budget + CAS<=3 + per-task lock + 2 named cases` | `ccfc239` | `runtime/intent_parallel.py` 966 + `runtime/worker.py` +160 + `runtime/service.py` +74 + `tests/test_intent_parallel.py` 644 + `tests/test_fanout_worker.py` +235（仅追加） | 2026-12-14 |
+| **B17-01** 上线安装 + CI | DONE | `B17-01   PASS       3 packages install over HTTP + CI export/verify + artifact` | `ccfc239` | `tests/test_skill_install_online.py` 443 + `scripts/export_skill_zips.py` 153→270 + `.github/workflows/skills.yml` 112 | 2026-12-14 |
+
+**RED 证据（实现前实测，逐条可复跑）**
+
+```text
+# B1-04 ①  门禁键不存在
+$ python scripts/acceptance_gate.py B1-04
+B1-04    BLOCKED  no check implemented (gate bug)
+
+# B1-04 ②  换库名就撞「约束名重复」（MySQL ≥8.0.16 强制唯一，V1 把 schema 写死成 'aias'）
+B1MysqlFlywayIT.migratesWholeChainAndCreatesB1Objects
+Caused by: java.sql.SQLException: Duplicate check constraint name 'ck_exp_result'.
+SQL State  : HY000 / Error Code : 3822
+Location   : db/migration/V1__baseline.sql (Line 857)
+Tests run: 1, Failures: 0, Errors: 1
+
+# B1-04 ③  库名对上但别的库先建过列 → 守卫跳过 ADD COLUMN → CHECK 引用不存在的列
+Message    : Unknown column 'source' in 'check constraint ck_exch_source expression'
+SQL State  : 42S22 / Error Code : 1054
+
+# B1-04 ④  测试数据源硬编码别人的 root 密码 → 69 个上下文失败（不是代码问题，是配置）
+$ MYSQL_PORT=3307 MYSQL_PASSWORD=aiasroot mvn -o test
+[ERROR] Tests run: 324, Failures: 0, Errors: 69, Skipped: 0
+Caused by: java.sql.SQLException: Access denied for user 'root'@'172.17.0.1' (using password: YES)
+
+# B2-01  门禁键不存在 / 接线前 worker 里一行单步
+$ python scripts/acceptance_gate.py B2-01
+B2-01    BLOCKED  no check implemented (gate bug)
+$ grep -n "runtime.step" ai-platform/app/runtime/worker.py   # 接线前只有一次单步调用
+
+# B17-01 ①  上线安装测试此前不存在
+$ python -m pytest tests/test_skill_install_online.py -q
+ERROR: file or directory not found: tests/test_skill_install_online.py
+no tests ran in 0.00s   [exit code 4]
+
+# B17-01 ②  CI 目标文件此前不存在
+$ Get-ChildItem .github\workflows -Force
+Get-ChildItem : 找不到路径“D:\projects\AIAS\.github\workflows”，因为该路径不存在。
+
+# B17-01 ③  export 只会打包、不证明装得上（无 --verify-install）
+$ python scripts/export_skill_zips.py --out D:\temp\red-export
+INFO 导出 api-recon → ...（3 个包，exit 0）
+```
+
+**GREEN 证据（同一命令，实现后）**
+
+```text
+$ python scripts/acceptance_gate.py --all
+PASS 66 / FAIL 1 / SKIP 2        # 69 项；唯一 FAIL 是 G-MANUAL（4 项人工签核，AI 不代签）
+B1-04    PASS       V38 (13 objects) + company java stack + 3 tests + db switch
+B2-01    PASS       shared user_intent + B/N budget + CAS<=3 + per-task lock + 2 named cases
+B17-01   PASS       3 packages install over HTTP + CI export/verify + artifact
+
+$ MYSQL_PORT=3307 MYSQL_PASSWORD=aiasroot mvn -o test        # 后端（真 MySQL）
+[INFO] Tests run: 324, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+$ MYSQL_PORT=3307 mvn -o test -Dtest=B1MysqlFlywayIT        # 空库 → v38
+Successfully applied 22 migrations to schema `aias_b1_flyway`, now at version v38
+repeat migrate: Schema is up to date. No migration necessary.
+
+$ python -m pytest tests -q                                  # ai-platform 全量
+3545 passed, 39 skipped
+
+$ python scripts/export_skill_zips.py --out dist/skills --verify-install
+INFO verify-install 通过：3 个包      [exit 0]
+（坏包反向：装不上 broken.zip → verify-install 失败，exit 1）
+```
+
+**已知遗留（写进台账，不藏）**
+
+- V1 checksum 变了：已有部署必须先 `flyway repair`（见 `docs/00-DEFECTS.md` B1 条），空库部署无需动作。
+- B1 仍缺状态机 CAS 余项与其余 db 表（估 8 天）；B2 仍缺 planner 拓扑扩展策略（2 天）；
+  B17 的 workflow 尚未在真 runner 上跑过一次（0.5 天）。
+- B2 的并行轮仍按「1 tick = 1 步」计 `state["steps"]`；若要与「每意图各计一步」对齐，改
+  `worker.py` 一处并补一条用例。
+
