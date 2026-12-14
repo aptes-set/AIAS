@@ -519,5 +519,22 @@ def _register_routers(app: FastAPI):
 
             logger.exception("router not mounted: %s", _module_path)
 
+    # 第七批（2026-12-14 A1-05）：agent / LLM profile / 工具 / MCP 管理面
+    # （ARTEX server_mgmt.go）。registry 默认 data/agent_registry.json；管理面挂了
+    # 不能拖垮推理服务，同样单独 try。
+    for _module_path in ("app.routers.agent_admin_api",):
+
+        try:
+
+            _module = __import__(_module_path, fromlist=["router"])
+
+            app.include_router(_module.router)
+
+            logger.info("router mounted: %s", _module_path)
+
+        except Exception:
+
+            logger.exception("router not mounted: %s", _module_path)
+
 
 app = create_app()

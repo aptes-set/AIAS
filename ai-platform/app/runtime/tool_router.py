@@ -444,8 +444,14 @@ class ToolRouter:
         if self._manifests is not None:
             return self._manifests
         from app.agent.manifest import all_manifests
+        from app.runtime.agent_registry import get_agent_registry
 
-        self._manifests = all_manifests()
+        try:
+            disabled = get_agent_registry().disabled_tools()
+        except Exception:  # noqa: BLE001 - 管理面故障不阻塞旧路由
+            disabled = set()
+        self._manifests = [m for m in all_manifests()
+                           if str(m.get("name") or "") not in disabled]
         return self._manifests
 
     def route(

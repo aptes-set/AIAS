@@ -80,6 +80,7 @@ LOC_FLOOR = {
     "A9-01": 500,
     "A2-01": 400,
     "A9-02": 250,
+    "A1-05": 400,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -602,6 +603,8 @@ CORE_FILES = [
     "conversations.py",
     # A9-02：任务级 live broadcaster + SSE
     "broadcast.py",
+    # A1-05：agent / LLM profile / 工具 / MCP 管理
+    "runtime/agent_registry.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2292,6 +2295,67 @@ def c_A9_02():
     return PASS, "per-task broadcaster (non-blocking publish, dropped counter, unsubscribe) + SSE wired in orchestrator/router"
 
 
+def c_A1_05():
+    """A1-05: agent/tool/MCP/LLM-profile management (ARTEX server_mgmt.go)."""
+    mod = "ai-platform/app/runtime/agent_registry.py"
+    router = "ai-platform/app/routers/agent_admin_api.py"
+    main = "ai-platform/app/main.py"
+    tool_router = "ai-platform/app/runtime/tool_router.py"
+    tests = "ai-platform/tests/test_agent_registry.py"
+    for rel in (mod, router, main, tool_router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class AgentProfile", "AgentProfile"),
+        ("class LLMProfile", "LLMProfile"),
+        ("class AgentRegistry", "AgentRegistry"),
+        ("def create_agent", "create_agent"),
+        ("def update_agent_config", "config patch"),
+        ("def delete_agent", "delete_agent"),
+        ("def create_profile", "create profile"),
+        ("def activate_profile", "activate profile"),
+        ("def resolve_task_role_llm", "role resolution"),
+        ("def list_tools", "tool catalog"),
+        ("def set_tool_enabled", "tool toggle"),
+        ("def list_mcp_servers", "mcp catalog"),
+        ("def set_mcp_enabled", "mcp toggle"),
+        ("redact", "secret redaction"),
+    ):
+        if needle not in s:
+            return FAIL, f"agent_registry missing {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("APIRouter", "router"),
+        ('prefix="/api/v1"', "api prefix"),
+        ('"/agents"', "agents route"),
+        ('"/llm-profiles"', "profiles route"),
+        ('"/tools"', "tools route"),
+        ('"/mcp"', "mcp route"),
+        ("resolve_task_role_llm", "resolution route"),
+    ):
+        if needle not in r:
+            return FAIL, f"agent admin router missing {label}"
+    m = read(REPO / main)
+    if "agent_admin_api" not in m:
+        return FAIL, "main.py 没有挂载 agent_admin_api"
+    tr = read(REPO / tool_router)
+    for needle, label in (
+        ("agent_registry", "tool_router import"),
+        ("disabled_tools", "tool_router filter"),
+    ):
+        if needle not in tr:
+            return FAIL, f"ToolRouter 没有接 tool toggles: {label}"
+    t = read(REPO / tests)
+    for needle in ("AgentRegistry", "create_agent", "update_agent_config", "create_profile",
+                   "activate_profile", "resolve_task_role_llm", "set_tool_enabled",
+                   "set_mcp_enabled", "redact"):
+        if needle not in t:
+            return FAIL, f"agent registry 测试缺 {needle} 口径"
+    return PASS, ("agent CRUD/config/visibility + LLM profiles/activation/role resolution + "
+                  "tool toggles (wired into ToolRouter) + MCP catalog toggles")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2319,6 +2383,7 @@ CHECKS = {
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
+    "A1-05": c_A1_05,
     "A2-01": c_A2_01, "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
@@ -2340,12 +2405,13 @@ PHASES = {
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
-          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A2-01", "A8-01", "A9-01", "A9-02"],
+          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05",
+          "A2-01", "A8-01", "A9-01", "A9-02"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A2-01", "A8-01", "A9-01", "A9-02",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A2-01", "A8-01", "A9-01", "A9-02",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
