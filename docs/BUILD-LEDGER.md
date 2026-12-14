@@ -1,4 +1,4 @@
-# 构建台账 · AIAS 全量构建
+﻿# 构建台账 · AIAS 全量构建
 
 > 规则见 `ACCEPTANCE-2026-12-14.md §3`。每完成一张单追加一行，四项缺一不可。
 > **门禁输出必须原样粘贴**，包括 RED 那次。写"符合预期"的单抽查作废。
@@ -68,7 +68,13 @@ EXIT=1
 
 | 单 | 状态 | 门禁输出（原样） | commit | 改动文件 + 行数(splitlines) | 时间 |
 |---|---|---|---|---|---|
-| | | | | | |
+| S0-04 | DONE | `S0-04    PASS       scripts breakdown recorded` | `2b578b1` | `docs/PLAN-MASTER-2026-12-14-v2.md` §14.1 +49/-1：scripts 引用 225 行/30 文件；`--strict` internal 14 文件/125 行、tree 18 文件/122 行逐文件表 | 2026-12-14 |
+| S0-02 | DONE | `S0-02    PASS       PROFILE switch in scope.py; pivot.py untouched` | `8616d0b` | `runtime/scope.py` 105→536、`tests/test_scope_profile.py` 279（commit +765）。prod 与旧语义逐条兼容；29 passed | 2026-12-14 |
+| S1-02 | DONE | `S1-02    PASS       34->10 families, focus=22, exempt=stego, roe-aligned` | `cbdd162` | `tool_router.py` 460→617（CAPABILITY_FAMILY/FOCUS_EXEMPT/TOOL_STAGE）、`intent/taxonomy.py` 191→323、`tests/test_capability_family.py` 257（commit +547）。族分布 recon3/auth3/authz2/input7/state2/infra6/oob2/analysis6/tool2/report1；17 passed | 2026-12-14 |
+| S1-03 | DONE | `S1-03    PASS       group+4fields+recipe+negtest(test_evidence_group.py)+tag` | `a1de7ce` | `services/__init__.py` 64、`services/evidence_schema.py` 780、`tests/test_evidence_group.py` 338（commit +1233）。tag `s1c03-schema-frozen` 已打；15 passed / 22 处 pytest.raises | 2026-12-14 |
+| S1-04 | DONE | `S1-04    PASS       deterministic rule layer + test(test_finding_rules.py)` | `422e256` | `app/services/finding_rules.py` 594、`tests/test_finding_rules.py` 357（commit +1063）。AST 断言源码无 llm/无 asyncio/random/time 导入；refuted 逐条落 negative；13 passed | 2026-12-14 |
+| S1-06 | DONE | `S1-06    PASS       implemented + roe-registered + wired` | `1dd73e2` | `agent/authz_tools.py` 1265→2129、`agent/tools.py` 889→928、`engagement/roe_gate.py` +2、`tests/test_authz_compare_tool.py` 366（commit +1272）。19 passed；全量 1897 passed/0 failed | 2026-12-14 |
+| S1-07 | DONE | `S1-07    PASS       4/4 cost-wall pieces present` | `4ff0a57` | `runtime/worker.py` 698→1160、`tests/test_cost_wall.py` 447（commit +912）。TokenDaily/intent 配额/max_extensions=2/self.tokens 回落；17 passed | 2026-12-14 |
 
 ---
 

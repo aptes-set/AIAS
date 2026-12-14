@@ -444,6 +444,23 @@ AIAS 里 `pivot` 有两个不相关所指：
 
 ---
 
+### 14.2 S0-03 冻结基线（2026-12-14，两个 tag 的判据）
+
+**tag `pivot-namespace-verified`**：`python scripts/pivot_namespace.py --strict` = PASS（conflict 0 / unclassified 0），且 `internal 14 文件 / 125 行` 的符号白名单与 `tree 18 文件 / 122 行` 的改名清单已落进 §14.1。含义：阶段 2 改名的**唯一合法范围**已冻结，之后 `--strict` 一变红就说明动到了 P7。
+
+**tag `pre-refactor-baseline`**：阶段 2 动手前的可回退点，冻结四项：
+
+| # | 冻结项 | 实测值 | 复跑命令 |
+|---|---|---|---|
+| 1 | 全量测试 | 1783 passed / 36 skipped / 0 failed | `cd ai-platform && python -m pytest tests -q` |
+| 2 | 门禁基线 | 4 PASS / 36 FAIL / 2 SKIPPED（gate v3 42 项） | `python scripts/acceptance_gate.py --all` |
+| 3 | pivot 命名空间 | `--strict` PASS | `python scripts/pivot_namespace.py --strict` |
+| 4 | 仓库锚点 | TRUTH 5/5、ARTEX 11/11 精确相等 | `python scripts/acceptance_gate.py TRUTH ARTEX` |
+
+**冻结即承诺**：阶段 2（S2-xx）任何一张单做完后，上面四项只允许"变好"：测试数只增不减、B01–B08 不低于本基线 −2、`--strict` 必须仍 PASS、TRUTH/ARTEX 不得低于/偏离记录值。
+
+---
+
 ## 附：复核命令
 
 ```bash
