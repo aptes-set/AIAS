@@ -19,10 +19,13 @@
 from __future__ import annotations
 
 import math
+import os
 import time
 from dataclasses import dataclass, field, fields
 from enum import Enum
 from typing import Any, Callable, Iterable
+
+from app.providers.shared_quota import ENV_QUOTA_PATH, SharedQuotaLedger
 
 __all__ = ["Acquire", "AcquireStatus", "FailureDecision", "FailoverAction", "KeyHealth",
            "ProviderConflict", "ProviderEntry", "ProviderKey", "ProviderPool"]
@@ -201,7 +204,8 @@ class ProviderPool:
                  backoff_cap: float = DEFAULT_BACKOFF_CAP,
                  auth_quarantine: float = DEFAULT_AUTH_QUARANTINE,
                  rpm_period: float = DEFAULT_RPM_PERIOD,
-                 token_period: float = DEFAULT_TOKEN_PERIOD) -> None:
+                 token_period: float = DEFAULT_TOKEN_PERIOD,
+                 shared_quota_path: str | None = None) -> None:
         self._clock = clock or time.monotonic
         self._backoff_base, self._backoff_cap = float(backoff_base), float(backoff_cap)
         self._auth_quarantine = float(auth_quarantine)
@@ -210,6 +214,20 @@ class ProviderPool:
         self._usage: dict[str, dict[str, int]] = {}
         self._key_usage: dict[str, int] = {}
         self._picks = 0
+        # B10-01：配置 AIAS_PROVIDER_QUOTA_DB 或显式路径时启用跨进程共享配额
+        _quota_path = shared_quota_path or (os.getenv(ENV_QUOTA_PATH) or "").strip() or None
+        self._shared_quota = SharedQuotaLedger(_quota_path)
+
+    def _sync_shared_quota(self, key: ProviderKey, now: float) -> None:
+        if self._shared_quota.path is None:
+            return
+        snap = self._shared_quota.snapshot(key.key_id, now=now,
+                                           rpm_period=key.rpm_period,
+                                           token_period=key.token_period)
+        key.requests_used = int(snap["requests"])
+        key.rpm_window_start = float(snap["rpm_start"])
+        key.tokens_used = int(snap["tokens"])
+        key.token_window_start = float(snap["token_start"])
 
     def now(self) -> float:
         return float(self._clock())
@@ -277,6 +295,7 @@ class ProviderPool:
                 skipped.append(f"{entry.name}:quarantined")
                 continue
             for key in entry.keys.values():
+                self._sync_shared_quota(key, now)
                 if key.label in excluded or key.key_id in excluded:
                     skipped.append(f"{key.label}:excluded")
                 elif key.is_available(now):
@@ -293,6 +312,8 @@ class ProviderPool:
         key.requests_used += 1
         if key.rpm_quota is not None and key.requests_used <= 1:
             key.rpm_window_start = now
+        self._shared_quota.record_request(key.key_id, now=now,
+                                         rpm_period=key.rpm_period)
         self._picks += 1
         if key.quota_exhausted():
             key.health = KeyHealth.EXHAUSTED
@@ -351,6 +372,8 @@ class ProviderPool:
             if key.tokens_used == 0:
                 key.token_window_start = now
             key.tokens_used += int(tokens)
+            self._shared_quota.record_tokens(key.key_id, tokens=int(tokens),
+                                            now=now, token_period=key.token_period)
             bucket = self._usage.setdefault(intent, {})
             bucket[key.provider] = bucket.get(key.provider, 0) + int(tokens)
             self._key_usage[key.label] = self._key_usage.get(key.label, 0) + int(tokens)
