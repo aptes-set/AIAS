@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 89.8% ｜ 名义 89.8% ｜ 接线 12/12 ｜ 门禁 98/101 PASS ｜ 剩余 ≈ 11 天
+【进度】真实 90.0% ｜ 名义 90.0% ｜ 接线 12/12 ｜ 门禁 99/102 PASS ｜ 剩余 ≈ 11 天
 ```
 
-上次更新：2026-12-15 02:45（A5-01 traffic→finding 自动关联；A5 82%→95%；门禁 98/101）
+上次更新：2026-12-15 03:00（B5-01 拦截审计查询；B5 85%→95%；门禁 99/102）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -152,6 +152,7 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-15 A8-02** | **89.2%** | **89.2%** | **96/99**（G-MANUAL 人工 + 2 slow skip） | **A8-02 旁路历史：`side_question.py` 同 asker 有界历史 + API include_history/history_limit；A8 75%→85%（+95）** |
 | **12-15 A3-01** | **89.4%** | **89.4%** | **97/100**（G-MANUAL 人工 + 2 slow skip） | **A3-01 tar.zst：`archive_package.py` +296 确定性压缩读写/peek + zstd 魔数分派；A3 78%→88%（+144）** |
 | **12-15 A5-01** | **89.8%** | **89.8%** | **98/101**（G-MANUAL 人工 + 2 slow skip） | **A5-01 traffic→finding 自动关联：`findings/service.py` snapshot/bind_exchange + `/traffic/auto` + 3 测试；A5 82%→95%（+219）** |
+| **12-15 B5-01** | **90.0%** | **90.0%** | **99/102**（G-MANUAL 人工 + 2 slow skip） | **B5-01 拦截审计查询：`intercept_api.py` asset/intent 合并 + layer/时间过滤 + detail 路由 + 2 测试；B5 85%→95%（+118）** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 

@@ -1790,6 +1790,43 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## B5-01 拦截审计查询面（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B5-01 intercept audit** | DONE | `B5-01 PASS unified intercept audit query merges asset/intent histories with layer tag, filters/time order + detail route` | `b28ab4d` | `routers/intercept_api.py` 统一查询/详情；`main.py` 挂载；`test_intercept_audit_api.py` 2 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red B5-01
+B5-01    RED(ok)    missing ai-platform/app/routers/intercept_api.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py B5-01 WIRING SAFE_RMTREE
+B5-01    PASS       unified intercept audit query merges asset/intent histories with layer tag, filters/time order + detail route
+WIRING   PASS       32 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_intercept_audit_api.py -q
+2 passed in 1.40s
+
+$ cd ai-platform && python -m pytest tests/test_intercept_audit_api.py tests/test_asset_intercept.py tests/test_intercept.py tests/test_a4_default_chain.py -q
+69 passed in 1.72s
+```
+
+**上调依据**：B5 权重 1 178；新增 `/api/v1/intercept/audit`（asset + intent 两策略单例历史
+合并、layer 标签、task/request/actor/action/tool/result/时间窗过滤、newest_first、limit）与
+`/audit/{layer}/{seq}` 详情路由；只读 history 不写审计、保持 append-only；`main.py` 挂载。
+按新增约 4 个已接线符号折 +10%（85%→95%，+118 加权点）。
+**边界**：合并后内存排序（不是跨存储事务快照）；layer 只认 asset/intent/all；只查询当前进程
+策略单例的 audit（重启/多进程不共享）；detail 按 layer+seq 组合，不提供全局唯一 id。
+
+---
+
 ## 收尾门禁快照（2026-12-15 02:45，HANDOFF 同刻）
 
 ```text
