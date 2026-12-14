@@ -2726,6 +2726,47 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## A4-04 任务级拦截规则（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A4-04 task intercept rules** | DONE | `A4-04 PASS per-task intercept rules CRUD/toggle over JSON store; block rules checked in ApprovalPolicy intervention before asset policy` | `f45a103` | `runtime/task_intercept_rules.py` 300 行；`routers/intercept_rules_api.py` 5 路由；`kernel/policy.py` 前置拒绝；`main.py` 挂载；`test_task_intercept_rules_api.py` 3 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A4-04
+A4-04    RED(ok)    missing ai-platform/app/runtime/task_intercept_rules.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A4-04 WIRING SAFE_RMTREE
+A4-04    PASS       per-task intercept rules CRUD/toggle over JSON store; block rules checked in ApprovalPolicy intervention before asset policy
+WIRING   PASS       37 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_intercept_rules_api.py -q
+3 passed in 1.54s
+
+$ cd ai-platform && python -m pytest tests/test_task_intercept_rules_api.py tests/test_intercept.py tests/test_a4_default_chain.py tests/test_approval_api.py -q
+54 passed in 1.80s
+```
+
+**上调依据**：A4 权重 1 063；ARTEX `server.go` 的 per-task intercept-rules（list/create/update/
+delete/toggle，action=block|allow，kind/pattern）在 AIAS 无实现/无路由。新增 per-task JSON 原子
+存储 `TaskInterceptRuleStore`（任务隔离、id 递增、action/kind/pattern 校验、300 条上限、
+toggle、按 asset>asset_type>company + 最新规则排序匹配）+ 5 条 HTTP；`ApprovalPolicy._intervention`
+在最前面按 `inv.ctx.task_id` 查任务规则，命中 block 直接 `Decision.deny`（fail-closed），
+allow 不绕过危险分级/审批（与资产级 allow→原链语义一致）；测试覆盖 CRUD/toggle/匹配、HTTP、
+以及 ApprovalPolicy 对 block 规则的拒绝与跨任务隔离。按新增约 8 个已接线符号折 A4 +20%
+（80%→100%，+212 加权点），满分 16/26。
+**边界**：规则不写 InterceptAudit；无过期字段；allow 只是不拦截，不绕过后续 gate；规则只按
+task_id 精确归属，不做通配任务。
+
+---
+
 ## 收尾门禁快照（2026-12-15 06:30，HANDOFF 同刻）
 
 ```text
