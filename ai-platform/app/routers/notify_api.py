@@ -199,6 +199,63 @@ def list_channels() -> dict[str, Any]:
     }
 
 
+class ChannelIn(BaseModel):
+    channel_id: str = Field(..., min_length=1, max_length=128)
+    kind: str = Field(..., min_length=1, max_length=32)
+    target: str = Field(default="", max_length=4096)
+    secret: str = Field(default="", max_length=4096)
+    template: str = Field(default="", max_length=16000)
+    enabled: bool = True
+    dry_run: bool = False
+    timeout: float = Field(10.0, gt=0, le=300)
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+
+class EnabledIn(BaseModel):
+    enabled: bool
+
+
+@router.post("/notify/channels", status_code=201, tags=["notify"],
+             summary="新增/覆盖通知渠道配置（空 secret 保留旧值，响应掩码）")
+def upsert_channel(body: ChannelIn) -> dict[str, Any]:
+    notifier = _notifier_or_503()
+    existing = next((cfg for cfg in notifier.channel_configs
+                     if cfg.channel_id == body.channel_id), None)
+    try:
+        cfg = ChannelConfig(
+            channel_id=body.channel_id, kind=body.kind, target=body.target,
+            secret=body.secret or (existing.secret if existing is not None else ""),
+            template=body.template, enabled=body.enabled, dry_run=body.dry_run,
+            timeout=body.timeout, extra=dict(body.extra))
+        cfg.validate()
+        saved = notifier.register_channel(cfg)
+    except (ConfigError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"channel": saved.masked(), "created": existing is None}
+
+
+@router.patch("/notify/channels/{channel_id}/enabled", tags=["notify"],
+              summary="启用/停用通知渠道")
+def toggle_channel(channel_id: str, body: EnabledIn) -> dict[str, Any]:
+    notifier = _notifier_or_503()
+    try:
+        cfg = notifier.set_enabled(channel_id, body.enabled)
+    except KeyError as exc:
+        raise HTTPException(status_code=404,
+                            detail=f"notify channel not found: {channel_id}") from exc
+    return {"channel": cfg.masked(), "enabled": bool(cfg.enabled)}
+
+
+@router.delete("/notify/channels/{channel_id}", tags=["notify"],
+               summary="删除通知渠道配置")
+def delete_channel(channel_id: str) -> dict[str, Any]:
+    notifier = _notifier_or_503()
+    if not notifier.remove_channel(channel_id):
+        raise HTTPException(status_code=404,
+                            detail=f"notify channel not found: {channel_id}")
+    return {"deleted": channel_id, "ok": True}
+
+
 @router.post(
     "/notify/events",
     tags=["notify"],

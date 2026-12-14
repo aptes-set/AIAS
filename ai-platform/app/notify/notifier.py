@@ -275,6 +275,10 @@ class Notifier:
         config.enabled = bool(enabled)
         return config
 
+    def remove_channel(self, channel_id: str) -> bool:
+        """B4-02：删除渠道配置；不存在返回 False。"""
+        return self._configs.pop(str(channel_id or ""), None) is not None
+
     def channel_impl(self, config: ChannelConfig) -> Channel:
         """取渠道实现：先查注入表，再查注册表（按 kind 缓存实例）。"""
         injected = self._impls.get(config.kind.value)

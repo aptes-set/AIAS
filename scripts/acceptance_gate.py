@@ -106,6 +106,7 @@ LOC_FLOOR = {
     "A4-03": 80,
     "B1-02": 100,
     "A7-02": 40,
+    "B4-02": 80,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -3377,6 +3378,37 @@ def c_A7_02():
                   "stats and custom-tool HTTP verified")
 
 
+def c_B4_02():
+    """B4-02: notify channel config upsert/keep-secret/toggle/delete HTTP."""
+    notifier = "ai-platform/app/notify/notifier.py"
+    api = "ai-platform/app/routers/notify_api.py"
+    tests = "ai-platform/tests/test_notify_channel_api.py"
+    for rel in (notifier, api, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    if "def remove_channel" not in read(REPO / notifier):
+        return FAIL, "notifier missing remove_channel"
+    a = read(REPO / api)
+    for needle, label in (
+        ("register_channel(", "register call"),
+        ("set_enabled(", "toggle call"),
+        ("remove_channel(", "delete call"),
+        ('"/notify/channels"', "channels route"),
+        ('"/notify/channels/{channel_id}/enabled"', "toggle route"),
+        ('"/notify/channels/{channel_id}"', "delete route"),
+        ("ChannelConfig(", "config construction"),
+    ):
+        if needle not in a:
+            return FAIL, f"notify_api missing {label}"
+    t = read(REPO / tests)
+    for needle in ("/notify/channels", "register_channel", "set_enabled", "remove_channel",
+                   "secret", "masked", "keep"):
+        if needle not in t:
+            return FAIL, f"notify channel api 测试缺 {needle} 口径"
+    return PASS, ("notify channel config HTTP: upsert with blank-secret keep + masked view, "
+                  "enable toggle, delete; invalid config 422/missing 404")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -3406,7 +3438,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "B2-03": c_B2_03, "B3-01": c_B3_01, "B4-01": c_B4_01, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "B1-02": c_B1_02, "B5-01": c_B5_01,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "B2-03": c_B2_03, "B3-01": c_B3_01, "B4-01": c_B4_01, "B4-02": c_B4_02, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "B1-02": c_B1_02, "B5-01": c_B5_01,
     "A8-01": c_A8_01, "A8-02": c_A8_02, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3430,14 +3462,14 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B5-01", "A8-01", "A8-02",
+          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B5-01", "A8-01", "A8-02",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11",
-              "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B5-01", "A8-01", "A8-02",
+              "A2-01", "A2-02", "A2-03", "A2-04", "B2-03", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B5-01", "A8-01", "A8-02",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
