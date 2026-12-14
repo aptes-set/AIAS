@@ -231,6 +231,9 @@ def analyze_intent(text: str, *, target: str = "", mode: str = "auto",
     profile["plan"] = build_plan(profile)
     profile["plan"]["plan_version"] = "1.0"
     profile["plan"]["plan_hash"] = plan_hash(profile["plan"])
+    # S2-01：profile_ref 必须和**刚算出来的这份 plan** 绑定，所以在 plan_hash
+    # 之后、explain 之前生成；同一 (text,target,mode) 永远得到同一份引用。
+    profile["profile_ref"] = build_profile_ref(raw, target, mode, profile["plan"])
     profile["summary"] = explain(profile)
     _fill_gaps(profile)
     # P1 Step 7：结构化澄清（最多 3 个、按卡住执行的严重度排序）
@@ -309,6 +312,145 @@ def plan_hash(plan: dict) -> str:
     body = {k: v for k, v in (plan or {}).items() if k != "plan_hash"}
     raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+# --------------------------------------------------------------------------- #
+# S2-01：intent profile 引用 + intent 级预算切片
+#
+# analyze_intent 的返回值多两样确定性产物：
+#   * ``profile_ref`` —— 这次意图分析的稳定引用（profile_id/plan_hash/version），
+#     由 runtime/service._build_context 写进 ``TaskContext.profile_ref``；
+#   * 预算切片 —— ``budget_slice``/``budget_slices`` 按 plan 的阶段（= intent 边界）
+#     权重把**任务级总池**切成 intent 份额，写进 ``TaskContext.intent_budget``。
+# 全部是纯函数：不读 env、不写盘、不用随机数，同样的入参永远同一份结果。
+# --------------------------------------------------------------------------- #
+
+# profile_ref.version：profile/plan 的**语义**变了就自增（老引用不会静默兼容新切片规则）。
+INTENT_PROFILE_VERSION = "1.0"
+
+# 总池 -> 维度上限的取值键顺序（与 app/runtime/worker.py 的 budgets()/续命写入对齐）。
+_POOL_LIMIT_KEYS: dict[str, tuple[str, ...]] = {
+    "tokens": ("tokens_limit", "max_tokens"),
+    "steps": ("steps_limit", "max_steps"),
+}
+
+
+def intent_profile_id(text: str, target: str = "", mode: str = "auto") -> str:
+    """profile_id = sha256(text|target|mode) 前 12 位：同一请求永远同一 id。"""
+    seed = "|".join((str(text or "").strip(), str(target or "").strip(),
+                     str(mode or "auto").strip()))
+    return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
+
+
+def build_profile_ref(text: str, target: str, mode: str, plan: dict) -> dict[str, Any]:
+    """构造 profile_ref。
+
+    写：只由 analyze_intent（同一个文件里）调用，绑定"刚生成的这份 plan"。
+    读：TaskContext.profile_ref / 审计 / 前端 plan 面板 / 测试。
+    至少含 ``profile_id`` / ``plan_hash`` / ``version``；其余是给人看的上下文。
+    """
+    body = plan if isinstance(plan, dict) else {}
+    phases = body.get("phases") or []
+    return {
+        "profile_id": intent_profile_id(text, target, mode),
+        "plan_hash": str(body.get("plan_hash") or plan_hash(body)),
+        "version": INTENT_PROFILE_VERSION,
+        "mode": str(body.get("mode") or ""),
+        "plan_version": str(body.get("plan_version") or ""),
+        "intent_count": len(phases),
+        "intent_names": [str(p.get("name") or f"phase-{i + 1}") for i, p in enumerate(phases)],
+    }
+
+
+def _pool_limit(total_budget: dict[str, Any], kind: str) -> int:
+    """总池某个维度的上限；没给/非法 → 0（没有额度可切，不凭空造额度）。"""
+    data = total_budget if isinstance(total_budget, dict) else {}
+    for key in _POOL_LIMIT_KEYS.get(kind, ()):
+        if key not in data or data[key] is None:
+            continue
+        try:
+            return max(0, int(data[key]))
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def _phase_weights(plan: dict) -> list[float]:
+    """按阶段步骤数给权重（>=1）：步骤多的阶段确实要花更多额度。"""
+    phases = (plan or {}).get("phases") or []
+    weights = [float(max(1, len(p.get("steps") or []))) for p in phases if isinstance(p, dict)]
+    return weights or [1.0]
+
+
+def _split_pool(total: int, weights: list[float]) -> list[int]:
+    """最大余数法把 int 池按权重切开：``sum(结果) <= total`` 且每份 >= 0。"""
+    count = len(weights)
+    if count == 0 or total <= 0:
+        return [0] * count
+    weight_sum = sum(weights) or float(count)
+    raw = [total * w / weight_sum for w in weights]
+    shares = [int(x) for x in raw]
+    rest = total - sum(shares)
+    # 余数按小数部分从大到小补；同余数时靠前的阶段优先（保证确定性、可测）。
+    order = sorted(range(count), key=lambda i: (raw[i] - shares[i], -i), reverse=True)
+    for i in order[:rest]:
+        shares[i] += 1
+    return shares
+
+
+def budget_slices(profile: dict, total_budget: dict[str, Any]) -> list[dict[str, Any]]:
+    """把任务总池按 plan 阶段（= intent）权重切成**全部** intent 的切片。
+
+    纯函数：同样的 (profile, total_budget) 永远同一份切片；每条切片的
+    ``tokens_limit``/``steps_limit`` 之和 <= 对应的总池上限，所以每一条都能被
+    ``TaskContext(intent_budget=...)`` 直接吃下（见 models 的池上限校验）。
+    """
+    body = profile if isinstance(profile, dict) else {}
+    plan = body.get("plan") or {}
+    ref = dict(body.get("profile_ref") or {})
+    if not ref.get("profile_id"):
+        # 允许只传 plan 调用的场景（例如 LLM merge 后重建 plan）：仍然给出可审计的引用。
+        ref = build_profile_ref(str(body.get("raw") or ""), "", "auto", plan)
+    weights = _phase_weights(plan)
+    phases = plan.get("phases") or [{} for _ in weights]
+    token_pool = _pool_limit(total_budget, "tokens")
+    step_pool = _pool_limit(total_budget, "steps")
+    tokens = _split_pool(token_pool, weights)
+    steps = _split_pool(step_pool, weights)
+    # plan 自带 plan_hash 时以它为准（切片描述的是这份 plan），否则退回 profile_ref。
+    plan_hash_value = str(plan.get("plan_hash") or ref.get("plan_hash") or "")
+    out: list[dict[str, Any]] = []
+    for index, weight in enumerate(weights):
+        phase = phases[index] if index < len(phases) else {}
+        name = str(phase.get("name") or f"phase-{index + 1}")
+        out.append({
+            "intent_id": f"{ref.get('profile_id') or 'unknown'}:{index}:{name}",
+            "intent": name,
+            "goal": str(phase.get("goal") or ""),
+            "index": index,
+            "weight": round(weight, 4),
+            "tokens_limit": tokens[index],
+            "steps_limit": steps[index],
+            "tokens_spent": 0,
+            "steps_spent": 0,
+            "pool_tokens": token_pool,
+            "pool_steps": step_pool,
+            "profile_id": str(ref.get("profile_id") or ""),
+            "plan_hash": plan_hash_value,
+            "version": str(ref.get("version") or INTENT_PROFILE_VERSION),
+        })
+    return out
+
+
+def budget_slice(profile: dict, total_budget: dict[str, Any], *,
+                 index: int = 0) -> dict[str, Any]:
+    """取第 ``index`` 个 intent 的预算切片（默认首个 = 本次 step 正在跑的 intent）。
+
+    ``_phase_weights`` 保证至少一个阶段（无 plan 时退化为单阶段），所以这里总能
+    返回一条结构完整的切片；index 越界时夹到边界，不会抛 IndexError 打断 step。
+    """
+    slices = budget_slices(profile, total_budget)
+    return dict(slices[max(0, min(int(index), len(slices) - 1))])
 
 
 def build_plan(profile: dict) -> dict:

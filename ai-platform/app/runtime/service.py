@@ -26,6 +26,7 @@ from . import projection as projection_module
 from . import stagnation as stagnation_module
 from . import step_history as step_history_module
 from app.agent.manifest import manifest_for
+from app.intent import planner as planner_module
 from app.security.egress import task_targets
 from .tool_router import ToolRouter
 
@@ -1303,6 +1304,19 @@ class ReasoningRuntime:
         tree = tree or {}
         # P3-07: scope comes from the backend task, never from an empty default.
         scope = normalize_scope(task.get("scope"), read_only=read_only, max_risk=max_risk)
+        # S2-01：intent profile 挂接——只算字段并填进去，**不改控制流**。
+        # 这里是 TaskContext 唯一的生产构造点（worker → step → _build_context），
+        # 所以规则意图分析每步跑一次（纯函数、无 I/O），profile_ref 落进上下文，
+        # 首个 intent 的预算切片落进 intent_budget（切片总和 <= 任务总池 budget）。
+        intent_mode = str(task.get("intent_mode") or "")
+        if intent_mode not in planner_module.MODE_BUDGET:
+            # 任务上的 "mode" 是执行模式（例如 login），不是意图预算档位，别混用。
+            intent_mode = "auto"
+        profile = planner_module.analyze_intent(
+            user_intent or str(task.get("userIntent") or task.get("user_intent") or ""),
+            target=str(task.get("target") or ""),
+            mode=intent_mode,
+        )
         return TaskContext(
             task_id=str(task.get("taskId") or task.get("task_id") or ""),
             target=str(task.get("target") or ""),
@@ -1321,4 +1335,6 @@ class ReasoningRuntime:
             previous_next_action=_previous_next_action(events),
             session=_session_digest(tree, events),
             budget=budget,
+            profile_ref=dict(profile.get("profile_ref") or {}),
+            intent_budget=planner_module.budget_slice(profile, budget),
         )
