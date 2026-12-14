@@ -90,6 +90,7 @@ LOC_FLOOR = {
     "A1-08": 250,
     "A1-09": 150,
     "A1-10": 300,
+    "A2-03": 120,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -2795,6 +2796,44 @@ def c_A1_10():
                   "+ models listing + LLMClient/worker live overlay + HTTP")
 
 
+def c_A2_03():
+    """A2-03: LLMClient task-chain credentials + quota failover + worker exhausted handoff."""
+    llm = "ai-platform/app/llm.py"
+    worker = "ai-platform/app/runtime/worker.py"
+    tests = "ai-platform/tests/test_task_llm_live.py"
+    for rel in (llm, worker, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    l = read(REPO / llm)
+    for needle, label in (
+        ("set_task_context_provider", "task context injection"),
+        ("_current_task_id", "task id lookup"),
+        ("_task_chain_credentials", "task chain resolve"),
+        ("_advance_task_chain_after_quota", "quota failover hook"),
+        ("advance_task_llm_failover", "advance call"),
+        ("TaskLLMError", "chain exhausted error"),
+    ):
+        if needle not in l:
+            return FAIL, f"llm.py 没有 A2-03 接线: {label}"
+    w = read(REPO / worker)
+    for needle, label in (
+        ("TaskLLMError", "TaskLLMError import"),
+        ("_handoff_llm_exhausted", "exhausted handoff"),
+        ("chain_exhausted", "chain_exhausted check"),
+        ("llm_exhausted_pending", "pending set"),
+    ):
+        if needle not in w:
+            return FAIL, f"worker 没有接 chain_exhausted: {label}"
+    t = read(REPO / tests)
+    for needle in ("set_task_context_provider", "insufficient_quota", "TaskLLMError",
+                   "advance_task_llm_failover", "_handoff_llm_exhausted", "chain_exhausted",
+                   "llm_failover_state"):
+        if needle not in t:
+            return FAIL, f"task llm live 测试缺 {needle} 口径"
+    return PASS, ("LLMClient resolves task active profile, advances on quota-only errors, "
+                  "raises chain_exhausted; worker hands exhausted tasks to waiting_user")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2824,7 +2863,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A4-02": c_A4_02,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
@@ -2847,13 +2886,13 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
+          "A1-09", "A1-10", "A2-01", "A2-02", "A2-03", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10",
-              "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
+              "A2-01", "A2-02", "A2-03", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

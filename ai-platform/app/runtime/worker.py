@@ -41,6 +41,7 @@ from .intent_lease import INTENT_PREFIX, IntentLease
 from .reasoner import Reasoner
 from .runtime_settings import get_runtime_settings
 from .service import ReasoningRuntime
+from .task_llm import TaskLLMError
 from .task_orchestrator import TaskNotFound, get_task_orchestrator
 
 logger = logging.getLogger(__name__)
@@ -347,6 +348,8 @@ class RuntimeWorker:
         self._captcha_attempts: dict[str, int] = {}
         # 已经因为缺 key 转过 waiting_user 的任务（后端 transition 抖动时防重复事件）
         self.credentials_pending: set[str] = set()
+        # A2-03：任务 LLM 链额度耗尽后已转 waiting_user 的任务（防重复事件）
+        self.llm_exhausted_pending: set[str] = set()
 
     def lease_key(self, task_id: str) -> str:
         return f"{LEASE_PREFIX}{task_id}"
@@ -1030,6 +1033,46 @@ class RuntimeWorker:
         self.steps.pop(task_id, None)
         logger.info("runtime paused task=%s reason=llm_credentials_invalid", task_id)
 
+    async def _handoff_llm_exhausted(self, task_id: str, exc: BaseException) -> None:
+        """A2-03：任务 LLM 配置链全部额度耗尽 → waiting_user + 事件，等人工换配置。"""
+        payload = {
+            "reason": "llm_chain_exhausted",
+            "chain_exhausted": True,
+            "configured": True,
+            "error": f"{type(exc).__name__}: {exc}"[:300],
+            "action": "open_ai_settings",
+            "hint": "任务 LLM 配置链额度已耗尽：添加/切换 LLM 配置后重试",
+            "retry": False,
+        }
+        task_id = str(task_id)
+        if task_id in self.llm_exhausted_pending:
+            return
+        try:
+            await self.client.append_event(task_id, "llm_chain_exhausted", payload)
+        except Exception as append_exc:  # noqa: BLE001
+            logger.warning("runtime append llm_chain_exhausted %s failed: %s",
+                           task_id, append_exc)
+        try:
+            await self.client.transition(
+                task_id, "waiting_user", actor="runtime",
+                reason="llm_chain_exhausted: 任务 LLM 配置链额度耗尽，等待人工处理",
+                metadata=payload,
+            )
+        except Exception as transition_exc:  # noqa: BLE001
+            logger.warning("runtime pause for llm chain exhausted %s failed: %s",
+                           task_id, transition_exc)
+            try:
+                await self.client.finalize(
+                    task_id, "llm_chain_exhausted: 任务 LLM 配置链额度耗尽")
+                payload["fallback"] = "finalize"
+            except Exception as finalize_exc:  # noqa: BLE001
+                logger.warning("runtime finalize for llm chain exhausted %s failed: %s",
+                               task_id, finalize_exc)
+        self.llm_exhausted_pending.add(task_id)
+        await self._release(task_id)
+        self.steps.pop(task_id, None)
+        logger.info("runtime paused task=%s reason=llm_chain_exhausted", task_id)
+
     # ---------------------------------------------------------------- 主循环
 
     async def tick(self) -> None:
@@ -1274,6 +1317,9 @@ class RuntimeWorker:
             # 之前这里只记日志，任务停在 running 且还在产出 evidence —— 用户看到"在跑"，
             # 其实每一步都用错 key。现在转 waiting_user + 事件，让用户去改 key；
             # 其余异常（网络抖动、后端 5xx）保持原行为（下个 tick 重试）。
+            if isinstance(exc, TaskLLMError) and getattr(exc, "chain_exhausted", False):
+                await self._handoff_llm_exhausted(task_id, exc)
+                return
             if _is_llm_auth_error(exc):
                 await self._handoff_invalid_credentials(task_id, exc)
         finally:

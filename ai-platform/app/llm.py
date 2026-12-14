@@ -192,6 +192,8 @@ class LLMClient:
         }
 
         self.last_model = self.model
+        # A2-03：任务上下文/任务链解析注入点（默认从 kernel contextvar 取 task_id）。
+        self.task_context_provider = None
 
         # ---------------- 门禁 WIRING 接线状态（默认全关 = 行为不变） ----------------
         # provider 池：注册了 provider 才会参与路由（见 attach_pool / _pool_active）。
@@ -511,6 +513,120 @@ class LLMClient:
         except Exception:
             logger.warning("LLM 录制失败（已旁路，不影响主流程）", exc_info=True)
 
+    def set_task_context_provider(self, provider: Any) -> None:
+        """A2-03：注入返回 task_id 的回调（测试/自定义运行器用；None 回到 kernel context）。"""
+        self.task_context_provider = provider
+
+    def _current_task_id(self) -> str:
+        provider = self.task_context_provider
+        if callable(provider):
+            try:
+                value = provider()
+                return str(value or "").strip()
+            except Exception:  # noqa: BLE001
+                logger.warning("task context provider failed", exc_info=True)
+                return ""
+        try:
+            from app.kernel.context import get_task_context
+
+            return str(get_task_context()[0] or "").strip()
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _task_chain_credentials(self, task_id: str) -> dict | None:
+        """A2-03：按任务 active profile 解析凭据；无链返回 None，链耗尽抛 TaskLLMError。"""
+        if not task_id:
+            return None
+        try:
+            from app.runtime.agent_registry import get_agent_registry
+            from app.runtime.task_llm import TaskLLMError
+            from app.runtime.task_orchestrator import get_task_orchestrator
+
+            record = get_task_orchestrator().require(task_id)
+        except Exception:  # noqa: BLE001 - 任务不在编排器里/无链即走旧路径
+            return None
+        ids = list(getattr(record, "llm_profile_ids", None) or [])
+        if not ids:
+            return None
+        if getattr(record, "llm_failover_state", "") == "exhausted":
+            raise TaskLLMError(f"task {task_id} LLM chain exhausted", chain_exhausted=True)
+        active = getattr(record, "active_llm_profile_id", None)
+        if active is None:
+            active = getattr(record, "llm_profile_id", None)
+        if active is None:
+            raise TaskLLMError(f"task {task_id} has no active LLM profile",
+                               chain_exhausted=True)
+        try:
+            profile = get_agent_registry().get_profile_raw(int(active))
+        except Exception:  # noqa: BLE001
+            profile = None
+        if profile is None:
+            return None
+        key = str(getattr(profile, "api_key", "") or "").strip()
+        model = str(getattr(profile, "model", "") or "").strip()
+        if not key or not model:
+            return None
+        base_url = str(getattr(profile, "base_url", "") or "").strip() or self.base_url
+        return {"profile_id": int(active), "api_key": key, "base_url": base_url,
+                "model": model}
+
+    def _advance_task_chain_after_quota(self, task_id: str, failed_profile_id: int | None,
+                                        error: BaseException, detail: str = "") -> dict | None:
+        """A2-03：明确 quota 错误后推进任务链；返回新凭据/None；链耗尽抛 TaskLLMError。"""
+        if not task_id or failed_profile_id is None:
+            return None
+        try:
+            from app.runtime.task_llm import (
+                NonQuotaFailoverError,
+                TaskLLMError,
+                advance_task_llm_failover,
+                is_quota_exhausted_error,
+            )
+            from app.runtime.agent_registry import get_agent_registry
+            from app.runtime.task_orchestrator import get_task_orchestrator
+
+            if not (is_quota_exhausted_error(error)
+                    or (detail and is_quota_exhausted_error(detail))):
+                return None
+            orchestrator = get_task_orchestrator()
+            record = orchestrator.require(task_id)
+            if not list(getattr(record, "llm_profile_ids", None) or []):
+                return None
+            reason = f"{type(error).__name__}: {error} {detail}"[:1000]
+            audit = advance_task_llm_failover(
+                orchestrator, task_id, int(failed_profile_id), reason)
+        except TaskLLMError as exc:
+            if getattr(exc, "chain_exhausted", False):
+                raise
+            return None
+        except NonQuotaFailoverError:
+            return None
+        except Exception as exc:  # noqa: BLE001 - 编排器不可用不改变原重试语义
+            logger.warning("task LLM failover %s failed: %s", task_id, exc)
+            return None
+        if getattr(audit, "chain_exhausted", False) or getattr(audit, "next", None) is None:
+            raise TaskLLMError(
+                f"task {task_id} LLM chain exhausted after {failed_profile_id}", chain_exhausted=True)
+        if not getattr(audit, "changed", False):
+            return None
+        next_id = getattr(audit.next, "get", lambda *_: None)("id")
+        if next_id is None:
+            raise TaskLLMError(f"task {task_id} LLM chain next profile missing",
+                               chain_exhausted=True)
+        try:
+            profile = get_agent_registry().get_profile_raw(int(next_id))
+        except Exception:  # noqa: BLE001
+            profile = None
+        if profile is None:
+            return None
+        key = str(getattr(profile, "api_key", "") or "").strip()
+        model = str(getattr(profile, "model", "") or "").strip()
+        if not key or not model:
+            return None
+        base_url = str(getattr(profile, "base_url", "") or "").strip() or self.base_url
+        return {"profile_id": int(next_id), "api_key": key, "base_url": base_url,
+                "model": model}
+
     async def _completion(self, payload: dict, *, intent_id: str | None = None,
                           label: str = "LLM request", on_http_error: Any = None) -> dict:
         """唯一的真实请求路径：池子选路由 → 回放/发请求 → 池记账 → 录制。
@@ -519,9 +635,19 @@ class LLMClient:
         异常语义与接线前一致：最终失败仍然是 ``RuntimeError("LLM unavailable: ...")``。
         """
         intent = self._intent_id(intent_id)
-        use_pool = self._pool_active()
+        # A2-03：任务链 active profile 优先于 pool/env；无链时保持原路径。
+        task_id = self._current_task_id()
+        task_creds = None
+        task_profile_id = None
+        if task_id:
+            task_creds = self._task_chain_credentials(task_id)
+            if task_creds is not None:
+                task_profile_id = int(task_creds["profile_id"])
+        use_pool = self._pool_active() and task_creds is None
         base_creds = None
-        if use_pool:
+        if task_creds is not None:
+            base_creds = (task_creds["api_key"], task_creds["base_url"], task_creds["model"])
+        elif use_pool:
             try:
                 base_creds = self._resolve_credentials()  # 池 key 无绑定时的兜底
             except RuntimeError:
@@ -539,6 +665,11 @@ class LLMClient:
 
         for attempt in range(retry_limit):
             route = None
+            if task_creds is not None:
+                api_key = task_creds["api_key"]
+                base_url = task_creds["base_url"]
+                model = task_creds["model"]
+                payload["model"] = model
             if use_pool:
                 acquired = self.pool.acquire(intent, exclude=tried)
                 if acquired.status is AcquireStatus.QUEUED:
@@ -639,6 +770,17 @@ class LLMClient:
                             tried.add(route.key_id)
                 logger.warning("%s failed attempt=%s/%s error=%s detail=%s",
                                label, attempt + 1, retry_limit, e, detail[:500])
+                # A2-03：只有明确 quota 错误才推进任务 LLM 链；成功换到 next 后立刻重试。
+                if task_id and task_profile_id is not None:
+                    new_creds = self._advance_task_chain_after_quota(
+                        task_id, task_profile_id, e, detail)
+                    if new_creds is not None:
+                        task_creds = new_creds
+                        task_profile_id = int(new_creds["profile_id"])
+                        payload["model"] = new_creds["model"]
+                        logger.warning("task %s LLM quota failover -> profile %s",
+                                       task_id, task_profile_id)
+                        continue
                 await asyncio.sleep(2 ** attempt)
 
         raise RuntimeError(f"LLM unavailable: {last_error}")
