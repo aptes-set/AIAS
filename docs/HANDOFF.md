@@ -1,4 +1,4 @@
-# HANDOFF · 2026-12-15 03:15 · 真实 90.2% / 58 577 加权点
+# HANDOFF · 2026-12-15 03:30 · 真实 90.4% / 58 750 加权点
 
 > 本轮按 `docs/PROMPT-FINISH-100.md` 推进；工作树干净（未跟踪的 `docs/PROMPT-FINISH-100.md`、
 > `docs/blog/` 为会话开始前已存在，未提交）。**未 git push、未改 G-MANUAL**。
@@ -6,12 +6,12 @@
 ## 0. 一行进度
 
 ```
-【进度】真实 90.2% ｜ 名义 90.2% ｜ 接线 12/12 ｜ 门禁 100/103 PASS ｜ 剩余 ≈ 10 天
+【进度】真实 90.4% ｜ 名义 90.4% ｜ 接线 12/12 ｜ 门禁 101/104 PASS ｜ 剩余 ≈ 10 天
 ```
 
-- 真实完成度：`58 577 / 64 970 = 90.2%`（`python scripts/coverage_report.py --brief`）
-- 门禁：103 个键；100 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
-- 全量测试：`4005 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
+- 真实完成度：`58 750 / 64 970 = 90.4%`（`python scripts/coverage_report.py --brief`）
+- 门禁：104 个键；101 PASS / 1 FAIL（`G-MANUAL` 0/4 人工签字）/ 2 SKIPPED（`S2-06`、`G-FINAL` 需 `--with-slow`）
+- 全量测试：`4008 passed, 39 skipped, 0 failed`（`cd ai-platform && python -m pytest tests -q`，2026-12-14）
 - 接线：`WIRING PASS 33 files + 16 packages wired`；`SAFE_RMTREE PASS`（0 裸 rmtree / 12 safe_rmtree 调用点）
 - 环境注意：本机系统代理 `http://127.0.0.1:7897` 会让 localhost HTTP 测试返回 502；
   跑全量 pytest 前设置 `$env:NO_PROXY='127.0.0.1,localhost'`（本次 3995 绿是在此之下取得）。
@@ -22,7 +22,7 @@
 - A7 LLM 工具：83%（63% → 83%，A1-11 补 mcpdiscover、A7-01 补 llmretry）
 - B4 notify：90%（75% → 90%，B4-01 模板预览 + 既有队列/静默/优先级核对）；A6 通知：90%（75% → 90%）
 - B3 traffic：83%（75% → 83%，B3-01 列表/回放 API；HTTP/2 仍缺）
-- A3 归档恢复：88%（78% → 88%，A3-01 tar.zst；依赖字段仍缺）
+- A3 归档恢复：100%（78% → 100%，A3-01 tar.zst + A3-02 依赖字段核对）
 - A5 资产发现：95%（82% → 95%，A5-01 traffic→finding 自动关联；retest 既有 S8-05 复核）
 - B5 intercept：95%（85% → 95%，B5-01 asset/intent 审计查询与详情）
 - **批 2 · A2 任务执行：75%**（52% → 75%，+A2-01 / A2-02 / A2-03；未清完）
@@ -67,23 +67,26 @@
 | A5-01 | A5 traffic→finding 自动关联 | 82→95 | `A5-01` | `5d08f08` | `findings/service.py` snapshot/bind_exchange + `/traffic/auto` + 测试 3 条 |
 | B5-01 | B5 intercept 审计查询 | 85→95 | `B5-01` | `b28ab4d` | `routers/intercept_api.py` 合并查询 + detail 路由 + 测试 2 条 |
 | A7-01 | A7 llmretry 策略/观测 | 73→83 | `A7-01` | `c5caf24` | `providers/retry_policy.py` 策略/统计 + `llm.py` 接线 + 2 条路由 + 测试 5 条 |
+| A3-02 | A3 依赖字段核对 | 88→100 | `A3-02` | `2e84760` | `test_archive_dependencies.py` 3 条门禁用例（derive/manifest/restore_many） |
 
 本轮所有新 gate 的 RED 证据与 GREEN 原文已逐单贴进 `docs/BUILD-LEDGER.md`；
 checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据」。
 
 ## 3. 下一步第一件事
 
-继续 **批 3**：开 `A3-02`，核对归档 manifest 的真实依赖字段与派生/拓扑恢复（A3 当前 88%）。
+继续 **批 3**：开 `A2-04`，核对任务模板/分类/元数据与 task_resolution/task_assets 的接线
+（A2 当前 75%，模板/分类 API 已在 `taskmeta_api.py`，剩余主要是解析/资产绑定视图）。
 
-1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` A3 行与 `app/archive/archive_service.py`，确认
-   `derive_dependencies` / `source_task_ids` 已进入 manifest、批量恢复 topo_order；
-2. 建议补一张门禁/测试卡：构造带 `source_task_ids` 与 `parent_task_id` 的快照，断言
-   导出 manifest 保留依赖、批量恢复按依赖顺序、缺依赖时不静默伪造；若发现真实缺口，
-   补 `archive_manifest` 依赖字段与校验；
-3. 先加 `A3-02` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
-   跑 `--expect-red A3-02` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
+1. 读 `docs/ARTEX-COVERAGE-CHECKLIST.md` A2 行与 `app/taskmeta/`、`routers/taskmeta_api.py`、
+   `runtime/task_orchestrator.py`、`runtime/agent_registry.py`，先列 task_resolution/task_assets
+   真正缺失的视图（不要重造已 PASS 的模板/分类/元数据 CRUD）；
+2. 建议落点：`routers/runtime.py` 增加任务解析视图（复用 `agent_registry.resolve_task_role_llm`）
+   与任务资产绑定视图（复用 `asset_graph`/`task_views.py`），或在 `taskmeta` 补任务模板实例化
+   落 task 的入口；先补最小可测试缺口；
+3. 先加 `A2-04` 到 `scripts/acceptance_gate.py`（CHECKS + PHASES["b"] + PHASES["final"]），
+   跑 `--expect-red A2-04` 留红原文；实现 + 测试 + WIRING 零孤儿 + commit / 台账 /
    checklist / PROGRESS；
-4. 之后按 §4 推进 `B1 剩余 db 表`、`B3 HTTP/2`、`A7` 剩余项、`A6/A9` 残余等行。
+4. 之后按 §4 推进 `B1 剩余 db 表`、`B3 HTTP/2`、`A4`、`A7` 剩余项、`A6/A9` 残余等行。
 
 ## 4. 未解决阻塞与注意项
 
@@ -142,6 +145,8 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
      layer+seq 组合；不改 append-only。
    - A7-01 重试统计是进程内内存计数（重启归零）；Retry-After 只解析数字秒不解析 HTTP-date；
      is_retryable 仅提供状态判断，不改变既有异常重试分支；策略每次请求读 runtime settings。
+   - A3-02 依赖字段只读兼容既有 AgentTask 字段（缺失不报错）；非法依赖 ID 丢弃；循环依赖
+     退化为输入顺序；依赖只影响批量恢复顺序，不自动拉取缺失任务。
 6. **依赖/环境**：Windows 控制台仍须 `$env:PYTHONIOENCODING='utf-8'`；并行 pytest 用
    `AIAS_PYTEST_LOCK` 分锁（本轮锁文件已清理）。
 
@@ -149,21 +154,21 @@ checklist 行内已追加「实测文件 + gate 键 + commit + 百分比依据�
 
 ```text
 $ python scripts/coverage_report.py --brief
-26 行总账 90.2% （server 85.0% / 独立模块 93.3%）；加权 58577/64970 行；满分行 6/26；0% 行 0: []
+26 行总账 90.4% （server 85.7% / 独立模块 93.3%）；加权 58750/64970 行；满分行 7/26；0% 行 0: []
 
 $ python scripts/acceptance_gate.py --all
 TRUTH    PASS       5 repo anchors ok
 ARTEX    PASS       11 ARTEX anchors exact
 WIRING   PASS       33 files + 16 packages wired
 SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
-A1-01..A1-11 / A2-01..A2-03 / B2-03 / B3-01 / B4-01 / A3-01 / A5-01 / A7-01 / A4-02 / B5-01 / A8-01..A8-02 / A9-01..A9-05  PASS
-G-GIT    PASS       72 cards committed above floor
+A1-01..A1-11 / A2-01..A2-03 / B2-03 / B3-01 / B4-01 / A3-01..A3-02 / A5-01 / A7-01 / A4-02 / B5-01 / A8-01..A8-02 / A9-01..A9-05  PASS
+G-GIT    PASS       73 cards committed above floor
 G-MANUAL FAIL       0/4 items signed
 G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
-（103 键：100 PASS / 1 FAIL / 2 SKIPPED）
+（104 键：101 PASS / 1 FAIL / 2 SKIPPED）
 
-$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full19'; python -m pytest tests -q
-4005 passed, 39 skipped, 330 warnings in 290.00s (0:04:49)
+$ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytest-lock-full20'; python -m pytest tests -q
+4008 passed, 39 skipped, 330 warnings in 290.81s (0:04:50)
 ```
 
 ## 6. 开工三步
