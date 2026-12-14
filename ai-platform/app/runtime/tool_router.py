@@ -71,6 +71,10 @@ CAPABILITY_DOMAINS: dict[str, set[str]] = {
     "web.ssrf": {"web"},
     "web.deserialization": {"web"},
     "web.command_injection": {"web"},
+    # S1-01: OOB 回连通道必须与发送方同域，否则全库工具都能在 oob.* 下入选 top-k，
+    # 把唯一能产出盲注/SSRF/命令注入证据的两个工具挤掉（证据完整性 15 分就死在这里）。
+    "oob.dns": {"web", "network"},
+    "oob.http": {"web", "network"},
     "business.race": {"web", "business"},
     "business.logic": {"web", "business"},
     "network.pivot": {"network"},
@@ -108,6 +112,10 @@ CAPABILITY_TOOL_BOOST: dict[str, tuple[str, ...]] = {
     "web.ssrf": ("http_request", "mutate_compare", "dns_lookup"),
     "web.deserialization": ("http_request", "mutate_compare"),
     "web.command_injection": ("http_request", "mutate_compare"),
+    # S1-01: 两个已建好的 OOB 工具此前拿不到任何 boost（cap_score 停在语义分），
+    # 在 top-8 竞争里被 http_request(prior 0.20) 挤掉。
+    "oob.dns": ("oob_probe", "oob_poll", "dns_lookup"),
+    "oob.http": ("oob_probe", "oob_poll", "http_request"),
     "business.race": ("http_request", "mutate_compare"),
     "business.logic": ("http_request", "infer_state_machine", "mutate_compare"),
     "network.pivot": ("port_scan", "protocol_probe", "dns_lookup"),

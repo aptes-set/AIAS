@@ -1,0 +1,879 @@
+#!/usr/bin/env python
+"""Acceptance gate for the AIAS full build - FULL COVERAGE (v3).
+
+Covers all 37 task cards in PLAN-MASTER-2026-12-14-v2.md plus global gates.
+
+Usage:
+    python scripts/acceptance_gate.py --list
+    python scripts/acceptance_gate.py S1-02
+    python scripts/acceptance_gate.py --phase 1
+    python scripts/acceptance_gate.py --all              (skips 2 slow checks)
+    python scripts/acceptance_gate.py --final            (slow checks included)
+    python scripts/acceptance_gate.py S2-06 G-FINAL --with-slow
+    python scripts/acceptance_gate.py --expect-red S1-02
+
+Exit: 0 all PASS, 1 any FAIL, 2 any BLOCKED, 3 usage error.
+A check that crashes is FAIL, never PASS.
+All detail strings are ASCII so ledger paste is clean on any console.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+APP = REPO / "ai-platform" / "app"
+TESTS = REPO / "ai-platform" / "tests"
+ARTEX = pathlib.Path(r"D:\projects\_artex\ARTEX-main")
+
+PASS, FAIL, BLOCKED = "PASS", "FAIL", "BLOCKED"
+
+TRUTH = {
+    "ai-platform/app/runtime/tool_router.py": 460,
+    "scripts/loc.py": 158,
+    "scripts/pivot_namespace.py": 176,
+    "ai-platform/tests/test_capability_oob.py": 104,
+    "docs/PLAN-MASTER-2026-12-14-v2.md": 411,
+}
+ARTEX_TRUTH = {
+    "agent/planner.go": 473, "agent/compaction.go": 548, "agent/coldgraph.go": 330,
+    "db/digest.go": 253, "agent/tools_digest.go": 165, "db/exploration.go": 2021,
+    "db/assets.go": 1536, "db/asset_dsl.go": 637,
+    "skills/api-recon/SKILL.md": 425, "skills/playwright-cli/SKILL.md": 420,
+    "skills/scopesentry/SKILL.md": 366,
+}
+
+# new-line floor per card (plan lines x 0.6); refactor cards use semantic gates instead
+LOC_FLOOR = {
+    "S0-02": 90, "S1-02": 54, "S1-03": 84, "S1-04": 120, "S1-05": 90,
+    "S1-06": 150, "S1-07": 90, "S1-08": 96, "S1-10": 96,
+    "S2-01": 150, "S2-03": 90, "S2-05": 48, "S2-07": 120,
+    "S3-01": 210, "S3-02": 330, "S3-03": 120,
+    "P4-03": 120, "P4-04": 180, "P4-05": 180,
+    "S5-01": 210, "S5-02": 120, "S5-03": 1000, "S5-04": 150, "S5-05": 36, "S5-06": 168,
+    "S6-01": 150, "S6-02": 90,
+}
+
+ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
+                    "infra", "oob", "analysis", "tool", "report"}
+FOCUS_EXEMPT_ALLOWED = {"stego"}
+
+
+# ------------------------------------------------------------------ helpers
+def nlines(p: pathlib.Path) -> int:
+    return len(p.read_text(encoding="utf-8", errors="replace").splitlines())
+
+
+def read(p: pathlib.Path) -> str:
+    return p.read_text(encoding="utf-8", errors="replace")
+
+
+def exists(rel: str) -> pathlib.Path | None:
+    p = REPO / rel
+    return p if p.exists() else None
+
+
+def has(rel: str, pattern: str, flags: int = re.M) -> bool:
+    p = exists(rel)
+    return bool(p and re.search(pattern, read(p), flags))
+
+
+def py_dict(rel: str, name: str) -> dict | None:
+    p = exists(rel)
+    if not p:
+        return None
+    src = read(p)
+    m = re.search(rf"^{name}\s*(?::[^=]+)?=\s*\{{", src, re.M)
+    if not m:
+        return None
+    start = m.end() - 1
+    depth = 0
+    for i in range(start, len(src)):
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+            if depth == 0:
+                try:
+                    return ast.literal_eval(src[start:i + 1])
+                except Exception:
+                    return None
+    return None
+
+
+def count_in_app(glob_pat: str, pattern: str) -> int:
+    n = 0
+    for p in APP.glob(glob_pat):
+        n += len(re.findall(pattern, read(p), re.M))
+    return n
+
+
+def git(*args: str) -> tuple[int, str]:
+    r = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=120)
+    return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
+
+
+def commit_for(tid: str) -> str | None:
+    rc, out = git("log", "--format=%H|%s", "--all")
+    if rc != 0:
+        return None
+    for line in out.splitlines():
+        h, _, s = line.partition("|")
+        if re.search(rf"\b{re.escape(tid)}\b", s):
+            return h
+    return None
+
+
+def commit_added(tid: str) -> int | None:
+    h = commit_for(tid)
+    if not h:
+        return None
+    rc, out = git("show", "--numstat", "--format=", h)
+    if rc != 0:
+        return None
+    added = 0
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0].isdigit():
+            added += int(parts[0])
+    return added
+
+
+def py_exec(args: list[str], timeout: int = 900) -> tuple[int, str]:
+    r = subprocess.run([sys.executable, *args], cwd=REPO, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=timeout)
+    out = ((r.stdout or "") + (r.stderr or "")).strip()
+    return r.returncode, "\n".join(out.splitlines()[-12:])
+
+
+def pytest_run() -> tuple[int, str]:
+    r = subprocess.run([sys.executable, "-m", "pytest", "tests", "-q"],
+                       cwd=REPO / "ai-platform", capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=1800)
+    out = ((r.stdout or "") + (r.stderr or "")).strip()
+    return r.returncode, "\n".join(out.splitlines()[-12:])
+
+
+def pivot_gate() -> tuple[int, str]:
+    p = REPO / "scripts" / "pivot_namespace.py"
+    if not p.exists():
+        return 99, "pivot_namespace.py missing"
+    r = subprocess.run([sys.executable, str(p), "--strict"], cwd=REPO,
+                       capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=300)
+    return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()[-300:]
+
+
+# ------------------------------------------------------------------ phase 0
+def c_S0_01():
+    p = exists("scripts/loc.py")
+    if not p:
+        return FAIL, "loc.py missing"
+    if not has("scripts/loc.py", r"powershell", re.I):
+        return FAIL, "loc.py has no powershell refusal path"
+    return PASS, f"loc.py {nlines(p)} lines, refusal path present"
+
+
+def c_S0_02():
+    if not has("ai-platform/app/runtime/scope.py", r"PROFILE"):
+        return FAIL, "scope.py has no PROFILE switch"
+    if has("ai-platform/app/runtime/pivot.py", r"PROFILE"):
+        return FAIL, "pivot.py modified for PROFILE (write-scope violation B-5)"
+    if not has("ai-platform/app/runtime/scope.py", r"train"):
+        return FAIL, "no train profile branch"
+    return PASS, "PROFILE switch in scope.py; pivot.py untouched"
+
+
+def c_S0_03():
+    rc, out = git("tag", "-l")
+    if rc != 0:
+        return BLOCKED, "git unavailable"
+    need = {"pre-refactor-baseline", "pivot-namespace-verified"}
+    miss = need - set(out.split())
+    if miss:
+        return FAIL, f"missing tags: {sorted(miss)}"
+    return PASS, "both tags present"
+
+
+def c_S0_04():
+    if not has("docs/PLAN-MASTER-2026-12-14-v2.md", r"scripts.*(tree|internal).*\d"):
+        return FAIL, "scripts/ breakdown (tree/internal counts) not in v2"
+    return PASS, "scripts breakdown recorded"
+
+
+# ------------------------------------------------------------------ phase 1
+def c_S1_01():
+    need = ("CAPABILITY_RULES", "CAPABILITY_DOMAINS", "CAPABILITY_TOOL_BOOST")
+    sizes = []
+    for t in need:
+        d = py_dict("ai-platform/app/runtime/tool_router.py", t)
+        if not d:
+            return FAIL, f"{t} unparsable"
+        sizes.append(len(d))
+        if "oob.dns" not in d or "oob.http" not in d:
+            return FAIL, f"{t} missing oob.dns/oob.http"
+    if len(set(sizes)) != 1:
+        return FAIL, f"table sizes differ: {sizes}"
+    return PASS, f"three tables {sizes[0]}/{sizes[0]}/{sizes[0]} incl. oob.*"
+
+
+def c_S1_02():
+    rel = "ai-platform/app/runtime/tool_router.py"
+    fam = py_dict(rel, "CAPABILITY_FAMILY")
+    if not fam:
+        return FAIL, "CAPABILITY_FAMILY not defined"
+    if len(fam) != 34:
+        return FAIL, f"{len(fam)} keys, expected 34"
+    fams = set(map(str, fam.values()))
+    extra = fams - ALLOWED_FAMILIES
+    if extra:
+        return FAIL, f"non-stage family names: {sorted(extra)}"
+    if len(fams) != 10:
+        return FAIL, f"{len(fams)} families, expected 10: {sorted(fams)}"
+    rules = py_dict(rel, "CAPABILITY_RULES")
+    if not rules or set(rules) != set(fam):
+        return FAIL, "CAPABILITY_FAMILY keys != CAPABILITY_RULES keys"
+    focus = py_dict("ai-platform/app/intent/taxonomy.py", "FOCUS")
+    if not focus:
+        return FAIL, "FOCUS unparsable"
+    exempt = py_dict(rel, "FOCUS_EXEMPT") or {}
+    bad = set(exempt) - FOCUS_EXEMPT_ALLOWED
+    if bad:
+        return FAIL, f"illegal exemption: {sorted(bad)}"
+    if "stego" not in exempt:
+        return FAIL, "stego not exempted (reachability assertion cannot pass)"
+    if not any("family_of" in read(t) or "roe_family" in read(t) for t in TESTS.glob("*.py")):
+        return FAIL, "no roe_gate alignment assertion in tests"
+    return PASS, f"34->{len(fams)} families, focus={len(focus)}, exempt=stego, roe-aligned"
+
+
+def c_S1_03():
+    rel = "ai-platform/services/evidence_schema.py"
+    if not exists(rel):
+        return FAIL, "evidence_schema.py missing"
+    s = read(REPO / rel)
+    if "class EvidenceGroup" not in s:
+        return FAIL, "EvidenceGroup not defined"
+    for f in ("baseline_ref", "payload_ref", "expected_delta", "identity_pair"):
+        if f not in s:
+            return FAIL, f"missing field {f}"
+    if "evidence_recipe" not in s:
+        return FAIL, "evidence_recipe not defined in schema"
+    neg = [t for t in TESTS.glob("*.py")
+           if "EvidenceGroup" in read(t) and "pytest.raises" in read(t)]
+    if not neg:
+        return FAIL, "no rejection test (pytest.raises) for EvidenceGroup"
+    rc, out = git("tag", "-l")
+    if "s1c03-schema-frozen" not in out:
+        return FAIL, "tag s1c03-schema-frozen missing"
+    return PASS, f"group+4fields+recipe+negtest({neg[0].name})+tag"
+
+
+def c_S1_04():
+    has_rule = count_in_app("**/*.py", r"def\s+\w*evidence_to_finding") > 0 or \
+        bool(list(APP.glob("**/finding_rules*.py")))
+    if not has_rule:
+        return FAIL, "no evidence->finding rule layer"
+    hits = [p for p in APP.glob("**/*.py") if "finding" in p.name.lower()]
+    if any(re.search(r"LLMClient|self\.llm|await .*reasoner", read(p)) for p in hits):
+        return FAIL, "evidence->finding path calls an LLM (must be deterministic)"
+    t = [p for p in TESTS.glob("*.py")
+         if "evidence_to_finding" in read(p) or "finding_rules" in read(p)]
+    if not t:
+        return FAIL, "no test for evidence->finding"
+    return PASS, f"deterministic rule layer + test({t[0].name})"
+
+
+def c_S1_05():
+    rel = "ai-platform/app/agent/report.py"
+    if not exists(rel):
+        return FAIL, "report.py missing"
+    s = read(REPO / rel)
+    nfun = len(re.findall(r"^def ", s, re.M))
+    if nfun < 6:
+        return FAIL, f"report.py has {nfun} functions, need >=6"
+    if not re.search(r"(negative|refut|unforge)", s, re.I):
+        return FAIL, "no negative-conclusion section"
+    if not re.search(r"(b0[1-9]|section_map|SECTION)", s):
+        return FAIL, "no B-series section mapping"
+    return PASS, f"report.py {nfun} funcs: section mapping + negative"
+
+
+def c_S1_06():
+    if not has("ai-platform/app/agent/authz_tools.py", r"authz_compare"):
+        return FAIL, "authz_compare tool not implemented"
+    if not has("ai-platform/app/engagement/roe_gate.py", r'"authz_compare"\s*:\s*FAMILY_AUTHZ'):
+        return FAIL, "authz_compare not in roe_gate.TOOL_FAMILIES (ROE bypass)"
+    if not has("ai-platform/app/agent/tools.py", r"authz_compare"):
+        return FAIL, "authz_compare not wired into tool registry"
+    return PASS, "implemented + roe-registered + wired"
+
+
+def c_S1_07():
+    rel = "ai-platform/app/runtime/worker.py"
+    if not exists(rel):
+        return FAIL, "worker.py missing"
+    s = read(REPO / rel)
+    need = {
+        "daily pool": r"TokenDaily|token_daily|daily_token",
+        "intent quota": r"intent_token|intent.*quota|quota.*intent",
+        "max_extensions": r"max_extensions",
+        "tokens local fallback": r"self\.tokens\b",
+    }
+    miss = [k for k, p in need.items() if not re.search(p, s, re.I)]
+    if miss:
+        return FAIL, f"missing: {miss}"
+    return PASS, "4/4 cost-wall pieces present"
+
+
+def c_S1_08():
+    got = sorted(p.stem for p in (APP / "bench").glob("b0*.py")
+                 if p.stem.lower() in ("b01", "b02", "b03", "b04"))
+    if len(got) < 4:
+        return FAIL, f"B01-B04 suites found: {got}"
+    return PASS, f"suites {got}"
+
+
+def c_S1_09():
+    ev = REPO / "docs" / "evidence"
+    files = sorted(ev.glob("baseline*.json")) if ev.exists() else []
+    if not files:
+        return FAIL, "no docs/evidence/baseline-*.json"
+    try:
+        data = json.loads(read(files[-1]))
+    except Exception as exc:
+        return FAIL, f"baseline json unparsable: {exc}"
+    suites = {k for k in data if re.match(r"b0[1-8]", str(k), re.I)}
+    if len(suites) < 8:
+        return FAIL, f"baseline has {len(suites)} suites, need 8"
+    return PASS, f"{files[-1].name} with {len(suites)} suites"
+
+
+def c_S1_10():
+    got = sorted(p.stem for p in (APP / "bench").glob("b0*.py")
+                 if p.stem.lower() in ("b05", "b06", "b07", "b08"))
+    if len(got) < 4:
+        return FAIL, f"B05-B08 suites found: {got}"
+    return PASS, f"suites {got}"
+
+
+# ------------------------------------------------------------------ phase 2
+def c_S2_01():
+    n = count_in_app("**/*.py", r"^def analyze_intent\b")
+    if n != 1:
+        return FAIL, f"{n} analyze_intent definitions (need exactly 1)"
+    if not has("ai-platform/app/runtime/models.py", r"profile_ref"):
+        return FAIL, "TaskContext has no profile_ref"
+    if not has("ai-platform/app/runtime/models.py", r"intent_budget|budget_slice"):
+        return FAIL, "no per-intent budget slice field"
+    return PASS, "analyze_intent unique; profile_ref + budget slice present"
+
+
+def c_S2_02():
+    if has("ai-platform/app/runtime/hypotheses.py", r'["\']dead["\']'):
+        return FAIL, 'hypotheses.py still has "dead" literal'
+    if not has("ai-platform/app/runtime/hypotheses.py", r"exhausted"):
+        return FAIL, "no 'exhausted' in hypotheses.py"
+    rc, out = pivot_gate()
+    if rc == 99:
+        return BLOCKED, out
+    if rc != 0:
+        return FAIL, f"pivot_namespace --strict red: {out}"
+    for rel in ("ai-platform/app/runtime/pivot.py", "ai-platform/app/agent/pivot_tools.py",
+                "ai-platform/app/runtime/proto_once.py"):
+        if has(rel, r"exhausted"):
+            return FAIL, f"{rel} touched by rename (internal namespace)"
+    mig = [p for p in (REPO / "backend").rglob("V29__*.sql")]
+    if not mig:
+        return FAIL, "no Flyway V29 migration"
+    return PASS, "dead->exhausted; internal intact; V29 present"
+
+
+def c_S2_03():
+    for rel in ("ai-platform/app/runtime/reasoner.py", "ai-platform/app/agent/planner.py"):
+        if not has(rel, r"recent_intents"):
+            return FAIL, f"{rel} has no recent_intents"
+    if not has("ai-platform/app/runtime/reasoner.py", r"negative"):
+        return FAIL, "no negative record in reasoner"
+    return PASS, "recent_intents + negative present"
+
+
+def c_S2_04():
+    p = exists("ai-platform/app/agent/tree.py")
+    if not p:
+        return FAIL, "tree.py missing"
+    lines = read(p).splitlines()
+    seg = "\n".join(lines[215:230])
+    if '["status"]' in seg or "['status']" in seg or 'get("status")' in seg:
+        return FAIL, "tree.py:218-228 still reads hypothesis status"
+    if "digest" not in seg and "recent_intents" not in seg:
+        return FAIL, "tree.py:218-228 does not read digest/recent_intents"
+    return PASS, "tree.py:218-228 rewritten"
+
+
+def c_S2_05():
+    tree = read(REPO / "ai-platform/app/agent/tree.py")
+    hyp = read(REPO / "ai-platform/app/runtime/hypotheses.py")
+    if re.search(r"duplicate.{0,240}(exhausted|dead)", tree, re.S | re.I):
+        return FAIL, "tree.py still terminates a branch on duplicate"
+    if not re.search(r'status\s*==\s*["\']duplicate["\'].{0,100}return', hyp, re.S):
+        return FAIL, "hypotheses.py duplicate branch is not a no-op"
+    return PASS, "duplicate is a no-op on both sides"
+
+
+def c_S2_06():
+    rc, tail = pytest_run()
+    if rc != 0:
+        return FAIL, f"pytest not green:\n{tail}"
+    return PASS, "pytest tests -q green"
+
+
+def c_S2_07():
+    t = [p for p in TESTS.glob("*.py") if "exhausted" in read(p)]
+    if not t:
+        return FAIL, "no test file mentions 'exhausted'"
+    joined = "\n".join(read(p) for p in t)
+    need = {"reopen": r"reopen|revive", "refuted": r"refuted", "duplicate": r"duplicate"}
+    miss = [k for k, pat in need.items() if not re.search(pat, joined, re.I)]
+    if miss:
+        return FAIL, f"missing new-semantics assertions: {miss}"
+    return PASS, f"exhausted/refuted/duplicate assertions in {len(t)} files"
+
+
+# ------------------------------------------------------------------ phase 3
+def c_S3_01():
+    rel = "ai-platform/app/runtime/coldgraph.py"
+    if not exists(rel):
+        return FAIL, "coldgraph.py missing"
+    s = read(REPO / rel)
+    if re.search(r"\b(httpx|requests|aiohttp|open\()", s):
+        return FAIL, "coldgraph.py performs I/O (must be pure)"
+    if not re.search(r"def (is_cold|cold_nodes|group|blocks?)", s):
+        return FAIL, "no cold-node/grouping function"
+    return PASS, "pure algorithm, no I/O"
+
+
+def c_S3_02():
+    rel = "ai-platform/app/runtime/compaction.py"
+    if not exists(rel):
+        return FAIL, "compaction.py missing"
+    s = read(REPO / rel).lower()
+    miss = [k for k in ("minor", "major", "liveness", "cooldown") if k not in s]
+    if miss:
+        return FAIL, f"missing in compaction.py: {miss}"
+    if not any("digest" in read(t) for t in TESTS.glob("*.py")):
+        return FAIL, "no digest test"
+    return PASS, "minor/major/liveness/cooldown + digest tests"
+
+
+def c_S3_03():
+    if not has("ai-platform/app/runtime/reasoner.py", r"compaction|digest|coldgraph"):
+        return FAIL, "reasoner not wired to compaction/digest"
+    t = [p for p in TESTS.glob("*.py")
+         if "token" in read(p) and ("curve" in read(p) or "compaction" in read(p))]
+    if not t:
+        return FAIL, "no token-curve test for >=200-step task"
+    return PASS, "wired + token-curve test present"
+
+
+# ------------------------------------------------------------------ phase 4
+def _payload_files() -> list[pathlib.Path]:
+    out = list(REPO.glob("data/payload*/*.json")) + list(REPO.glob("data/payload*.json"))
+    return [p for p in out if p.is_file()]
+
+
+def _payload_items() -> list[dict]:
+    items: list[dict] = []
+    for p in _payload_files():
+        try:
+            data = json.loads(read(p))
+        except Exception:
+            continue
+        if isinstance(data, list):
+            items.extend(x for x in data if isinstance(x, dict))
+        elif isinstance(data, dict):
+            for v in data.values():
+                if isinstance(v, list):
+                    items.extend(x for x in v if isinstance(x, dict))
+    return items
+
+
+def c_P4_01():
+    cands = list(APP.glob("**/payload_dict.py")) + list(REPO.glob("data/payload*/dict*.json"))
+    if not cands:
+        return FAIL, "payload dictionary not found"
+    if "evidence_recipe" not in read(cands[0]):
+        return FAIL, "dictionary has no evidence_recipe key"
+    sch = exists("ai-platform/services/evidence_schema.py")
+    if not sch or "EvidenceGroup" not in read(sch):
+        return FAIL, "EvidenceGroup missing (S1-03 not frozen)"
+    return PASS, "dictionary frozen; recipe vocabulary inherits EvidenceGroup types"
+
+
+def c_P4_02():
+    if not _payload_files():
+        return FAIL, "no payload corpus file"
+    n = len(_payload_items())
+    if n < 1425:
+        return FAIL, f"corpus has {n} entries, need >=1425 (1500 -5%)"
+    return PASS, f"corpus {n} entries"
+
+
+def c_P4_03():
+    items = _payload_items()
+    if not items:
+        return FAIL, "no payload items parsed"
+    keys = ("precondition", "sink", "quote", "error_visible", "waf")
+    tagged = sum(1 for it in items
+                 if isinstance(it.get("precondition"), dict)
+                 and any(k in it["precondition"] for k in keys))
+    cov = tagged / len(items)
+    if cov < 0.95:
+        return FAIL, f"precondition coverage {cov:.0%} < 95%"
+    agree = REPO / "docs" / "evidence" / "precondition-agreement.json"
+    if not agree.exists():
+        return FAIL, "no precondition-agreement.json (MANUAL: double annotation)"
+    return PASS, f"coverage {cov:.0%} + agreement file present"
+
+
+def c_P4_04():
+    cands = [p for p in APP.glob("**/*.py") if "lab" in p.name.lower() and "verif" in p.name.lower()]
+    if not cands:
+        return FAIL, "no lab verifier module"
+    s = read(cands[0])
+    miss = [st for st in ("success", "negative", "untested") if st not in s]
+    if miss:
+        return FAIL, f"verifier lacks states: {miss}"
+    if len(re.findall(r"lab", s, re.I)) < 12:
+        return FAIL, "verifier does not enumerate 12 labs"
+    return PASS, f"verifier {cands[0].name}: 3 states + 12 labs"
+
+
+def c_P4_05():
+    items = _payload_items()
+    if not items:
+        return FAIL, "no payload items"
+    verified = sum(1 for it in items
+                   if it.get("verified") is True or str(it.get("state")) == "verified")
+    negative = sum(1 for it in items if str(it.get("state")) == "negative")
+    if verified < 300:
+        return FAIL, f"verified={verified} < 300"
+    if negative < 100:
+        return FAIL, f"negative={negative} < 100"
+    return PASS, f"verified={verified} negative={negative}"
+
+
+# ------------------------------------------------------------------ phase 5
+def c_S5_01():
+    rel = "ai-platform/app/runtime/asset_graph.py"
+    if not exists(rel):
+        return FAIL, "asset_graph.py missing"
+    s = read(REPO / rel)
+    layers = ["host", "service", "app", "actor", "endpoint", "object", "boundary"]
+    miss = [l for l in layers if not re.search(rf"\b{l}\b", s)]
+    if miss:
+        return FAIL, f"missing layers: {miss}"
+    if "src" not in s:
+        return FAIL, "no src provenance"
+    if not re.search(r"def .*(relation|edge|link)", s):
+        return FAIL, "relations not computed programmatically"
+    return PASS, "7 layers + src + relation builder"
+
+
+def c_S5_02():
+    rel = "ai-platform/app/runtime/asset_graph.py"
+    if not exists(rel):
+        return FAIL, "asset_graph.py missing"
+    s = read(REPO / rel)
+    if re.search(r"\bdead\b", s, re.I):
+        return FAIL, "matrix still uses 'dead'"
+    miss = [st for st in ("queued", "done", "blocked", "abandoned") if st not in s]
+    if miss:
+        return FAIL, f"missing cell states: {miss}"
+    return PASS, "cell states queued/done/blocked/abandoned; no dead"
+
+
+def c_S5_03():
+    root = REPO / "skills"
+    if not root.exists():
+        return FAIL, "skills/ missing"
+    roles = [d for d in root.iterdir() if d.is_dir() and (d / "SKILL.md").exists()]
+    if len(roles) < 4:
+        return FAIL, f"{len(roles)} playbooks: {[d.name for d in roles]}"
+    small = [d.name for d in roles if nlines(d / "SKILL.md") < 300]
+    if small:
+        return FAIL, f"playbooks under 300 lines: {small}"
+    return PASS, f"{len(roles)} playbooks, all >=300 lines"
+
+
+def c_S5_04():
+    cands = [p for p in APP.rglob("*.py") if "verif" in p.name.lower() and "lab" not in p.name.lower()]
+    if not cands:
+        return FAIL, "no verifier module"
+    s = "\n".join(read(p) for p in cands)
+    if "confidence" not in s:
+        return FAIL, "verifier does not feed finding confidence"
+    if not re.search(r"read_only|readonly", s):
+        return FAIL, "verifier has no read-only whitelist"
+    if not any("verifier" in read(t) for t in TESTS.glob("*.py")):
+        return FAIL, "no verifier test"
+    return PASS, f"verifier {cands[0].name}: read-only + confidence + tests"
+
+
+def c_S5_05():
+    cfg = REPO / "config"
+    files = [p for p in cfg.glob("*") if p.suffix in (".json", ".yaml", ".yml", ".toml")] if cfg.exists() else []
+    blob = "\n".join(read(p) for p in files)
+    if "provider" not in blob:
+        return FAIL, "no role->model tiering config"
+    roles = set(re.findall(r'"(recon|auth|input|verify)"\s*:', blob))
+    if len(roles) < 4:
+        return FAIL, f"roles configured: {sorted(roles)} (need 4)"
+    return PASS, f"4 roles tiered: {sorted(roles)}"
+
+
+def c_S5_06():
+    rel = "ai-platform/app/runtime/payload_index.py"
+    if not exists(rel):
+        return FAIL, "payload_index.py missing"
+    s = read(REPO / rel)
+    miss = [d for d in ("class", "context", "waf", "target_fp") if d not in s]
+    if miss:
+        return FAIL, f"missing index dimensions: {miss}"
+    if not re.search(r"def .*(migrat|promote)", s):
+        return FAIL, "no cross-cell migration bookkeeping"
+    return PASS, "3D index + target_fp + migration"
+
+
+# ------------------------------------------------------------------ phase 6
+def c_S6_01():
+    if not has("ai-platform/app/runtime/worker.py", r"leader.*lease|runtime:leader"):
+        return FAIL, "no leader lease"
+    if not has("ai-platform/app/runtime/worker.py", r"intent.*lease|runtime:intent"):
+        return FAIL, "no per-intent lease"
+    return PASS, "two-level lease present"
+
+
+def c_S6_02():
+    hits = [p for p in APP.rglob("*.py")
+            if "intent" in p.name.lower() and "session" in read(p).lower()]
+    if not hits:
+        return FAIL, "no intent-level session isolation module"
+    return PASS, f"isolation in {hits[0].name}"
+
+
+# ------------------------------------------------------------------ globals
+def c_TRUTH():
+    bad = []
+    for rel, want in TRUTH.items():
+        p = REPO / rel
+        if not p.exists():
+            bad.append(f"{rel}: MISSING")
+        elif nlines(p) < want:
+            bad.append(f"{rel}: {nlines(p)} < {want}")
+    if bad:
+        return FAIL, "; ".join(bad)
+    return PASS, f"{len(TRUTH)} repo anchors ok"
+
+
+def c_ARTEX():
+    if not ARTEX.exists():
+        return BLOCKED, "ARTEX checkout not found"
+    bad = []
+    for rel, want in ARTEX_TRUTH.items():
+        p = ARTEX / rel
+        if not p.exists():
+            bad.append(f"{rel}: MISSING")
+        elif nlines(p) != want:
+            bad.append(f"{rel}: {nlines(p)} != {want}")
+    if bad:
+        return FAIL, "; ".join(bad)
+    return PASS, f"{len(ARTEX_TRUTH)} ARTEX anchors exact"
+
+
+def c_G_GIT():
+    miss, low = [], []
+    for tid, floor in LOC_FLOOR.items():
+        h = commit_for(tid)
+        if not h:
+            miss.append(tid)
+            continue
+        got = commit_added(tid) or 0
+        if got < floor:
+            low.append(f"{tid}:{got}<{floor}")
+    if miss:
+        return FAIL, f"no commit for: {miss}"
+    if low:
+        return FAIL, f"under floor: {low}"
+    return PASS, f"{len(LOC_FLOOR)} cards committed above floor"
+
+
+def c_G_MANUAL():
+    p = REPO / "docs" / "MANUAL-SIGNOFF.md"
+    if not p.exists():
+        return FAIL, "docs/MANUAL-SIGNOFF.md missing"
+    s = read(p)
+    need = ["P4-03", "S1-09", "S5-03", "G-FINAL"]
+    miss = [n for n in need if n not in s]
+    if miss:
+        return FAIL, f"manual signoff does not cover: {miss}"
+    # a mention is not a signature: require "SIGNED: <name> <YYYY-MM-DD>"
+    signed = re.findall(r"SIGNED:\s*(\S+)\s+(\d{4}-\d{2}-\d{2})", s)
+    if len(signed) < 4:
+        return FAIL, (f"{len(signed)}/4 items signed "
+                      f"(need 'SIGNED: <name> <YYYY-MM-DD>'; AI must not fill these)")
+    return PASS, f"4/4 human-signoff items signed: {[n for n, _ in signed]}"
+
+
+def c_G_FINAL():
+    problems = []
+    rc, tail = pytest_run()
+    if rc != 0:
+        problems.append(f"pytest red: {tail.splitlines()[-1] if tail else '?'}")
+    ev = REPO / "docs" / "evidence"
+    baselines = sorted(ev.glob("baseline*.json")) if ev.exists() else []
+    if len(baselines) < 2:
+        problems.append(f"need >=2 baselines (initial+final), got {len(baselines)}")
+    else:
+        try:
+            first = json.loads(read(baselines[0]))
+            last = json.loads(read(baselines[-1]))
+            drop = []
+            for k, v in first.items():
+                fv = v.get("score") if isinstance(v, dict) else v
+                lv = last.get(k, {})
+                lv = lv.get("score") if isinstance(lv, dict) else lv
+                if isinstance(fv, (int, float)) and isinstance(lv, (int, float)) and lv < fv - 2:
+                    drop.append(f"{k}:{fv}->{lv}")
+            if drop:
+                problems.append(f"B-series dropped >2: {drop}")
+        except Exception as exc:
+            problems.append(f"baseline compare failed: {exc}")
+    rc2, out2 = pivot_gate()
+    if rc2 != 0:
+        problems.append(f"pivot_namespace --strict red: {out2}")
+    if not (REPO / "docs" / "MANUAL-SIGNOFF.md").exists():
+        problems.append("docs/MANUAL-SIGNOFF.md missing")
+    v2 = REPO / "docs" / "PLAN-MASTER-2026-12-14-v2.md"
+    if v2.exists() and "DONE" not in read(v2):
+        problems.append("PLAN v2 not marked with completion status")
+    if problems:
+        return FAIL, " | ".join(problems)
+    return PASS, "final: tests green, B-series held, P7 intact, manual signoff filed"
+
+
+CHECKS = {
+    "TRUTH": c_TRUTH, "ARTEX": c_ARTEX,
+    "S0-01": c_S0_01, "S0-02": c_S0_02, "S0-03": c_S0_03, "S0-04": c_S0_04,
+    "S1-01": c_S1_01, "S1-02": c_S1_02, "S1-03": c_S1_03, "S1-04": c_S1_04,
+    "S1-05": c_S1_05, "S1-06": c_S1_06, "S1-07": c_S1_07, "S1-08": c_S1_08,
+    "S1-09": c_S1_09, "S1-10": c_S1_10,
+    "S2-01": c_S2_01, "S2-02": c_S2_02, "S2-03": c_S2_03, "S2-04": c_S2_04,
+    "S2-05": c_S2_05, "S2-06": c_S2_06, "S2-07": c_S2_07,
+    "S3-01": c_S3_01, "S3-02": c_S3_02, "S3-03": c_S3_03,
+    "P4-01": c_P4_01, "P4-02": c_P4_02, "P4-03": c_P4_03, "P4-04": c_P4_04, "P4-05": c_P4_05,
+    "S5-01": c_S5_01, "S5-02": c_S5_02, "S5-03": c_S5_03, "S5-04": c_S5_04,
+    "S5-05": c_S5_05, "S5-06": c_S5_06,
+    "S6-01": c_S6_01, "S6-02": c_S6_02,
+    "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
+}
+
+PHASES = {
+    "0": ["TRUTH", "S0-01", "S0-02", "S0-03", "S0-04"],
+    "1": ["TRUTH", "S1-01", "S1-02", "S1-03", "S1-04", "S1-05", "S1-06",
+          "S1-07", "S1-08", "S1-09", "S1-10"],
+    "2": ["TRUTH", "S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07"],
+    "3": ["TRUTH", "S3-01", "S3-02", "S3-03"],
+    "4": ["TRUTH", "P4-01", "P4-02", "P4-03", "P4-04", "P4-05"],
+    "5": ["TRUTH", "S5-01", "S5-02", "S5-03", "S5-04", "S5-05", "S5-06"],
+    "6": ["TRUTH", "S6-01", "S6-02"],
+    "final": ["TRUTH", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
+}
+
+ORDER = list(CHECKS)
+SLOW = {"S2-06", "G-FINAL"}
+
+
+def run(ids: list[str], expect_red: bool, with_slow: bool = True) -> int:
+    results: list[str] = []
+    skipped: list[str] = []
+    for tid in ids:
+        if tid in SLOW and not with_slow:
+            skipped.append(tid)
+            print(f"{tid:8} {'SKIPPED':10} slow check - rerun with --with-slow / --final")
+            continue
+        fn = CHECKS.get(tid)
+        if fn is None:
+            print(f"{tid:8} BLOCKED  no check implemented (gate bug)")
+            results.append(BLOCKED)
+            continue
+        try:
+            st, detail = fn()
+        except subprocess.TimeoutExpired:
+            st, detail = FAIL, "check timed out"
+        except Exception as exc:
+            st, detail = FAIL, f"check crashed: {type(exc).__name__}: {exc}"
+
+        if expect_red:
+            if st == PASS:
+                results.append(FAIL)
+                print(f"{tid:8} {'GREEN(!!)':10} {detail}   <-- gate cannot discriminate!")
+            else:
+                results.append(PASS)
+                print(f"{tid:8} {'RED(ok)':10} {detail}")
+            continue
+
+        results.append(st)
+        print(f"{tid:8} {st:10} {detail}")
+
+    if expect_red:
+        return 0 if all(r == PASS for r in results) else 1
+    if skipped:
+        print(f"\nNOTE: {len(skipped)} slow check(s) skipped: {skipped}")
+        print("      mandatory - run: python scripts/acceptance_gate.py " + " ".join(skipped))
+    if FAIL in results:
+        return 1
+    if BLOCKED in results:
+        return 2
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="AIAS acceptance gate (full coverage)")
+    ap.add_argument("ids", nargs="*")
+    ap.add_argument("--phase", choices=sorted(PHASES))
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--final", action="store_true")
+    ap.add_argument("--expect-red", action="store_true")
+    ap.add_argument("--with-slow", action="store_true")
+    ap.add_argument("--list", action="store_true")
+    a = ap.parse_args()
+
+    if a.list:
+        for k in ORDER:
+            print(k)
+        return 0
+    with_slow = a.with_slow or a.final
+    if a.all:
+        ids = list(ORDER)
+    elif a.final:
+        ids = PHASES["final"]
+    elif a.phase:
+        ids = PHASES[a.phase]
+        with_slow = True
+    else:
+        ids = a.ids
+    if not ids:
+        ap.print_help()
+        return 3
+    return run(ids, a.expect_red, with_slow=with_slow)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
