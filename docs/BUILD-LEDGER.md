@@ -1412,7 +1412,7 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full10'; python -m pytes
 
 | 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
 |---|---|---|---|---|---|
-| **B2-03 planner constraints** | DONE | `B2-03 PASS planner prompt injects task constraints through task_constraints.render_for_task with planner switch; run_agent accepts task_id` | `171bebb` | `agent/planner.py` +`planner_constraints_message`/`task_id`/注入；`test_planner_constraints.py` 2 条用例 | 2026-12-15 |
+| **B2-03 planner constraints** | DONE | `B2-03 PASS planner prompt injects task constraints through task_constraints.render_for_task with planner switch; run_agent accepts task_id` | `5c296ab` | `agent/planner.py` +`planner_constraints_message`/`task_id`/注入；`test_planner_constraints.py` 2 条用例 | 2026-12-15 |
 
 **RED 证据（实现前）：**
 
@@ -1466,6 +1466,31 @@ G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
 
 $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full11'; python -m pytest tests -q
 3981 passed, 39 skipped, 322 warnings in 292.40s (0:04:52)
+```
+
+**本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
+
+---
+
+## 收尾门禁快照（2026-12-15 01:30，HANDOFF 同刻）
+
+```text
+$ python scripts/coverage_report.py --brief
+26 行总账 88.0% （server 82.0% / 独立模块 91.6%）；加权 57146/64970 行；满分行 6/26；0% 行 0: []
+
+$ python scripts/acceptance_gate.py --all
+TRUTH    PASS       5 repo anchors ok
+ARTEX    PASS       11 ARTEX anchors exact
+WIRING   PASS       30 files + 16 packages wired
+SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
+A1-01..A1-11 / A2-01..A2-03 / B2-03 / A4-02 / A8-01 / A9-01..A9-05  PASS
+G-GIT    PASS       65 cards committed above floor
+G-MANUAL FAIL       0/4 items signed
+G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
+（96 键：93 PASS / 1 FAIL / 2 SKIPPED）
+
+$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full12'; python -m pytest tests -q
+3983 passed, 39 skipped, 322 warnings in 293.71s (0:04:53)
 ```
 
 **本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
