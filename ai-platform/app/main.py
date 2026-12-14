@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 # strong reference: a bare create_task() can be garbage-collected
 _cleanup_task = None
 _runtime_worker = None
+#: WIRING（S5.5-01）：流量录制代理的启动状态（None = 未启动 / 关闭）。
+_traffic_recorder = None
 
 
 async def _init_ai_components():
@@ -169,12 +171,33 @@ async def lifespan(app: FastAPI):
         logger.exception("OOB dns server start failed")
 
 
+    # WIRING（S5.5-01）：流量录制代理。默认关（AIAS_TRAFFIC_ENABLED=1 才起），
+    # 起不来只告警——录流量是增益，不是启动前置条件。
+    global _traffic_recorder
+    try:
+        from app.traffic.traffic_boot import start_traffic_recorder
+        _traffic_recorder = await start_traffic_recorder()
+        logger.info("traffic recorder: %s", _traffic_recorder)
+    except Exception:
+        logger.exception("traffic recorder start failed")
+
+
     logger.info(
         "Sentinel-X AI Platform V4 Ready"
     )
 
 
     yield
+
+
+    # WIRING（S5.5-01）：先停录制代理，再停 worker——录制要在上游还在时收尾。
+    if _traffic_recorder:
+        try:
+            from app.traffic.traffic_boot import stop_traffic_recorder
+            await stop_traffic_recorder()
+        except Exception:
+            logger.exception("traffic recorder stop failed")
+        _traffic_recorder = None
 
 
     await _shutdown_ai_components()
@@ -392,7 +415,10 @@ def _register_routers(app: FastAPI):
         app.include_router(router)
 
     # P5/P6 新增路由（报告/PDF、OOB）。单独 try：并行开发时少一个模块不应拖垮整个服务。
-    for _module_path in ("app.routers.report_internal", "app.oob.routers"):
+    for _module_path in ("app.routers.report_internal", "app.oob.routers",
+                         # WIRING：接线后新增的四个平台路由（S8-01 / S8-02 / S7-01 / S5.5-02）
+                         "app.routers.notify_api", "app.routers.update_api",
+                         "app.routers.sidequestion_api", "app.routers.assets"):
 
         try:
 
