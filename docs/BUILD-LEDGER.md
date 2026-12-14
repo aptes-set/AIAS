@@ -1852,6 +1852,45 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## A7-01 LLM 重试策略与观测（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A7-01 llmretry** | DONE | `A7-01 PASS llm retry policy: status whitelist/backoff cap/Retry-After + async stats + LLMClient uses delay/stats + HTTP policy/stats/reset` | `c5caf24` | `providers/retry_policy.py` 策略/统计；`llm.py` delay/stats 接线；`runtime.py` 2 条路由；`test_llm_retry_policy.py` 5 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A7-01
+A7-01    RED(ok)    missing ai-platform/app/providers/retry_policy.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A7-01 WIRING SAFE_RMTREE
+A7-01    PASS       llm retry policy: status whitelist/backoff cap/Retry-After + async stats + LLMClient uses delay/stats + HTTP policy/stats/reset
+WIRING   PASS       33 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_llm_retry_policy.py -q
+5 passed in 1.44s
+
+$ cd ai-platform && python -m pytest tests/test_llm_retry_policy.py tests/test_llm_config.py tests/test_runtime_settings.py tests/test_llm_core_runtime.py -q
+31 passed, 1 skipped in 1.89s
+```
+
+**上调依据**：A7 权重 1 318；`retry_policy.py` 实现 `RetryPolicy.delay_for`（指数退避 + cap + 合法
+Retry-After 优先）、`is_retryable` 状态白名单、`retry_after_seconds`、进程级 `record_retry` 统计
+（retries/exhausted/by_status/delay_ms/retry_after_hits）；`LLMClient._completion` 改用
+`get_retry_policy().max_retries/delay_for` 并记录统计（含池 queued 分支）；HTTP 新增
+`GET /api/v1/runtime/llm-retry-policy` 与 `POST /llm-retry-policy/reset`。按新增约 5 个已接线符号
+折 +10%（73%→83%，+132 加权点）。
+**边界**：统计为进程内内存计数（重启归零）；Retry-After 只解析数字秒不解析 HTTP-date；
+is_retryable 仅提供状态判断，不改变既有异常重试分支；策略读 runtime settings 每次请求生效。
+
+---
+
 ## 收尾门禁快照（2026-12-15 03:00，HANDOFF 同刻）
 
 ```text
