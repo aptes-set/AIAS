@@ -81,6 +81,7 @@ LOC_FLOOR = {
     "A2-01": 400,
     "A9-02": 250,
     "A1-05": 400,
+    "A2-02": 300,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -605,6 +606,8 @@ CORE_FILES = [
     "broadcast.py",
     # A1-05：agent / LLM profile / 工具 / MCP 管理
     "runtime/agent_registry.py",
+    # A2-02：批量任务控制 + task LLM 故障转移审计
+    "runtime/task_control.py", "runtime/task_llm.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2356,6 +2359,55 @@ def c_A1_05():
                   "tool toggles (wired into ToolRouter) + MCP catalog toggles")
 
 
+def c_A2_02():
+    """A2-02: batch task control + task LLM failover audit (ARTEX task_control/task_llm)."""
+    tc = "ai-platform/app/runtime/task_control.py"
+    tl = "ai-platform/app/runtime/task_llm.py"
+    router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_task_control_llm.py"
+    for rel in (tc, tl, router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    a = read(REPO / tc)
+    for needle, label in (
+        ("MAX_BATCH_IDS", "batch cap"),
+        ("def normalize_batch_task_ids", "normalize"),
+        ("def apply_batch_control", "apply batch"),
+        ("def batch_pause", "pause batch"),
+        ("def batch_resume", "resume batch"),
+        ("get_engine_control", "engine barrier"),
+    ):
+        if needle not in a:
+            return FAIL, f"task_control missing {label}"
+    b = read(REPO / tl)
+    for needle, label in (
+        ("is_quota_exhausted_error", "quota classifier"),
+        ("class LLMTransitionAudit", "audit"),
+        ("def advance_task_llm_failover", "failover advance"),
+        ("chain_exhausted", "exhausted state"),
+        ("set_active_llm_profile", "active profile mutation"),
+    ):
+        if needle not in b:
+            return FAIL, f"task_llm missing {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("task_control", "router import"),
+        ("/tasks/batch-control", "batch route"),
+        ("advance_task_llm_failover", "failover route"),
+        ("normalize_batch_task_ids", "normalize call"),
+    ):
+        if needle not in r:
+            return FAIL, f"runtime router 没有接：{label}"
+    t = read(REPO / tests)
+    for needle in ("normalize_batch_task_ids", "batch_pause", "batch_resume",
+                   "is_quota_exhausted_error", "advance_task_llm_failover", "chain_exhausted",
+                   "/tasks/batch-control"):
+        if needle not in t:
+            return FAIL, f"task control/llm 测试缺 {needle} 口径"
+    return PASS, ("batch control normalize/dedupe/cap + pause/resume with engine barriers + "
+                  "quota-strict LLM chain failover audit")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2384,7 +2436,8 @@ CHECKS = {
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05,
-    "A2-01": c_A2_01, "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02,
+    "A2-01": c_A2_01, "A2-02": c_A2_02,
+    "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -2406,12 +2459,12 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05",
-          "A2-01", "A8-01", "A9-01", "A9-02"],
+          "A2-01", "A2-02", "A8-01", "A9-01", "A9-02"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A2-01", "A8-01", "A9-01", "A9-02",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A2-01", "A2-02", "A8-01", "A9-01", "A9-02",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

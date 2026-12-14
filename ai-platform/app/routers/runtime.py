@@ -38,6 +38,7 @@ from app.runtime.runtime_settings import (
     get_runtime_settings,
     redact_secrets,
 )
+from app.runtime import task_control, task_llm
 from app.runtime.service import ReasoningRuntime
 from app.runtime.task_orchestrator import (
     InvalidQueueMode,
@@ -1046,6 +1047,50 @@ async def dequeue_task_control(task_id: str) -> dict[str, Any]:
     except TaskNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"ok": True, "task": record.to_dict()}
+
+
+# ---------------------------------------------------------------- A2-02 批量控制 / LLM 故障转移
+class BatchControlRequest(BaseModel):
+    ids: list[str] = Field(default_factory=list, max_length=task_control.MAX_BATCH_IDS)
+
+
+class LLMFailoverRequest(BaseModel):
+    profile_id: int
+    reason: str = Field(min_length=1, max_length=1000)
+    mode: str = "automatic"
+
+
+@router.post("/tasks/batch-control/pause")
+async def batch_pause_tasks(request: BatchControlRequest) -> dict[str, Any]:
+    try:
+        task_control.normalize_batch_task_ids(request.ids)
+        return task_control.batch_pause(get_task_orchestrator(), request.ids)
+    except task_control.BatchControlError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/tasks/batch-control/resume")
+async def batch_resume_tasks(request: BatchControlRequest) -> dict[str, Any]:
+    try:
+        task_control.normalize_batch_task_ids(request.ids)
+        return task_control.batch_resume(get_task_orchestrator(), request.ids)
+    except task_control.BatchControlError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/tasks/{task_id}/llm-failover")
+async def task_llm_failover(task_id: str, request: LLMFailoverRequest) -> dict[str, Any]:
+    try:
+        audit = task_llm.advance_task_llm_failover(
+            get_task_orchestrator(), task_id, request.profile_id, request.reason,
+            mode=request.mode)
+    except TaskNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except task_llm.NonQuotaFailoverError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (ValueError, task_llm.TaskLLMError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"audit": audit.to_dict()}
 
 
 # ---------------------------------------------------------------- A1-03 prompt 版本管理

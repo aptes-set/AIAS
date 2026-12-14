@@ -861,6 +861,25 @@ class TaskOrchestrator:
             record.llm_failover_reason = str(reason or "")
             return self._save(record)
 
+    def set_active_llm_profile(self, task_id: str, profile_id: int | None, *,
+                               state: str = "", reason: str = "",
+                               revision: int | None = None) -> TaskRecord:
+        """推进任务 LLM 链的 active 指针（None = 链耗尽）；不清空 profile_ids。"""
+        with self._lock:
+            record = self._require(task_id)
+            if revision is not None and int(revision) < record.llm_chain_revision:
+                raise TaskLifecycleConflict("stale LLM chain revision")
+            if profile_id is not None:
+                pid = int(profile_id)
+                if record.llm_profile_ids and pid not in record.llm_profile_ids:
+                    raise ValueError("active profile must be in profile_ids")
+                record.active_llm_profile_id = pid
+            else:
+                record.active_llm_profile_id = None
+            record.llm_failover_state = str(state or "")
+            record.llm_failover_reason = str(reason or "")
+            return self._save(record)
+
     # ------------------------------------------------------------ 触发事件
     def _trigger(self, task_id: str, event: dict[str, Any]) -> None:
         with self._lock:
