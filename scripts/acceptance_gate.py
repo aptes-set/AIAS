@@ -55,7 +55,8 @@ LOC_FLOOR = {
     "S2-01": 150, "S2-03": 90, "S2-05": 48, "S2-07": 120,
     "S3-01": 210, "S3-02": 330, "S3-03": 120,
     "P4-03": 120, "P4-04": 180, "P4-05": 180,
-    "S5-01": 210, "S5-02": 120, "S5-03": 1000, "S5-04": 150, "S5-05": 36, "S5-06": 168,
+    "S5-01": 700, "S5-01d": 270, "S5-02": 240, "S5-03": 1062, "S5-04": 180,
+    "S5-05": 36, "S5-06": 270, "S5-07": 900,
     "S6-01": 150, "S6-02": 90,
 }
 
@@ -586,7 +587,134 @@ def c_S5_01():
     return PASS, "7 layers + src + relation builder"
 
 
+ASSET_FIELDS = [
+    "id", "type", "company_id", "task_ids", "c_segment",
+    "domain", "root_domain", "ip", "bound_domains", "port", "open_ports",
+    "service_type", "service_name", "record_type", "record_value",
+    "url", "status_code", "content_length", "page_title", "technologies",
+    "favicon_mmh3", "bundle_id", "app_name", "category", "app_description",
+    "app_icp", "icp", "method", "params", "auth", "extra",
+    "last_seen", "task_source", "task_source_summary", "task_source_node_id",
+    # AIAS additions (must exceed ARTEX)
+    "matrix_cell_ids", "evidence_ids", "injection_points", "first_seen_ts",
+]
+
+
+def c_S5_01b():
+    """Asset FIELD coverage (not type names): >=40 fields + AuthItem 7 + ParamItem 6."""
+    rel = "ai-platform/app/runtime/asset_graph.py"
+    if not exists(rel):
+        return FAIL, "asset_graph.py missing"
+    s = read(REPO / rel)
+    miss = [f for f in ASSET_FIELDS if not re.search(rf"\b{f}\b", s)]
+    if miss:
+        return FAIL, f"Asset missing {len(miss)}/{len(ASSET_FIELDS)} fields: {miss[:8]}"
+    auth = ["type", "username", "password", "token", "description",
+            "expires_at", "scope_hint"]
+    miss_a = [f for f in auth if not re.search(rf"\b{f}\b", s)]
+    if miss_a:
+        return FAIL, f"AuthItem missing: {miss_a}"
+    param = ["location", "name", "value", "sink", "precondition_ref"]
+    miss_p = [f for f in param if not re.search(rf"\b{f}\b", s)]
+    if miss_p:
+        return FAIL, f"ParamItem missing: {miss_p}"
+    if not re.search(r"company|icp|c_segment", s, re.I):
+        return FAIL, "no company merge logic"
+    return PASS, f"{len(ASSET_FIELDS)} asset fields + AuthItem 7 + ParamItem 5 + company"
+
+
+def c_S5_01c():
+    """DSL: >=15 string fields + >=3 aliases + >=3 entrypoints incl. InScope."""
+    rel = "ai-platform/app/runtime/asset_dsl.py"
+    cands = [REPO / rel] if (REPO / rel).exists() else list(APP.glob("**/*asset*dsl*.py"))
+    if not cands:
+        return FAIL, "asset DSL module missing"
+    s = "\n".join(read(p) for p in cands)
+    m = re.search(r"(STRING_FIELDS|KNOWN_STRING|FIELDS)\s*(?::[^=]+)?=\s*\{(.*?)\}", s, re.S)
+    if not m:
+        return FAIL, "DSL field table not found"
+    fields = re.findall(r'"([a-z_]+)"\s*:', m.group(2))
+    if len(fields) < 15:
+        return FAIL, f"DSL has {len(fields)} fields, need >=15"
+    aliases = re.findall(r'"(title|tech|status)"\s*:\s*"([a-z_]+)"', s)
+    if len(aliases) < 3:
+        return FAIL, f"DSL has {len(aliases)} aliases, need >=3"
+    entries = ["def validate_dsl", "def count_dsl", "def query_dsl"]
+    miss = [e for e in entries if e not in s]
+    if miss:
+        return FAIL, f"DSL entrypoints missing: {miss}"
+    if not re.search(r"def query_dsl_in_scope|def query_dsl\(.*scope", s):
+        return FAIL, "no InScope query — task isolation removed (must keep)"
+    return PASS, f"DSL {len(fields)} fields + {len(aliases)} aliases + InScope"
+
+
+def c_S5_01d():
+    """Asset method count >=30 (7 upsert + 2 append + 1 link + 2 merge + 4 delete
+    + 12 query + 3 validate + 3 new)."""
+    rel = "ai-platform/app/runtime/asset_graph.py"
+    if not exists(rel):
+        return FAIL, "asset_graph.py missing"
+    s = read(REPO / rel)
+    methods = re.findall(r"^\s{0,4}def (?!_)(\w+)", s, re.M)
+    if len(methods) < 30:
+        return FAIL, f"{len(methods)} public methods, need >=30 (ARTEX parity)"
+    for need in ("upsert_root_domain", "upsert_ip", "upsert_subdomain", "upsert_app",
+                 "upsert_http_service", "upsert_other_service", "upsert_endpoint"):
+        if need not in methods:
+            return FAIL, f"missing upsert method: {need}"
+    for need in ("delete_by_task", "delete_by_company", "delete_by_host", "delete_by_ids"):
+        if not any(need in m for m in methods):
+            return FAIL, f"missing delete method: {need}"
+    return PASS, f"{len(methods)} asset methods incl. 7 upsert + 4 delete"
+
+
+def c_S5_06b():
+    """Reflux layer: successful mutations must be written back with target_fp."""
+    cands = list(APP.glob("**/payload_index.py")) + list(APP.glob("**/*reflux*.py"))
+    if not cands:
+        return FAIL, "payload_index.py / reflux module missing"
+    s = "\n".join(read(p) for p in cands)
+    if not re.search(r"def .*(reflux|record_success|promote|merge_success)", s):
+        return FAIL, "no reflux write-back function"
+    if "target_fp" not in s:
+        return FAIL, "reflux records lack target_fp"
+    if not re.search(r"evidence_id|evidence_ids", s):
+        return FAIL, "reflux records lack evidence_id binding"
+    return PASS, "reflux write-back + target_fp + evidence binding"
+
+
+def c_S5_07():
+    """Exploration graph: >=62 public methods + 8 named state-machine fns + Activity>=14."""
+    rel = "ai-platform/app/runtime/exploration.py"
+    cands = [REPO / rel] if (REPO / rel).exists() else list(APP.glob("**/exploration*.py"))
+    if not cands:
+        return FAIL, "exploration module missing"
+    s = "\n".join(read(p) for p in cands)
+    methods = re.findall(r"^\s{0,4}def (?!_)(\w+)", s, re.M)
+    need_sm = ["reset_running_intents", "reopen_intent", "reopen_blocked_intents",
+               "set_intent_state", "compare_and_set_intent_state", "soft_delete_intent",
+               "cancel_intent", "claim_intent"]
+    miss = [n for n in need_sm if n not in methods]
+    if miss:
+        return FAIL, f"missing state-machine fns: {miss}"
+    activity = [m for m in methods if m.startswith("activity")]
+    if len(activity) < 14:
+        return FAIL, f"Activity methods {len(activity)}, need >=14 (no deferring)"
+    token = [m for m in methods if "token" in m]
+    if len(token) < 3:
+        return FAIL, f"Token methods {len(token)}, need >=3"
+    session = [m for m in methods if "session" in m or "seg" in m]
+    if len(session) < 3:
+        return FAIL, f"Session methods {len(session)}, need >=3"
+    if len(methods) < 62:
+        return FAIL, f"{len(methods)} public methods, need >=62 (ARTEX parity)"
+    if not re.search(r"def \w*lineage", s):
+        return FAIL, "no finding lineage function"
+    return PASS, f"{len(methods)} methods, 8 state-machine, activity {len(activity)}"
+
+
 def c_S5_02():
+    """Attack matrix: ledger, not executor. Asset-driven cells + 4 states, no dead."""
     rel = "ai-platform/app/runtime/asset_graph.py"
     if not exists(rel):
         return FAIL, "asset_graph.py missing"
@@ -596,7 +724,12 @@ def c_S5_02():
     miss = [st for st in ("queued", "done", "blocked", "abandoned") if st not in s]
     if miss:
         return FAIL, f"missing cell states: {miss}"
-    return PASS, "cell states queued/done/blocked/abandoned; no dead"
+    # ledger positioning: cells must be gated by asset existence, and budget-capped
+    if not re.search(r"asset.?driven|has_asset|requires_asset|cell_eligible", s, re.I):
+        return FAIL, "no asset-driven cell gating (matrix would blind-scan)"
+    if not re.search(r"budget.*(0\.2|20)|matrix_budget|fallback_budget", s, re.I):
+        return FAIL, "no matrix budget cap (would eat the intent budget)"
+    return PASS, "4 cell states, no dead, asset-driven + budget-capped"
 
 
 def c_S5_03():
@@ -778,8 +911,9 @@ CHECKS = {
     "S2-05": c_S2_05, "S2-06": c_S2_06, "S2-07": c_S2_07,
     "S3-01": c_S3_01, "S3-02": c_S3_02, "S3-03": c_S3_03,
     "P4-01": c_P4_01, "P4-02": c_P4_02, "P4-03": c_P4_03, "P4-04": c_P4_04, "P4-05": c_P4_05,
-    "S5-01": c_S5_01, "S5-02": c_S5_02, "S5-03": c_S5_03, "S5-04": c_S5_04,
-    "S5-05": c_S5_05, "S5-06": c_S5_06,
+    "S5-01": c_S5_01, "S5-01b": c_S5_01b, "S5-01c": c_S5_01c, "S5-01d": c_S5_01d,
+    "S5-02": c_S5_02, "S5-03": c_S5_03, "S5-04": c_S5_04,
+    "S5-05": c_S5_05, "S5-06": c_S5_06, "S5-06b": c_S5_06b, "S5-07": c_S5_07,
     "S6-01": c_S6_01, "S6-02": c_S6_02,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
@@ -791,7 +925,8 @@ PHASES = {
     "2": ["TRUTH", "S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07"],
     "3": ["TRUTH", "S3-01", "S3-02", "S3-03"],
     "4": ["TRUTH", "P4-01", "P4-02", "P4-03", "P4-04", "P4-05"],
-    "5": ["TRUTH", "S5-01", "S5-02", "S5-03", "S5-04", "S5-05", "S5-06"],
+    "5": ["TRUTH", "S5-01", "S5-01b", "S5-01c", "S5-01d", "S5-02", "S5-03",
+          "S5-04", "S5-05", "S5-06", "S5-06b", "S5-07"],
     "6": ["TRUTH", "S6-01", "S6-02"],
     "final": ["TRUTH", "ARTEX", "G-GIT", "G-MANUAL", "G-FINAL"],
 }
