@@ -40,6 +40,9 @@ PAYLOAD_KEYS: tuple[str, ...] = (
     "disabled_tools",
     # L6 ⑦ 改动 1：结构化动作记忆（一行一条：步号 + 动作 + 结果），只在非空时出现
     "tried_actions",
+    # S2-03：intent 记忆（最近 N 次 intent 及其结果）与负记忆（已证伪/已耗尽的方向）
+    "recent_intents",
+    "negative",
 )
 # Hard caps so one long task cannot blow the prompt budget.
 PAYLOAD_LIMITS = {
@@ -48,6 +51,9 @@ PAYLOAD_LIMITS = {
     "recent_decisions": 8,
     "exhausted_summary": 10,
     "model_list": 12,
+    # S2-03：intent 记忆与负记忆的条数上限（recent_intents 的 N 另受 env 覆盖）
+    "recent_intents": 8,
+    "negative": 8,
 }
 PAYLOAD_MAX_BYTES = 12 * 1024
 # P4.5：投影段最多占这么多字符（投影自身已有 4000 字符预算，这里只是二次护栏）。
@@ -116,6 +122,18 @@ STAGNATION_NOTE = (
 CRITIC_NOTE = (
     "\nCRITIC REJECTED a confirmed/verified claim for missing evidence (see payload.critic_note). "
     "Cite evidence ids that already exist in this task, or keep the claim as candidate."
+)
+# S2-03：intent 记忆 / 负记忆（都是「提示」，只在真的有记忆时出现，空上下文保持原 prompt）
+RECENT_INTENTS_NOTE = (
+    "\nRECENT INTENTS: payload.recent_intents is this task's own intent memory "
+    "(intent id | goal | result | summary). result says how the attempt ended: "
+    "confirmed|refuted|exhausted|duplicate. Do NOT schedule again an intent whose result is "
+    "refuted or exhausted: change the mechanism, the identity or the attack surface instead."
+)
+NEGATIVE_NOTE = (
+    "\nNEGATIVE MEMORY: payload.negative lists directions already disproved "
+    "(goal + reason + source). Treat them as closed: retry one only with NEW evidence that "
+    "contradicts the recorded reason, and state in gap which evidence is still missing."
 )
 
 
@@ -282,13 +300,243 @@ def _tried_actions_item(items: list[dict[str, Any]] | None) -> list[str]:
     return out
 
 
+# ---------------------------------------------------------------- S2-03：intent 记忆 / 负记忆
+#
+# 「最近尝试过什么、结果如何、别再重复」必须是**决策输入**，不是只存个字段：
+#   * recent_intents → payload.recent_intents（白名单透传）+ SYSTEM prompt 的 RECENT_INTENTS 段；
+#   * refuted/exhausted 的方向 → payload.negative（goal/reason/source）+ NEGATIVE 段；
+#   * 回落帧也不再把已证伪的 capability 当默认方向（见 _fallback）。
+# 生产里没有显式的 recent_intents 时，从真实的 recent_decisions / exhausted_summary /
+# frontier 反推（models.py 是红线文件，所以不新增 TaskContext 字段；有字段时优先用字段）。
+
+RECENT_INTENTS_ENV = "AIAS_RECENT_INTENTS_LIMIT"
+RECENT_INTENTS_DEFAULT = PAYLOAD_LIMITS["recent_intents"]
+RECENT_INTENTS_MAX = 64
+NEGATIVE_REASON_LIMIT = 160
+INTENT_BLOCKING_RESULTS: frozenset[str] = frozenset({"refuted", "exhausted"})
+INTENT_RESULT_ALIASES: dict[str, str] = {
+    "confirmed": "confirmed", "verified": "confirmed", "success": "confirmed",
+    "refuted": "refuted", "rejected": "refuted", "failed": "refuted", "failure": "refuted",
+    "exhausted": "exhausted", "dead": "exhausted", "blocked": "exhausted",
+    "duplicate": "duplicate", "dup": "duplicate",
+}
+#: 回落帧可以互相替换的 capability（证伪一个就换下一个，而不是硬着头皮重试）。
+CAPABILITY_ORDER: tuple[str, ...] = (
+    "recon.http", "authz.idor", "auth.login", "web.sqli", "web.xss", "web.upload", "web.ssrf",
+)
+
+
+def recent_intents_limit() -> int:
+    """最近 N 次 intent 的 N：默认 8，``AIAS_RECENT_INTENTS_LIMIT`` 可覆盖（1..64）。"""
+    import os
+
+    raw = (os.getenv(RECENT_INTENTS_ENV, "") or "").strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return RECENT_INTENTS_DEFAULT
+    if value <= 0:
+        return RECENT_INTENTS_DEFAULT
+    return min(value, RECENT_INTENTS_MAX)
+
+
+def normalize_intent_result(value: Any) -> str:
+    token = str(value or "").strip().lower()
+    return INTENT_RESULT_ALIASES.get(token, "unknown")
+
+
+def normalize_intent_record(item: Any, *, source: str = "recent_intents") -> dict[str, Any] | None:
+    """一条 intent 记忆 → 稳定结构（intent_id/goal/result/summary[/reason/step]）。
+
+    既没有 intent id 也没有目标文本的记录无法参与去重，返回 ``None`` 由调用方安全忽略。
+    """
+    if isinstance(item, str):
+        goal = _text(item, 240).strip()
+        if not goal:
+            return None
+        return {"intent_id": "", "goal": goal, "result": "unknown", "summary": "", "source": source}
+    if not isinstance(item, dict):
+        return None
+    intent_id = _text(item.get("intent_id") or item.get("id") or item.get("hypothesis_id"), 64).strip()
+    goal = _text(
+        item.get("goal") or item.get("action") or item.get("intent")
+        or item.get("claim") or item.get("next_action"), 240,
+    ).strip()
+    if not intent_id and not goal:
+        return None
+    record: dict[str, Any] = {
+        "intent_id": intent_id,
+        "goal": goal,
+        "result": normalize_intent_result(
+            item.get("result") or item.get("status") or item.get("decision") or item.get("outcome")
+        ),
+        "summary": _text(
+            item.get("summary") or item.get("detail") or item.get("expected_result")
+            or item.get("note") or "", 200,
+        ).strip(),
+        "source": source,
+    }
+    reason = _text(item.get("reason") or item.get("why"), NEGATIVE_REASON_LIMIT).strip()
+    if reason:
+        record["reason"] = reason
+    step = item.get("step")
+    try:
+        if step is not None and not isinstance(step, bool):
+            record["step"] = int(step)
+    except (TypeError, ValueError):
+        pass
+    return record
+
+
+def normalize_recent_intents(raw: Any, limit: int | None = None, *, strict: bool = False,
+                             source: str = "recent_intents") -> list[dict[str, Any]]:
+    """把任意输入收敛成 intent 记忆列表。
+
+    * ``None`` → 空列表（没有记忆 = 老行为）；
+    * 非 list（字符串/数字/……）→ ``strict`` 时抛可读 ``TypeError``，否则记日志后安全忽略；
+    * 元素缺字段 → 逐条安全忽略（只保留能参与去重的记录），并记一条 warning。
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        message = f"recent_intents 必须是 list，收到 {type(raw).__name__}"
+        if strict:
+            raise TypeError(message)
+        logger.warning("reasoner ignores malformed memory: %s", message)
+        return []
+    records: list[dict[str, Any]] = []
+    for item in raw:
+        record = normalize_intent_record(item, source=source)
+        if record is not None:
+            records.append(record)
+    dropped = len(raw) - len(records)
+    if dropped:
+        logger.warning("recent_intents: 安全忽略 %d 条缺字段记录（intent_id/goal 都为空）", dropped)
+    cap = recent_intents_limit() if limit is None else max(0, int(limit))
+    if cap <= 0:
+        return []
+    return records[-cap:]
+
+
+def derive_intents_from_decisions(decisions: Any) -> list[dict[str, Any]]:
+    """生产路径：真实 ``context.recent_decisions`` → intent 记忆。
+
+    决策帧里 ``blocked`` = 这条路走不通（exhausted），``need_new_hypothesis`` = 该假设被证伪
+    （refuted）；其余（continue/need_more_evidence/ready_to_report）只记「做过」，不算结论。
+    """
+    out: list[dict[str, Any]] = []
+    for index, item in enumerate(decisions or [], start=1):
+        if not isinstance(item, dict):
+            continue
+        decision = str(item.get("decision") or "").strip().lower()
+        result = {"blocked": "exhausted", "need_new_hypothesis": "refuted"}.get(decision, "unknown")
+        record = normalize_intent_record(
+            {
+                "intent_id": item.get("frame_id") or f"step-{index}",
+                "goal": item.get("next_action"),
+                "result": result,
+                "summary": item.get("expected_result") or item.get("claim") or decision,
+                "reason": decision,
+                "step": item.get("step") or index,
+            },
+            source="recent_decisions",
+        )
+        if record is not None:
+            out.append(record)
+    return out
+
+
+def recent_intents_from_context(context: Any) -> list[dict[str, Any]]:
+    """读取 intent 记忆：显式字段 → session 摘要 → 从 recent_decisions 反推（生产活路径）。"""
+    limit = recent_intents_limit()
+    raw = getattr(context, "recent_intents", None)
+    source = "recent_intents"
+    if not isinstance(raw, (list, tuple)):
+        session = getattr(context, "session", None)
+        if isinstance(session, dict) and isinstance(session.get("recent_intents"), (list, tuple)):
+            raw = session.get("recent_intents")
+            source = "session.recent_intents"
+        else:
+            raw = derive_intents_from_decisions(getattr(context, "recent_decisions", None))
+            source = "recent_decisions"
+    return normalize_recent_intents(raw, limit, source=source)
+
+
+def build_negative(context: Any = None, intents: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """负记忆：refuted/exhausted 的假设 + 理由 + 来源（同一条里既给 reason 也给 source）。"""
+    records = list(intents) if intents is not None else recent_intents_from_context(context)
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def _push(entry: dict[str, Any]) -> None:
+        key = (str(entry.get("goal") or ""), str(entry.get("reason") or ""),
+               str(entry.get("source") or ""))
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(entry)
+
+    for record in records:
+        if record.get("result") not in INTENT_BLOCKING_RESULTS:
+            continue
+        reason = str(record.get("reason") or record.get("summary") or "").strip()
+        if not reason:
+            reason = "已证伪/已耗尽，但当时没有记录理由"
+        _push({
+            "intent_id": str(record.get("intent_id") or ""),
+            "goal": str(record.get("goal") or ""),
+            "reason": _text(reason, NEGATIVE_REASON_LIMIT),
+            "source": str(record.get("source") or "recent_intents"),
+        })
+    if context is not None:
+        for text in getattr(context, "exhausted_summary", None) or []:
+            goal = _text(text, 160).strip()
+            if not goal:
+                continue
+            _push({"intent_id": "", "goal": goal,
+                   "reason": "该方向已被耗尽（exhausted_summary）", "source": "exhausted_summary"})
+        for item in getattr(context, "frontier", None) or []:
+            if not isinstance(item, dict):
+                continue
+            status = str(item.get("status") or "").strip().lower()
+            if status not in INTENT_BLOCKING_RESULTS:
+                continue
+            goal = _text(item.get("claim") or item.get("id"), 160).strip()
+            if not goal:
+                continue
+            _push({"intent_id": str(item.get("id") or ""), "goal": goal,
+                   "reason": f"假设状态为 {status}", "source": "frontier"})
+    return out[: PAYLOAD_LIMITS["negative"]]
+
+
+def blocked_capabilities(intents: list[dict[str, Any]]) -> set[str]:
+    """负记忆里被点名的 capability（回落帧据此换族，不再默认重试已证伪的方向）。"""
+    blocked: set[str] = set()
+    for record in intents or []:
+        if record.get("result") not in INTENT_BLOCKING_RESULTS:
+            continue
+        blob = f"{record.get('goal') or ''} {record.get('summary') or ''} " \
+               f"{record.get('reason') or ''}".lower()
+        for capability in CAPABILITY_ORDER:
+            if capability in blob:
+                blocked.add(capability)
+    return blocked
+
+
 def guard_note(context: TaskContext) -> str:
-    """停滞/critic 的系统提示补充（无提示时返回空串，保持原 prompt 结构）。"""
+    """停滞/critic/intent 记忆的系统提示补充（无提示时返回空串，保持原 prompt 结构）。"""
     parts: list[str] = []
     if (context.stagnation or {}).get("hint"):
         parts.append(STAGNATION_NOTE)
     if context.critic_note:
         parts.append(CRITIC_NOTE)
+    intents = recent_intents_from_context(context)
+    if intents:
+        parts.append(RECENT_INTENTS_NOTE)
+    if build_negative(context, intents):
+        parts.append(NEGATIVE_NOTE)
     return "".join(parts)
 
 
@@ -380,6 +628,18 @@ def build_prompt_payload(context: TaskContext,
     tried = _tried_actions_item(tried_actions)
     if tried:
         payload["tried_actions"] = tried
+    # S2-03：intent 记忆进决策输入（做过什么/结果如何），负记忆另起一段（已证伪 + 理由）。
+    intents = recent_intents_from_context(context)
+    if intents:
+        payload["recent_intents"] = intents
+    negative = build_negative(context, intents)
+    if negative:
+        payload["negative"] = negative
+    # 有界化：记忆段不能把 payload 顶过上限；超了就**先丢记忆**，其余输入保持原样。
+    if payload_bytes(payload) > PAYLOAD_MAX_BYTES:
+        payload.pop("negative", None)
+        if payload_bytes(payload) > PAYLOAD_MAX_BYTES:
+            payload.pop("recent_intents", None)
     return {key: payload[key] for key in PAYLOAD_KEYS if key in payload}
 
 
@@ -565,6 +825,8 @@ class Reasoner:
         forbidden.discard("")
         capability = (anti_repeat_family(context) if anti_repeat_enabled()
                       else self._infer_capability(context))
+        # S2-03：负记忆里点名过的 capability 不再当默认方向（换下一个，而不是重试同一族）。
+        capability = self._avoid_refuted_capability(capability, recent_intents_from_context(context))
         frontier = context.frontier[0] if context.frontier else None
         hypothesis = str((frontier or {}).get("id") or "H1")
         claim = str((frontier or {}).get("claim") or f"{context.target} 存在可验证的授权边界问题")
@@ -615,6 +877,17 @@ class Reasoner:
             stop_condition="报告完成",
             decision="ready_to_report",
         )
+
+    @staticmethod
+    def _avoid_refuted_capability(capability: str, intents: list[dict[str, Any]]) -> str:
+        """已证伪的 capability 换下一个可用的；全被证伪时保持原值（不凭空发明能力）。"""
+        blocked = blocked_capabilities(intents)
+        if capability not in blocked:
+            return capability
+        for candidate in CAPABILITY_ORDER:
+            if candidate not in blocked:
+                return candidate
+        return capability
 
     @staticmethod
     def _infer_capability(context: TaskContext) -> str:

@@ -102,6 +102,294 @@ def _budget_for_mode(mode: str) -> tuple:
     return budget, time_limit
 
 
+# =====================================================
+# S2-03：planner 侧 intent 记忆（recent_intents）+ 计划去重
+#
+# 规划时必须吃「最近做过什么、结果如何」：
+#   * 规划前把 refuted/exhausted 的 intent 从候选里去掉（plan_from_intents），
+#   * confirmed 的方向允许作为后续步骤（标注 followup_of_confirmed，不重复同一请求），
+#   * 同一份输入 → 同一份 plan_hash（与 app/intent/planner.plan_hash 同语义）。
+# 有记忆时才动 prompt/计划：没有记忆时 run_agent 的消息与控制面与改动前完全一致。
+# =====================================================
+
+RECENT_INTENTS_ENV = "AIAS_RECENT_INTENTS_LIMIT"
+RECENT_INTENTS_DEFAULT = 8
+RECENT_INTENTS_MAX = 64
+INTENT_BLOCKING_RESULTS: frozenset = frozenset({"refuted", "exhausted"})
+INTENT_RESULT_ALIASES: dict = {
+    "confirmed": "confirmed", "verified": "confirmed", "success": "confirmed",
+    "refuted": "refuted", "rejected": "refuted", "failed": "refuted", "failure": "refuted",
+    "exhausted": "exhausted", "dead": "exhausted", "blocked": "exhausted",
+    "duplicate": "duplicate", "dup": "duplicate",
+}
+PLAN_PHASE_NAME = "intents"
+
+
+def recent_intents_limit() -> int:
+    """最近 N 次 intent 的 N：默认 8，``AIAS_RECENT_INTENTS_LIMIT`` 可覆盖（1..64）。"""
+    import os
+
+    raw = (os.getenv(RECENT_INTENTS_ENV, "") or "").strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return RECENT_INTENTS_DEFAULT
+    if value <= 0:
+        return RECENT_INTENTS_DEFAULT
+    return min(value, RECENT_INTENTS_MAX)
+
+
+def normalize_intent_result(value) -> str:
+    return INTENT_RESULT_ALIASES.get(str(value or "").strip().lower(), "unknown")
+
+
+def intent_key(record: dict) -> str:
+    """去重键：目标文本归一化（没有目标时退回 intent id）。"""
+    if not isinstance(record, dict):
+        return ""
+    text = str(record.get("goal") or "").strip() or f"id:{record.get('intent_id') or ''}"
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def normalize_intent_record(item, *, source: str = "recent_intents") -> dict | None:
+    """一条 intent 记忆 → 稳定结构；缺 intent id 且缺目标 → None（安全忽略）。"""
+    if isinstance(item, str):
+        goal = str(item).strip()[:240]
+        if not goal:
+            return None
+        return {"intent_id": "", "goal": goal, "result": "unknown", "summary": "", "source": source}
+    if not isinstance(item, dict):
+        return None
+    intent_id = str(item.get("intent_id") or item.get("id") or item.get("hypothesis_id") or "").strip()[:64]
+    goal = str(
+        item.get("goal") or item.get("action") or item.get("intent")
+        or item.get("claim") or item.get("next_action") or ""
+    ).strip()[:240]
+    if not intent_id and not goal:
+        return None
+    record = {
+        "intent_id": intent_id,
+        "goal": goal,
+        "result": normalize_intent_result(
+            item.get("result") or item.get("status") or item.get("decision") or item.get("outcome")
+        ),
+        "summary": str(
+            item.get("summary") or item.get("detail") or item.get("expected_result")
+            or item.get("note") or ""
+        ).strip()[:200],
+        "source": source,
+    }
+    reason = str(item.get("reason") or item.get("why") or "").strip()
+    if reason:
+        record["reason"] = reason[:160]
+    for field in ("tool", "success", "risk"):
+        value = item.get(field)
+        if value:
+            record[field] = str(value)[:80]
+    return record
+
+
+def normalize_recent_intents(raw, *, limit: int | None = None, strict: bool = False,
+                             source: str = "recent_intents") -> list[dict]:
+    """任意输入 → intent 记忆列表。
+
+    * ``None`` → ``[]``（没有记忆 = 老行为）；
+    * 非 list（字符串/数字/……）→ ``strict`` 抛可读 ``TypeError``，否则记日志后安全忽略；
+    * 元素缺字段 → 逐条安全忽略（只留能参与去重的记录）并记 warning。
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        message = f"recent_intents 必须是 list，收到 {type(raw).__name__}"
+        if strict:
+            raise TypeError(message)
+        logger.warning("planner ignores malformed recent_intents: %s", message)
+        return []
+    records: list[dict] = []
+    for item in raw:
+        record = normalize_intent_record(item, source=source)
+        if record is not None:
+            records.append(record)
+    dropped = len(raw) - len(records)
+    if dropped:
+        logger.warning("recent_intents: 安全忽略 %d 条缺字段记录（intent_id/goal 都为空）", dropped)
+    cap = recent_intents_limit() if limit is None else max(0, int(limit))
+    if cap <= 0:
+        return []
+    return records[-cap:]
+
+
+def blocked_intent_keys(intents: list[dict]) -> set:
+    """refuted/exhausted 的 intent 去重键（目标文本 + ``id:<intent_id>`` 两种都认）。"""
+    keys: set = set()
+    for record in intents or []:
+        if not isinstance(record, dict) or record.get("result") not in INTENT_BLOCKING_RESULTS:
+            continue
+        key = intent_key(record)
+        if key:
+            keys.add(key)
+        intent_id = str(record.get("intent_id") or "").strip()
+        if intent_id:
+            keys.add(f"id:{intent_id}")
+    return keys
+
+
+def intent_memory_from_resume(resume_context) -> list[dict]:
+    """恢复上下文里带的 intent 记忆（生产入口：断点续跑的 recent_intents）。"""
+    if not isinstance(resume_context, dict):
+        return []
+    return normalize_recent_intents(resume_context.get("recent_intents"))
+
+
+def intent_memory_from_tree(tree: dict) -> list[dict]:
+    """假设树里已经有结论的假设 → intent 记忆（运行中持续推进的活路径）。
+
+    ``exhausted`` → exhausted，``rejected``/``refuted`` → refuted，``verified``/``confirmed``
+    → confirmed；open/verifying 还没结论，不算记忆。
+    """
+    results = {
+        "exhausted": "exhausted", "rejected": "refuted", "refuted": "refuted",
+        "verified": "confirmed", "confirmed": "confirmed",
+    }
+    out: list[dict] = []
+    for item in (tree or {}).get("hypotheses") or []:
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status") or "").strip().lower()
+        result = results.get(status)
+        if not result:
+            continue
+        claim = str(item.get("claim") or item.get("id") or "").strip()
+        if not claim:
+            continue
+        reason = str(item.get("reason") or "").strip()
+        if not reason:
+            tries = item.get("failure_count") or 0
+            reason = f"假设状态={status}" + (f"（已失败 {tries} 次）" if tries else "")
+        out.append({
+            "intent_id": str(item.get("id") or ""),
+            "goal": claim,
+            "result": result,
+            "summary": f"假设状态={status}",
+            "reason": reason,
+            "source": "hypothesis_tree",
+        })
+    return out
+
+
+def recent_intents_block(intents: list[dict]) -> str:
+    """把 intent 记忆渲染进 planner 的 prompt：做过什么、结果如何、别再排。"""
+    if not intents:
+        return ""
+    lines = ["[最近尝试过的 intent（规划时必须避开已 refuted/exhausted 的方向）]"]
+    for record in intents:
+        line = (f"- {record.get('intent_id') or '-'} | {record.get('goal') or '-'} | "
+                f"结果={record.get('result')}")
+        if record.get("summary"):
+            line += f" | 摘要={record['summary']}"
+        if record.get("reason"):
+            line += f" | 理由={record['reason']}"
+        lines.append(line)
+    blocked = [str(record.get("goal") or record.get("intent_id") or "")
+               for record in intents if record.get("result") in INTENT_BLOCKING_RESULTS]
+    blocked = [item for item in blocked if item]
+    if blocked:
+        lines.append("以下方向已证伪/耗尽，除非有新证据不要重试：" + "；".join(blocked))
+    return "\n".join(lines)
+
+
+def plan_hash(plan: dict) -> str:
+    """计划指纹：与 ``app/intent/planner.plan_hash`` 同语义（sha256 + 排序键 + 紧凑分隔符）。"""
+    try:
+        from app.intent.planner import plan_hash as _canonical_plan_hash
+    except Exception:  # noqa: BLE001  意图分析模块不可用时退回同语义本地实现
+        _canonical_plan_hash = None
+    if _canonical_plan_hash is not None:
+        return _canonical_plan_hash(plan)
+    body = {k: v for k, v in (plan or {}).items() if k != "plan_hash"}
+    raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def plan_from_intents(candidates, *, recent_intents=None, mode: str = "auto",
+                      summary: str = "") -> dict:
+    """候选 intent → 计划（结构同 app/intent/planner 的 plan：phases/steps + plan_hash）。
+
+    去重规则（S2-03 的核心行为）：
+    * 最近结果 refuted/exhausted 的 intent **不再排进新计划**；
+    * 最近结果 confirmed 的 intent 允许再次作为后续步骤（标注 ``followup_of_confirmed``）；
+    * 同一份输入连跑两次 → 计划与 ``plan_hash`` 完全一致。
+    """
+    memory = normalize_recent_intents(recent_intents)
+    blocked = blocked_intent_keys(memory)
+    confirmed = {}
+    for record in memory:
+        if record.get("result") == "confirmed":
+            confirmed[intent_key(record)] = record
+    steps: list[dict] = []
+    seen: set = set()
+    for candidate in candidates or []:
+        record = normalize_intent_record(candidate, source="candidate")
+        if record is None:
+            continue
+        key = intent_key(record)
+        intent_id = str(record.get("intent_id") or "")
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        if key in blocked or (intent_id and f"id:{intent_id}" in blocked):
+            continue
+        step = {
+            "action": record.get("goal") or intent_id,
+            "why": record.get("summary") or "候选 intent 尚未被证伪，值得推进",
+            "tool": record.get("tool") or "内置",
+            "success": record.get("success") or "拿到新证据或明确排除该方向",
+            "risk": record.get("risk") or "低",
+            "intent_id": intent_id,
+        }
+        followup = confirmed.get(key)
+        if followup is not None:
+            step["followup_of_confirmed"] = str(followup.get("intent_id") or "")
+            step["why"] = "该方向此前已 confirmed：允许作为后续步骤深入，但不要重复同一请求"
+        steps.append(step)
+    plan = {
+        "mode": mode,
+        "summary": summary or "按 intent 记忆过滤后的计划：已 refuted/exhausted 的方向不再排入。",
+        "phases": [{
+            "name": PLAN_PHASE_NAME,
+            "goal": "只推进尚未被证伪的 intent",
+            "steps": steps,
+        }],
+        "tools": sorted({str(step["tool"]) for step in steps if step.get("tool")}),
+        "stop_conditions": ["计划内 intent 全部完成", "预算耗尽", "连续 2 轮无新证据"],
+        "checks": [],
+        "budget": {},
+        "intent_memory_size": len(memory),
+        "blocked_intents": sorted(blocked),
+    }
+    plan["plan_version"] = "1.0"
+    plan["plan_hash"] = plan_hash(plan)
+    return plan
+
+
+def plan_candidates_from_tree(tree: dict) -> list[dict]:
+    """假设树里还没被结论的假设 → 计划候选 intent（id + claim）。"""
+    candidates: list[dict] = []
+    for item in (tree or {}).get("hypotheses") or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("status") or "") not in ("open", "verifying", "candidate"):
+            continue
+        candidates.append({
+            "intent_id": str(item.get("id") or ""),
+            "goal": str(item.get("claim") or ""),
+            "summary": str(item.get("dimension") or ""),
+        })
+    return candidates
+
+
 
 # =====================================================
 # 用户干预：进程内 agent_id → asyncio.Queue 注册表
@@ -377,10 +665,51 @@ async def run_agent(
     tree_message = {"role": "system",
                     "content": "[业务模型/假设树]\n" + tree_summary(tree) + lesson_text}
     messages.append(tree_message)
+    # S2-03：intent 记忆进规划输入。没有记忆时上面这些消息与改动前逐字一致。
+    resume_memory = intent_memory_from_resume(resume_context)
+    if resume_memory:
+        messages.append({"role": "system", "content": recent_intents_block(resume_memory)})
+    plan: dict = {}
+    plan_line = ""
+
+    def _refresh_plan() -> None:
+        """重建计划：resume 记忆 + 当前假设树里已经出结论的方向，全部参与去重。
+
+        运行中树上的 exhausted/rejected 会持续进入 blocked，所以计划会随证据收敛；
+        没有记忆时 plan 保持空 dict，控制面文本与改动前逐字一致。
+        """
+        nonlocal plan, plan_line
+        merged = normalize_recent_intents(list(resume_memory) + intent_memory_from_tree(tree))
+        if not merged:
+            plan, plan_line = {}, ""
+            return
+        plan = plan_from_intents(plan_candidates_from_tree(tree),
+                                 recent_intents=merged, mode=mode)
+        planned = [str(step.get("action") or "")
+                   for phase in plan.get("phases") or []
+                   for step in phase.get("steps") or []]
+        planned = [item for item in planned if item]
+        blocked = [str(item) for item in plan.get("blocked_intents") or []]
+        plan_line = (
+            "\n本轮计划（已按 recent_intents 去掉 refuted/exhausted 的方向）："
+            + ("；".join(planned[:6]) if planned
+               else "没有可推进的候选 intent；先提出一个不同攻击面的假设")
+            + "\n已排除方向：" + ("；".join(blocked) if blocked else "无")
+            + "\n已 confirmed 的方向只能作为后续深入，不许重复同一请求。"
+        )
+
+    _refresh_plan()
     active_hypothesis_id = "H1"
     control_message = {"role": "system", "content": ""}
     messages.append(control_message)
     yield {"type": "tree", "tree": tree}
+    if plan:
+        yield {
+            "type": "plan",
+            "plan": plan,
+            "recentIntents": plan.get("intent_memory_size", 0),
+            "blockedIntents": list(plan.get("blocked_intents") or []),
+        }
 
     # M9.7: 恢复上下文注入
     if resume_context and resume_context.get("resume_mode"):
@@ -414,6 +743,8 @@ async def run_agent(
                 )
                 yield {"type": "tree", "tree": tree}
             active_hypothesis_id = str(active.get("id") or "H1")
+            # S2-03：每步都按**当前**假设树重建计划，刚被 exhausted/rejected 的方向立刻退出计划。
+            _refresh_plan()
             control_message["content"] = (
                 "[控制面约束]\n"
                 f"当前活动假设：{active_hypothesis_id}\n"
@@ -423,6 +754,7 @@ async def run_agent(
                 "1) 调用与当前假设直接相关的、未执行过的工具/参数；\n"
                 "2) 调用 tree_update 标记当前假设 rejected/exhausted 并新增一个不同攻击面的假设。\n"
                 "禁止重复已 EXHAUSTED 分支的工具/参数，禁止只输出同一段分析。"
+                + plan_line
             )
             # ---------- 0. 时间兜底 ----------
             if _time_limit and time.time() - started > _time_limit:
