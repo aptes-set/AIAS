@@ -1,0 +1,409 @@
+{
+  "generated_at": "2026-12-14T12:21:40+08:00",
+  "corpus": "data/payload-corpus/corpus-20261214.json",
+  "corpus_total_items": 1500,
+  "limit": null,
+  "items": 1500,
+  "annotators": {
+    "a": "rule:v1",
+    "b": "lexicon:v2"
+  },
+  "dimensions": [
+    "sink",
+    "quote",
+    "error_visible",
+    "waf",
+    "bypass_hint"
+  ],
+  "per_dimension": {
+    "sink": {
+      "agree": 1500,
+      "total": 1500,
+      "rate": 1.0,
+      "kappa": 1.0,
+      "meets_threshold": true
+    },
+    "quote": {
+      "agree": 1500,
+      "total": 1500,
+      "rate": 1.0,
+      "kappa": 1.0,
+      "meets_threshold": true
+    },
+    "error_visible": {
+      "agree": 1500,
+      "total": 1500,
+      "rate": 1.0,
+      "kappa": 1.0,
+      "meets_threshold": true
+    },
+    "waf": {
+      "agree": 1500,
+      "total": 1500,
+      "rate": 1.0,
+      "kappa": 1.0,
+      "meets_threshold": true
+    },
+    "bypass_hint": {
+      "agree": 844,
+      "total": 1500,
+      "rate": 0.5627,
+      "kappa": 0.511,
+      "meets_threshold": false,
+      "mean_jaccard": 0.6674
+    }
+  },
+  "overall_agree": 6844,
+  "overall_total": 7500,
+  "overall_rate": 0.9125,
+  "kappa_mean": 0.9022,
+  "threshold": 0.85,
+  "pass": true,
+  "disagreement_count": 656,
+  "sample_disagreements": [
+    {
+      "id": "sqli-0003",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "chunked",
+        "comment"
+      ],
+      "payload": "' OR 3=3-- -"
+    },
+    {
+      "id": "sqli-0004",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "hpp",
+        "comment"
+      ],
+      "payload": "' OR 9=9-- -"
+    },
+    {
+      "id": "sqli-0006",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "case",
+        "comment"
+      ],
+      "payload": "' OR 7=7-- -"
+    },
+    {
+      "id": "sqli-0010",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "chunked",
+        "comment"
+      ],
+      "payload": "' OR 2=2-- -"
+    },
+    {
+      "id": "sqli-0011",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "hpp",
+        "comment"
+      ],
+      "payload": "\" OR 4=4#"
+    },
+    {
+      "id": "sqli-0013",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "case",
+        "comment"
+      ],
+      "payload": "\" OR 3=3#"
+    },
+    {
+      "id": "sqli-0016",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "unicode",
+        "comment"
+      ],
+      "b": [
+        "encoding",
+        "unicode",
+        "comment"
+      ],
+      "payload": "\\u0022 OR 7=7#"
+    },
+    {
+      "id": "sqli-0017",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "chunked",
+        "comment"
+      ],
+      "payload": "\" OR 1=1#"
+    },
+    {
+      "id": "sqli-0018",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "hpp",
+        "comment"
+      ],
+      "payload": "\" OR 6=6#"
+    },
+    {
+      "id": "sqli-0020",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "chunked"
+      ],
+      "b": [
+        "case"
+      ],
+      "payload": "\" OR 2=2"
+    },
+    {
+      "id": "sqli-0024",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "chunked",
+        "comment"
+      ],
+      "payload": "\\' OR '9'='9-- -"
+    },
+    {
+      "id": "sqli-0025",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "hpp",
+        "comment"
+      ],
+      "payload": "\\' OR '10'='10-- -"
+    },
+    {
+      "id": "sqli-0027",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "case",
+        "comment"
+      ],
+      "payload": "\\' OR '1'='1-- -"
+    },
+    {
+      "id": "sqli-0028",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "encoding",
+        "comment"
+      ],
+      "payload": "\\'  '6'='6-- -"
+    },
+    {
+      "id": "sqli-0032",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "chunked"
+      ],
+      "b": [
+        "hpp"
+      ],
+      "payload": "8 OR 8=8"
+    },
+    {
+      "id": "sqli-0034",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "chunked"
+      ],
+      "b": [
+        "case"
+      ],
+      "payload": "9 OR 9=9"
+    },
+    {
+      "id": "sqli-0039",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "chunked"
+      ],
+      "b": [
+        "hpp"
+      ],
+      "payload": "5 OR 5=5"
+    },
+    {
+      "id": "sqli-0041",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "case",
+        "comment"
+      ],
+      "payload": "1' AND SLEEP(4)-- -"
+    },
+    {
+      "id": "sqli-0044",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "unicode",
+        "comment"
+      ],
+      "payload": "1'  (9)-- -"
+    },
+    {
+      "id": "sqli-0045",
+      "class": "sqli",
+      "dimension": "bypass_hint",
+      "a": [
+        "comment"
+      ],
+      "b": [
+        "chunked",
+        "comment"
+      ],
+      "payload": "1' AND SLEEP(10)-- -"
+    }
+  ],
+  "coverage": {
+    "items": 1500,
+    "dimensions": {
+      "sink": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      },
+      "quote": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      },
+      "error_visible": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      },
+      "waf": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      },
+      "bypass_hint": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      }
+    },
+    "per_dimension": {
+      "sink": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      },
+      "quote": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      },
+      "error_visible": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      },
+      "waf": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      },
+      "bypass_hint": {
+        "present": 1500,
+        "total": 1500,
+        "rate": 1.0
+      }
+    },
+    "tagged_any": 1500,
+    "overall_rate": 1.0,
+    "all_five": 1500,
+    "all_five_rate": 1.0,
+    "threshold": 0.95,
+    "pass": true
+  },
+  "diagnostics": {
+    "hint_recall": {
+      "rule:v1": {
+        "observed_hint_recall": 0.5833,
+        "items_with_observed_hint": 1500
+      },
+      "lexicon:v2": {
+        "observed_hint_recall": 1.0,
+        "items_with_observed_hint": 1500
+      }
+    },
+    "state_histogram": {
+      "rule:v1": {
+        "success": 6946,
+        "untested": 554
+      },
+      "lexicon:v2": {
+        "success": 7500
+      }
+    }
+  },
+  "human_signed": false,
+  "note": "machine agreement only; human double annotation pending (MANUAL-SIGNOFF P4-03)"
+}
