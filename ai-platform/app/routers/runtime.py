@@ -38,7 +38,7 @@ from app.runtime.runtime_settings import (
     get_runtime_settings,
     redact_secrets,
 )
-from app.runtime import task_constraints, task_control, task_llm, task_views
+from app.runtime import rerun, task_constraints, task_control, task_llm, task_views
 from app.runtime.service import ReasoningRuntime
 from app.providers.pool_control import (
     PoolControlError,
@@ -1208,6 +1208,54 @@ async def delete_task_scope(task_id: str, scope_id: int) -> dict[str, Any]:
     except task_views.ScopeError as exc:
         raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)}) from exc
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- A1-08 意图重跑 / 资产关联
+class RerunRequest(BaseModel):
+    reason: str = Field(default="manual_rerun", max_length=500)
+
+
+def _rerun_http_error(exc: rerun.RerunError) -> HTTPException:
+    if isinstance(exc, rerun.RerunNotFound):
+        status = 404
+    elif isinstance(exc, rerun.RerunConflict):
+        status = 409
+    else:
+        status = 400
+    return HTTPException(status_code=status,
+                         detail={"code": exc.code, "message": str(exc)})
+
+
+@router.post("/tasks/{task_id}/intents/{intent_id}/rerun")
+async def rerun_task_intent(task_id: str, intent_id: int,
+                            request: RerunRequest | None = None) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    try:
+        return rerun.rerun_intent(get_task_orchestrator(), task_id, intent_id,
+                                  reason=(request.reason if request else "manual_rerun"))
+    except rerun.RerunError as exc:
+        raise _rerun_http_error(exc) from exc
+
+
+@router.post("/tasks/{task_id}/intents/rerun-blocked")
+async def rerun_task_blocked(task_id: str,
+                             request: RerunRequest | None = None) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    try:
+        return rerun.rerun_blocked(
+            get_task_orchestrator(), task_id,
+            reason=(request.reason if request else "manual_rerun_blocked"))
+    except rerun.RerunError as exc:
+        raise _rerun_http_error(exc) from exc
+
+
+@router.get("/tasks/{task_id}/asset-refs")
+async def task_asset_refs(task_id: str, asset_id: int = Query(..., gt=0)) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    try:
+        return rerun.asset_refs(task_id, asset_id)
+    except rerun.RerunError as exc:
+        raise _rerun_http_error(exc) from exc
 
 
 # ---------------------------------------------------------------- A1-03 prompt 版本管理

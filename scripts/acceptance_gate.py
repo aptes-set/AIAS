@@ -87,6 +87,7 @@ LOC_FLOOR = {
     "A9-04": 250,
     "A1-07": 250,
     "A4-02": 80,
+    "A1-08": 250,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -621,6 +622,8 @@ CORE_FILES = [
     "runtime/task_constraints.py",
     # A1-07：任务覆盖度 / 覆盖图 / scope
     "runtime/task_views.py",
+    # A1-08：探索图 registry + 意图重跑 / 资产关联
+    "runtime/graph_registry.py", "runtime/rerun.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -2639,6 +2642,64 @@ def c_A4_02():
                   "singletons when KERNEL_APPROVAL_ENABLED=1; off keeps legacy chain")
 
 
+def c_A1_08():
+    """A1-08: graph registry + rerun intent/blocked + asset refs (ARTEX server.go)."""
+    reg = "ai-platform/app/runtime/graph_registry.py"
+    rerun = "ai-platform/app/runtime/rerun.py"
+    service = "ai-platform/app/runtime/service.py"
+    router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_rerun_asset_refs.py"
+    for rel in (reg, rerun, service, router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    a = read(REPO / reg)
+    for needle, label in (
+        ("class GraphRegistry", "GraphRegistry"),
+        ("def register_graph", "register_graph"),
+        ("def get_graph", "get_graph"),
+        ("def unregister_graph", "unregister_graph"),
+        ("def reset_graph_registry", "reset"),
+    ):
+        if needle not in a:
+            return FAIL, f"graph_registry missing {label}"
+    b = read(REPO / rerun)
+    for needle, label in (
+        ("def rerun_intent", "rerun_intent"),
+        ("def rerun_blocked", "rerun_blocked"),
+        ("def asset_refs", "asset_refs"),
+        ("reopen_intent", "reopen"),
+        ("reopen_blocked_intents", "reopen blocked"),
+        ("graph_registry", "graph registry"),
+        ("asset_id", "asset link"),
+    ):
+        if needle not in b:
+            return FAIL, f"rerun missing {label}"
+    s = read(REPO / service)
+    for needle, label in (
+        ("graph_registry", "service import"),
+        ("register_graph(", "service registers graphs"),
+    ):
+        if needle not in s:
+            return FAIL, f"service 没有注册探索图: {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("rerun", "router import"),
+        ("asset_refs", "asset refs route"),
+        ("rerun_intent(", "rerun call"),
+        ("rerun_blocked(", "rerun blocked call"),
+        ("/asset-refs", "asset refs path"),
+    ):
+        if needle not in r:
+            return FAIL, f"runtime router 没有接 rerun/refs: {label}"
+    t = read(REPO / tests)
+    for needle in ("GraphRegistry", "register_graph", "rerun_intent", "rerun_blocked",
+                   "asset_refs", "reopen_blocked_intents", "/rerun", "/asset-refs"):
+        if needle not in t:
+            return FAIL, f"rerun/asset refs 测试缺 {needle} 口径"
+    return PASS, ("process graph registry + rerun_intent/rerun_blocked (revive task) + "
+                  "asset_refs via exploration graph edges; wired service/router")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2666,7 +2727,7 @@ CHECKS = {
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
-    "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07,
+    "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A2-01": c_A2_01, "A2-02": c_A2_02, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -2689,14 +2750,14 @@ PHASES = {
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
-          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07",
+          "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
           "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A2-01", "A2-02",
-              "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
+              "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 

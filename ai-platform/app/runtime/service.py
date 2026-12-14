@@ -14,6 +14,7 @@ from typing import Any
 
 from .client import TaskRuntimeClient
 from .executor import Executor
+from .graph_registry import register_graph
 from .models import AttemptRecord, DecisionFrame, TaskContext
 from .reasoner import Reasoner
 from .scope import normalize_scope
@@ -1292,6 +1293,8 @@ class ReasoningRuntime:
                 exploration_id=len(self._exploration_graphs) + 1, label=str(task_id)
             )
             self._exploration_graphs[task_id] = graph
+        # A1-08：同一张图登记到进程级 registry，供 rerun/asset-refs HTTP 面取用。
+        register_graph(str(task_id), graph)
         return graph
 
     def _exploration_begin(self, task_id: str, step_index: int, *,
