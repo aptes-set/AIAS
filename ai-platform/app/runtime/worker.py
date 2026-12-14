@@ -1036,6 +1036,10 @@ class RuntimeWorker:
                 tasks.extend(await self.client.list_tasks(state, 50))
             except Exception as exc:
                 logger.warning("runtime worker list %s failed: %s", state, exc)
+        # S8-07 接线（追加）：先把本 tick 的任务交给引擎层——墙钟到点的任务在这里
+        # 收尾并从列表摘掉，其余任务按"优先级 + 租约 + 预算"的确定性顺序返回。
+        # 开关 AIAS_ENGINE_TICK=0 时原样返回；引擎层出任何异常也原样返回（降级可见）。
+        tasks = await self._engine_tick(tasks)
         for task in tasks:
             task_id = str(task.get("taskId") or "")
             if task.get("mode") == "login":
@@ -1118,6 +1122,9 @@ class RuntimeWorker:
                 if _is_llm_auth_error(exc):
                     await self._handoff_invalid_credentials(task_id, exc)
             finally:
+                # S8-07 接线（追加）：本步结果交引擎收尾链记账（收尾中照样记，
+                # 收尾后丢弃并计数）。没有引擎对象时是空操作，行为与之前一致。
+                self._engine_record_result(task_id, state)
                 # S6-01：本轮结束就放掉 intent 租约（异常/登录墙/验证码路径都会走到）
                 await self._release_intent_lease(task_id)
                 self.active.discard(task_id)
@@ -1259,3 +1266,50 @@ class RuntimeWorker:
             except asyncio.CancelledError:
                 pass
             self.task = None
+
+    # ---------------------------------------------------------------- S8-07 引擎接线
+
+    async def _engine_tick(self, tasks: list[dict]) -> list[dict]:
+        """S8-07：本 tick 的任务列表过一遍引擎调度器（统一派发 + 墙钟收尾）。
+
+        入口是 ``runtime/dispatch.py`` 的 ``engine_tick(worker, tasks)``，它做三件事：
+        1. 给带墙钟预算（``AIAS_TASK_WALL_CLOCK_SEC`` / 任务自带 ``timeoutSeconds``）
+           的任务登记截止点；到点的走 settling → drain → 终局判定 → 定终态四阶段
+           （真的调 ``client.finalize`` 写回），并从本 tick 的列表里摘掉；
+        2. 心跳打拍 + 用任务自带的 ``updatedAt`` 判"有没有进展"，连续 k 次没有进展
+           → 标记 stagnation 交给超时链（不在引擎层直接终止任务）；
+        3. 按「优先级降序 → 先来 → 按 id」的确定性顺序返回本 tick 的处理顺序。
+
+        开关与降级：``AIAS_ENGINE_TICK=0`` 直接原样返回；引擎层任何异常都降级成
+        "原顺序返回"并打 warning —— 新通道不许让既有推理 tick 停摆。
+        """
+        try:
+            from .dispatch import engine_tick
+
+            ordered = await engine_tick(self, tasks)
+        except Exception as exc:  # noqa: BLE001 引擎层故障 → 回退旧顺序
+            logger.warning("engine tick unavailable, keep legacy order: %s: %s",
+                           type(exc).__name__, exc)
+            return tasks
+        return ordered if isinstance(ordered, list) else tasks
+
+    def _engine_record_result(self, task_id: str, state: dict | None = None) -> None:
+        """S8-07：把一步结果交给引擎收尾链记账（同步、不阻塞、无引擎时空操作）。
+
+        「超时不是崩溃」的全部要求落在这里：drain 期间到达的结果必须照样记账，
+        收尾之后才到的结果必须丢弃并计数。两者都由 ``TimeoutChain.record_result``
+        裁决，worker 只负责把"这一步发生了"这件事送过去。
+        """
+        engine = getattr(self, "_s8_07_engine", None)
+        if engine is None:
+            return
+        try:
+            engine.record_result(
+                str(task_id),
+                intent_id=self.intent_label(str(task_id)),
+                outcome="step",
+                detail={"steps": int((state or {}).get("steps") or 0),
+                        "tokens": int((state or {}).get("tokens") or 0)},
+            )
+        except Exception as exc:  # noqa: BLE001 记账失败不许影响推理
+            logger.warning("engine result accounting failed for %s: %s", task_id, exc)
