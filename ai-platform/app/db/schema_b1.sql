@@ -268,6 +268,19 @@ CREATE TABLE IF NOT EXISTS finding_status_history (
 CREATE INDEX IF NOT EXISTS idx_finding_status_history_finding
     ON finding_status_history(finding_id, id);
 
+-- B1-03：finding_status_history 对齐 MySQL V39 的 append-only 触发器（任何 UPDATE/DELETE 拒）。
+CREATE TRIGGER IF NOT EXISTS trg_finding_status_history_no_update
+BEFORE UPDATE ON finding_status_history
+BEGIN
+    SELECT RAISE(ABORT, 'finding_status_history is append-only: UPDATE rejected');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_finding_status_history_no_delete
+BEFORE DELETE ON finding_status_history
+BEGIN
+    SELECT RAISE(ABORT, 'finding_status_history is append-only: DELETE rejected');
+END;
+
 -- ------------------------------------------------ scan_result / asset_snapshot（B1-02）
 -- 对齐 backend V39__b1_state_machine_and_db_tables.sql；ARTEX 无同名表，列按 B1 约定。
 CREATE TABLE IF NOT EXISTS scan_result (
