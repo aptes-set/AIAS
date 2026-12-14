@@ -1376,7 +1376,8 @@ $ cd ai-platform && python -m pytest tests/test_mcp_discover.py tests/test_mcp_c
 `pgMCPTools`：真实 `StdioMcpClient` initialize + tools/list、工具 name/description/input_schema
 归一化、500 上限、成功 TTL 3600s / 错误 TTL 60s 的 JSON 原子缓存、force refresh、未知 server
 不缓存；HTTP `/api/v1/mcp/{server}/tools`、`/refresh`、`/mcp/tools-cache` 挂进 `main.py`。按新增
-约 4 个已接线符号折 +2%（83%→85%，+189 加权点）。
+约 4 个已接线符号折 +2%（83%→85%，+189 加权点）；A7 的 `mcpdiscover` 缺口同时补齐 +10%
+（A7 63%→73%，+132 加权点）。
 **边界**：缓存是进程级 JSON 文件（跨机器需共享盘）；测试用注入 client_factory 绕开真实子进程；
 只做 tools/list，不执行 tools/call；HTTP detail 返回缓存的 input_schema。
 
@@ -1401,6 +1402,31 @@ G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
 
 $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full10'; python -m pytest tests -q
 3976 passed, 39 skipped, 319 warnings in 292.63s (0:04:52)
+```
+
+**本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
+
+---
+
+## 收尾门禁快照（2026-12-15 01:05，HANDOFF 同刻）
+
+```text
+$ python scripts/coverage_report.py --brief
+26 行总账 87.5% （server 81.8% / 独立模块 91.0%）；加权 56878/64970 行；满分行 6/26；0% 行 0: []
+
+$ python scripts/acceptance_gate.py --all
+TRUTH    PASS       5 repo anchors ok
+ARTEX    PASS       11 ARTEX anchors exact
+WIRING   PASS       30 files + 16 packages wired
+SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
+A1-01..A1-11 / A2-01..A2-03 / A4-02 / A8-01 / A9-01..A9-05  PASS
+G-GIT    PASS       64 cards committed above floor
+G-MANUAL FAIL       0/4 items signed
+G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
+（95 键：92 PASS / 1 FAIL / 2 SKIPPED）
+
+$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full11'; python -m pytest tests -q
+3981 passed, 39 skipped, 322 warnings in 292.40s (0:04:52)
 ```
 
 **本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
