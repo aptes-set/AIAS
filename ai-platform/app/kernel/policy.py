@@ -348,11 +348,30 @@ class ApprovalPolicy(Policy):
         意图级再看 ``inv.ctx.extra`` 里的 ``intent_id`` / ``intent_kind``。
         任一层给出非 allow 结论即刻返回；策略自身异常按 fail-closed 拒绝。
         """
+        # A4-04：任务级人工拦截规则（block 在进资产/意图策略与危险分级前直接拒绝）。
+        target = _intervention_target(inv)
+        task_id = str(getattr(getattr(inv, "ctx", None), "task_id", "") or "")
+        if task_id and target:
+            try:
+                from app.runtime.task_intercept_rules import evaluate_task_intercept
+
+                hit = evaluate_task_intercept(task_id, target)
+            except Exception as exc:  # noqa: BLE001 - fail-closed
+                logger.exception("task intercept rules failed tool=%s", inv.name)
+                return Decision.deny(
+                    "task_intercept.error",
+                    f"任务级拦截规则异常，按拒绝处理（fail-closed）：{exc}",
+                )
+            if hit is not None and hit.action == "block":
+                return Decision.deny(
+                    f"task_intercept.block:{hit.id}",
+                    f"任务级拦截规则 {hit.id}（{hit.kind}:{hit.pattern}）禁止该调用",
+                )
+
         if self._asset_policy is None and self._intent_policy is None:
             return None
 
         if self._asset_policy is not None:
-            target = _intervention_target(inv)
             if target:
                 try:
                     from app.intercept.asset_intercept import asset_view
