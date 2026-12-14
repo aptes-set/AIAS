@@ -2293,6 +2293,45 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## B5-02 记住/撤销同类动作 HTTP（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B5-02 remembered patterns** | DONE | `B5-02 PASS remember/forget HTTP lists remembered patterns, remembers approved request pattern, forgets by pattern; 404/400 mapping` | `0f43051` | `routers/intercept_gate_api.py` 3 路由；`main.py` 挂载；`test_intercept_remembered_api.py` 2 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red B5-02
+B5-02    RED(ok)    missing ai-platform/app/routers/intercept_gate_api.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py B5-02 WIRING SAFE_RMTREE
+B5-02    PASS       remember/forget HTTP lists remembered patterns, remembers approved request pattern, forgets by pattern; 404/400 mapping
+WIRING   PASS       34 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_intercept_remembered_api.py -q
+2 passed in 1.44s
+
+$ cd ai-platform && python -m pytest tests/test_intercept_remembered_api.py tests/test_intercept.py tests/test_approval_api.py tests/test_intercept_audit_api.py -q
+53 passed in 1.81s
+```
+
+**上调依据**：B5 权重 1 178；`intercept_gate_api.py` 新增
+`GET /api/v1/intercept/remembered?task_id=`、`POST /api/v1/intercept/remembered`
+（request_id/actor/reason → gate.remember，只有已批准请求可记住）、
+`POST /api/v1/intercept/remembered/forget`（pattern/request_id → gate.forget）；404 未找到、
+400 非法决策映射；main 挂载；测试覆盖记住后同类请求直接放行、is_remembered、撤销及重复撤销
+false。按新增约 4 个已接线符号折 +5%（95%→100%，+59 加权点），满分 11/26。
+**边界**：记忆只存在 InterceptGate 进程内字典（不落库）；forget 的 pattern 作用域是 gate.task_id；
+remember 不接受任意 pattern，必须先有已批准 request_id；不新增审计存储（沿用 gate audit）。
+
+---
+
 ## 收尾门禁快照（2026-12-15 04:45，HANDOFF 同刻）
 
 ```text
