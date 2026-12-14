@@ -1,7 +1,7 @@
 """auth_session 的内部 HTTP 面（B1）：建 / 列 / 取 / 吊销 / 按 label 吊销 / 清理。
 
 **这些端点给谁用**：``app/agent/executor.py`` 的 ``session_create`` /
-``session_switch`` 与 ``app/runtime/pivot.py`` 都要"落库/取回登录态"。它们走
+``session_switch`` 与内网通道侧都要「落库/取回登录态」。它们走
 ``app.auth.session_client``（HTTP 到 backend）；本模块是**同协议的本地实现**，
 两者路径形状一致，方便在 backend 不可用或单机部署时切过来：
 

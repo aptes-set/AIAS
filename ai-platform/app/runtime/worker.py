@@ -62,6 +62,12 @@ DEFAULT_MAX_STEPS = 400
 DEFAULT_MAX_SECONDS = 7200
 DEFAULT_MAX_TOKENS = 4_000_000
 
+# B2 任务级并发：一个 tick 里同时跑几个**任务**（不是意图）。
+# 3 = 与 scheduler/fanout 的默认并发度对齐；上限 16 是因为每个任务内部还会
+# 并发跑 intent（见 fanout.py），任务数 × 意图数才是真实压力。
+DEFAULT_MAX_CONCURRENT_TASKS = 3
+MAX_CONCURRENT_TASKS = 16
+
 # ---------------------------------------------------------------- 成本墙（S1-07）
 # 任务级 token 预算之外还有三道墙（对齐 ARTEX 语义）：
 #   · daily pool      ← TokenDailyAll(days)：全进程按 UTC 日期累计，跨天自动重置
@@ -1023,6 +1029,11 @@ class RuntimeWorker:
             await self._release_leader()
 
     async def _tick_tasks(self) -> None:
+        """一个 tick：列任务 → 引擎层排序/收尾 → **任务级并发**跑（默认 3，可用环境变量配）。
+
+        与改动前的唯一区别在最后两行：原来这里是 `for task in tasks:` 串行跑，现在交给
+        `_run_tasks_concurrently`（并发上限 1 时逐个 await，与旧行为逐字一致）。
+        """
         if paused():
             if not self._pause_logged:
                 logger.info("runtime worker paused: %s exists (tick returns immediately)", pause_file())
@@ -1040,94 +1051,152 @@ class RuntimeWorker:
         # 收尾并从列表摘掉，其余任务按"优先级 + 租约 + 预算"的确定性顺序返回。
         # 开关 AIAS_ENGINE_TICK=0 时原样返回；引擎层出任何异常也原样返回（降级可见）。
         tasks = await self._engine_tick(tasks)
-        for task in tasks:
-            task_id = str(task.get("taskId") or "")
-            if task.get("mode") == "login":
-                # Direct local-login tasks are human handoffs; never scan them.
-                continue
-            if not task_id or task_id in self.active:
-                continue
-            if not await self._claim(task_id):
-                continue
+        await self._run_tasks_concurrently(tasks)
 
-            # S5：先决定这个任务用谁的凭据（BYOK 优先，env 兜底）。
-            # 两者都没有就没必要往下走 —— 直接交还用户，不白烧一步、不 finalize。
-            ai_config = await self._get_ai_config(task_id)
-            user_creds = self._user_credentials(ai_config)
-            if user_creds is None and not self._env_credentials_available():
-                await self._handoff_missing_credentials(task_id, ai_config)
+    def _task_concurrency(self) -> int:
+        """任务级并发度：``AIAS_RUNTIME_MAX_CONCURRENT_TASKS``（默认 3，clamp 1..16）。
+
+        为什么 clamp 而不是抛：这是吞吐旋钮，配错（0/99/乱码）不该让 worker 起不来。
+        与 ``FanOutConfig.max_concurrency`` 的区别：那个是**意图级**语义旋钮，
+        错配会悄悄改变并行含义，所以越界就抛；这个只是"同时跑几个任务"，夹到边界即可。
+        """
+        raw = os.getenv("AIAS_RUNTIME_MAX_CONCURRENT_TASKS",
+                        str(DEFAULT_MAX_CONCURRENT_TASKS))
+        try:
+            value = int(str(raw).strip())
+        except (TypeError, ValueError):
+            logger.warning("AIAS_RUNTIME_MAX_CONCURRENT_TASKS=%r is not an integer, "
+                           "fall back to %s", raw, DEFAULT_MAX_CONCURRENT_TASKS)
+            return DEFAULT_MAX_CONCURRENT_TASKS
+        return max(1, min(MAX_CONCURRENT_TASKS, value))
+
+    async def _run_tasks_concurrently(self, tasks: list[dict]) -> None:
+        """N 个任务并发跑；N=1 时与改动前的串行循环**逐字**等价。
+
+        为什么并发：每个任务的 step 都在等 LLM/网络，串行跑 M 个任务 = M 份等待叠加；
+        任务之间除了 ``self.active`` 与本地账本外没有共享状态，天然能并行。
+
+        为什么 N=1 走裸循环而不是 gather：``gather(return_exceptions=True)`` 会把异常
+        变成"结果"吞掉，而旧行为是异常直接冒到 ``run_forever`` 那一层。要让"顺序与次数
+        与改动前逐字一致"，串行路径就必须保留原来的 await 链（异常照旧往上抛）。
+        并发路径才是"一个任务炸了丢掉它、记 exception、其余照跑"。
+        """
+        concurrency = self._task_concurrency()
+        if concurrency <= 1 or len(tasks) <= 1:
+            for task in tasks:
+                await self._process_task(task)
+            return
+        semaphore = asyncio.Semaphore(concurrency)
+
+        async def _guarded(task: dict) -> None:
+            async with semaphore:
+                await self._process_task(task)
+
+        outcomes = await asyncio.gather(
+            *(_guarded(task) for task in tasks), return_exceptions=True)
+        for task, outcome in zip(tasks, outcomes):
+            if not isinstance(outcome, BaseException):
                 continue
+            if isinstance(outcome, asyncio.CancelledError):
+                continue          # 停机时的取消不算"任务失败"，不该刷 exception 栈
+            logger.exception("runtime task failed: %s", str(task.get("taskId") or ""),
+                             exc_info=outcome)
 
-            state = await self._load_state(task_id)
-            limits = self.budgets(state.get("context") if isinstance(state.get("context"), dict) else None)
-            over = self._budget_exhausted(state, limits)
-            if not over:
-                # S1-07：任务预算还剩，但 intent 配额/日池可能已经烧穿
-                over = await self._cost_wall_detail(task_id, state)
-            if over:
-                handled = await self._handle_budget_overrun(task_id, over, state, limits)
-                if handled:
-                    continue
+    async def _process_task(self, task: dict) -> None:
+        """处理**一个**任务（原 ``_tick_tasks`` 循环体逐字搬移，只把 continue 换成 return）。
 
-            # S6-01 第二级：intent lease（键 runtime:intent:<task>:<intent>）。
-            # CAS 抢不到 = 这个 intent 已被别的 worker 持有 → 跳过本轮，不重试。
-            intent_ok, intent_reason = await self._acquire_intent_lease(task_id)
-            if not intent_ok:
-                logger.info("runtime task %s skipped: intent lease not granted (%s)",
-                            task_id, intent_reason)
-                continue
+        为什么要拆出来：并发调度需要"一个任务 = 一个协程"，而循环体里那些 ``continue``
+        的语义正好是"这个任务到此为止" —— 换成 ``return`` 后行为完全一样，``finally``
+        照样维护 ``self.active``（并发下它是"同 tick 内不重复处理同一任务"的唯一护栏）。
+        """
+        task_id = str(task.get("taskId") or "")
+        if task.get("mode") == "login":
+            # Direct local-login tasks are human handoffs; never scan them.
+            return
+        if not task_id or task_id in self.active:
+            return
+        if not await self._claim(task_id):
+            return
 
-            self.active.add(task_id)
-            try:
-                # 只包住这一次 step：退出 with 就等价于 use(None)，不会漏给下一个任务。
-                # user_creds=None → get_current() 为 None → provider 层走 env（原行为）。
-                # P14：任务上下文决定检索租户（engagement:<id> / public），
-                # 检索与机制查询都在这个上下文里工作，缺上下文才 fail-closed。
-                with task_context(task_id, _engagement_of(task)):
-                    with use_user_creds(user_creds):
-                        hint = self.intent_quota_hint(task_id)
-                        result = await self.runtime.step(
-                            task_id,
-                            budget={**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
-                                    **{f"max_{k}": v for k, v in self.budgets().items()}},
-                            user_intent=os.getenv(
-                                "RUNTIME_USER_INTENT",
-                                "按树前沿验证；优先产出可复现证据；未完成目标不要停",
-                            ) + (f"\n{hint}" if hint else ""),
-                        )
-                state["steps"] = int(state["steps"]) + 1
-                # 登录墙：转人工（命中则本 tick 不再推进这个任务）
-                # 2026-12-10 审计 NEW-08：这里原来是 `return`，会连带跳过本 tick 的其它任务。
-                if await self._maybe_login_handoff(task_id, task, result):
-                    await self._save_state(task_id, state)
-                    self.steps[task_id] = int(state["steps"])
-                    continue
-                # 验证码：同样转人工（waiting_captcha），不再把"空证据"记成成功
-                if await self._maybe_captcha_wait(task_id, task, result):
-                    await self._save_state(task_id, state)
-                    self.steps[task_id] = int(state["steps"])
-                    continue
-                await self._apply_step_result(task_id, state, result)
-                # P4.5：先刷新 service 在这次 step 里写过的 context，再保存计数，
-                # 否则旧副本会把停滞计数/机制计数覆盖掉（重启即失效）。
-                await self._refresh_context(task_id, state)
+        # S5：先决定这个任务用谁的凭据（BYOK 优先，env 兜底）。
+        # 两者都没有就没必要往下走 —— 直接交还用户，不白烧一步、不 finalize。
+        ai_config = await self._get_ai_config(task_id)
+        user_creds = self._user_credentials(ai_config)
+        if user_creds is None and not self._env_credentials_available():
+            await self._handoff_missing_credentials(task_id, ai_config)
+            return
+
+        state = await self._load_state(task_id)
+        limits = self.budgets(state.get("context") if isinstance(state.get("context"), dict) else None)
+        over = self._budget_exhausted(state, limits)
+        if not over:
+            # S1-07：任务预算还剩，但 intent 配额/日池可能已经烧穿
+            over = await self._cost_wall_detail(task_id, state)
+        if over:
+            handled = await self._handle_budget_overrun(task_id, over, state, limits)
+            if handled:
+                return
+
+        # S6-01 第二级：intent lease（键 runtime:intent:<task>:<intent>）。
+        # CAS 抢不到 = 这个 intent 已被别的 worker 持有 → 跳过本轮，不重试。
+        intent_ok, intent_reason = await self._acquire_intent_lease(task_id)
+        if not intent_ok:
+            logger.info("runtime task %s skipped: intent lease not granted (%s)",
+                        task_id, intent_reason)
+            return
+
+        self.active.add(task_id)
+        try:
+            # 只包住这一次 step：退出 with 就等价于 use(None)，不会漏给下一个任务。
+            # user_creds=None → get_current() 为 None → provider 层走 env（原行为）。
+            # P14：任务上下文决定检索租户（engagement:<id> / public），
+            # 检索与机制查询都在这个上下文里工作，缺上下文才 fail-closed。
+            with task_context(task_id, _engagement_of(task)):
+                with use_user_creds(user_creds):
+                    hint = self.intent_quota_hint(task_id)
+                    result = await self.runtime.step(
+                        task_id,
+                        budget={**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
+                                **{f"max_{k}": v for k, v in self.budgets().items()}},
+                        user_intent=os.getenv(
+                            "RUNTIME_USER_INTENT",
+                            "按树前沿验证；优先产出可复现证据；未完成目标不要停",
+                        ) + (f"\n{hint}" if hint else ""),
+                    )
+            state["steps"] = int(state["steps"]) + 1
+            # 登录墙：转人工（命中则本 tick 不再推进这个任务）
+            # 2026-12-10 审计 NEW-08：这里原来是 `return`，会连带跳过本 tick 的其它任务。
+            # B2：循环体搬进 _process_task 后 `continue` 换成 `return` —— 语义与那时一致。
+            if await self._maybe_login_handoff(task_id, task, result):
                 await self._save_state(task_id, state)
                 self.steps[task_id] = int(state["steps"])
-            except Exception as exc:
-                logger.warning("runtime step %s failed: %s", task_id, exc)
-                # N-18 / BYOK-04：LLM 鉴权失败（错 key / 无权限）不能原地空转。
-                # 之前这里只记日志，任务停在 running 且还在产出 evidence —— 用户看到"在跑"，
-                # 其实每一步都用错 key。现在转 waiting_user + 事件，让用户去改 key；
-                # 其余异常（网络抖动、后端 5xx）保持原行为（下个 tick 重试）。
-                if _is_llm_auth_error(exc):
-                    await self._handoff_invalid_credentials(task_id, exc)
-            finally:
-                # S8-07 接线（追加）：本步结果交引擎收尾链记账（收尾中照样记，
-                # 收尾后丢弃并计数）。没有引擎对象时是空操作，行为与之前一致。
-                self._engine_record_result(task_id, state)
-                # S6-01：本轮结束就放掉 intent 租约（异常/登录墙/验证码路径都会走到）
-                await self._release_intent_lease(task_id)
-                self.active.discard(task_id)
+                return
+            # 验证码：同样转人工（waiting_captcha），不再把"空证据"记成成功
+            if await self._maybe_captcha_wait(task_id, task, result):
+                await self._save_state(task_id, state)
+                self.steps[task_id] = int(state["steps"])
+                return
+            await self._apply_step_result(task_id, state, result)
+            # P4.5：先刷新 service 在这次 step 里写过的 context，再保存计数，
+            # 否则旧副本会把停滞计数/机制计数覆盖掉（重启即失效）。
+            await self._refresh_context(task_id, state)
+            await self._save_state(task_id, state)
+            self.steps[task_id] = int(state["steps"])
+        except Exception as exc:
+            logger.warning("runtime step %s failed: %s", task_id, exc)
+            # N-18 / BYOK-04：LLM 鉴权失败（错 key / 无权限）不能原地空转。
+            # 之前这里只记日志，任务停在 running 且还在产出 evidence —— 用户看到"在跑"，
+            # 其实每一步都用错 key。现在转 waiting_user + 事件，让用户去改 key；
+            # 其余异常（网络抖动、后端 5xx）保持原行为（下个 tick 重试）。
+            if _is_llm_auth_error(exc):
+                await self._handoff_invalid_credentials(task_id, exc)
+        finally:
+            # S8-07 接线（追加）：本步结果交引擎收尾链记账（收尾中照样记，
+            # 收尾后丢弃并计数）。没有引擎对象时是空操作，行为与之前一致。
+            self._engine_record_result(task_id, state)
+            # S6-01：本轮结束就放掉 intent 租约（异常/登录墙/验证码路径都会走到）
+            await self._release_intent_lease(task_id)
+            self.active.discard(task_id)
 
     async def _redis_client(self):
         """Resolve a Redis client; None means "no cross-instance lease"."""

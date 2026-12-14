@@ -48,7 +48,7 @@ __all__ = [
 
 #: 首选的环境变量名（B1 命名统一走 AIAS_ 前缀）。
 ENV_BACKEND_URL = "AIAS_BACKEND_URL"
-#: 兼容旧名：executor / pivot 一直用 ``BACKEND_URL``。
+#: 兼容旧名：执行器侧一直用 ``BACKEND_URL``（历史部署里只有这一个）。
 ENV_LEGACY_BACKEND_URL = "BACKEND_URL"
 #: 容器内默认地址（compose 服务名）。
 DEFAULT_BACKEND_URL = "http://backend:8080"

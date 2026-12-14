@@ -1,0 +1,72 @@
+{
+  "task_id": "TASK_ID",
+  "target": "TARGET",
+  "base_url": "BASE_URL",
+  "outdir": "OUTDIR",
+  "cookie": "COOKIE",
+  "mode": "both",
+  "static": {
+    "bundle_dir": "BUNDLE_DIR",
+    "max_file_bytes": 5242880,
+    "limit_per_file": 400,
+    "prefix_allow": ["/api", "/rest", "/bff", "/graphql", "/v1", "/v2"],
+    "prefix_deny": ["/static", "/assets", "/img", "/fonts", "/media"],
+    "ext": [".js", ".mjs", ".map", ".json", ".html"]
+  },
+  "runtime": {
+    "depth": "L2",
+    "coverage": "coverage",
+    "max_navs": 20,
+    "max_actions": 60,
+    "rate_ms": 800,
+    "timeout_ms": 15000,
+    "interactive": false,
+    "headful": false,
+    "ignore_https_errors": false,
+    "preload": "scripts/preload.js",
+    "nav_file": "OUTDIR/nav.txt",
+    "blocked_text": ["删除", "提交", "发布", "支付", "注销", "停用"]
+  },
+  "spider": {
+    "enabled": false,
+    "depth": 2,
+    "max_urls": 200,
+    "rate_ms": 500,
+    "same_origin_only": true
+  },
+  "roles": [
+    {
+      "name": "anonymous",
+      "cookie": ""
+    },
+    {
+      "name": "ROLE_A",
+      "cookie": "COOKIE_A"
+    },
+    {
+      "name": "ROLE_B",
+      "cookie": "COOKIE_B"
+    }
+  ],
+  "limits": {
+    "max_requests": 1200,
+    "max_seconds": 1800,
+    "max_navs": 20,
+    "max_actions": 60,
+    "max_roles": 3,
+    "max_orphans": 200
+  },
+  "output": {
+    "index_context_bytes": 20480,
+    "grep_limit": 40,
+    "sample_paths": 5,
+    "max_bundle_total_bytes": 314572800
+  },
+  "placeholders": {
+    "note": "所有大写值都是占位符，执行前替换成本次任务上下文里的真实值；除 OUTDIR 外不要出现写死路径。",
+    "target": "TARGET",
+    "base_url": "BASE_URL",
+    "outdir": "OUTDIR",
+    "cookie": "COOKIE"
+  }
+}

@@ -1115,6 +1115,91 @@ class ReasoningRuntime:
             "payload_ref": str(args.get("payload_ref") or ""),
         }
 
+    # ------------------------------------------------- B2 并行 agent loop
+
+    async def step_many(
+        self,
+        task_id: str,
+        *,
+        intents: list[Any] | None = None,
+        concurrency: int | None = None,
+        deadline_at: float | None = None,
+    ) -> dict[str, Any]:
+        """一个 tick 里并发跑 N 个意图（bounded fan-out），返回结果 + 归并报告。
+
+        为什么这么并发：单 tick 串行跑 N 个意图 = N 倍"等 LLM/等网络"。这些等待彼此
+        独立（每个意图有自己的 hypothesis/工具/证据），所以把 N 个意图同时压到 ``await``
+        上，只用 ``Semaphore`` 卡住同时在跑的上限。**``step`` 的语义一个字没改** ——
+        本方法只是把同一个 ``step`` 并行调用 N 次（``fanout.FanOutRunner`` 负责限流、
+        单意图超时、去重、抢执行权），跑完再由 ``fanout_merge.merge_results`` 归并。
+
+        - ``intents`` 为空 → 取探索图前沿（``graph.frontier(limit=N)``，N = 本次并发度）；
+        - 图不可用 → ``degraded`` 写明原因 + 落 ``fanout_degraded`` 事件，**不抛**：
+          图取不到前沿只是"没法从图里挑意图"，不是"不能跑"；
+        - 返回 ``{"task_id", "results", "merged", "degraded"}``：``results`` 是
+          ``FanOutResult.as_dict()`` 列表（默认保序 = 输入顺序），``merged`` 是
+          ``MergeReport.as_dict()``（写了多少证据、折了多少重复、花了多少 token）。
+        """
+        from .fanout import FanOutConfig, FanOutRunner
+        from .fanout_merge import intent_fields, merge_results
+
+        tid = str(task_id)
+        degraded = ""
+        config = (FanOutConfig.from_env(max_concurrency=int(concurrency))
+                  if concurrency is not None else FanOutConfig.from_env())
+        graph: Any = None
+        try:
+            graph = self._graph_for(tid)
+        except Exception as exc:  # noqa: BLE001 图不可用 = 降级，不是这一步失败
+            graph = None
+            degraded = f"graph_unavailable: {type(exc).__name__}: {exc}"
+
+        items: list[Any] = list(intents or ())
+        if not items and graph is not None:
+            try:
+                items = list(graph.frontier(limit=int(config.limit)))
+            except Exception as exc:  # noqa: BLE001 前沿取不到 → 本轮空跑但看得见原因
+                degraded = f"frontier_unavailable: {type(exc).__name__}: {exc}"
+        if degraded:
+            try:
+                await self.client.append_event(tid, "fanout_degraded", {
+                    "reason": degraded, "intents": len(items),
+                    "concurrency": int(config.limit),
+                })
+            except Exception as exc:  # noqa: BLE001 审计写失败不能拖垮主循环
+                logger.warning("record fanout_degraded failed: %s", exc)
+
+        async def execute(intent: Any) -> dict[str, Any]:
+            """意图 → ``step`` 参数：只翻 tool/args/summary，缺什么就不传什么。
+
+            给 ``step`` 塞一个空 ``tool_name`` 会短路它自己的路由（等于把"并行"变成
+            "乱跑"），所以空字段一律不传，让 step 按 frame 自己决定工具。
+            """
+            fields = intent_fields(intent)
+            kwargs: dict[str, Any] = {}
+            if fields["tool"]:
+                kwargs["tool_name"] = fields["tool"]
+            if fields["args"]:
+                kwargs["tool_args"] = dict(fields["args"])
+            if fields["summary"]:
+                kwargs["user_intent"] = fields["summary"][:400]
+            return await self.step(tid, **kwargs)
+
+        runner = FanOutRunner(execute, graph=graph, client=self.client,
+                              config=config, name=f"fanout-{tid}",
+                              owner=f"runtime:{tid}")
+        results = await runner.run(items, task_id=tid, deadline_at=deadline_at)
+        report = await merge_results(results, graph=graph, client=self.client,
+                                     task_id=tid)
+        if graph is None and not degraded:
+            degraded = "graph_unavailable: no exploration graph for task"
+        return {
+            "task_id": tid,
+            "results": [item.as_dict() for item in results],
+            "merged": report.as_dict(),
+            "degraded": degraded,
+        }
+
     # ------------------------------------------------- WIRING(60) 探索图 / 弹药索引
 
     def _graph_for(self, task_id: str) -> Any:

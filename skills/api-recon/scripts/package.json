@@ -1,0 +1,23 @@
+{
+  "name": "api-recon-scripts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "api-recon skill 的运行时采集脚本（Playwright 由运行环境提供，本包不声明任何第三方依赖）",
+  "license": "Apache-2.0",
+  "main": "runtime_harvest.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "check": "node --check runtime_harvest.js && node --check preload.js",
+    "harvest:l1": "node runtime_harvest.js --base-url BASE_URL --outdir OUTDIR --depth L1",
+    "harvest:l2": "node runtime_harvest.js --base-url BASE_URL --outdir OUTDIR --depth L2 --coverage coverage --max-navs 20",
+    "harvest:l3": "node runtime_harvest.js --base-url BASE_URL --outdir OUTDIR --depth L3 --coverage both --interactive --max-actions 60"
+  },
+  "keywords": [
+    "api-recon",
+    "playwright",
+    "har",
+    "reconnaissance"
+  ]
+}
