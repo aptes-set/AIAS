@@ -1085,6 +1085,49 @@ HTTP 路由只取同一实例。按新增约 6 个已接线符号折 +4%（73%�
 **边界**：rerun 的 admission 失败回滚只调用 `compare_and_set_intent_state`；不做队列重排策略；
 asset_refs 只看 ASSET 边，不追溯未连边的 anchor。
 
+---
+
+## A1-09 任务 LLM 链更新 + frontier（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-09 LLM 链/frontier** | DONE | `A1-09 PASS task LLM profiles validated/updated with switch event + frontier from live exploration graph` | `5a6f740` | `runtime/task_llm.py` +validate/update；`routers/runtime.py` 2 条路由；`test_task_llm_profiles.py` 3 条用例 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-09
+A1-09    RED(ok)    missing ai-platform/tests/test_task_llm_profiles.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-09 A1-08 A4-02 WIRING SAFE_RMTREE
+A1-09    PASS       task LLM profiles validated/updated with switch event + frontier from live exploration graph
+A1-08    PASS       process graph registry + rerun_intent/rerun_blocked (revive task) + asset_refs via exploration graph edges; wired service/router
+A4-02    PASS       default policy chain includes ApprovalPolicy with live asset/intent policy singletons when KERNEL_APPROVAL_ENABLED=1; off keeps legacy chain
+WIRING   PASS       27 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_llm_profiles.py -q
+3 passed in 1.60s
+
+$ cd ai-platform && python -m pytest tests/test_task_llm_profiles.py tests/test_task_control_llm.py tests/test_agent_registry.py tests/test_rerun_asset_refs.py -q
+25 passed in 2.08s
+```
+
+**上调依据**：A1 权重 9 426；`task_llm.py` 新增 `validate_task_profile_ids` / `update_task_llm_profiles`
+（重复/0/不存在/无 API Key 拒绝；active 非法拒绝；active 变更发 `switch_event` 审计），路由
+`PUT /api/v1/runtime/tasks/{id}/llm-profiles` 与 `GET /api/v1/runtime/tasks/{id}/frontier`（从
+进程级 graph registry 取同一张探索图，priority 降序）。按新增约 4 个已接线符号折 +2%
+（77%→79%，+189 加权点）。
+**边界**：frontier 只读 `ExplorationGraph.frontier(limit)`；无图返回 404；LLM 链更新不重排意图。
+
+---
+
+## 收尾门禁快照（2026-12-14 22:35，HANDOFF 同刻）
+
 ```text
 $ python scripts/coverage_report.py --brief
 26 行总账 84.7% （server 74.4% / 独立模块 91.0%）；加权 55060/64970 行；满分行 6/26；0% 行 0: []
