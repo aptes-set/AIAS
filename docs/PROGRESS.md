@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 90.9% ｜ 名义 90.9% ｜ 接线 12/12 ｜ 门禁 103/106 PASS ｜ 剩余 ≈ 9 天
+【进度】真实 91.8% ｜ 名义 91.8% ｜ 接线 12/12 ｜ 门禁 104/107 PASS ｜ 剩余 ≈ 9 天
 ```
 
-上次更新：2026-12-15 04:00（A4-03 人工在环审批 HTTP；A4 65%→80%；门禁 103/106）
+上次更新：2026-12-15 04:15（B1-02 sqlite scan_result/asset_snapshot；B1 94%→97%；门禁 104/107）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -157,6 +157,7 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-15 A3-02** | **90.4%** | **90.4%** | **101/104**（G-MANUAL 人工 + 2 slow skip） | **A3-02 归档依赖核对：3 条门禁用例锁 derive_dependencies/manifest/restore_many 拓扑；A3 88%→100%（+173）；满分 7/26** |
 | **12-15 A2-04** | **90.7%** | **90.7%** | **102/105**（G-MANUAL 人工 + 2 slow skip） | **A2-04 任务资产视图：`task_views.list_task_assets` + `/tasks/{id}/assets` + 2 测试；A2 75%→80%（+166）** |
 | **12-15 A4-03** | **90.9%** | **90.9%** | **103/106**（G-MANUAL 人工 + 2 slow skip） | **A4-03 审批 HTTP：`approval_api.py` pending/detail/decide/timeout-sweep + 2 测试；A4 65%→80%（+159）** |
+| **12-15 B1-02** | **91.8%** | **91.8%** | **104/107**（G-MANUAL 人工 + 2 slow skip） | **B1-02 其余 db 表：sqlite `scan_result`/`asset_snapshot` DDL + `b1_tables.py` + 4 HTTP + 4 测试；B1 94%→97%（+587）** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 

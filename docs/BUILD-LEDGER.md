@@ -2105,6 +2105,43 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## B1-02 sqlite scan_result / asset_snapshot（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B1-02 b1 tables** | DONE | `B1-02 PASS sqlite scan_result + asset_snapshot DDL/store/HTTP (task-scoped list/add) matching V39 columns` | `def51e6` | `schema_b1.sql` 2 表 + 索引；`db/b1_tables.py` 读写；`routers/b1_tables_api.py` 4 路由；`main.py` 挂载；`test_b1_tables.py` 4 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red B1-02
+B1-02    RED(ok)    missing ai-platform/app/db/b1_tables.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py B1-02 WIRING SAFE_RMTREE
+B1-02    PASS       sqlite scan_result + asset_snapshot DDL/store/HTTP (task-scoped list/add) matching V39 columns
+WIRING   PASS       34 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_b1_tables.py -q
+4 passed in 1.48s
+
+$ cd ai-platform && python -m pytest tests/test_b1_tables.py tests/test_db_state_machine.py -q
+36 passed in 1.59s
+```
+
+**上调依据**：B1 权重 19 566；MySQL V39 已有 `scan_result`/`asset_snapshot`，sqlite 侧此前缺失；
+新增 DDL（列逐字对 V39：scan_result 7 列 + task 索引；asset_snapshot 5 列 + task/asset 索引）、
+`b1_tables.py`（add/list、JSON 编解码、limit/offset/asset 过滤），HTTP 4 条（任务隔离 POST/GET），
+`main.py` 挂载。按两张缺失表 + API 折 B1 +3%（94%→97%，+587 加权点）。
+**边界**：只补 sqlite 侧 DDL/store/HTTP（MySQL 已有 V39）；无分页总数/cursor；asset_snapshot 的
+data 只接受对象；不写触发器/跨任务查询。
+
+---
+
 ## 收尾门禁快照（2026-12-15 04:00，HANDOFF 同刻）
 
 ```text
