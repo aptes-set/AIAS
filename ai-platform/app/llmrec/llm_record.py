@@ -216,6 +216,41 @@ def default_record_id() -> str:
 
 
 # ------------------------------------------------------------------- 录制实体
+LEGACY_FIELD_ALIASES = {
+    "id": "record_id",
+    "prompt": "request",
+    "input_tokens": "tokens_in",
+    "output_tokens": "tokens_out",
+    "created_at": "ts",
+}
+
+
+def migrate_record_dict(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """B9-01：把旧版录制字段迁移到当前 schema（不丢新字段，幂等）。
+
+    旧版可能用 ``id`` / ``prompt`` / ``input_tokens`` / ``output_tokens`` /
+    ``created_at``；``request`` 可能是 JSON 字符串。缺少 ``prompt_hash`` 时按当前
+    prompt 归一化规则重算；无法重算则保留空串（不伪造 hash）。
+    """
+    data = dict(raw or {})
+    for old, new in LEGACY_FIELD_ALIASES.items():
+        if old in data and new not in data:
+            data[new] = data.pop(old)
+    request = data.get("request")
+    if isinstance(request, str):
+        try:
+            request = json.loads(request or "[]")
+        except ValueError:
+            request = []
+        data["request"] = request
+    if not data.get("prompt_hash") and data.get("request"):
+        try:
+            data["prompt_hash"] = prompt_hash(data["request"], str(data.get("model") or ""))
+        except Exception:  # noqa: BLE001 - 迁移不能因一条坏记录打断读取
+            pass
+    return data
+
+
 @dataclass
 class LlmRecord:
     """一次 LLM 往返的录制行。"""
@@ -256,6 +291,7 @@ class LlmRecord:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "LlmRecord":
+        data = migrate_record_dict(data)
         params = data.get("params") or {}
         if isinstance(params, str):
             params = json.loads(params or "{}")
