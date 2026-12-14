@@ -1979,6 +1979,43 @@ $ cd ai-platform && $env:NO_PROXY='127.0.0.1,localhost' AIAS_PYTEST_LOCK='.pytes
 
 ---
 
+## A2-04 任务资产绑定视图（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A2-04 task assets view** | DONE | `A2-04 PASS task assets view lists in-scope/tested asset nodes from task coverage graph; HTTP wired` | `28ecae5` | `task_views.py` list_task_assets；`routers/runtime.py` `/assets`；`test_task_assets_view.py` 2 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A2-04
+A2-04    RED(ok)    missing ai-platform/tests/test_task_assets_view.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A2-04 WIRING SAFE_RMTREE
+A2-04    PASS       task assets view lists in-scope/tested asset nodes from task coverage graph; HTTP wired
+WIRING   PASS       33 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_assets_view.py -q
+2 passed in 1.49s
+
+$ cd ai-platform && python -m pytest tests/test_task_assets_view.py tests/test_task_views.py tests/test_task_llm_profiles.py tests/test_agent_registry.py -q
+17 passed in 1.90s
+```
+
+**上调依据**：A2 权重 3 333；`task_views.list_task_assets` 复用 `coverage_graph` 的 asset 节点，
+按 asset_id 排序并保留 tested/in_scope/scope_applied；HTTP 新增
+`GET /api/v1/runtime/tasks/{task_id}/assets`，任务不存在按既有 `_ensure_control_record` 处理。
+按新增约 4 个已接线符号折 +5%（75%→80%，+166 加权点）。
+**边界**：任务资产来自 `asset.task_ids` 关联（不是独立 task_asset 表）；scope 匹配沿用简化
+domain/ip/cidr/url/keyword/icp；只读视图，不写资产绑定。
+
+---
+
 ## 收尾门禁快照（2026-12-15 03:30，HANDOFF 同刻）
 
 ```text
