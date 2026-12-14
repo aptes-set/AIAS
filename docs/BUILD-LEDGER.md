@@ -1535,6 +1535,45 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full12'; python -m pytes
 
 ---
 
+## B3-01 traffic 列表 / 回放 API（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B3-01 traffic replay** | DONE | `B3-01 PASS traffic exchange list/replay API + hop-by-hop filtering + injected client; active recorder store getter wired` | `33e161b` | `traffic/traffic_replay.py` 95 行；`routers/traffic_api.py` 48 行；`traffic_boot.py` store getter；`main.py` 挂载；`test_traffic_replay.py` 104 行 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red B3-01
+B3-01    RED(ok)    missing ai-platform/app/traffic/traffic_replay.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py B3-01 WIRING SAFE_RMTREE
+B3-01    PASS       traffic exchange list/replay API + hop-by-hop filtering + injected client; active recorder store getter wired
+WIRING   PASS       32 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_traffic_replay.py -q
+3 passed in 1.51s
+
+$ cd ai-platform && python -m pytest tests/test_traffic_replay.py tests/test_traffic.py tests/test_finding_traffic_binding.py -q
+48 passed in 8.02s
+```
+
+**上调依据**：B3 权重 2 493；`traffic_replay.py` 95 + `traffic_api.py` 48 + 测试 104 行；实现
+`build_replay_request`（剥离 Host/Connection/Content-Length 等 hop-by-hop 头、body_bytes 还原）、
+`replay_exchange`（可注入 httpx 风格 client、响应摘要截断/耗时、异常结构化）、
+`replay_from_store`（按 task 隔离取录制）；HTTP `GET /tasks/{id}/exchanges` 与
+`POST /tasks/{id}/exchanges/{eid}/replay`；`traffic_boot.get_active_traffic_store` 接线并在 main
+挂载。按新增约 5 个已接线符号折 +8%（75%→83%，+199 加权点）。
+**边界**：回放不做 scope 二次校验（调用方/路由应前置范围策略）、不写回录制、不自动跟跳转、
+不做重试/并发；HTTP/2 仍是代理层缺口，未伪称支持。
+
+---
+
 ## 收尾门禁快照（2026-12-15 01:45，HANDOFF 同刻）
 
 ```text
