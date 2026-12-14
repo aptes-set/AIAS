@@ -954,7 +954,40 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full4'; python -m pytest
 
 ---
 
-## 收尾门禁快照（2026-12-14 21:55，HANDOFF 同刻）
+## A1-07 任务覆盖度 / 覆盖图 / scope（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-07 任务视图** | DONE | `A1-07 PASS task coverage + by_type/totals + coverage graph nodes/edges/in_scope + scope CRUD persistence wired into runtime router` | `a56d01a` | `runtime/task_views.py` 417 行；`routers/runtime.py` 5 条视图/scope 路由；`test_task_views.py` 144 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-07
+A1-07    RED(ok)    missing ai-platform/app/runtime/task_views.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-07 WIRING SAFE_RMTREE
+A1-07    PASS       task coverage + by_type/totals + coverage graph nodes/edges/in_scope + scope CRUD persistence wired into runtime router
+WIRING   PASS       25 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_views.py -q
+4 passed in 1.58s
+
+$ cd ai-platform && python -m pytest tests/test_task_views.py tests/test_task_constraints.py tests/test_task_control_llm.py tests/test_pool_control.py -q
+24 passed in 2.01s
+```
+
+**上调依据**：A1 权重 9 426；`task_views.py` 417 + 测试 144 行；覆盖 ARTEX `server.go` 的
+`taskCoverage`（按 task_ids 过滤、by_type/tested/percent）、`taskCoverageGraph`（资产/根域/公司
+节点 + contains/owns 边 + 实时 in_scope）、`taskScopeList/Add/Delete`（per-task JSON 原子持久化、
+去重、kind/value 校验、上限、domain/ip/cidr/url/keyword/icp 匹配）。按新增约 8 个已接线符号
+折 +4%（69%→73%，+377 加权点）。**边界**：只做覆盖度/图/scope；未实现 `assetRefs` 的
+intent/fact/finding 反查与 rerunIntent（需要探索图实例的进程级注册表，留 A1-08）。
 
 ```text
 $ python scripts/coverage_report.py --brief
