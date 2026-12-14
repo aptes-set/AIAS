@@ -679,3 +679,39 @@ ARTEX `conversations.go` 的会话实体、消息 CRUD、`since` 游标、标题
 answer_turn（user 先落库、answer 失败不伪造 assistant）。按 A2 组新增约 14 个已接线符号折 +8%
 （52%→60%，+267 加权点）。**边界**：不实现 ChatAgent 工具循环，answer_turn 复用
 `app.services.chat.answer`（RAG 问答）；会话与任务图独立，不同步 task_context。
+
+---
+
+## A9-02 任务级 live broadcaster + SSE（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A9-02 broadcaster** | DONE | `A9-02 PASS per-task broadcaster (non-blocking publish, dropped counter, unsubscribe) + SSE wired in orchestrator/router` | `8e67b86` | `broadcast.py` 189 行；`task_orchestrator.py` 发布事件；`routers/runtime.py` SSE 路由；`test_broadcast.py` 151 行 | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A9-02
+A9-02    RED(ok)    missing ai-platform/app/broadcast.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A9-02 WIRING SAFE_RMTREE
+A9-02    PASS       per-task broadcaster (non-blocking publish, dropped counter, unsubscribe) + SSE wired in orchestrator/router
+WIRING   PASS       18 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_broadcast.py -q
+8 passed in 1.93s
+
+$ cd ai-platform && python -m pytest tests/test_broadcast.py tests/test_task_orchestrator.py tests/test_engine_control.py tests/test_runtime_settings.py -q
+51 passed in 2.14s
+```
+
+**上调依据**：A9 权重 4 420；`broadcast.py` 189 + 测试 151 行；覆盖 ARTEX `broadcast.go` 的任务级订阅/
+非阻塞发布/队列满丢弃计数/幂等退订，并接到 `task_orchestrator._trigger` 与
+`GET /api/v1/runtime/tasks/{id}/events/stream` SSE。按 A9 接口组约 4 个已接线符号折 +3%
+（79%→82%，+133 加权点）。**边界**：SSE 用 200ms 短轮询收线程安全队列（不是 async 原生 pubsub）；
+事件只覆盖编排器 trigger 事件，活动表实时流仍由既有事件接口承担。
