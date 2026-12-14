@@ -189,3 +189,135 @@ def detect_goal(text: str) -> list[str]:
     low = text.lower()
     goals = [name for name, terms in GOAL_PATTERNS if any(t in low for t in terms)]
     return goals or ["assess"]
+
+
+# ---------------------------------------------------------------------------
+# S1-02: attack-surface stages (capability -> stage -> ROE action family)
+#
+# 三层结构，每层只回答一个问题：
+#
+#   34 个 capability  ——"模型能做的最小动作单位是什么"（tool_router.CAPABILITY_RULES）
+#   10 个阶段 stage   ——"这一步落在攻击面的哪一段"（本文件的 CAPABILITY_FAMILY_STAGES）
+#    3 个 ROE 动作族  ——"这个动作在交战规则里算不算动手、动的是谁"（roe_gate）
+#
+# 34→10 的字典（tool_router.CAPABILITY_FAMILY）放在 runtime 侧，因为门禁脚本用
+# ast.literal_eval 从那个文件读它；这里放"顺序表 + 查询函数"，调用方（路由审计、
+# ROE 前置判定、证据覆盖统计）只需要阶段，不需要知道 34 键字典长什么样。
+# 反向 import 用函数内延迟导入：app.intent 与 app.runtime 在 import 期互不拉扯。
+# ---------------------------------------------------------------------------
+CAPABILITY_FAMILY_STAGES: tuple[str, ...] = (
+    # 顺序 = 攻击面推进顺序，不是字母序；不要按字母重排。
+    "recon",     # 侦察
+    "auth",      # 认证
+    "authz",     # 授权
+    "input",     # 输入面
+    "state",     # 状态面（业务逻辑/并发）
+    "infra",     # 基础设施面（网络/AD/云/工控/端点）
+    "oob",       # 带外回连通道
+    "analysis",  # 分析面（密码学/二进制/取证/链上/CTF/隐私）
+    "tool",      # 工具化兜底（找工具/写脚本）
+    "report",    # 报告（PoC 固化）
+)
+
+#: 阶段 → ROE 动作族。取值是 app.engagement.roe_gate 的三个常量
+#: (FAMILY_CONSTRUCT / FAMILY_LOGIC / FAMILY_AUTHZ)。这里写字符串而不 import 那个
+#: 模块，是为了让 taxonomy 保持"只有标准库依赖"；一致性由
+#: tests/test_capability_family.py 直接拿 roe_gate.FAMILY_* 对比，漂移会被钉住。
+STAGE_ROE_FAMILY: dict[str, str] = {
+    # 构造请求/构造状态的动作，在 ROE 里都是 construct
+    "recon": "construct",     # 探测=发请求
+    "auth": "construct",      # 登录/拿 token 造的是会话（session_create 在 roe 也是 construct）
+    "input": "construct",     # 注入=造 payload 发出去
+    "infra": "construct",     # 横向/协议探测=造请求
+    "oob": "construct",       # 起带外通道=造请求
+    "analysis": "construct",  # 分析面经 execute_code 跑本地工具
+    "tool": "construct",      # 找工具/写脚本同样经 execute_code
+    "report": "construct",    # PoC 复现=再发一次请求
+    # 另外两族是"动到别人身份/状态"的专门语义
+    "authz": "authz",         # 换身份、比权限：ROE 的 authz 族
+    "state": "logic",         # 业务状态机与参数变异：ROE 的 logic 族
+}
+
+#: FOCUS 键 → 承载它的 capability（一对多）。可达性不是装饰：FOCUS 命中了却没有任何
+#: capability 能承载，路由层就永远拿不到该意图的先验，只能靠语义分瞎猜。
+#: 没有独立 capability 的 FOCUS 键（目前只有 stego）走 tool_router.FOCUS_EXEMPT，
+#: 两个集合必须互斥且并集等于 FOCUS 的键集。
+FOCUS_CAPABILITY: dict[str, tuple[str, ...]] = {
+    "idor": ("authz.idor",),
+    "sqli": ("web.sqli",),
+    "xss": ("web.xss",),
+    "ssrf": ("web.ssrf",),          # ssrf 是输入面：请求被送进目标解析器
+    "upload": ("web.upload",),
+    "lfi": ("web.lfi",),
+    "deserialization": ("web.deserialization",),
+    "jwt": ("auth.jwt",),
+    "oauth": ("auth.oauth",),
+    # graphql 无独立 capability：主要发现面是对象级授权遍历（authz.idor），
+    # 次要面是从 schema/内省里抠接口（recon.js 的 endpoint/extract 规则）。
+    "graphql": ("authz.idor", "recon.js"),
+    "business": ("business.logic", "business.race"),
+    "auth": ("auth.login",),
+    "authz": ("authz.bfla", "authz.idor"),
+    # 信息泄露：源码/bundle/接口（recon.js）+ 敏感数据暴露（privacy.scan）
+    "info": ("recon.js", "privacy.scan"),
+    "rce": ("web.command_injection",),
+    "cloud": ("cloud.aws", "cloud.k8s"),
+    # 提示词注入无独立 capability：与命令注入同属"输入注入 → 指令执行"路径
+    "llm": ("web.command_injection",),
+    "crypto": ("crypto.attack",),
+    "pwn": ("binary.exploit",),
+    # 逆向服务于二进制分析与样本取证
+    "reverse": ("binary.exploit", "forensics.evidence"),
+    "forensics": ("forensics.evidence",),
+}
+
+#: tool_router.CAPABILITY_FAMILY 的进程内缓存（延迟导入，避免 import 环）。
+_FAMILY_CACHE: dict[str, str] | None = None
+
+
+def _capability_family() -> dict[str, str]:
+    """拿到 34 键的 capability → 阶段字典（唯一真相在 runtime.tool_router）。"""
+    global _FAMILY_CACHE
+    if _FAMILY_CACHE is None:
+        from ..runtime.tool_router import CAPABILITY_FAMILY
+
+        _FAMILY_CACHE = dict(CAPABILITY_FAMILY)
+    return _FAMILY_CACHE
+
+
+def family_of(capability: str) -> str:
+    """capability → 攻击面阶段；未登记的能力返回空串（不猜阶段）。
+
+    反例边界：``family_of("web.not_a_capability") == ""``；
+    ``family_of("input") == ""``——阶段名不是能力名，两个命名空间不混用。
+    """
+    return _capability_family().get(str(capability or "").strip(), "")
+
+
+def require_stage(stage: str) -> str:
+    """校验阶段名：合法原样返回，非法抛 ValueError。
+
+    为什么不静默返回空串：写错族名会悄悄把一批能力从统计里漏掉，报错更安全。
+    """
+    name = str(stage or "").strip()
+    if name not in CAPABILITY_FAMILY_STAGES:
+        raise ValueError(f"unknown capability family stage: {stage!r}")
+    return name
+
+
+def roe_family(capability: str) -> str:
+    """capability 或阶段 → ROE 动作族（construct/logic/authz）；未知返回空串。
+
+    接受两种入参是有意的：路由层手上有 capability，证据/授权层手上有阶段，
+    两边都要能直接问"这动作在 ROE 里算哪族"，不必在调用点各写一遍转换。
+
+        roe_family("web.sqli") == "construct"    # 能力名 → 阶段 input → construct
+        roe_family("state") == "logic"           # 阶段名直接用
+        roe_family("bogus") == ""                # 未知：空串，不兜底
+    """
+    name = str(capability or "").strip()
+    stage = name if name in CAPABILITY_FAMILY_STAGES else family_of(name)
+    if not stage:
+        return ""
+    return STAGE_ROE_FAMILY.get(stage, "")
+
