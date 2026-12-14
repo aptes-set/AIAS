@@ -989,6 +989,44 @@ $ cd ai-platform && python -m pytest tests/test_task_views.py tests/test_task_co
 折 +4%（69%→73%，+377 加权点）。**边界**：只做覆盖度/图/scope；未实现 `assetRefs` 的
 intent/fact/finding 反查与 rerunIntent（需要探索图实例的进程级注册表，留 A1-08）。
 
+---
+
+## A4-02 默认策略链装配（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A4-02 默认链装配** | DONE | `A4-02 PASS default policy chain includes ApprovalPolicy with live asset/intent policy singletons when KERNEL_APPROVAL_ENABLED=1; off keeps legacy chain` | `8cfd182` | `kernel/policy.py` 649 行（+build_approval_policy）；`test_a4_default_chain.py` 63 行；A4 65% / B5 85% | 2026-12-14 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A4-02
+A4-02    RED(ok)    missing ai-platform/tests/test_a4_default_chain.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A4-02 A4-01 WIRING SAFE_RMTREE
+A4-02    PASS       default policy chain includes ApprovalPolicy with live asset/intent policy singletons when KERNEL_APPROVAL_ENABLED=1; off keeps legacy chain
+A4-01    PASS       asset/intent policies exist + policy.py references them in check() + routers
+WIRING   PASS       25 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_a4_default_chain.py tests/test_kernel.py tests/test_a4_wired_into_policy.py -q
+46 passed in 1.89s
+```
+
+**上调依据**：A4 权重 1 063 / B5 权重 1 178。`build_policy_chain()` 在
+`KERNEL_APPROVAL_ENABLED=1` 时追加 `build_approval_policy()`，把 `/api/v1/asset-intercept` 与
+`/api/v1/intent-intervention` 路由使用的两个策略单例注入同一个 ApprovalPolicy；实测「路由单例建
+deny/stop 规则 → 默认链 ApprovalPolicy.check 立即拒绝」。关闭开关仍保持原四件套，旧 kernel 测试 46
+条全绿。A4 +10%（55%→65%，+106 加权点）；B5 补上资产/意图级挂起点 +10%（75%→85%，+118 加权点）。
+
+---
+
+## 收尾门禁快照（2026-12-14 21:55，HANDOFF 同刻）
+
 ```text
 $ python scripts/coverage_report.py --brief
 26 行总账 83.8% （server 72.5% / 独立模块 90.7%）；加权 54460/64970 行；满分行 6/26；0% 行 0: []
