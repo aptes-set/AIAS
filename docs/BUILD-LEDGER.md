@@ -927,6 +927,10 @@ JSON 原子持久化；注入开关 `constraints_inject_planner/worker`（runtim
 折 +2%（84%→86%，+88 加权点）。**边界**：reasoner 当前只走 worker 注入开关；planner 独立角色
 尚未拆分出独立调用路径。
 
+---
+
+## 收尾门禁快照（2026-12-14 21:10，HANDOFF 同刻）
+
 ```text
 $ python scripts/coverage_report.py --brief
 26 行总账 83.0% （server 70.2% / 独立模块 90.7%）；加权 53906/64970 行；满分行 6/26；0% 行 0: []
@@ -944,6 +948,31 @@ G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
 
 $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full4'; python -m pytest tests -q
 3929 passed, 39 skipped, 288 warnings in 290.10s (0:04:50)
+```
+
+**本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
+
+---
+
+## 收尾门禁快照（2026-12-14 21:55，HANDOFF 同刻）
+
+```text
+$ python scripts/coverage_report.py --brief
+26 行总账 83.8% （server 72.5% / 独立模块 90.7%）；加权 54460/64970 行；满分行 6/26；0% 行 0: []
+
+$ python scripts/acceptance_gate.py --all
+TRUTH    PASS       5 repo anchors ok
+ARTEX    PASS       11 ARTEX anchors exact
+WIRING   PASS       24 files + 16 packages wired
+SAFE_RMTREE PASS    0 bare rmtree (was 14); 12 safe_rmtree call sites
+A1-01..A1-06 / A2-01 / A2-02 / A8-01 / A9-01..A9-04  PASS
+G-GIT    PASS       56 cards committed above floor
+G-MANUAL FAIL       0/4 items signed
+G-FINAL  SKIPPED    slow check - rerun with --with-slow / --final
+（87 键：84 PASS / 1 FAIL / 2 SKIPPED）
+
+$ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full5'; python -m pytest tests -q
+3945 passed, 39 skipped, 297 warnings in 292.02s (0:04:52)
 ```
 
 **本轮未 push、未改 G-MANUAL、未降低既有 gate 判定逻辑。** 收尾 HANDOFF 见 `docs/HANDOFF.md`。
