@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 87.3% ｜ 名义 87.3% ｜ 接线 12/12 ｜ 门禁 92/95 PASS ｜ 剩余 ≈ 14 天
+【进度】真实 87.5% ｜ 名义 87.5% ｜ 接线 12/12 ｜ 门禁 92/95 PASS ｜ 剩余 ≈ 14 天
 ```
 
-上次更新：2026-12-15 00:55（A1-11 MCP tool discovery/cache；A1 83%→85%；门禁 92/95）
+上次更新：2026-12-15 01:05（A1-11 MCP tool discovery/cache；A1 83%→85%、A7 63%→73%；门禁 92/95）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -145,7 +145,7 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-14 A1-10** | **86.2%** | **86.2%** | **89/92**（G-MANUAL 人工 + 2 slow skip） | **A1-10 runtime LLM 配置：`llm_config.py` 334 行 + models 列表 + LLMClient/worker 刷新 + 3 条路由；A1 79%→83%（+377）；WIRING 28 files + 16 packages** |
 | **12-15 A2-03** | **86.7%** | **86.7%** | **90/93**（G-MANUAL 人工 + 2 slow skip） | **A2-03 任务链实时故障转移：`llm.py` 任务 active profile 解析 + quota-only 推进；worker chain_exhausted→waiting_user；A2 65%→75%（+333）** |
 | **12-15 A9-05** | **87.1%** | **87.1%** | **91/94**（G-MANUAL 人工 + 2 slow skip） | **A9-05 commands/LLM records/usage/webui manifest：`usage_views.py` 223 + `usage_api.py` 72 + 9 条路由 + store delete；A9 86%→91%（+221）；WIRING 29 files + 16 packages** |
-| **12-15 A1-11** | **87.3%** | **87.3%** | **92/95**（G-MANUAL 人工 + 2 slow skip） | **A1-11 MCP discovery/cache：`mcp/discover.py` 244 + 3 条路由 + 146 测试；A1 83%→85%（+189）；WIRING 30 files + 16 packages** |
+| **12-15 A1-11** | **87.5%** | **87.5%** | **92/95**（G-MANUAL 人工 + 2 slow skip） | **A1-11 MCP discovery/cache：`mcp/discover.py` 244 + 3 条路由 + 146 测试；A1 83%→85%（+189）、A7 63%→73%（+132）；WIRING 30 files + 16 packages** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 
