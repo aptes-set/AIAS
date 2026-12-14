@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from .traffic_record import HttpExchange, TrafficStore, body_bytes, normalize_query
@@ -36,10 +36,55 @@ __all__ = [
     "sync_task",
     "upsert_endpoint",
     "endpoints_for_task",
+    "set_enrich_hook",
+    "get_enrich_hook",
+    "enrich_errors",
     "TASK_SOURCE",
 ]
 
 TASK_SOURCE = "traffic"
+
+# --------------------------------------------------------------- 补全钩子（WIRING）
+#: ``upsert_endpoint`` 之后的可注入回调：``hook(graph, asset_id) -> Any``。
+#: 默认 ``None`` —— 既有调用方的行为一字不变（只写图、不补全）。``traffic_boot``
+#: 在 ``AIAS_TRAFFIC_ENRICH=1`` 时把它设成真补全函数，录制到的端点因此会被 enrich
+#: 回填 ``last_seen`` / ``technologies``；测试也可以直接传 ``enrich_callback=``。
+EnrichHook = Callable[[Any, int], Any]
+
+_enrich_hook: EnrichHook | None = None
+_enrich_errors: list[str] = []
+
+
+def set_enrich_hook(hook: EnrichHook | None) -> EnrichHook | None:
+    """设置/清除全局补全钩子，返回旧钩子（便于调用方还原）。"""
+    global _enrich_hook
+    previous = _enrich_hook
+    _enrich_hook = hook
+    return previous
+
+
+def get_enrich_hook() -> EnrichHook | None:
+    """当前全局补全钩子（``None`` = 只写图，不补全）。"""
+    return _enrich_hook
+
+
+def enrich_errors() -> list[str]:
+    """钩子失败记录（补全失败不拖垮录制，但错误不吞掉）。"""
+    return list(_enrich_errors)
+
+
+def _run_enrich_hook(hook: EnrichHook | None, graph: Any, asset_id: int) -> Any:
+    """执行钩子：任何异常折成一条记录，绝不让补全失败毁掉一次录制。"""
+    if hook is None:
+        return None
+    try:
+        return hook(graph, int(asset_id))
+    except Exception as exc:  # noqa: BLE001 - 见 docstring
+        message = f"{type(exc).__name__}: {exc}"
+        _enrich_errors.append(message)
+        del _enrich_errors[:-20]
+        return None
+
 
 #: 参数名一旦命中就整体打码（样例值只留长度，不留内容）。
 _SECRET_NAME_RE = re.compile(
@@ -327,8 +372,14 @@ def upsert_endpoint(
     *,
     task_id: int,
     extra_src: Mapping[str, Any] | None = None,
+    enrich_callback: EnrichHook | None = None,
 ) -> int:
-    """真实调用 ``AssetGraph.upsert_endpoint``，provenance 固定为 ``tool=traffic``。"""
+    """真实调用 ``AssetGraph.upsert_endpoint``，provenance 固定为 ``tool=traffic``。
+
+    ``enrich_callback`` 是 WIRING 钩子：默认 ``None`` 时行为与接线前完全一致
+    （只写图）；显式传入时在 upsert **之后**用它补全刚写入的端点，未显式传入时回落到
+    :func:`set_enrich_hook` 设置的全局钩子（``traffic_boot`` 负责开它）。
+    """
     if graph is None:
         raise ValueError("upsert_endpoint 需要 AssetGraph 实例")
     if int(task_id) <= 0:
@@ -345,7 +396,7 @@ def upsert_endpoint(
     }
     if extra_src:
         src.update({k: v for k, v in dict(extra_src).items()})
-    return int(
+    asset_id = int(
         graph.upsert_endpoint(
             candidate.url(),
             candidate.method.upper(),
@@ -354,6 +405,10 @@ def upsert_endpoint(
             src=src,
         )
     )
+    hook = enrich_callback if enrich_callback is not None else _enrich_hook
+    _run_enrich_hook(hook, graph, asset_id)
+    return asset_id
+
 
 
 def publish_exchange(
