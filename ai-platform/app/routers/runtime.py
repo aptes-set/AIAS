@@ -50,6 +50,7 @@ from app.providers.pool_control import (
     pool_status,
     reset_pool_health,
 )
+from app.providers.retry_policy import get_retry_policy, reset_retry_stats
 from app.runtime.task_orchestrator import (
     InvalidQueueMode,
     TaskLifecycleConflict,
@@ -1336,6 +1337,17 @@ async def set_runtime_llm_config(request: RuntimeLLMConfigRequest) -> dict[str, 
     # 当前进程里能看到的 LLMClient 在下一轮 task 开始前自行刷新（worker hook）；
     # 这里不遍历全局 client 列表，避免偷偷改到一次正在进行的请求。
     return view
+
+
+@router.get("/llm-retry-policy")
+async def get_llm_retry_policy() -> dict[str, Any]:
+    return get_retry_policy().describe()
+
+
+@router.post("/llm-retry-policy/reset")
+async def reset_llm_retry_stats() -> dict[str, Any]:
+    reset_retry_stats()
+    return {"ok": True, "stats": get_retry_policy().describe()["stats"]}
 
 
 @router.get("/models")

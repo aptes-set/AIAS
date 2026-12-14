@@ -30,6 +30,11 @@ import httpx
 
 
 from app.config import settings
+from app.providers.retry_policy import (
+    get_retry_policy,
+    record_retry,
+    retry_after_seconds,
+)
 from app.runtime.llm_config import get_llm_config_manager
 from app.runtime.runtime_settings import get_runtime_settings
 
@@ -660,8 +665,9 @@ class LLMClient:
         last_error = None
         tried: set[str] = set()
         self.last_replayed = False
-        # A1-04：重试次数可被持久化策略覆盖；未设置时保留构造时的 self.retry。
-        retry_limit = get_runtime_settings().retry_max(self.retry)
+        # A1-04/A7-01：重试次数与退避来自持久化策略；未设置时保留构造时的 self.retry。
+        retry_policy = get_retry_policy()
+        retry_limit = retry_policy.max_retries(self.retry)
 
         for attempt in range(retry_limit):
             route = None
@@ -683,7 +689,9 @@ class LLMClient:
                                    float(acquired.eta_seconds))
                     wait = min(max(float(acquired.eta_seconds or 0.0), 0.0),
                                float(self.timeout))
-                    await asyncio.sleep(min(wait, 2 ** attempt) if wait else 2 ** attempt)
+                    await asyncio.sleep(
+                        min(wait, retry_policy.delay_for(attempt))
+                        if wait else retry_policy.delay_for(attempt))
                     continue
                 route = acquired.key
                 self.last_pool_key = route.label
@@ -743,6 +751,7 @@ class LLMClient:
             except Exception as e:
                 last_error = e
                 detail = ""
+                status = None
                 if isinstance(e, httpx.HTTPStatusError):
                     status = int(e.response.status_code)
                     try:
@@ -781,7 +790,14 @@ class LLMClient:
                         logger.warning("task %s LLM quota failover -> profile %s",
                                        task_id, task_profile_id)
                         continue
-                await asyncio.sleep(2 ** attempt)
+                retry_after = retry_after_seconds(e)
+                delay = retry_policy.delay_for(
+                    attempt, status=status, retry_after=retry_after)
+                record_retry(
+                    status=status, delay=delay,
+                    retry_after=retry_after is not None,
+                    exhausted=(attempt + 1 >= retry_limit))
+                await asyncio.sleep(delay)
 
         raise RuntimeError(f"LLM unavailable: {last_error}")
 
@@ -1043,7 +1059,7 @@ class LLMClient:
 
         def _on_http_error(exc: httpx.HTTPStatusError, attempt: int) -> None:
             """400 时按既有策略激进裁剪 messages 再重试（与接线前一致）。"""
-            if exc.response.status_code == 400 and attempt + 1 < get_runtime_settings().retry_max(self.retry):
+            if exc.response.status_code == 400 and attempt + 1 < get_retry_policy().max_retries(self.retry):
                 payload["messages"] = _fit_messages(messages, max_chars=90000)
                 logger.warning("LLM 400: retry with aggressive trim msgs=%s",
                                len(payload["messages"]))

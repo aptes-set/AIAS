@@ -100,6 +100,7 @@ LOC_FLOOR = {
     "A3-01": 80,
     "A5-01": 80,
     "B5-01": 60,
+    "A7-01": 100,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -646,6 +647,8 @@ CORE_FILES = [
     "notify/notify_preview.py",
     # B3-01：traffic 回放
     "traffic/traffic_replay.py",
+    # A7-01：LLM retry policy
+    "providers/retry_policy.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -3177,6 +3180,48 @@ def c_B5_01():
                   "filters/time order + detail route")
 
 
+def c_A7_01():
+    """A7-01: LLM retry policy (backoff/status/Retry-After) + stats HTTP + client use."""
+    mod = "ai-platform/app/providers/retry_policy.py"
+    llm = "ai-platform/app/llm.py"
+    router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_llm_retry_policy.py"
+    for rel in (mod, llm, router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    m = read(REPO / mod)
+    for needle, label in (
+        ("class RetryPolicy", "RetryPolicy"),
+        ("def delay_for", "delay_for"),
+        ("def is_retryable", "is_retryable"),
+        ("def record_retry", "record_retry"),
+        ("def get_retry_policy", "singleton"),
+        ("retry_after", "Retry-After"),
+        ("backoff_cap", "cap"),
+    ):
+        if needle not in m:
+            return FAIL, f"retry_policy missing {label}"
+    l = read(REPO / llm)
+    for needle, label in (
+        ("get_retry_policy", "policy lookup"),
+        ("delay_for", "policy delay"),
+        ("record_retry", "stats record"),
+    ):
+        if needle not in l:
+            return FAIL, f"llm.py missing retry policy wiring: {label}"
+    r = read(REPO / router)
+    for needle in ('"/llm-retry-policy"', '"/llm-retry-policy/reset"', "retry_policy"):
+        if needle not in r:
+            return FAIL, f"runtime router missing {needle}"
+    t = read(REPO / tests)
+    for needle in ("RetryPolicy", "delay_for", "is_retryable", "retry_after",
+                   "get_retry_policy", "/llm-retry-policy", "record_retry"):
+        if needle not in t:
+            return FAIL, f"retry policy 测试缺 {needle} 口径"
+    return PASS, ("llm retry policy: status whitelist/backoff cap/Retry-After + async stats + "
+                  "LLMClient uses delay/stats + HTTP policy/stats/reset")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -3206,7 +3251,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "B2-03": c_B2_03, "B3-01": c_B3_01, "B4-01": c_B4_01, "A3-01": c_A3_01, "A5-01": c_A5_01, "A4-02": c_A4_02, "B5-01": c_B5_01,
+    "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "B2-03": c_B2_03, "B3-01": c_B3_01, "B4-01": c_B4_01, "A3-01": c_A3_01, "A5-01": c_A5_01, "A7-01": c_A7_01, "A4-02": c_A4_02, "B5-01": c_B5_01,
     "A8-01": c_A8_01, "A8-02": c_A8_02, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3230,14 +3275,14 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "B2-03", "B3-01", "B4-01", "A3-01", "A5-01", "A4-02", "B5-01", "A8-01", "A8-02",
+          "A1-09", "A1-10", "A1-11", "A2-01", "A2-02", "A2-03", "B2-03", "B3-01", "B4-01", "A3-01", "A5-01", "A7-01", "A4-02", "B5-01", "A8-01", "A8-02",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11",
-              "A2-01", "A2-02", "A2-03", "B2-03", "B3-01", "B4-01", "A3-01", "A5-01", "A4-02", "B5-01", "A8-01", "A8-02",
+              "A2-01", "A2-02", "A2-03", "B2-03", "B3-01", "B4-01", "A3-01", "A5-01", "A7-01", "A4-02", "B5-01", "A8-01", "A8-02",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
