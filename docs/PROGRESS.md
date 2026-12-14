@@ -8,10 +8,10 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 88.0% ｜ 名义 88.0% ｜ 接线 12/12 ｜ 门禁 93/96 PASS ｜ 剩余 ≈ 13 天
+【进度】真实 88.8% ｜ 名义 88.8% ｜ 接线 12/12 ｜ 门禁 94/97 PASS ｜ 剩余 ≈ 12 天
 ```
 
-上次更新：2026-12-15 01:20（B2-03 planner 约束注入；B2 90%→93%、A9 91%→92%；门禁 93/96）
+上次更新：2026-12-15 01:45（B4-01 notify 模板预览 + 既有能力核对；B4/A6 75%→90%；门禁 94/97）
 
 **门禁**：**74 项**（70 + 本批 `B1-05` / `B2-02` / `A4-01` / `A6-01`）。71 PASS / 1 FAIL（`G-MANUAL` 待你签）/ 2 SKIP（`S2-06`、`G-FINAL`，要 `--with-slow`）。
 本轮 `S2-06` 已用 `--with-slow` 实跑为 PASS；`SAFE_RMTREE` 从「14 处只许减少」升级成「必须为 0」（现 0 处）。
@@ -147,6 +147,7 @@ Java 实体——那条要真 MySQL 才验得动，不猜语法。
 | **12-15 A9-05** | **87.1%** | **87.1%** | **91/94**（G-MANUAL 人工 + 2 slow skip） | **A9-05 commands/LLM records/usage/webui manifest：`usage_views.py` 223 + `usage_api.py` 72 + 9 条路由 + store delete；A9 86%→91%（+221）；WIRING 29 files + 16 packages** |
 | **12-15 A1-11** | **87.5%** | **87.5%** | **92/95**（G-MANUAL 人工 + 2 slow skip） | **A1-11 MCP discovery/cache：`mcp/discover.py` 244 + 3 条路由 + 146 测试；A1 83%→85%（+189）、A7 63%→73%（+132）；WIRING 30 files + 16 packages** |
 | **12-15 B2-03** | **88.0%** | **88.0%** | **93/96**（G-MANUAL 人工 + 2 slow skip） | **B2-03 planner 约束注入：`planner.py` +`planner_constraints_message`/`task_id`；B2 90%→93%（+223）、A9 91%→92%（+44）** |
+| **12-15 B4-01** | **88.8%** | **88.8%** | **94/97**（G-MANUAL 人工 + 2 slow skip） | **B4-01 notify 模板预览 + 既有能力核对：`notify_preview.py` 57 + 预览路由 + 68 测试；B4 75%→90%（+384）、A6 75%→90%（+140）** |
 | 目标 | 100% | 100% | 全部键 + final exit 0 | 全面超过 ARTEX |
 
 

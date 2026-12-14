@@ -1472,6 +1472,44 @@ $ cd ai-platform && $env:AIAS_PYTEST_LOCK='.pytest-lock-full11'; python -m pytes
 
 ---
 
+## B4-01 notify 模板预览 + 既有能力核对（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **B4-01 notify preview** | DONE | `B4-01 PASS notify template preview (safe defaults + body/subject) wired to HTTP; channels/templates/silence/priority/external queue verified present` | `100b646` | `notify/notify_preview.py` 57 行；`notify_api.py` 预览路由；`test_notify_preview.py` 68 行 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red B4-01
+B4-01    RED(ok)    missing ai-platform/app/notify/notify_preview.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py B4-01 WIRING SAFE_RMTREE
+B4-01    PASS       notify template preview (safe defaults + body/subject) wired to HTTP; channels/templates/silence/priority/external queue verified present
+WIRING   PASS       31 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_notify_preview.py -q
+3 passed in 1.62s
+
+$ cd ai-platform && python -m pytest tests/test_notify_preview.py tests/test_notify.py tests/test_notify_priority.py tests/test_notify_queue.py -q
+152 passed in 2.56s
+```
+
+**上调依据**：B4 权重 2 561 / A6 权重 934；`preview_template` 用默认上下文填满白名单变量、
+body/subject 各自套默认模板、`TemplateError` 结构化返回（ok=false + missing），HTTP 新增
+`POST /notify/templates/preview`，未知渠道 422；同时核对既有五渠道、模板/静默窗/优先级/外部
+队列后端均已在仓库并测试通过（B4 的旧缺口描述已过时）。B4 +15%（75%→90%，+384 加权点），
+A6 +15%（75%→90%，+140 加权点）。
+**边界**：预览只校验模板语法与变量，不校验渠道 URL/密钥、不发送；未知渠道 422；不改变
+既有投递/静默策略。
+
+---
+
 ## 收尾门禁快照（2026-12-15 01:30，HANDOFF 同刻）
 
 ```text
