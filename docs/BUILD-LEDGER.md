@@ -2661,6 +2661,46 @@ test_skillpkg/test_scopesentry/test_update 已覆盖）；自更新默认 dry_ru
 
 ---
 
+## A1-13 任务资产手动绑定（2026-12-15）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-13 task assets** | DONE | `A1-13 PASS task asset binding overlay JSON store + POST/DELETE HTTP; coverage/assets views merge bound assets` | `d136bdb` | `runtime/task_assets.py` 170 行；`task_views.py` 合并绑定；`routers/runtime.py` POST/DELETE；`test_task_asset_bindings.py` 2 条用例 | 2026-12-15 |
+
+**RED 证据（实现前）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-13
+A1-13    RED(ok)    missing ai-platform/app/runtime/task_assets.py
+```
+
+**GREEN 证据：**
+
+```text
+$ python scripts/acceptance_gate.py A1-13 WIRING SAFE_RMTREE
+A1-13    PASS       task asset binding overlay JSON store + POST/DELETE HTTP; coverage/assets views merge bound assets
+WIRING   PASS       36 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 12 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_task_asset_bindings.py -q
+2 passed in 1.59s
+
+$ cd ai-platform && python -m pytest tests/test_task_asset_bindings.py tests/test_task_assets_view.py tests/test_task_views.py tests/test_task_goals_api.py -q
+10 passed in 2.05s
+```
+
+**上调依据**：A1 权重 9 426；ARTEX `server.go` 支持人工 attach/detach 任务资产，而 AIAS 的
+`AssetGraph.task_ids` 是 int 列表，无法容纳 UUID 字符串任务 ID。新增 per-task overlay
+`TaskAssetStore`（JSON 原子持久化，`AIAS_TASK_ASSET_BINDINGS_PATH`，任务隔离、去重、1..500 上限、
+非法 ID 拒绝）；`task_views.coverage_graph/task_coverage/list_task_assets` 读取时合并绑定资产；
+runtime 增加 `POST /tasks/{id}/assets`（asset_ids 批量幂等绑定）与
+`DELETE /tasks/{id}/assets/{asset_id}`（解绑，未绑 404）；测试覆盖 UUID 任务绑定/解绑、视图合并、
+原任务归属不被改写。按新增约 4 个已接线符号折 A1 +3%（90%→93%，+283 加权点）。
+**边界**：绑定只影响 task_views 的覆盖度/资产视图，不写 AssetGraph.task_ids，也不写资产审计；
+解绑不删资产；`task_coverage` 与 `coverage_graph` 均接受可选 `binding_store` 以便测试隔离。
+
+---
+
 ## 收尾门禁快照（2026-12-15 06:00，HANDOFF 同刻）
 
 ```text
