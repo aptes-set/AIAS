@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib
 import queue
 import threading
+import time
 
 import pytest
 from fastapi import FastAPI
@@ -105,13 +106,20 @@ def test_sse_stream_delivers_event_and_closes_on_max_events():
     try:
         app, _ = _app()
         client = TestClient(app)
-        timer = threading.Timer(0.1, lambda: b.publish("tstream", {"kind": "done", "id": 7}))
+
+        def _publish_when_subscribed():
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline and b.subscriber_count("tstream") == 0:
+                time.sleep(0.01)
+            b.publish("tstream", {"kind": "done", "id": 7})
+
+        timer = threading.Thread(target=_publish_when_subscribed, daemon=True)
         timer.start()
         try:
             res = client.get("/api/v1/runtime/tasks/tstream/events/stream",
-                             params={"max_events": 1, "timeout": 1.0})
+                             params={"max_events": 1, "timeout": 2.0})
         finally:
-            timer.cancel()
+            timer.join(timeout=1.0)
         assert res.status_code == 200
         assert res.headers["content-type"].startswith("text/event-stream")
         assert ": connected" in res.text

@@ -5,6 +5,7 @@ import importlib
 import logging
 import queue
 import threading
+import time
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -103,13 +104,19 @@ def test_logs_http_and_sse_stream():
         filtered = client.get("/api/v1/logs", params={"level": "error"})
         assert len(filtered.json()["logs"]) == 1
 
-        timer = threading.Timer(0.1, lambda: sink.emit(_record("[stream] live")))
+        def _emit_when_subscribed():
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline and sink.subscriber_count() == 0:
+                time.sleep(0.01)
+            sink.emit(_record("[stream] live"))
+
+        timer = threading.Thread(target=_emit_when_subscribed, daemon=True)
         timer.start()
         try:
             streamed = client.get("/api/v1/logs/stream",
-                                  params={"max_events": 1, "timeout": 1.0})
+                                  params={"max_events": 1, "timeout": 2.0})
         finally:
-            timer.cancel()
+            timer.join(timeout=1.0)
         assert streamed.status_code == 200
         assert streamed.headers["content-type"].startswith("text/event-stream")
         assert ": connected" in streamed.text and "live" in streamed.text
