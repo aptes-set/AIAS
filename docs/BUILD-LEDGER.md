@@ -421,3 +421,39 @@ $ python scripts/verify_notify_redis.py --redis-url redis://127.0.0.1:16379/0
 - B1 还余 1 天（其余 db 表）。
 - A4 的策略默认注入为 None（既有调用点零变化），要生效需在装配处注入 `asset_policy`/`intent_policy`
   （HTTP 路由自带单例，装配点接线留作下一步）。
+
+---
+
+## A1-01 引擎控制面（2026-12-14）
+
+| 单 | 状态 | gate 文本 | commit | 改动文件 + 行数 | 时间 |
+|---|---|---|---|---|---|
+| **A1-01 引擎控制面** | DONE | `A1-01 PASS engine control + pause/delete barrier + heartbeat + FK/retryable classification + thinking-only nudge wired in worker/reasoner` | `4f31897` | `runtime/engine_control.py` 704 行（新增）；`worker.py` 接线（暂停/删除闸门、LLM begin/end、心跳、错误分类）；`reasoner.py` 接线（空转续跑）；`test_engine_control.py` 219 行；`acceptance_gate.py` 加 `A1-01` 键 + `CORE_FILES` + 400 行下限 | 2026-12-14 |
+
+**RED 证据（实现前，`--expect-red A1-01` 原文）：**
+
+```text
+$ python scripts/acceptance_gate.py --expect-red A1-01
+A1-01    RED(ok)    missing ai-platform/app/runtime/engine_control.py
+```
+
+**GREEN 证据（实现后，gate 原文）：**
+
+```text
+$ python scripts/acceptance_gate.py A1-01 WIRING SAFE_RMTREE
+A1-01    PASS       engine control + pause/delete barrier + heartbeat + FK/retryable classification + thinking-only nudge wired in worker/reasoner
+WIRING   PASS       12 files + 16 packages wired
+SAFE_RMTREE PASS       0 bare rmtree (was 14); 10 safe_rmtree call sites; single guarded impl in app/common/fs.py
+
+$ cd ai-platform && python -m pytest tests/test_engine_control.py -q
+17 passed in 0.58s
+
+$ cd ai-platform && python -m pytest tests/test_byok_invalid_key.py tests/test_engine_timeout.py tests/test_parallel_scheduler.py tests/test_worker_step_cost.py tests/test_reasoner_anti_repeat.py tests/test_intent_memory.py -q
+80 passed in 1.22s
+```
+
+**上调依据**：A1 权重 9 426；新增 `engine_control.py` 704 行 + 测试 219 行，覆盖 ARTEX `engine.go` 的暂停/删除屏障、
+心跳与 LLM 调用计数、FK/唯一/可重试模型错误分类、空转续跑等 15 个接口簇；按 473 个接口分母折 +3%
+（45%→48%，+283 加权点）。生产调用点：`worker._process_task` 每 tick 检查 `can_run`、`begin_llm_call`/
+`end_llm_call`、`touch`，`reasoner._from_provider` 每次响应检查 `observe_empty_turn` 并在空转时带提醒重发。
+**未做**：manager 级任务编排、prompt 版本管理、LLM 池开关热更新（A1 后续单）。
