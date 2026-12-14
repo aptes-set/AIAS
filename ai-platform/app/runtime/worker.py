@@ -40,6 +40,7 @@ from .engine_control import (
 from .intent_lease import INTENT_PREFIX, IntentLease
 from .reasoner import Reasoner
 from .service import ReasoningRuntime
+from .task_orchestrator import TaskNotFound, get_task_orchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -283,10 +284,13 @@ class RuntimeWorker:
     def __init__(self, runtime: ReasoningRuntime | None = None, client: TaskRuntimeClient | None = None,
                  interval: float | None = None, max_steps: int | None = None,
                  redis: object | None = None,
-                 engine_control: EngineControl | None = None):
+                 engine_control: EngineControl | None = None,
+                 task_orchestrator=None):
         self.client = client or TaskRuntimeClient()
         # A1-01：与 reasoner / 控制路由共享同一份引擎控制面（暂停、删除屏障、心跳）。
         self.engine_control = engine_control or get_engine_control()
+        # A1-02：worker 侧任务编排（暂停/排队过滤、首次运行盖章）；与 HTTP 控制路由同单例。
+        self.task_orchestrator = task_orchestrator or get_task_orchestrator()
         if runtime is None:
             from app.llm import LLMClient
             runtime = ReasoningRuntime(reasoner=Reasoner(LLMClient()), client=self.client)
@@ -1061,6 +1065,12 @@ class RuntimeWorker:
         # 收尾并从列表摘掉，其余任务按"优先级 + 租约 + 预算"的确定性顺序返回。
         # 开关 AIAS_ENGINE_TICK=0 时原样返回；引擎层出任何异常也原样返回（降级可见）。
         tasks = await self._engine_tick(tasks)
+        # A1-02：把本 tick 的视图同步进任务编排器，并过滤用户暂停/排队/终态任务。
+        # 编排器故障不阻塞旧路径（降级为原列表，行为与接线前一致）。
+        try:
+            tasks = list(self.task_orchestrator.filter_runnable(tasks))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("task orchestrator filter failed, keep tasks: %s", exc)
         await self._run_tasks_concurrently(tasks)
 
     def _task_concurrency(self) -> int:
@@ -1135,6 +1145,9 @@ class RuntimeWorker:
         if not self.engine_control.can_run(task_id):
             logger.info("runtime task %s skipped: engine paused/deleting", task_id)
             return
+        if not self.task_orchestrator.is_runnable(task_id):
+            logger.info("runtime task %s skipped: orchestrator paused/queued/terminal", task_id)
+            return
         self.engine_control.touch(task_id)
         if not await self._claim(task_id):
             return
@@ -1168,6 +1181,11 @@ class RuntimeWorker:
 
         self.active.add(task_id)
         try:
+            # A1-02：首次真正进入执行时盖 first_run_at/deadline_at（幂等，重启不重盖）。
+            try:
+                self.task_orchestrator.stamp_first_run(task_id)
+            except TaskNotFound:
+                pass
             # 只包住这一次推理轮：退出 with 就等价于 use(None)，不会漏给下一个任务。
             # user_creds=None → get_current() 为 None → provider 层走 env（原行为）。
             # P14：任务上下文决定检索租户（engagement:<id> / public），

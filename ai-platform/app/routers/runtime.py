@@ -14,9 +14,17 @@ from pydantic import BaseModel, Field
 from app.captcha import helper_client as captcha_helper
 from app.llm import LLMClient
 from app.runtime.client import TaskRuntimeClient
+from app.runtime.engine_control import get_engine_control
 from app.runtime.local_login import fetch_captcha, login as local_login
 from app.runtime.reasoner import Reasoner
 from app.runtime.service import ReasoningRuntime
+from app.runtime.task_orchestrator import (
+    InvalidQueueMode,
+    TaskLifecycleConflict,
+    TaskNotFound,
+    get_task_orchestrator,
+    is_terminal_status,
+)
 from app.runtime.tool_router import ToolRouter
 
 router = APIRouter(prefix="/api/v1/runtime", tags=["runtime"])
@@ -929,3 +937,91 @@ def create_task(body: TaskCreateRequest) -> dict[str, Any]:
         raise HTTPException(status_code=http_status_for(exc),
                             detail=exc.to_dict()) from exc
     return result.to_dict()
+
+
+# ---------------------------------------------------------------- A1-02 任务控制面
+async def _ensure_control_record(task_id: str):
+    """控制路由先读编排器；未同步过则从 backend 取一次任务视图再写记录。"""
+    orchestrator = get_task_orchestrator()
+    record = orchestrator.get(task_id)
+    if record is not None:
+        return record
+    try:
+        view = await TaskRuntimeClient().get_task(task_id)
+    except Exception as exc:  # noqa: BLE001 - backend 找不到/不可用都按 404 任务控制面
+        raise HTTPException(status_code=404, detail=f"task {task_id} not found") from exc
+    try:
+        return orchestrator.sync_view(view)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"bad task view: {exc}") from exc
+
+
+@router.get("/tasks/control")
+async def list_task_control() -> dict[str, Any]:
+    """列出 worker 侧任务控制记录（暂停/排队/终态/deadline）。"""
+    orchestrator = get_task_orchestrator()
+    return {
+        "tasks": [record.to_dict() for record in orchestrator.list_tasks()],
+        "active": getattr(orchestrator.active_task(), "task_id", None),
+        "concurrency": dict(zip(("enabled", "limit"), orchestrator.concurrency_limit())),
+    }
+
+
+@router.get("/tasks/control/{task_id}")
+async def get_task_control(task_id: str) -> dict[str, Any]:
+    record = await _ensure_control_record(task_id)
+    return {"task": record.to_dict(), "engine": get_engine_control().snapshot(task_id)}
+
+
+@router.post("/tasks/control/{task_id}/pause")
+async def pause_task_control(task_id: str) -> dict[str, Any]:
+    """暂停任务：编排器清排队位，引擎控制面安装暂停/取消屏障。"""
+    record = await _ensure_control_record(task_id)
+    if not record.paused:
+        try:
+            record = get_task_orchestrator().apply_pause(task_id)
+        except TaskNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except TaskLifecycleConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    get_engine_control().pause(task_id)
+    return {"ok": True, "task": record.to_dict()}
+
+
+@router.post("/tasks/control/{task_id}/resume")
+async def resume_task_control(task_id: str) -> dict[str, Any]:
+    """恢复任务：解除暂停；删除屏障仍在时由引擎控制面拒绝放行（409）。"""
+    record = await _ensure_control_record(task_id)
+    if is_terminal_status(record.status):
+        raise HTTPException(status_code=409, detail=f"task {task_id} is terminal")
+    try:
+        record = get_task_orchestrator().set_paused(task_id, False)
+    except TaskNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    get_engine_control().resume(task_id)
+    return {"ok": True, "task": record.to_dict()}
+
+
+@router.post("/tasks/control/{task_id}/enqueue")
+async def enqueue_task_control(task_id: str, mode: str = "resume") -> dict[str, Any]:
+    """把任务挂进 FIFO 等待队列（``bootstrap`` / ``resume``）。"""
+    record = await _ensure_control_record(task_id)
+    if is_terminal_status(record.status):
+        raise HTTPException(status_code=409, detail=f"task {task_id} is terminal")
+    try:
+        record = get_task_orchestrator().enqueue_task(task_id, mode)
+    except InvalidQueueMode as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except TaskNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"ok": True, "task": record.to_dict()}
+
+
+@router.post("/tasks/control/{task_id}/dequeue")
+async def dequeue_task_control(task_id: str) -> dict[str, Any]:
+    record = await _ensure_control_record(task_id)
+    try:
+        record = get_task_orchestrator().dequeue_task(task_id)
+    except TaskNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"ok": True, "task": record.to_dict()}

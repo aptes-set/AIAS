@@ -73,6 +73,7 @@ LOC_FLOOR = {
     "S6-01": 150, "S6-02": 90,
     # A1 引擎核心：新单按代码 + 测试的实交新增行计下限（2026-12-14）
     "A1-01": 400,
+    "A1-02": 400,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -583,6 +584,8 @@ CORE_FILES = [
     "runtime/tool_custom.py", "runtime/tool_usage.py",
     # A1-01：引擎控制面（暂停/删除屏障、心跳、错误分类、空转续跑）
     "runtime/engine_control.py",
+    # A1-02：manager 级任务编排（生命周期/队列/删除/触发事件）
+    "runtime/task_orchestrator.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -1909,6 +1912,66 @@ def c_A1_01():
                   "+ thinking-only nudge wired in worker/reasoner")
 
 
+def c_A1_02():
+    """A1-02: manager-level task orchestration wired into worker + HTTP control."""
+    mod = "ai-platform/app/runtime/task_orchestrator.py"
+    worker = "ai-platform/app/runtime/worker.py"
+    runtime_router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_task_orchestrator.py"
+    for rel in (mod, worker, runtime_router):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / mod)
+    for needle, label in (
+        ("class TaskOrchestrator", "TaskOrchestrator"),
+        ("class TaskRecord", "TaskRecord"),
+        ("def apply_admission", "admission CAS"),
+        ("def apply_pause", "pause"),
+        ("def enqueue_task", "enqueue"),
+        ("def dequeue_task", "dequeue"),
+        ("def stamp_first_run", "first-run/deadline stamp"),
+        ("def set_status_guarded", "guarded terminal"),
+        ("def replace_llm_profiles", "LLM chain revision"),
+        ("def stage_task_files", "two-phase file staging"),
+        ("def notify_done", "trigger events"),
+        ("def filter_runnable", "worker runnable filter"),
+        ("def is_runnable", "per-task barrier"),
+        ("safe_rmtree", "safe_rmtree commit"),
+    ):
+        if needle not in s:
+            return FAIL, f"task_orchestrator missing {label}"
+    if "shutil.rmtree" in s:
+        return FAIL, "task_orchestrator uses bare shutil.rmtree (SAFE_RMTREE violation)"
+    w = read(REPO / worker)
+    for needle, label in (
+        ("task_orchestrator", "worker import"),
+        ("filter_runnable(", "worker sync/filter"),
+        ("is_runnable(", "worker per-task barrier"),
+        ("stamp_first_run(", "worker first-run stamp"),
+    ):
+        if needle not in w:
+            return FAIL, f"worker 没有接 task orchestrator: {label}"
+    r = read(REPO / runtime_router)
+    for needle, label in (
+        ("get_task_orchestrator", "router import"),
+        ("/tasks/control", "control route"),
+        ("apply_pause(", "pause route"),
+        ("set_paused(", "resume route"),
+    ):
+        if needle not in r:
+            return FAIL, f"runtime router 没有接 task orchestrator: {label}"
+    if not exists(tests):
+        return FAIL, f"missing {tests}"
+    t = read(REPO / tests)
+    for needle in ("apply_admission", "apply_pause", "enqueue_task", "stamp_first_run",
+                   "set_status_guarded", "replace_llm_profiles", "stage_task_files",
+                   "drain_triggers", "filter_runnable"):
+        if needle not in t:
+            return FAIL, f"orchestrator 测试缺 {needle} 口径"
+    return PASS, ("task lifecycle/admission/queue + guarded terminal + first-run/deadline + LLM chain rev "
+                  "+ two-phase safe file delete + triggers; wired worker + HTTP control")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -1935,7 +1998,7 @@ CHECKS = {
     "B1-04": c_B1_04, "B2-01": c_B2_01, "B17-01": c_B17_01,
     "FLYWAY_BASELINE": c_FLYWAY_BASELINE,
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
-    "A1-01": c_A1_01,
+    "A1-01": c_A1_01, "A1-02": c_A1_02,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
 }
 
@@ -1956,12 +2019,12 @@ PHASES = {
     "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
-          "A4-01", "A6-01", "A1-01"],
+          "A4-01", "A6-01", "A1-01", "A1-02"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01",
+              "A1-01", "A1-02",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }
 
