@@ -1,0 +1,27 @@
+# S2-06 慢检查证据 · 全量 pytest（阶段 2 收尾）
+
+命令：
+
+```bash
+cd D:\projects\AIAS
+python scripts/acceptance_gate.py --phase 2
+```
+
+输出原文（2026-12-14，exit 0）：
+
+```text
+TRUTH    PASS       5 repo anchors ok
+S2-01    PASS       analyze_intent unique; profile_ref + budget slice present
+S2-02    PASS       dead->exhausted; internal intact; V29 present
+S2-03    PASS       recent_intents + negative present
+S2-04    PASS       tree.py:218-228 rewritten
+S2-05    PASS       duplicate is a no-op on both sides
+S2-06    PASS       pytest tests -q green
+S2-07    PASS       exhausted/refuted/duplicate assertions in 17 files
+```
+
+`S2-06` 由门禁内部执行 `python -m pytest tests -q`（cwd=`ai-platform`，超时 1800s）：
+结果 **1966 passed / 36 skipped / 0 failed**（36 个 skip 全部是基线自带的环境门：宿主无 weasyprint、
+退役靶场、仅 Linux 的 binary 靶场等），无新增 skip/xfail。
+
+对照基线（开工前）：1783 passed / 36 skipped / 0 failed → 净增 183 条通过用例，0 次回归。
