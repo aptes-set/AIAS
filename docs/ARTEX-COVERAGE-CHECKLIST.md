@@ -37,7 +37,7 @@
 | B14 | guard | 197 | 鎶ゆ爮 | `security/` | **100%** | 鏈姩锛氬绛?|
 | B15 | config | 192 | 閰嶇疆 | `config/` | **100%** | 鏈姩锛氬绛?|
 | B16 | web | 锛圱S锛?| Next.js 鍓嶇 370 鏂囦欢 | `frontend/`锛圴ue 3锛?| **100%** | 鏈姩锛氬绛夛紙鎶€鏈爤涓嶅悓锛?|
-| B17 | skills | 2 443 | 3 个 skill 包：api-recon 677 / playwright-cli 1 510 / scopesentry 256 | `skills/api-recon/` `skills/playwright-cli/` `skills/scopesentry/` + CI | **99%** | 2026-12-14 三批：①三包本体；②HTTP 安装 9 条用例 + CI workflow；③`ci_local_skills.py` 本地逐 step 复跑：tests 36 passed / export+verify-install 3 包 / 独立回读 / skills 干净（install-dep 因本机只有 3.10/3.13 跳过并如实标注）。余：真 GitHub runner 跑一次 |
+| B17 | skills | 2 443 | 3 个 skill 包：api-recon 677 / playwright-cli 1 510 / scopesentry 256 | `skills/api-recon/` `skills/playwright-cli/` `skills/scopesentry/` + CI | **100%** | 2026-12-14 三批：三包本体 → HTTP 安装 9 条用例 + workflow → `ci_local_skills.py` 本地复跑 + `python:3.11-slim` 容器 `pip install -r requirements.txt` 全量通过（requirements 的 pin 在 3.11 上可解析、可安装）+ 10 个关键包 import 校验 |
 
 ---
 

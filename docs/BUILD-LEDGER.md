@@ -353,7 +353,7 @@ $ python scripts/ci_local_skills.py --skip 安装依赖
 | **A4-01 门禁键 + 接线** | DONE | `A4-01    PASS       asset/intent policies exist + policy.py references them in check() + routers` | `578c9a6` | `policy.py` 627（+`_intervention` / 注入参数 / 映射）、`asset_intercept_api.py` 180、`intent_intervention_api.py` 179、`test_a4_wired_into_policy.py` 715、`main.py` 挂 2 个路由 | 2026-12-14 |
 | **A6-01 门禁键 + 真 Redis** | DONE | `A6-01    PASS       3 queue backends + priority ordering + anti-starvation + priority-off legacy path` | `578c9a6` | `acceptance_gate.py` +`c_A6_01`；`scripts/verify_notify_redis.py` 150 | 2026-12-14 |
 | **B1 MySQL V39** | DONE | gate 以 `B1MysqlFlywayIT` + `TaskStateMachineServiceTest` 为判据：1 + 5 passed；全量 329 tests 绿 | `578c9a6` | `V39__b1_state_machine_and_db_tables.sql` 142、实体 3（133）、Mapper 3（58）、`TaskStateMachineService(+Impl)` 346、`FlywayRepairIT` 97、`B1MysqlFlywayIT` +V39 断言 | 2026-12-14 |
-| **B17 docker 3.11** | 见下 | `scripts/ci_pip311.sh` 在 `python:3.11-slim` 里 `pip install -r requirements.txt` | 见下 | `ci_pip311.sh` | 2026-12-14 |
+| **B17 docker 3.11** | DONE | `scripts/ci_pip311.sh` 在 `python:3.11-slim` 里 `pip install -r requirements.txt` → `Successfully installed ...` + 10 个 `IMPORT-OK` 行 | `b1cad47` 之后 | `ci_pip311.sh` 21 行 | 2026-12-14 |
 
 **RED 证据（实现前）**
 
@@ -414,8 +414,10 @@ $ python scripts/verify_notify_redis.py --redis-url redis://127.0.0.1:16379/0
 
 **本批遗留**
 
-- B17 的 `python:3.11-slim` + `pip install -r requirements.txt`：容器出网到 PyPI 文件站超时/镜像 SSL 失败，
-  尚待一次联网成功的容器安装（见本条下方补充）。
-- B1 还余 1 天（其余 db 表）；B17 还余 0.25 天（真 GitHub runner）。
+- B17：`python:3.11-slim` 容器安装已通过（第一次 `files.pythonhosted.org` ReadTimeout，第二次清华源 SSL EOF，
+  第三次挂 pip cache 重试成功：`Successfully installed ... pillow-13.0.0 playwright-1.64.1 ...` + 10 个 `IMPORT-OK`）。
+  注意：`import pandas` 那条第一次误报——pandas 不在 requirements.txt 里，是校验清单写错、不是安装失败。
+  真 GitHub runner 仍未跑过（本地复跑 + 容器安装是两棵最接近的证据）。
+- B1 还余 1 天（其余 db 表）。
 - A4 的策略默认注入为 None（既有调用点零变化），要生效需在装配处注入 `asset_policy`/`intent_policy`
   （HTTP 路由自带单例，装配点接线留作下一步）。

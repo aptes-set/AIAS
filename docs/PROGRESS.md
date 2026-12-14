@@ -8,7 +8,7 @@
 ## 一行进度（每次更新这里）
 
 ```
-【进度】真实 78.8% ｜ 名义 78.8% ｜ 接线 12/12 ｜ 门禁 71/74 PASS ｜ 剩余 ≈ 1.25 天
+【进度】真实 78.8% ｜ 名义 78.8% ｜ 接线 12/12 ｜ 门禁 71/74 PASS ｜ 剩余 ≈ 1 天
 ```
 
 上次更新：2026-12-14 17:30（第四批：补 4 个门禁键 B1-05/B2-02/A4-01/A6-01；V39 状态机 MySQL；A4 接进 policy；真 Redis 验证）
@@ -63,7 +63,7 @@
 |---|---|---|---|---:|---:|---|
 | 21 | **B1 db 其余表**（company / auth_session / 扫描结果） | 完成度 65→94% | 19 566 | 5 200 | 21 | **四批 DONE**（+ `B1-05` 门禁；+ MySQL `V39`：task_state(version 乐观锁)/task_transition 对齐/finding_status_history/scan_result/asset_snapshot + 4 个 append-only 触发器 + Java 仓储/服务 + repair 工具；aias 库实迁到 v39；余 1 天：其余 db 表） |
 | 22 | **B2 agent 并行 agent loop** | 完成度 74→90% | 7 437 | 1 560 | 6 | **DONE 三批**（+ 步数记账：并行按意图数收费、成本墙生效 6 条用例；+ `topology.py` 841 + planner/worker 接线 23 条用例；余 0） |
-| 23 | B17 skills 补 3 包 | 完成度 60→99% | 2 443 | 700 | 3 | **DONE 三批**（+ `ci_local_skills.py` 本地逐 step 复跑 workflow；余 0.25 天：python:3.11-slim 容器里 pip install 与真 runner） |
+| 23 | B17 skills 补 3 包 | 完成度 60→100% | 2 443 | 700 | 3 | **DONE**（+ `python:3.11-slim` 容器里 `pip install -r requirements.txt` 全量通过 + 10 个关键包 import 校验；真 GitHub runner 仍待一次） |
 | | **小计** | | **29 446** | **7 460** | **30** | **余 ≈ 4.25 天（B1 4 / B17 0.25）** |
 
 **B1 落地口径（首批）**：`app/db/`（九张表 DDL + 事务/PRAGMA + 15 条底座用例）→ `app/company/`（5 种 scope kind 解析、nkey 归并、

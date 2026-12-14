@@ -10,8 +10,11 @@ python -m pip install --upgrade pip >/dev/null || true
 python -m pip install --no-cache-dir \
   --default-timeout="${PIP_TIMEOUT:-300}" --retries 3 -r requirements.txt
 python - <<'PY'
+# 只 import requirements.txt 里真的有的包（第一次写成含 pandas → 明明装成功却报
+# ModuleNotFoundError，是清单写错不是安装失败）。
 import importlib
-for name in ("fastapi", "httpx", "playwright", "pandas", "redis", "cryptography"):
+for name in ("fastapi", "uvicorn", "httpx", "pydantic", "yaml", "redis",
+             "playwright", "cryptography", "pymysql", "pytest"):
     mod = importlib.import_module(name)
     print(f"IMPORT-OK {name} {getattr(mod, '__version__', '?')}")
 PY
