@@ -244,11 +244,25 @@ def _asset_label(asset: Any) -> str:
     return f"asset#{getattr(asset, 'id', '')}"
 
 
-def task_coverage(task_id: str, *, graph: Any | None = None) -> dict[str, Any]:
+def _bound_asset_ids(task_key: str, binding_store: Any | None = None) -> set[int]:
+    """A1-13：读取任务手动资产绑定（overlay）；未配置/不可读时视为空。"""
+    try:
+        if binding_store is None:
+            from app.runtime.task_assets import get_task_asset_store
+
+            binding_store = get_task_asset_store()
+        return set(binding_store.list_bindings(task_key))
+    except Exception:  # noqa: BLE001 - 绑定是可选增强，坏了不能挡住覆盖度
+        return set()
+
+
+def task_coverage(task_id: str, *, graph: Any | None = None,
+                  binding_store: Any | None = None) -> dict[str, Any]:
     """按 task_ids 过滤资产并聚合 total/tested/percent（按 type 分组）。"""
     task_key = _check_task_id(task_id)
+    bindings = _bound_asset_ids(task_key, binding_store)
     assets = [a for a in (graph or get_asset_graph()).iter_assets()
-              if _task_id_match(a, task_key)]
+              if _task_id_match(a, task_key) or int(getattr(a, "id", 0) or 0) in bindings]
     by_type: dict[str, dict[str, Any]] = {}
     tested_total = 0
     for asset in assets:
@@ -328,12 +342,14 @@ def _scope_matches(asset: Any, rows: Iterable[Mapping[str, Any]]) -> bool:
 
 
 def coverage_graph(task_id: str, *, graph: Any | None = None,
-                   scope_store: TaskScopeStore | None = None) -> dict[str, Any]:
+                   scope_store: TaskScopeStore | None = None,
+                   binding_store: Any | None = None) -> dict[str, Any]:
     task_key = _check_task_id(task_id)
     store = scope_store or get_task_scope_store()
     scope_rows = store.list_scope(task_key)
+    bindings = _bound_asset_ids(task_key, binding_store)
     assets = [a for a in (graph or get_asset_graph()).iter_assets()
-              if _task_id_match(a, task_key)]
+              if _task_id_match(a, task_key) or int(getattr(a, "id", 0) or 0) in bindings]
     nodes: dict[str, dict[str, Any]] = {}
     edges: list[dict[str, Any]] = []
     edge_keys: set[tuple[str, str, str]] = set()

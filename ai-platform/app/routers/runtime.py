@@ -43,8 +43,8 @@ from app.runtime.runtime_settings import (
     get_runtime_settings,
     redact_secrets,
 )
-from app.runtime import (graph_registry, rerun, task_constraints, task_control,
-                         task_goals, task_llm, task_views)
+from app.runtime import (graph_registry, rerun, task_assets, task_constraints,
+                         task_control, task_goals, task_llm, task_views)
 from app.runtime.service import ReasoningRuntime
 from app.providers.pool_control import (
     PoolControlError,
@@ -1196,6 +1196,31 @@ async def get_task_coverage(task_id: str) -> dict[str, Any]:
 async def get_task_coverage_graph(task_id: str) -> dict[str, Any]:
     await _ensure_control_record(task_id)
     return task_views.coverage_graph(task_id)
+
+
+class AssetAttachIn(BaseModel):
+    asset_ids: list[int] = Field(default_factory=list)
+
+
+@router.post("/tasks/{task_id}/assets")
+async def attach_task_assets(task_id: str, body: AssetAttachIn) -> dict[str, Any]:
+    try:
+        ids = task_assets.get_task_asset_store().attach(task_id, body.asset_ids)
+    except task_assets.TaskAssetError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"task_id": task_id, "asset_ids": ids, "count": len(ids)}
+
+
+@router.delete("/tasks/{task_id}/assets/{asset_id}")
+async def detach_task_asset(task_id: str, asset_id: int) -> dict[str, Any]:
+    try:
+        removed = task_assets.get_task_asset_store().detach(task_id, asset_id)
+    except task_assets.TaskAssetError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not removed:
+        raise HTTPException(status_code=404,
+                            detail=f"asset {asset_id} not bound to task {task_id}")
+    return {"task_id": task_id, "deleted": asset_id, "ok": True}
 
 
 @router.get("/tasks/{task_id}/goals")

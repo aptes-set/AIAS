@@ -113,6 +113,7 @@ LOC_FLOOR = {
     "B1-03": 80,
     "A1-12": 120,
     "A9-06": 60,
+    "A1-13": 100,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -665,6 +666,8 @@ CORE_FILES = [
     "db/b1_tables.py",
     # A1-12：per-task goal store
     "runtime/task_goals.py",
+    # A1-13：manual task-asset bindings
+    "runtime/task_assets.py",
 ]
 CORE_PACKAGES = [
     "notify", "traffic", "intercept", "enrich", "selfupdate", "sidequestion", "llmrec",
@@ -3586,6 +3589,37 @@ def c_A9_06():
                   "residual platform service modules importable")
 
 
+def c_A1_13():
+    """A1-13: manual task-asset binding overlay (attach/detach + views)."""
+    store = "ai-platform/app/runtime/task_assets.py"
+    views = "ai-platform/app/runtime/task_views.py"
+    router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_task_asset_bindings.py"
+    for rel in (store, views, router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    s = read(REPO / store)
+    for needle in ("class TaskAssetStore", "def attach", "def detach",
+                   "def list_bindings", "get_task_asset_store"):
+        if needle not in s:
+            return FAIL, f"task_assets missing {needle}"
+    v = read(REPO / views)
+    if "get_task_asset_store" not in v or "bindings" not in v:
+        return FAIL, "task_views 未合并手动资产绑定"
+    r = read(REPO / router)
+    for needle in ('"/tasks/{task_id}/assets"', '/tasks/{task_id}/assets/{asset_id}',
+                   "task_assets", "attach(", "detach("):
+        if needle not in r:
+            return FAIL, f"runtime router missing {needle}"
+    t = read(REPO / tests)
+    for needle in ("TaskAssetStore", "attach", "detach", "list_bindings",
+                   "/assets", "asset_ids"):
+        if needle not in t:
+            return FAIL, f"task asset bindings 测试缺 {needle} 口径"
+    return PASS, ("task asset binding overlay JSON store + POST/DELETE HTTP; "
+                  "coverage/assets views merge bound assets")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -3615,7 +3649,7 @@ CHECKS = {
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
     "A1-09": c_A1_09, "A1-10": c_A1_10, "A1-11": c_A1_11,
-    "A9-06": c_A9_06, "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "A2-05": c_A2_05, "B2-03": c_B2_03, "B2-04": c_B2_04, "B3-01": c_B3_01, "B4-01": c_B4_01, "B4-02": c_B4_02, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "B1-02": c_B1_02, "B1-03": c_B1_03, "B5-01": c_B5_01, "B5-02": c_B5_02, "A1-12": c_A1_12,
+    "A9-06": c_A9_06, "A2-01": c_A2_01, "A2-02": c_A2_02, "A2-03": c_A2_03, "A2-04": c_A2_04, "A2-05": c_A2_05, "B2-03": c_B2_03, "B2-04": c_B2_04, "B3-01": c_B3_01, "B4-01": c_B4_01, "B4-02": c_B4_02, "A3-01": c_A3_01, "A3-02": c_A3_02, "A5-01": c_A5_01, "A7-01": c_A7_01, "A7-02": c_A7_02, "A4-02": c_A4_02, "A4-03": c_A4_03, "B1-02": c_B1_02, "B1-03": c_B1_03, "B5-01": c_B5_01, "B5-02": c_B5_02, "A1-12": c_A1_12, "A1-13": c_A1_13,
     "A8-01": c_A8_01, "A8-02": c_A8_02, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "A9-05": c_A9_05,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -3639,13 +3673,13 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A1-09", "A1-10", "A1-11", "A1-12", "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02",
+          "A1-09", "A1-10", "A1-11", "A1-12", "A1-13", "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05", "A9-06"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11", "A1-12",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11", "A1-12", "A1-13",
               "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B4-01", "B4-02", "A3-01", "A3-02", "A5-01", "A7-01", "A7-02", "A4-02", "A4-03", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02",
               "A9-01", "A9-02", "A9-03", "A9-04", "A9-05", "A9-06",
               "G-GIT", "G-MANUAL", "G-FINAL"],
