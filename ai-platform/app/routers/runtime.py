@@ -38,7 +38,7 @@ from app.runtime.runtime_settings import (
     get_runtime_settings,
     redact_secrets,
 )
-from app.runtime import rerun, task_constraints, task_control, task_llm, task_views
+from app.runtime import graph_registry, rerun, task_constraints, task_control, task_llm, task_views
 from app.runtime.service import ReasoningRuntime
 from app.providers.pool_control import (
     PoolControlError,
@@ -1256,6 +1256,43 @@ async def task_asset_refs(task_id: str, asset_id: int = Query(..., gt=0)) -> dic
         return rerun.asset_refs(task_id, asset_id)
     except rerun.RerunError as exc:
         raise _rerun_http_error(exc) from exc
+
+
+# ---------------------------------------------------------------- A1-09 任务 LLM 链 / frontier
+class TaskLLMProfilesRequest(BaseModel):
+    llm_profile_ids: list[int] = Field(default_factory=list)
+    active_llm_profile_id: int | None = None
+
+
+@router.put("/tasks/{task_id}/llm-profiles")
+async def put_task_llm_profiles(task_id: str,
+                                request: TaskLLMProfilesRequest) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    try:
+        return task_llm.update_task_llm_profiles(
+            get_task_orchestrator(), task_id, request.llm_profile_ids,
+            request.active_llm_profile_id)
+    except TaskNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (task_llm.TaskLLMError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/tasks/{task_id}/frontier")
+async def get_task_frontier(task_id: str, limit: int = Query(20, ge=1, le=500)) -> dict[str, Any]:
+    await _ensure_control_record(task_id)
+    graph = graph_registry.get_graph(task_id)
+    if graph is None:
+        raise HTTPException(status_code=404,
+                            detail=f"exploration graph for task {task_id} is not registered")
+    nodes = graph.frontier(limit=limit)
+    return {"task_id": str(task_id), "limit": limit, "frontier": [
+        {
+            "id": int(n.id), "summary": n.summary(), "priority": n.priority,
+            "origin": n.origin, "state": n.state.value, "anchors": list(n.anchors),
+        }
+        for n in nodes
+    ]}
 
 
 # ---------------------------------------------------------------- A1-03 prompt 版本管理

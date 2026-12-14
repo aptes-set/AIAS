@@ -88,6 +88,7 @@ LOC_FLOOR = {
     "A1-07": 250,
     "A4-02": 80,
     "A1-08": 250,
+    "A1-09": 150,
 }
 
 ALLOWED_FAMILIES = {"recon", "auth", "authz", "input", "state",
@@ -2700,6 +2701,43 @@ def c_A1_08():
                   "asset_refs via exploration graph edges; wired service/router")
 
 
+def c_A1_09():
+    """A1-09: task LLM profile-chain update + frontier endpoint (ARTEX server.go)."""
+    tl = "ai-platform/app/runtime/task_llm.py"
+    router = "ai-platform/app/routers/runtime.py"
+    tests = "ai-platform/tests/test_task_llm_profiles.py"
+    for rel in (tl, router, tests):
+        if not exists(rel):
+            return FAIL, f"missing {rel}"
+    a = read(REPO / tl)
+    for needle, label in (
+        ("def validate_task_profile_ids", "validate_task_profile_ids"),
+        ("def update_task_llm_profiles", "update_task_llm_profiles"),
+        ("get_agent_registry", "profile registry"),
+        ("replace_llm_profiles", "chain mutation"),
+        ("switch_event", "switch audit"),
+    ):
+        if needle not in a:
+            return FAIL, f"task_llm missing {label}"
+    r = read(REPO / router)
+    for needle, label in (
+        ("update_task_llm_profiles", "chain update call"),
+        ('"/tasks/{task_id}/llm-profiles"', "llm-profiles route"),
+        ("graph_registry", "graph registry import"),
+        ('"/tasks/{task_id}/frontier"', "frontier route"),
+        ("frontier(", "frontier call"),
+    ):
+        if needle not in r:
+            return FAIL, f"runtime router missing {label}"
+    t = read(REPO / tests)
+    for needle in ("validate_task_profile_ids", "update_task_llm_profiles", "switch_event",
+                   "/llm-profiles", "/frontier", "frontier", "llm_profile_ids"):
+        if needle not in t:
+            return FAIL, f"task llm profiles/frontier 测试缺 {needle} 口径"
+    return PASS, ("task LLM profiles validated/updated with switch event + frontier from live "
+                  "exploration graph")
+
+
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
     "SAFE_RMTREE": c_SAFE_RMTREE,
@@ -2728,6 +2766,7 @@ CHECKS = {
     "B1-05": c_B1_05, "B2-02": c_B2_02, "A4-01": c_A4_01, "A6-01": c_A6_01,
     "A1-01": c_A1_01, "A1-02": c_A1_02, "A1-03": c_A1_03, "A1-04": c_A1_04,
     "A1-05": c_A1_05, "A1-06": c_A1_06, "A1-07": c_A1_07, "A1-08": c_A1_08,
+    "A1-09": c_A1_09,
     "A2-01": c_A2_01, "A2-02": c_A2_02, "A4-02": c_A4_02,
     "A8-01": c_A8_01, "A9-01": c_A9_01, "A9-02": c_A9_02, "A9-03": c_A9_03, "A9-04": c_A9_04,
     "G-GIT": c_G_GIT, "G-MANUAL": c_G_MANUAL, "G-FINAL": c_G_FINAL,
@@ -2751,12 +2790,12 @@ PHASES = {
     "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
-          "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
+          "A1-09", "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04"],
     "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
     "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
-              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
+              "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09",
               "A2-01", "A2-02", "A4-02", "A8-01", "A9-01", "A9-02", "A9-03", "A9-04",
               "G-GIT", "G-MANUAL", "G-FINAL"],
 }

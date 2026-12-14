@@ -182,6 +182,79 @@ def advance_task_llm_failover(orchestrator: TaskOrchestrator, task_id: str,
     return audit
 
 
+def validate_task_profile_ids(profile_ids: Any, *, registry: Any | None = None) -> list[int]:
+    """VALIDATE ids：正整数、不重复、profile 存在且已设置 API Key（ARTEX validateTaskProfileIDs）。"""
+    if profile_ids is None:
+        return []
+    if not isinstance(profile_ids, (list, tuple)):
+        raise TaskLLMError("llm_profile_ids must be a list")
+    if registry is None:
+        from .agent_registry import get_agent_registry
+
+        registry = get_agent_registry()
+    out: list[int] = []
+    seen: set[int] = set()
+    for raw in profile_ids:
+        if isinstance(raw, bool):
+            raise TaskLLMError("LLM 配置 id 无效")
+        try:
+            pid = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise TaskLLMError("LLM 配置 id 无效") from exc
+        if pid <= 0 or pid in seen:
+            raise TaskLLMError("LLM 配置 id 无效或重复")
+        seen.add(pid)
+        profile = registry.get_profile_raw(pid) if hasattr(registry, "get_profile_raw") else None
+        if profile is None or not str(getattr(profile, "api_key", "") or "").strip():
+            raise TaskLLMError(f"LLM 配置 #{pid} 不存在或未设置 API Key")
+        if not str(getattr(profile, "provider", "") or "").strip() or \
+                not str(getattr(profile, "model", "") or "").strip():
+            raise TaskLLMError(f"LLM 配置 #{pid} 不存在或未设置 API Key")
+        out.append(pid)
+    return out
+
+
+def update_task_llm_profiles(orchestrator: TaskOrchestrator, task_id: str,
+                             profile_ids: Any,
+                             active_profile_id: int | None = None, *,
+                             registry: Any | None = None) -> dict[str, Any]:
+    """人工更新任务 LLM 链（任意生命周期可改）；active 变化时返回 switch_event 审计。"""
+    ids = validate_task_profile_ids(profile_ids, registry=registry)
+    if active_profile_id is not None:
+        try:
+            active = int(active_profile_id)
+        except (TypeError, ValueError) as exc:
+            raise TaskLLMError("active_llm_profile_id 无效") from exc
+        if active not in ids:
+            raise TaskLLMError("active_llm_profile_id 必须在该任务的 profile 链中")
+    else:
+        active = ids[0] if ids else None
+
+    record = orchestrator.require(task_id)
+    before_active = record.active_llm_profile_id
+    if before_active is None and record.llm_failover_state != "exhausted":
+        before_active = record.llm_profile_id
+    updated = orchestrator.replace_llm_profiles(
+        task_id, ids, active_profile_id=active)
+    switch_event = None
+    if before_active != updated.active_llm_profile_id:
+        switch_event = {
+            "kind": "task_llm_switch",
+            "task_id": str(task_id),
+            "from_profile_id": None if before_active is None else int(before_active),
+            "to_profile_id": (None if updated.active_llm_profile_id is None
+                              else int(updated.active_llm_profile_id)),
+            "actor": "human",
+        }
+    return {
+        "id": str(task_id),
+        "llm_profile_ids": list(updated.llm_profile_ids),
+        "active_llm_profile_id": updated.active_llm_profile_id,
+        "llm_failover_state": updated.llm_failover_state,
+        "switch_event": switch_event,
+    }
+
+
 def is_task_llm_chain_exhausted(record: TaskRecord | Mapping[str, Any]) -> bool:
     if isinstance(record, TaskRecord):
         return bool(record.llm_profile_ids) and record.active_llm_profile_id is None
@@ -192,5 +265,6 @@ def is_task_llm_chain_exhausted(record: TaskRecord | Mapping[str, Any]) -> bool:
 __all__ = [
     "LLMTransitionAudit", "NonQuotaFailoverError", "QUOTA_MARKERS",
     "TaskLLMError", "advance_task_llm_failover", "is_quota_exhausted_error",
-    "is_task_llm_chain_exhausted",
+    "is_task_llm_chain_exhausted", "update_task_llm_profiles",
+    "validate_task_profile_ids",
 ]
