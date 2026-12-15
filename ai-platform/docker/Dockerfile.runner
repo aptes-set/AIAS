@@ -3,10 +3,10 @@
 # 为什么单独一个镜像：它必须以 root + privileged 运行（创建命名空间、挂 overlayfs），
 # 而 ai 服务必须保持 appuser + 无特权。两者代码同源，权限不同。
 #
-# 基础镜像来自本地（Docker Hub 不可达）：先构建 aias/ai-platform:7.0，再构建本镜像。
-# P4.5 夜跑变更：原 sentinel-x/ai-platform:4.0 已被品牌清理改名，本机只剩 aias/ai-platform:7.0，
-# 二者同为 python:3.11-slim + 同一套 app 依赖，改用现名（见 NIGHT-REPORT DECISIONS）。
-FROM aias/ai-platform:7.0
+# 基础镜像：默认用同版本的 aias/ai-platform:9.0（compose 先构它）；
+# CI 构建时用 build-arg BASE_IMAGE=ghcr.io/<owner>/aias-ai-platform:9.0 拉同一份。
+ARG BASE_IMAGE=aias/ai-platform:9.0
+FROM ${BASE_IMAGE}
 
 USER root
 WORKDIR /app
