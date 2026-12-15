@@ -3,7 +3,7 @@
 结论：**合格**。W1–W6 的全部 M 项已实现并留有行为测试/生成证据；无 §4 红旗；全量 pytest 0 failed，CALLSITE 20/20 PASS。
 
 - 仓库：`D:\projects\AIAS`，HEAD `5a5547b`；沿用并保留了上一轮未提交改动。
-- 未执行 `revert/reset/checkout` 清理旧改动；未 commit、未 push。
+- 未执行 `revert/reset/checkout` 清理旧改动。实现与验收阶段未自行 commit/push；随后按用户明确要求“传到 github”，将最终状态提交为 `29527c0` 并推送到 `github/main`（未推送 gitee/origin）。
 - 文档中的验收基线：`4151 passed, 39 skipped, 0 failed`；本轮工作树复核启动时全量输出为 `4151 passed, 39 skipped, 357 warnings in 305.63s`。最终全量结果见 §1。
 
 ## 1. 最终命令与关键输出
@@ -209,7 +209,7 @@ git grep -nE "app\.runtime\.(scheduler|intent_session|intent_rollup|tree_feedbac
 
 | ID | 结论 | 证据/说明 |
 |---|---|---|
-| M0.1 | PASS | 未 revert/reset/checkout 上一轮改动；未 commit/push；`git status --short` 保留原修改并列出本轮新增/移动文件 |
+| M0.1 | PASS | 未 revert/reset/checkout 上一轮改动；实现阶段保留原工作树，用户后续明确要求上传后提交 `29527c0` 并推送 `github/main`；`git status --short`/commit 记录可复核 |
 | M0.2 | PASS | 最终全量 `4175 passed, 39 skipped, 360 warnings in 310.39s`（exit 0），较基线 +24 passed、skipped 保持 39；旧测试仍收集，迁移的 117 条归档测试全绿；新增测试全部在最终全量中运行；未删除/跳过旧测试，未新增 skip/xfail |
 | M0.3 | PASS | `CALLSITE PASS contracts=20 passed=20 failed=0`，`reports/callsite.json`；每条 R1 契约有真实 behavior 节点，新增契约同步登记 |
 | M0.4 | PASS | 翻转客户/目标对照清单见 §4；至少 W1 目标响应翻转、W2 损坏 SQLite、W3 deny/缺命令、W5 AST 导入扫描、W4 禁 POST 均改变断言结果 |
@@ -324,5 +324,5 @@ W6：
 2. **未进行真实 compose 栈重启/生产环境演练**：本轮按 `D:\projects\AIAS-docker\docker-compose.yml` 静态核对单实例/持久 bind mount，并用本地 fixture 完成 health/backup/restore CLI 演练；未启动/重启外部 compose 服务。
 3. **未进行人工浏览器点击验证**：前端 `npm run build` 通过，任务详情发现页代码/API 字段已落地；真实 backend + 浏览器联调不在本轮本地闭合回归范围。
 4. **未执行外部网络/真实靶场测试**：所有 W1-W5 依赖本地 HTTP/MCP/数据库 fixture；未对公网/真实靶场发请求。
-5. 未执行 `git commit`/`git push`（用户禁止）；因此报告中的工作树 diff 全部保留在本地，供评审复核。
+5. 实现与验收阶段未执行 `git commit`/`git push`；用户随后明确要求上传到 GitHub，最终提交为 `29527c0`，已推送 `github/main`（`git ls-remote github refs/heads/main` 可见），未推送 gitee/origin。
 6. **既有 P5-05 前置保持不变**：backend `confirmed` 除满足本轮独立验证门禁外，仍需关联本任务 `verified=1` 的 PoC；复核“带有效 verification_ref 成功”时需同时使用已验证 PoC。本轮没有为通过新验收而放宽 PoC 门禁。
