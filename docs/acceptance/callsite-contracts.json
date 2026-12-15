@@ -1,0 +1,473 @@
+{
+  "schema_version": 1,
+  "name": "AIAS call-site runtime contracts",
+  "reviewed_at": "2026-12-15",
+  "review_ttl_days": 90,
+  "reviewer": "lead",
+  "status_definitions": {
+    "R1": "Must be reachable from the real worker/service/reasoner runtime chain. Requires static audit verdict R1 for every anchor and verification=behavior with passing behavior_tests.",
+    "API_ONLY": "Must be reachable only from HTTP/data-pipeline entry points. Every anchor must be R2 and must not be R1.",
+    "REFERENCE_ONLY": "Reference implementation kept for parity/tests; anchors must be R3/R4 only and must not be counted as runtime coverage.",
+    "RETIRED": "Legacy path explicitly retired; anchors must be R3/R4 only and must not re-enter production runtime/API.",
+    "PENDING_IMPLEMENTATION": "Planned contract; the gate FAILS until it is implemented, behavior-tested and explicitly promoted to R1."
+  },
+  "contracts": [
+    {
+      "id": "goals-in-reasoner",
+      "title": "Task goals injected into Reasoner prompt (open goals only, bounded)",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/reasoner",
+      "anchors": [
+        {"module": "app.runtime.reasoner", "symbol": "Reasoner.decide"},
+        {"module": "app.runtime.task_goals", "symbol": "TaskGoalStore.render_for_task"},
+        {"module": "app.runtime.task_goals", "symbol": "TaskGoalStore"}
+      ],
+      "must_path": [
+        "app.runtime.reasoner.Reasoner.decide",
+        "app.runtime.task_goals.TaskGoalStore.render_for_task"
+      ],
+      "behavior_tests": [
+        "tests/test_callsite_repairs.py::test_task_goal_store_renders_open_goals_and_reloads",
+        "tests/test_callsite_repairs.py::test_reasoner_injects_open_goals_only"
+      ],
+      "rationale": "TaskGoalStore.render_for_task is called from Reasoner._from_provider; goals_inject_worker switch, open-only filtering, bounded truncation and mtime reload are proven by behavior tests. Static reachability alone cannot prove prompt content or the open-only rule.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "userintent-propagation",
+      "title": "Task userIntent propagation through worker, service.step and step_many",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/worker",
+      "anchors": [
+        {"module": "app.runtime.worker", "symbol": "RuntimeWorker"},
+        {"module": "app.runtime.service", "symbol": "ReasoningRuntime.step"},
+        {"module": "app.runtime.service", "symbol": "ReasoningRuntime.step_many"}
+      ],
+      "must_path": [
+        "app.runtime.worker.RuntimeWorker",
+        "app.runtime.service.ReasoningRuntime.step"
+      ],
+      "behavior_tests": [
+        "tests/test_callsite_repairs.py::test_worker_uses_task_user_intent_over_default",
+        "tests/test_callsite_repairs.py::test_worker_reads_legacy_scope_user_intent"
+      ],
+      "rationale": "Worker must prefer the task's real userIntent over RUNTIME_USER_INTENT/default for both serial and fan-out paths, with legacy scope.user_intent as fallback. Task fields and dynamic plan values are not modeled by the static call graph; the parametrized worker tests are the evidence.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "custom-mcp-skill-tool-plane",
+      "title": "Custom / MCP / skill dynamic tool sources share manifest, routing and execution",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-kernel/tools",
+      "anchors": [
+        {"module": "app.kernel.invoke", "symbol": "invoke_tool"},
+        {"module": "app.runtime.tool_router", "symbol": "ToolRouter.manifests"},
+        {"module": "app.agent.manifest", "symbol": "manifest_for"},
+        {"module": "app.agent.manifest", "symbol": "all_manifests"},
+        {"module": "app.kernel.catalog", "symbol": "resolve_dynamic"},
+        {"module": "app.kernel.catalog", "symbol": "dynamic_manifests"},
+        {"module": "app.runtime.tool_sources", "symbol": "CustomToolSource"},
+        {"module": "app.runtime.tool_sources", "symbol": "McpToolSource"},
+        {"module": "app.runtime.tool_sources", "symbol": "SkillToolSource"},
+        {"module": "app.mcp.client", "symbol": "StdioMcpClient"},
+        {"module": "app.mcp.preflight", "symbol": "preflight_entry"},
+        {"module": "app.runtime.tool_sources", "symbol": "run_mcp_tool"}
+      ],
+      "must_path": [
+        "app.kernel.invoke.invoke_tool",
+        "app.runtime.tool_router.ToolRouter.manifests",
+        "app.kernel.catalog.resolve_dynamic"
+      ],
+      "behavior_tests": [
+        "tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom",
+        "tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution",
+        "tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output",
+        "tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate",
+        "tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage",
+        "tests/test_mcp_stdio_e2e.py::test_full_chain_uses_real_stdio_process_router_kernel_and_audit",
+        "tests/test_mcp_stdio_e2e.py::test_deny_list_and_real_client_denial_are_audited",
+        "tests/test_mcp_stdio_e2e.py::test_disabled_server_manifest_disappears_and_cache_refresh_visible",
+        "tests/test_mcp_stdio_e2e.py::test_kernel_read_only_policy_blocks_non_read_mcp_before_process",
+        "tests/test_mcp_stdio_e2e.py::test_slow_server_timeout_is_structured_error",
+        "tests/test_mcp_stdio_e2e.py::test_missing_executable_preflight_is_diagnostic_and_cli_does_not_enable"
+      ],
+      "rationale": "Custom, MCP (allowlist/cache/state gated) and skill (read-only skill_read loader) manifests and execution come from the same kernel catalog. MCP now has a local Python stdio fixture, real StdioMcpClient subprocess E2E through discover/cache/McpToolSource/ToolRouter/kernel/audit, executable preflight, deny/read-only/timeout coverage. Behavior tests exercise all three dynamic sources.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "tool-usage-metering",
+      "title": "Tool usage is metered once inside kernel.invoke for builtin and dynamic tools",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-kernel/tools",
+      "anchors": [
+        {"module": "app.kernel.invoke", "symbol": "invoke_tool"},
+        {"module": "app.runtime.tool_usage", "symbol": "tool_usage_record"},
+        {"module": "app.runtime.tool_usage", "symbol": "ToolUsageStore.record"}
+      ],
+      "must_path": [
+        "app.kernel.invoke.invoke_tool",
+        "app.runtime.tool_usage.tool_usage_record"
+      ],
+      "behavior_tests": [
+        "tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once",
+        "tests/test_callsite_repairs.py::test_policy_block_is_not_metered"
+      ],
+      "rationale": "Kernel invocation meters success and failure exactly once and does not meter policy-blocked calls. Static path evidence (invoke_tool -> _meter -> tool_usage_record) is combined with behavior tests because double-metering and blocked-call accounting are runtime semantics.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "task-assets-api-only",
+      "title": "Manual task-asset attach/detach HTTP CRUD stays API-only",
+      "status": "API_ONLY",
+      "verification": "static",
+      "owner": "aias-runtime/api",
+      "anchors": [
+        {"module": "app.runtime.task_assets", "symbol": "TaskAssetStore.attach"},
+        {"module": "app.runtime.task_assets", "symbol": "TaskAssetStore.detach"}
+      ],
+      "must_path": [
+        "app.runtime.task_assets.TaskAssetStore.attach"
+      ],
+      "behavior_tests": [],
+      "rationale": "Attach/detach remain manual HTTP CRUD operations (R2). Read-side bindings now enter the decision context under the separate task-assets-in-context R1 contract; this entry stays API_ONLY so a future runtime read through attach/detach fails the gate.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "task-assets-in-context",
+      "title": "Operator task-asset bindings are read into the Reasoner asset context",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/assets",
+      "anchors": [
+        {"module": "app.runtime.task_assets", "symbol": "TaskAssetStore.list_bindings"},
+        {"module": "app.runtime.task_assets", "symbol": "get_task_asset_store"},
+        {"module": "app.runtime.asset_service", "symbol": "task_asset_digest"}
+      ],
+      "must_path": [
+        "app.runtime.asset_service.task_asset_digest"
+      ],
+      "behavior_tests": [
+        "tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context"
+      ],
+      "rationale": "TaskAssetStore.list_bindings is called by asset_service.task_asset_digest from ReasoningRuntime._build_context. Bound assets are resolved through the shared AssetGraph, marked as operator context (not authorization), and bounded in the digest. The attach/detach CRUD path remains API_ONLY separately.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "runtime-asset-view",
+      "title": "AI asset tool and Reasoner prompt read the shared task-scoped runtime AssetGraph",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/assets",
+      "anchors": [
+        {"module": "app.runtime.asset_service", "symbol": "get_task_asset_view"},
+        {"module": "app.runtime.asset_service", "symbol": "task_asset_digest"}
+      ],
+      "must_path": [
+        "app.runtime.asset_service.get_task_asset_view"
+      ],
+      "behavior_tests": [
+        "tests/test_task_asset_runtime_view.py::test_uuid_task_asset_from_upsert_and_enrich_is_visible",
+        "tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary"
+      ],
+      "rationale": "asset_graph_get and ReasoningRuntime._build_context now use the same task-scoped view of the process AssetGraph written by traffic/enrich/API/pivot; UUID tasks map through the TaskIdAlias-compatible key. This closes the AI read split. Persistent canonical storage across restarts/multiple processes remains tracked by the asset-unification pending contract.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "scheduler-reference-only",
+      "title": "ParallelScheduler is archived under reference/legacy and is not the production worker scheduler",
+      "status": "REFERENCE_ONLY",
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "anchors": [
+        {"module": "reference.legacy.scheduler", "symbol": "ParallelScheduler"},
+        {"module": "reference.legacy.scheduler", "symbol": "SchedulerConfig"}
+      ],
+      "behavior_tests": [],
+      "rationale": "The production worker schedules through its own tick/dispatch/intent_parallel path. ParallelScheduler was physically moved to ai-platform/reference/legacy/ with its tests; the gate validates the archived reference anchor but never counts it as runtime coverage.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "intent-session-reference-only",
+      "title": "IntentSession / IntentSessionRegistry are archived isolation helpers only",
+      "status": "REFERENCE_ONLY",
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "anchors": [
+        {"module": "reference.legacy.intent_session", "symbol": "IntentSessionRegistry"},
+        {"module": "reference.legacy.intent_session", "symbol": "IntentSession"}
+      ],
+      "behavior_tests": [],
+      "rationale": "Intent session isolation is covered by relocated reference tests but physically lives outside app/ and is not wired into the worker runtime chain. Recorded as REFERENCE_ONLY rather than forced to R1.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "intent-rollup-reference-only",
+      "title": "IntentRollup / intent_token_rollup are archived reference accounting code only",
+      "status": "REFERENCE_ONLY",
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "anchors": [
+        {"module": "reference.legacy.intent_rollup", "symbol": "IntentRollup"},
+        {"module": "reference.legacy.intent_rollup", "symbol": "intent_token_rollup"}
+      ],
+      "behavior_tests": [],
+      "rationale": "Worker token accounting is implemented in worker.py; IntentRollup was moved to reference/legacy and is test-reachable only. Do not count it as AI main-loop coverage.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "tree-feedback-reference-only",
+      "title": "tree_feedback verdict helpers are archived reference code, not wired into worker/reasoner",
+      "status": "REFERENCE_ONLY",
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "anchors": [
+        {"module": "reference.legacy.tree_feedback", "symbol": "apply_verdict"},
+        {"module": "reference.legacy.tree_feedback", "symbol": "summarize"}
+      ],
+      "behavior_tests": [],
+      "rationale": "Only relocated reference tests call it; no production runtime contract. The module was physically moved to reference/legacy and remains REFERENCE_ONLY, never AI runtime coverage.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "legacy-planner-retired",
+      "title": "Legacy agent planner run_agent path is archived and retired from the production runtime",
+      "status": "RETIRED",
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "anchors": [
+        {"module": "reference.legacy.planner", "symbol": "run_agent"},
+        {"module": "reference.legacy.planner", "symbol": "run_agent_in_background"}
+      ],
+      "behavior_tests": [],
+      "rationale": "The production planner is app.intent.planner; the legacy agent planner was physically moved to reference/legacy with its CORE_TOOL_NAMES decoupled into app.runtime.core_tools. It remains RETIRED and must not be treated as AI runtime coverage.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "asset-unification",
+      "title": "Single runtime asset graph for AI/traffic/enrich/API/pivot, UUID alias mapping and cold-start persistence",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/assets",
+      "anchors": [
+        {"module": "app.runtime.asset_ledger", "symbol": "AssetLedgerStore"},
+        {"module": "app.runtime.asset_ledger", "symbol": "get_asset_ledger_store"},
+        {"module": "app.runtime.asset_service", "symbol": "get_asset_graph"},
+        {"module": "app.runtime.asset_service", "symbol": "get_task_asset_view"},
+        {"module": "app.runtime.asset_service", "symbol": "sync_pivot_node"}
+      ],
+      "must_path": [
+        "app.runtime.asset_service.get_task_asset_view"
+      ],
+      "behavior_tests": [
+        "tests/test_task_asset_runtime_view.py::test_uuid_task_asset_from_upsert_and_enrich_is_visible",
+        "tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary",
+        "tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start",
+        "tests/test_asset_graph_retirement.py::test_pivot_success_writes_only_runtime_graph_and_never_posts_legacy_asset_graph",
+        "tests/test_task_asset_runtime_view.py::test_legacy_backend_graph_is_imported_without_secrets"
+      ],
+      "rationale": "The process AssetGraph is the unique asset write/read source: traffic/enrich/API and pivot sync write it; AI asset_graph_get and the Reasoner asset digest read it through the same task-scoped view (UUID -> TaskIdAlias key). W4 removed the backend task_tree.asset_graph double write: pivot success only syncs runtime AssetGraph, the old backend POST returns 410, the old GET remains read-only compatibility and is imported once into runtime on first read. AssetGraph change callbacks persist a local SQLite snapshot for the single-node deployment contract.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "exploration-provenance",
+      "title": "ExplorationGraph asset/evidence/attempt/finding provenance wired into the real intent ids",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/exploration",
+      "anchors": [
+        {"module": "app.runtime.exploration", "symbol": "ExplorationGraph.add_asset"},
+        {"module": "app.runtime.exploration", "symbol": "ExplorationGraph.add_attempt"},
+        {"module": "app.runtime.exploration", "symbol": "ExplorationGraph.add_evidence"},
+        {"module": "app.runtime.exploration", "symbol": "ExplorationGraph.add_finding"}
+      ],
+      "must_path": [
+        "app.runtime.exploration.ExplorationGraph.add_evidence"
+      ],
+      "behavior_tests": [
+        "tests/test_exploration_lineage_runtime.py::test_step_tool_result_creates_attempt_and_evidence_linked_to_intent",
+        "tests/test_exploration_lineage_runtime.py::test_step_verified_finding_creates_finding_linked_to_evidence_and_intent",
+        "tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches"
+      ],
+      "rationale": "ReasoningRuntime.step reuses real frontier intent ids and writes intent-attempt-evidence-finding nodes with backend string evidence ids; matching task assets are added as ASSET nodes and anchored to the intent, so finding_lineage.complete is proven by behavior tests. Graph persistence across restarts remains tracked separately.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "verifier",
+      "title": "Independent verifier confirmation gate is wired into the production finding path",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/verifier",
+      "anchors": [
+        {"module": "app.runtime.verifier", "symbol": "Verifier"},
+        {"module": "app.runtime.verifier", "symbol": "Verifier.verify"},
+        {"module": "app.runtime.verifier", "symbol": "Verifier.write_back"},
+        {"module": "app.runtime.verification_gate", "symbol": "verify_finding_claim"},
+        {"module": "app.runtime.verification_gate", "symbol": "KernelReadOnlyObserver"},
+        {"module": "app.runtime.verification_gate", "symbol": "build_verification_request"},
+        {"module": "app.runtime.verification_store", "symbol": "VerificationStore"},
+        {"module": "app.runtime.verification_store", "symbol": "VerificationStore.save"}
+      ],
+      "must_path": [
+        "app.runtime.verification_gate.verify_finding_claim",
+        "app.runtime.verifier.Verifier.verify",
+        "app.runtime.verifier.Verifier.write_back",
+        "app.runtime.verification_store.VerificationStore.save"
+      ],
+      "behavior_tests": [
+        "tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed",
+        "tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate",
+        "tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades",
+        "tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation",
+        "tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed",
+        "tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed",
+        "tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only",
+        "tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only",
+        "tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit",
+        "tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at"
+      ],
+      "rationale": "finding_create resolves a server-registered EvidenceProof (by proof id or evidence-id binding) and calls app.runtime.verification_gate.verify_finding_claim; caller-supplied evidence_group/verify/verdict/confidence are ignored, so the main path cannot self-certify. It runs Verifier.verify in a worker thread with KernelReadOnlyObserver (READ_ONLY_TOOLS through the real kernel policy), budget=len(observations), Verifier.write_back, local SQLite persistence, and a backend task_finding_verification POST before any confirmed finding POST. Only verdict=confirmed + read_only produces independent_verified; refuted/candidate/blocked and persistence failures downgrade to candidate. High/critical confirmed without a valid backend verification record is downgraded/rejected on the backend; low/medium unstructured confirmations stay critic_only, never independent_verified.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "matrix",
+      "title": "Attack matrix closed loop driven by the unified asset ledger and backend evidence",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/matrix",
+      "anchors": [
+        {"module": "app.runtime.attack_matrix", "symbol": "MatrixLedger"},
+        {"module": "app.runtime.attack_matrix", "symbol": "MatrixLedger.mark_done"},
+        {"module": "app.runtime.attack_matrix", "symbol": "MatrixLedger.next_cell"},
+        {"module": "app.runtime.matrix_runtime", "symbol": "TaskMatrixRuntime.claim_next"},
+        {"module": "app.runtime.matrix_runtime", "symbol": "TaskMatrixRuntime.record_outcome"},
+        {"module": "app.runtime.matrix_runtime", "symbol": "TaskMatrixRuntime.resize_budget"},
+        {"module": "app.runtime.attack_matrix", "symbol": "MatrixLedger.resize"},
+        {"module": "app.runtime.matrix_runtime", "symbol": "MatrixLedgerStore"}
+      ],
+      "must_path": [
+        "app.runtime.matrix_runtime.TaskMatrixRuntime.claim_next"
+      ],
+      "behavior_tests": [
+        "tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors",
+        "tests/test_matrix_runtime.py::test_worker_plan_to_service_step_records_done_and_prompt_assignment",
+        "tests/test_matrix_runtime.py::test_restart_keeps_cell_state_and_budget",
+        "tests/test_matrix_runtime.py::test_claim_ttl_housekeeping_requeues_stale_inflight",
+        "tests/test_matrix_runtime.py::test_matrix_budget_resize_persists_after_restart",
+        "tests/test_matrix_runtime.py::test_tool_verdict_not_vulnerable_abandons_matrix_cell_without_api"
+      ],
+      "rationale": "TaskMatrixRuntime builds a persisted step-budget ledger from the shared task asset view; worker adds cell intents with asset anchors, service passes the cell assignment into the step prompt, and record_outcome marks done only with backend evidence ids. Tests cover restart persistence, no double-execution, no-evidence blocking, stale inflight TTL recovery/requeue, explicit-negative tool verdict to abandoned, explicit persisted budget resize, and prompt visibility. The ledger uses local SQLite for single-node deployment; multi-host shared storage is a deployment extension.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "verifier-evidence-producers",
+      "title": "Conclusion tools emit server-generated EvidenceGroup + replayable proof plans",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/verifier",
+      "anchors": [
+        {"module": "app.runtime.evidence_producers", "symbol": "build_authz_evidence_group"},
+        {"module": "app.runtime.evidence_producers", "symbol": "build_jwt_evidence_group"},
+        {"module": "app.runtime.evidence_proofs", "symbol": "EvidenceProofStore"},
+        {"module": "app.agent.authz_tools", "symbol": "authz_compare"},
+        {"module": "app.agent.authz_tools", "symbol": "jwt_inspect"}
+      ],
+      "behavior_tests": [
+        "tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies",
+        "tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies",
+        "tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies",
+        "tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate",
+        "tests/test_verifier_runtime_e2e.py::test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically"
+      ],
+      "rationale": "authz_compare (identities and sessions) and jwt_inspect now construct strict EvidenceGroup objects from real execution results, validate them through services.evidence_schema, and register replayable observations plus server-side proof args. The behavior tests invoke the real tools, validate the emitted group, replay through the real Verifier/kernel, and prove a flipped local target downgrades confirmed to candidate. reports/verifier-coverage.json is generated by scripts/generate_verifier_coverage.py from the producer registry plus passing behavior nodes; only these two tools are marked independent_verified.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "verifier-server-proof-main-path",
+      "title": "Independent verification is automatic from server proof binding; caller-supplied verdicts are ignored",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/verifier",
+      "anchors": [
+        {"module": "app.runtime.evidence_proofs", "symbol": "EvidenceProofStore"},
+        {"module": "app.runtime.evidence_proofs", "symbol": "get_evidence_proof_store"},
+        {"module": "app.runtime.verification_gate", "symbol": "KernelReadOnlyObserver"},
+        {"module": "app.runtime.verification_gate", "symbol": "verify_finding_claim"},
+        {"module": "app.runtime.verification_gate", "symbol": "verification_level_for_verdict"}
+      ],
+      "behavior_tests": [
+        "tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed",
+        "tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate",
+        "tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades",
+        "tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation",
+        "tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed",
+        "tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed",
+        "tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only",
+        "tests/test_verifier_runtime_e2e.py::test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically"
+      ],
+      "rationale": "Runtime binds a tool's server-side EvidenceProof to the real backend evidence id. finding_create automatically resolves that proof (no verify=true/proof_id from the model) and runs the real Verifier; raw caller evidence_group/verdict/confidence are ignored. KernelReadOnlyObserver invokes only READ_ONLY_TOOLS through kernel policy, resolves private replay args by proof id, and treats error/blocked/pending/ok=false as non-facts. Only confirmed/read_only produces independent_verified; all failure paths downgrade to candidate.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "runtime-state-ops",
+      "title": "Single-node runtime state health, online SQLite backup, manifest/sha256 and temporary restore drill",
+      "status": "API_ONLY",
+      "verification": "behavior",
+      "owner": "aias-runtime/ops",
+      "anchors": [
+        {"module": "app.runtime.state_ops", "symbol": "health_check"},
+        {"module": "app.runtime.state_ops", "symbol": "backup_state"}
+      ],
+      "behavior_tests": [
+        "tests/test_runtime_state_ops.py::test_health_reports_paths_integrity_schema_and_rows",
+        "tests/test_runtime_state_ops.py::test_health_detects_corrupt_sqlite_and_cli_exits_nonzero",
+        "tests/test_runtime_state_ops.py::test_backup_uses_online_copy_manifest_sha_and_does_not_touch_original",
+        "tests/test_runtime_state_ops.py::test_restore_to_temp_dir_preserves_key_data_and_health",
+        "tests/test_runtime_state_ops.py::test_backup_cli_round_trip"
+      ],
+      "rationale": "The ops capability is exposed through the runtime HTTP health/backup routes and standalone scripts, not the AI decision loop, so it is API_ONLY. Tests verify all four SQLite stores plus task JSON stores (path, writable, PRAGMA integrity_check, schema/version/row counts), online sqlite backup without changing sources, manifest+sha256, corrupted-store exit code, and restore-to-temp consistency. docs/RUNTIME-STATE-OPS.md states the single-instance/single-worker/persistent-volume contract and the multi-replica migration triggers.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    },
+    {
+      "id": "core-tools-runtime-owned",
+      "title": "CORE_TOOL_NAMES is runtime-owned and retired legacy modules live outside app",
+      "status": "R1",
+      "verification": "behavior",
+      "owner": "aias-runtime/legacy",
+      "anchors": [
+        {"module": "app.runtime.executor", "symbol": "core_tool_names"},
+        {"module": "app.runtime.tool_router", "symbol": "ToolRouter"}
+      ],
+      "behavior_tests": [
+        "tests/test_legacy_archive.py::test_retired_modules_absent_from_app_and_core_tools_runtime_owned",
+        "tests/test_legacy_archive.py::test_app_source_has_no_imports_of_retired_or_reference_modules",
+        "tests/test_legacy_archive.py::test_reference_archive_keeps_original_behaviour_symbols"
+      ],
+      "rationale": "The runtime executor and router source CORE_TOOL_NAMES from app.runtime.core_tools. scheduler/intent_session/intent_rollup/tree_feedback and legacy planner were physically moved to reference/legacy with their tests, and both behavioral tests and an AST import scan prove production app/ has zero imports of them.",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15"
+    }
+  ]
+}

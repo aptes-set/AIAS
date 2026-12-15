@@ -26,7 +26,15 @@ def manifest_for(name: str) -> dict[str, Any]:
 
     spec = get_spec(name)
     if spec is None:
-        return {}
+        try:
+            from app.kernel.catalog import resolve_dynamic
+
+            resolved = resolve_dynamic(name)
+        except Exception:  # noqa: BLE001 - 动态源坏了不拖垮内置清单
+            return {}
+        if resolved is None:
+            return {}
+        return dict(resolved.manifest)
     return {
         "name": spec.name,
         "description": spec.description,
@@ -47,19 +55,33 @@ def all_manifests() -> list[dict[str, Any]]:
     from app.kernel.registry import registered_names
 
     builtin = [m for m in (manifest_for(n) for n in registered_names()) if m]
-    # S8-08：把「启用中的自定义工具」接在内置清单之后。自定义工具是运行时数据
-    # （app.runtime.tool_custom），不在 kernel 注册表里，路由层只能从这里看到它们。
-    # 默认注册表为空时 custom_tool_manifests() 返回 []，本函数结果与改造前逐位相同；
-    # 这条「空注册表不改变任何一位」由 tests/test_custom_tools.py 快照钉住。
-    from app.runtime.tool_custom import custom_tool_manifests
+    # 自定义 / MCP / skill 等运行时工具由 kernel.catalog 动态解析；内置仍排在最前，
+    # 同名项不进入清单（注册期已阻止 custom 覆盖内置）。
+    from app.kernel.catalog import dynamic_manifests
 
-    return builtin + list(custom_tool_manifests())
+    out = list(builtin)
+    seen = {str(m.get("name") or "") for m in out}
+    for manifest in dynamic_manifests():
+        name = str(manifest.get("name") or "")
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        out.append(manifest)
+    return out
 
 
 def search_manifests(query: str, limit: int = 40) -> list[dict[str, Any]]:
     q = (query or "").lower().strip()
+    try:
+        from app.runtime.agent_registry import get_agent_registry
+
+        disabled = get_agent_registry().disabled_tools()
+    except Exception:  # noqa: BLE001 - 管理面故障不阻塞搜索
+        disabled = set()
     hits = []
     for m in all_manifests():
+        if str(m.get("name") or "") in disabled:
+            continue
         blob = f"{m['name']} {m['description']} {' '.join(m['domains'])}".lower()
         if not q or q in blob:
             hits.append(m)

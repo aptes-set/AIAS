@@ -187,13 +187,37 @@ class TaskRuntimeClient:
 
     async def verify_hypothesis(self, task_id: str, hypothesis_id: str,
                                 evidence_ids: list[str], title: str = "",
-                                severity: str = "medium") -> dict[str, Any]:
+                                severity: str = "medium",
+                                verification_ref: str = "") -> dict[str, Any]:
+        body = {"hypothesis_id": hypothesis_id, "evidence_ids": evidence_ids,
+                "title": title, "severity": severity}
+        if verification_ref:
+            body["verification_ref"] = verification_ref
         return await self._request(
             "POST",
             f"/{task_id}/tree/verify",
-            json={"hypothesis_id": hypothesis_id, "evidence_ids": evidence_ids,
-                  "title": title, "severity": severity},
+            json=body,
         )
+
+    async def add_verification(self, task_id: str, record: dict[str, Any]) -> dict[str, Any]:
+        """把独立验证记录写到 backend 事实表（不是只存本地 SQLite）。"""
+        return await self._request(
+            "POST", f"/{task_id}/tree/verification", json={"record": record})
+
+    async def create_finding(self, task_id: str, *, title: str, severity: str,
+                             status: str, evidence_ids: list[str] | None = None,
+                             hypothesis_id: str = "", verification_ref: str = "",
+                             verification_level: str = "", verification_verdict: str = "") -> dict[str, Any]:
+        body = {
+            "title": title, "severity": severity, "status": status,
+            "evidence_ids": list(evidence_ids or []),
+            "verification_ref": verification_ref,
+            "verification_level": verification_level,
+            "verification_verdict": verification_verdict,
+        }
+        if hypothesis_id:
+            body["hypothesis_id"] = hypothesis_id
+        return await self._request("POST", f"/{task_id}/tree/finding", json=body)
 
     async def get_attack_chain(self, task_id: str) -> dict[str, Any]:
         return await self._request("GET", f"/{task_id}/attack-chain")

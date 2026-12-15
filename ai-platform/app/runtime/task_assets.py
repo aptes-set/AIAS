@@ -78,6 +78,7 @@ class TaskAssetStore:
         self._lock = threading.RLock()
         self._tasks: dict[str, list[int]] = {}
         self._load()
+        self._file_stamp = self._stat()
 
     @staticmethod
     def _default_path() -> Path:
@@ -87,35 +88,54 @@ class TaskAssetStore:
         return (Path(__file__).resolve().parents[2] / "data" /
                 "task_asset_bindings.json")
 
-    def _load(self) -> None:
-        if not self._path.exists():
-            return
+    def _stat(self) -> tuple[int, int] | None:
         try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("task asset binding store %s unreadable: %s", self._path, exc)
-            return
-        for task_id, values in (raw.get("tasks") or {}).items():
-            if not isinstance(values, list):
-                continue
+            info = self._path.stat()
+        except OSError:
+            return None
+        return int(info.st_mtime_ns), int(info.st_size)
+
+    def _load(self) -> bool:
+        parsed: dict[str, list[int]] = {}
+        if self._path.exists():
             try:
-                self._tasks[_check_task_id(task_id)] = sorted(_check_asset_ids(values))
-            except TaskAssetError:
-                continue
+                raw = json.loads(self._path.read_text(encoding="utf-8"))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("task asset binding store %s unreadable: %s", self._path, exc)
+                return False
+            for task_id, values in (raw.get("tasks") or {}).items():
+                if not isinstance(values, list):
+                    continue
+                try:
+                    parsed[_check_task_id(task_id)] = sorted(_check_asset_ids(values))
+                except TaskAssetError:
+                    continue
+        self._tasks = parsed
+        return True
+
+    def _refresh_locked(self) -> None:
+        stamp = self._stat()
+        if stamp == self._file_stamp:
+            return
+        if self._load():
+            self._file_stamp = stamp
 
     def _save_locked(self) -> None:
         _atomic_write(self._path, {"version": 1, "tasks": {
             task_id: sorted(ids) for task_id, ids in self._tasks.items()}})
+        self._file_stamp = self._stat()
 
     def list_bindings(self, task_id: str) -> list[int]:
         clean = _check_task_id(task_id)
         with self._lock:
+            self._refresh_locked()
             return sorted(self._tasks.get(clean, []))
 
     def attach(self, task_id: str, asset_ids: Any) -> list[int]:
         clean = _check_task_id(task_id)
         ids = _check_asset_ids(asset_ids)
         with self._lock:
+            self._refresh_locked()
             current = set(self._tasks.get(clean, []))
             merged = sorted(current | set(ids))
             if len(merged) > MAX_BINDINGS_PER_TASK:
@@ -132,6 +152,7 @@ class TaskAssetStore:
         except (TypeError, ValueError) as exc:
             raise TaskAssetError(f"invalid asset id: {asset_id!r}") from exc
         with self._lock:
+            self._refresh_locked()
             current = self._tasks.get(clean, [])
             if target not in current:
                 return False

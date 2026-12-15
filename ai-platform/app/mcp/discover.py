@@ -28,6 +28,7 @@ from typing import Any, Callable, Mapping
 
 from app.mcp import catalog
 from app.mcp.client import StdioMcpClient
+from app.mcp.preflight import preflight_entry
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,24 @@ class MCPToolCache:
         self._lock = threading.RLock()
         self._entries: dict[str, dict[str, Any]] = {}
         self._load()
+        self._file_stamp = self._stat()
+
+    def _stat(self) -> tuple[int, int] | None:
+        try:
+            info = self._path.stat()
+        except OSError:
+            return None
+        return int(info.st_mtime_ns), int(info.st_size)
+
+    def refresh_from_disk(self) -> bool:
+        """API / 其它进程刷新缓存后，让已存在的单例看到最新工具表。"""
+        with self._lock:
+            stamp = self._stat()
+            if stamp == self._file_stamp:
+                return False
+            self._load()
+            self._file_stamp = stamp
+            return True
 
     @staticmethod
     def _default_path() -> Path:
@@ -75,6 +94,7 @@ class MCPToolCache:
 
     def _load(self) -> None:
         if not self._path.exists():
+            self._entries = {}
             return
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
@@ -89,6 +109,7 @@ class MCPToolCache:
     def _save_locked(self) -> None:
         try:
             _atomic_write(self._path, {"version": 1, "servers": self._entries})
+            self._file_stamp = self._stat()
         except OSError as exc:
             logger.warning("mcp tool cache save failed: %s", exc)
 
@@ -178,6 +199,16 @@ def discover_server_tools(server: str, *, cache: MCPToolCache | None = None,
     if not isinstance(command, list) or not command:
         result = {"server": name, "tools": [], "count": 0, "ok": False,
                   "error": "MCP server command missing",
+                  "fetched_at": float(now if now is not None else store._clock()),
+                  "cached": False}
+        store.put(name, tools=[], ok=False, error=result["error"],
+                  fetched_at=result["fetched_at"])
+        return result
+    checked = preflight_entry(entry)
+    if not checked["ok"]:
+        result = {"server": name, "tools": [], "count": 0, "ok": False,
+                  "error": f"{checked['error']}: {checked['reason']}",
+                  "error_code": checked["error"],
                   "fetched_at": float(now if now is not None else store._clock()),
                   "cached": False}
         store.put(name, tools=[], ok=False, error=result["error"],

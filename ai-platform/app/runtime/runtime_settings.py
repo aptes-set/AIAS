@@ -46,6 +46,7 @@ BOOL_KEYS = frozenset({
     "traffic_capture", "llm_record", "web_search_enabled", "llm_pool_enabled",
     "llm_pool_bind_fallback", "task_concurrency_enabled", "noa_compaction",
     "interactive_shell", "constraints_inject_planner", "constraints_inject_worker",
+    "goals_inject_worker",
 })
 INT_RANGES = {
     "workers": (1, 64),
@@ -75,6 +76,7 @@ DEFAULTS: dict[str, Any] = {
     "interactive_shell": False,
     "constraints_inject_planner": True,
     "constraints_inject_worker": True,
+    "goals_inject_worker": True,
     "llm_retry_policy": {
         "max_retries": None,
         "backoff_base": 2.0,

@@ -1,0 +1,97 @@
+{
+  "complete": true,
+  "created_at": "2026-12-15T10:19:28.199874+00:00",
+  "entries": [
+    {
+      "file": "asset_ledger.sqlite3",
+      "integrity": "ok",
+      "key": "asset_ledger",
+      "kind": "sqlite",
+      "rows": {
+        "asset_graph_snapshot": 1
+      },
+      "sha256": "cde7d7fd69a6f01039d9a46d99cabf9d15b6fe998e8cf7fc10546c2fc710a5eb",
+      "size": 8192,
+      "skipped": false,
+      "source": "reports\\runtime-state-20261215\\live\\asset_ledger.sqlite3"
+    },
+    {
+      "file": "exploration_graphs.sqlite3",
+      "integrity": "ok",
+      "key": "exploration",
+      "kind": "sqlite",
+      "rows": {
+        "exploration_graph_snapshots": 1
+      },
+      "sha256": "743a0bf7c77f8b7616573f02acb31a872d29c2a0527a70180aa460c5ad3ad098",
+      "size": 12288,
+      "skipped": false,
+      "source": "reports\\runtime-state-20261215\\live\\exploration_graphs.sqlite3"
+    },
+    {
+      "file": "matrix_runtime.sqlite3",
+      "integrity": "ok",
+      "key": "matrix",
+      "kind": "sqlite",
+      "rows": {
+        "matrix_ledgers": 1
+      },
+      "sha256": "08e9ce912330539507aba5048b867e9b086d05b5d33daf9ca4c114d8fb8f88cc",
+      "size": 12288,
+      "skipped": false,
+      "source": "reports\\runtime-state-20261215\\live\\matrix_runtime.sqlite3"
+    },
+    {
+      "file": "verifications.sqlite3",
+      "integrity": "ok",
+      "key": "verification",
+      "kind": "sqlite",
+      "rows": {
+        "verification_records": 1
+      },
+      "sha256": "5bc08f41633b1e967dfc7ce914141447c7b4c1b41121f0b0ebae7f7b3565dc5b",
+      "size": 16384,
+      "skipped": false,
+      "source": "reports\\runtime-state-20261215\\live\\verifications.sqlite3"
+    },
+    {
+      "file": "task_goals.json",
+      "key": "task_goals",
+      "kind": "json",
+      "sha256": "4b01ab5ba076603731059c1bd3e37897b7c838d6cd2901cd319db90dbff7defe",
+      "size": 396,
+      "skipped": false,
+      "source": "reports\\runtime-state-20261215\\live\\task_goals.json"
+    },
+    {
+      "file": "task_asset_bindings.json",
+      "key": "task_assets",
+      "kind": "json",
+      "sha256": "11d79aa384c0ba04a1255dff025e041839933283ea5e9bc4ea0af47566a63f39",
+      "size": 80,
+      "skipped": false,
+      "source": "reports\\runtime-state-20261215\\live\\task_asset_bindings.json"
+    },
+    {
+      "file": "task_constraints.json",
+      "key": "task_constraints",
+      "kind": "json",
+      "sha256": "476d4b836fd194b2d379651df04e090ac248e812dd8e5310a44be1bd80f09611",
+      "size": 388,
+      "skipped": false,
+      "source": "reports\\runtime-state-20261215\\live\\task_constraints.json"
+    },
+    {
+      "file": "task_scope.json",
+      "key": "task_scope",
+      "kind": "json",
+      "sha256": "926683da61a7d2b4fcd5d07ab7f79394259560238a31a80d439df7a666b5b877",
+      "size": 376,
+      "skipped": false,
+      "source": "reports\\runtime-state-20261215\\live\\task_scope.json"
+    }
+  ],
+  "method": "sqlite3.Connection.backup (online) + byte copy for JSON stores",
+  "schema_version": 1,
+  "tool": "scripts/runtime_state_backup.py"
+}

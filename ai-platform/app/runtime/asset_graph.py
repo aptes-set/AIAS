@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass, field, fields
@@ -26,6 +27,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 from urllib.parse import urlsplit, urlunsplit
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "AssetType", "AuthItem", "ParamItem", "Asset", "Company", "Relation", "AssetGraph",
@@ -697,6 +700,24 @@ class AssetGraph:
         self._next_company_id = 1
         self._mutations = 0
         self._clock = clock or time.time
+        # 可选持久化钩子：只在图真的变更后调用，回调失败不反向破坏写操作。
+        self._on_change: Callable[["AssetGraph"], None] | None = None
+
+    def set_on_change(self, callback: Callable[["AssetGraph"], None] | None) -> None:
+        self._on_change = callback
+
+    def _touch(self, delta: int = 1) -> None:
+        delta = int(delta)
+        if delta <= 0:
+            return
+        self._mutations += delta
+        callback = self._on_change
+        if callback is None:
+            return
+        try:
+            callback(self)
+        except Exception:  # noqa: BLE001 - 持久化旁路不能拖垮资产写
+            logger.exception("asset graph change callback failed")
 
     def __len__(self) -> int:
         return len(self._assets)
@@ -751,7 +772,7 @@ class AssetGraph:
         company.name = company.name or norm_name
         company.merge_from(payload)
         self._reindex_company(company)
-        self._mutations += 1
+        self._touch()
         return target
 
     def _reindex_company(self, company: Company) -> None:
@@ -886,7 +907,7 @@ class AssetGraph:
             self._assets[asset.id] = asset
             self._by_key[asset.natural_key()] = asset.id
             self._apply_attribution(asset, icp=icp, explicit=company_id)
-            self._mutations += 1
+            self._touch()
             return asset.id
         existing = self._assets[existing_id]
         src_snapshot, first_seen = copy.deepcopy(existing.src), existing.first_seen_ts
@@ -897,7 +918,7 @@ class AssetGraph:
         self._apply_src(existing, src, task_id)
         self._attach_task(existing, task_id)
         self._apply_attribution(existing, icp=icp, explicit=company_id)
-        self._mutations += 1
+        self._touch()
         return existing_id
 
     def upsert_root_domain(self, domain: str, *, icp: str = "", task_id: int | None = None,
@@ -1079,7 +1100,7 @@ class AssetGraph:
                 asset = self._assets[aid]
                 if asset._merge_extra(leftovers):
                     asset.last_seen = self._stamp()
-                    self._mutations += 1
+                    self._touch()
             ids.append(aid)
         return ids
 
@@ -1097,7 +1118,7 @@ class AssetGraph:
             asset.injection_points = _dedupe_keep_order(
                 [*asset.injection_points, *[dict(p) for p in injection_points]], key=_canonical)
         asset.last_seen = self._stamp()
-        self._mutations += 1
+        self._touch()
         return len(asset.evidence_ids)
 
     def _drop(self, asset_id: int) -> bool:
@@ -1126,7 +1147,7 @@ class AssetGraph:
         for company in self._companies.values():
             if tid in company.task_ids:
                 company.task_ids = [t for t in company.task_ids if t != tid]
-        self._mutations += int(bool(removed))
+        self._touch(int(bool(removed)))
         return removed
 
     def delete_by_company(self, company_id: int) -> int:
@@ -1138,7 +1159,7 @@ class AssetGraph:
         company = self._companies.get(cid)
         if company is not None:
             company.asset_ids = []
-        self._mutations += int(bool(doomed))
+        self._touch(int(bool(doomed)))
         return len(doomed)
 
     def delete_by_host(self, host: str) -> dict[str, int]:
@@ -1154,14 +1175,14 @@ class AssetGraph:
             typ = self._assets[aid].type
             counts[typ] = counts.get(typ, 0) + 1
             self._drop(aid)
-        self._mutations += int(bool(doomed))
+        self._touch(int(bool(doomed)))
         return counts
 
     def delete_by_ids(self, ids: Sequence[int]) -> int:
         """按 id 硬删，返回真正删掉的条数（不存在的 id 静默跳过）。"""
         removed = sum(1 for aid in _dedupe_keep_order([int(i) for i in _as_list(ids)])
                       if self._drop(aid))
-        self._mutations += int(bool(removed))
+        self._touch(int(bool(removed)))
         return removed
 
     def build_relations(self) -> list[Relation]:

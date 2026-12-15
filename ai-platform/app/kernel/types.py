@@ -76,6 +76,7 @@ class ToolSpec:
     requires_approval: bool = False
     domains: tuple[str, ...] = ("web",)
     description: str = ""
+    source: str = "builtin"
 
     def __post_init__(self) -> None:
         if self.risk not in RISK_LEVELS:

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.agent.planner import (
+from reference.legacy.planner import (
     MAX_STEPS_BY_MODE, NO_PROGRESS_LIMIT, DEFAULT_TIME_BUDGET, CONTINUOUS_TIME_BUDGET,
     _is_progress, _budget_for_mode,
 )

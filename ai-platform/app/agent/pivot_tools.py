@@ -15,6 +15,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.security.redact import redact_obj as _redact_obj
+
 logger = logging.getLogger(__name__)
 
 
@@ -22,6 +24,13 @@ def _pivot():
     """懒加载 app.runtime.pivot：app.runtime.__init__ 会 import executor，
     而 executor 又要 import 本模块的 schema —— 顶层 import 会成环。"""
     from app.runtime import pivot as module
+
+    return module
+
+
+def _asset_service():
+    """懒加载 app.runtime.asset_service（与 _pivot 同样的 import 环规避）。"""
+    from app.runtime import asset_service as module
 
     return module
 
@@ -205,27 +214,146 @@ async def _pivot_close(args: dict, user_id: int = 0, task_id: str = "") -> dict:
 
 
 async def _asset_graph_get(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    """AI 读取任务资产图：优先进程统一视图（traffic/enrich/API/pivot 都在这一张图）。
+
+    进程视图为空时回退后端旧 pivot 图，并把节点（只含 session 引用）并入进程图，
+    之后的读取直接命中进程图；返回键保持旧契约
+    ``ok/task_id/version/updated_at/hosts/edges/host_count/service_count/credential_count``。
+    """
     tid = _task_id_of(args, task_id)
     if not tid:
         return {"ok": False, "error": "task_id_required",
                 "reason": "asset_graph_get must run inside a task"}
+
+    view = None
+    try:
+        view = _asset_service().get_task_asset_view(tid)
+    except Exception:  # noqa: BLE001 - 进程图读取失败仍回退后端旧图
+        logger.exception("asset_graph_get process view failed")
+    if view and view.get("assets"):
+        return _process_graph_response(tid, view)
+
     try:
         graph = await _pivot().read_asset_graph(tid, user_id=user_id)
     except Exception as exc:  # noqa: BLE001
         logger.exception("asset_graph_get failed")
         return {"ok": False, "error": "asset_graph_unavailable",
                 "reason": f"{type(exc).__name__}: {exc}"}
-    hosts = graph.get("hosts") or []
+
+    imported = False
+    try:
+        outcome = _asset_service().import_legacy_asset_graph(tid, graph)
+        imported = bool(outcome.get("imported"))
+    except Exception:  # noqa: BLE001 - 导入失败不改变本次可读到的旧图
+        logger.exception("asset_graph_get legacy import failed")
+    if imported:
+        try:
+            refreshed = _asset_service().get_task_asset_view(tid)
+        except Exception:  # noqa: BLE001
+            logger.exception("asset_graph_get process view refresh failed")
+            refreshed = None
+        if refreshed and refreshed.get("assets"):
+            return _process_graph_response(tid, refreshed, imported=True)
+    return _legacy_graph_response(tid, graph, imported=imported)
+
+
+def _process_graph_response(task_id: str, view: dict, *, imported: bool = False) -> dict:
+    """进程任务视图 → 旧工具响应键 + AI 资产明细。"""
+    hosts = view.get("hosts") or []
+    services = view.get("services") or []
+    credentials = view.get("credentials") or []
     return {
         "ok": True,
-        "task_id": tid,
+        "task_id": task_id,
+        "version": view.get("version"),
+        "updated_at": view.get("updated_at"),
+        "hosts": hosts,
+        "edges": view.get("edges") or [],
+        "host_count": int(view.get("host_count", len(hosts)) or 0),
+        "service_count": int(view.get("service_count", len(services)) or 0),
+        "credential_count": int(view.get("credential_count", len(credentials)) or 0),
+        "assets": view.get("assets") or [],
+        "asset_ids": view.get("asset_ids") or [],
+        "services": services,
+        "credentials": credentials,
+        "source": "process",
+        "imported": bool(imported),
+    }
+
+
+def _legacy_credentials(raw_credentials: Any) -> list[dict]:
+    """旧 backend 凭据视图：只保留 session 引用字段（其余字段一律不带）。"""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for raw in raw_credentials or []:
+        if isinstance(raw, dict):
+            session_id = str(raw.get("session_id") or raw.get("sessionId") or "").strip()
+            if not session_id or session_id in seen:
+                continue
+            seen.add(session_id)
+            active = raw.get("active")
+            out.append({
+                "session_id": session_id,
+                "label": str(raw.get("label") or ""),
+                "role_tag": str(raw.get("role_tag") or raw.get("roleTag") or ""),
+                "active": active if isinstance(active, bool) else None,
+            })
+        elif isinstance(raw, str) and raw.strip() and raw.strip() not in seen:
+            seen.add(raw.strip())
+            out.append({"session_id": raw.strip(), "label": "", "role_tag": "",
+                        "active": None})
+    return out
+
+
+def _legacy_graph_response(task_id: str, graph: Any, *, imported: bool = False) -> dict:
+    hosts = graph.get("hosts") or []
+    if isinstance(hosts, dict):
+        expanded = []
+        for host_name, raw_node in hosts.items():
+            if isinstance(raw_node, dict):
+                item = dict(raw_node)
+                item.setdefault("host", host_name)
+                expanded.append(item)
+        hosts = expanded
+    normalized_hosts: list[dict] = []
+    for raw in hosts if isinstance(hosts, (list, tuple)) else []:
+        if not isinstance(raw, dict):
+            continue
+        host_name = str(raw.get("host") or "").strip()
+        if not host_name:
+            continue
+        safe = _redact_obj({key: value for key, value in raw.items()
+                            if key != "credentials"})
+        safe["host"] = host_name
+        safe["credentials"] = _legacy_credentials(raw.get("credentials"))
+        normalized_hosts.append(safe)
+    edges = [_redact_obj(dict(item)) for item in (graph.get("edges") or [])
+             if isinstance(item, dict)]
+    services = [
+        {**service, "host": host["host"]}
+        for host in normalized_hosts for service in (host.get("services") or [])
+        if isinstance(service, dict)
+    ]
+    credentials = [
+        {**credential, "host": host["host"]}
+        for host in normalized_hosts for credential in (host.get("credentials") or [])
+    ]
+    return {
+        "ok": True,
+        "task_id": task_id,
         "version": graph.get("version"),
         "updated_at": graph.get("updated_at"),
-        "hosts": hosts,
-        "edges": graph.get("edges") or [],
-        "host_count": len(hosts),
-        "service_count": sum(len(host.get("services") or []) for host in hosts),
-        "credential_count": sum(len(host.get("credentials") or []) for host in hosts),
+        "hosts": normalized_hosts,
+        "edges": edges,
+        "host_count": len(normalized_hosts),
+        "service_count": len(services),
+        "credential_count": len(credentials),
+        "assets": [],
+        "asset_ids": [],
+        "services": services,
+        "credentials": credentials,
+        "source": "legacy",
+        "imported": bool(imported),
     }
 
 

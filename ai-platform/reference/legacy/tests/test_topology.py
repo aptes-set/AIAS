@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import asyncio
 
-from app.agent import planner
+from reference.legacy import planner
 from app.agent.tree import initial_tree
 from app.runtime import topology
 from app.runtime.exploration import ExplorationGraph

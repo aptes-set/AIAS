@@ -490,6 +490,26 @@ class MatrixLedger:
     def remaining(self) -> float:
         return max(self.budget_total - self.spent, 0.0)
 
+    def resize(self, new_total: float, reason: str = "") -> "MatrixLedger":
+        """显式调整任务级预算（任务预算追加后的唯一入口）。
+
+        允许提高预算继续跑，也允许调低到不低于已花预算；低于 spent 会破坏账本
+        守恒，直接拒绝。状态/attempts/inflight 全部保持不变，只改持久化的
+        ``budget_total``。
+        """
+        with self._lock:
+            try:
+                value = float(new_total)
+            except (TypeError, ValueError) as exc:
+                raise MatrixError(f"budget_total 不是数字：{new_total!r}") from exc
+            if value < 0:
+                raise MatrixError(f"budget_total 不能为负：{value}")
+            if value + 1e-9 < self.spent:
+                raise MatrixError(
+                    f"budget_total={value} 低于已花费 {self.spent}，拒绝缩小到破坏守恒")
+            self.budget_total = value
+            return self
+
     @property
     def frontier_empty(self) -> bool:
         """终止判定：没有 queued 就是前沿空（inflight 仍算 queued，等它落结论）。"""

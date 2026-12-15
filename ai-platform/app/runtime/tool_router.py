@@ -14,6 +14,7 @@ from typing import Any, Iterable
 
 from .models import DecisionFrame, RoutedTool, TaskContext
 from .scope import RISK_ORDER, capability_allowed, stricter_risk
+from .core_tools import CORE_TOOL_NAMES
 
 CAPABILITY_RULES: dict[str, tuple[str, ...]] = {
     "recon.http": ("http", "httpx", "probe", "fetch", "request", "curl", "url"),
@@ -295,21 +296,6 @@ TOOL_PRIOR: dict[str, float] = {
 _FALLBACK_SCORE_THRESHOLD = 0.55
 _FALLBACK_TOOLS: tuple[str, ...] = ("tool_search", "execute_code")
 
-# Fallback copy of app.agent.planner.CORE_TOOL_NAMES (that module is read-only).
-_RUNTIME_CORE_TOOL_NAMES: frozenset[str] = frozenset({
-    "tool_search", "browser_capture", "crawl_website", "fetch_js_content",
-    "http_request", "execute_code", "decode_js_strings", "decode_base64",
-    "analyze_js", "analyze_crypto", "analyze_dataflow", "analyze_dev_mindset",
-    "analyze_psychology", "evidence_get", "search_knowledge",
-    "cve_search", "cve_get", "cpe_search", "kev_lookup", "epss_lookup",
-    "web_search", "advisory_search", "exploit_search", "community_search",
-    "tree_update",
-    "attack_chain_build", "finding_create",
-    "session_create", "session_switch", "mutate_compare",
-    "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
-    "ctf_submit_flag", "ctf_dasctf_submit",
-})
-
 _TOKEN_RE = re.compile(r"[a-z0-9_]{2,}", re.I)
 
 
@@ -437,7 +423,7 @@ class ToolRouter:
     def __init__(self, manifests: Iterable[dict[str, Any]] | None = None, top_k: int = 8):
         self._manifests = list(manifests) if manifests is not None else None
         self.top_k = top_k
-        self.core_tool_names = _RUNTIME_CORE_TOOL_NAMES
+        self.core_tool_names = CORE_TOOL_NAMES
         self.last_outcome: RouteOutcome | None = None
 
     def manifests(self) -> list[dict[str, Any]]:
@@ -450,9 +436,11 @@ class ToolRouter:
             disabled = get_agent_registry().disabled_tools()
         except Exception:  # noqa: BLE001 - 管理面故障不阻塞旧路由
             disabled = set()
-        self._manifests = [m for m in all_manifests()
-                           if str(m.get("name") or "") not in disabled]
-        return self._manifests
+        # 运行时注册 / custom / MCP 启停必须即时可见；原实现把首次结果缓存在
+        # 实例上，长生命周期 worker 要重启才能看到新工具。
+        # 显式注入 manifests 的路径保持原样；默认路径每次从当前事实源重建。
+        return [m for m in all_manifests()
+                if str(m.get("name") or "") not in disabled]
 
     def route(
         self,

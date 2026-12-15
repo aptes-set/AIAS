@@ -46,6 +46,7 @@ from app.runtime.runtime_settings import (
 from app.runtime import (graph_registry, rerun, task_assets, task_constraints,
                          task_control, task_goals, task_llm, task_views)
 from app.runtime.service import ReasoningRuntime
+from app.runtime.state_ops import backup_state, health_check
 from app.providers.pool_control import (
     PoolControlError,
     pool_status,
@@ -71,6 +72,23 @@ class RuntimeStepRequest(BaseModel):
     budget: dict[str, Any] = Field(default_factory=dict)
     read_only: bool = False
     max_risk: str = "high"
+
+
+class RuntimeStateBackupRequest(BaseModel):
+    output_dir: str = Field(..., min_length=1, max_length=1024)
+
+
+@router.get("/state/health", summary="单机 runtime state 健康检查（SQLite integrity + JSON）")
+async def runtime_state_health() -> dict[str, Any]:
+    return health_check()
+
+
+@router.post("/state/backup", summary="单机 runtime state 一致性备份（离线运维）")
+async def runtime_state_backup(body: RuntimeStateBackupRequest) -> dict[str, Any]:
+    try:
+        return backup_state(body.output_dir)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=f"{type(exc).__name__}: {exc}") from exc
 
 
 class LocalLoginRequest(BaseModel):

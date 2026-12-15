@@ -11,6 +11,8 @@ Usage:
     python scripts/acceptance_gate.py --final            (slow checks included)
     python scripts/acceptance_gate.py S2-06 G-FINAL --with-slow
     python scripts/acceptance_gate.py --expect-red S1-02
+    python scripts/acceptance_gate.py CALLSITE
+    python scripts/acceptance_gate.py CALLSITE --no-side-effects
 
 Exit: 0 all PASS, 1 any FAIL, 2 any BLOCKED, 3 usage error.
 A check that crashes is FAIL, never PASS.
@@ -20,6 +22,8 @@ from __future__ import annotations
 
 import argparse
 import ast
+import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -466,7 +470,7 @@ def c_S2_02():
 
 
 def c_S2_03():
-    for rel in ("ai-platform/app/runtime/reasoner.py", "ai-platform/app/agent/planner.py"):
+    for rel in ("ai-platform/app/runtime/reasoner.py", "ai-platform/reference/legacy/planner.py"):
         if not has(rel, r"recent_intents"):
             return FAIL, f"{rel} has no recent_intents"
     if not has("ai-platform/app/runtime/reasoner.py", r"negative"):
@@ -756,6 +760,601 @@ def c_WIRING():
     if orphans:
         return FAIL, f"orphan modules (built but never imported): {orphans}"
     return PASS, f"{len(CORE_FILES)} files + {len(CORE_PACKAGES)} packages wired"
+
+
+# ---------------------------------------------------------------- CALLSITE contracts
+CALLSITE_REGISTRY_REL = "docs/acceptance/callsite-contracts.json"
+CALLSITE_REPORT_REL = "reports/callsite.json"
+CALLSITE_STATUSES = ("R1", "API_ONLY", "REFERENCE_ONLY", "RETIRED", "PENDING_IMPLEMENTATION")
+CALLSITE_STATUS_RANK = {
+    "R1": 5, "API_ONLY": 4, "REFERENCE_ONLY": 3,
+    "PENDING_IMPLEMENTATION": 2, "RETIRED": 1,
+}
+CALLSITE_REQUIRED_IDS = (
+    "goals-in-reasoner",
+    "userintent-propagation",
+    "custom-mcp-skill-tool-plane",
+    "task-assets-api-only",
+    "task-assets-in-context",
+    "runtime-asset-view",
+    "scheduler-reference-only",
+    "intent-session-reference-only",
+    "intent-rollup-reference-only",
+    "tree-feedback-reference-only",
+    "legacy-planner-retired",
+    "asset-unification",
+    "exploration-provenance",
+    "verifier",
+    "verifier-evidence-producers",
+    "verifier-server-proof-main-path",
+    "runtime-state-ops",
+    "core-tools-runtime-owned",
+    "matrix",
+)
+_CALLSITE_NO_SIDE_EFFECTS = False
+
+
+def _callsite_iso(value) -> datetime.date | None:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _callsite_contract_schema_errors(contract, index: int, today: datetime.date,
+                                     seen_ids: set[str]) -> list[str]:
+    """Structural checks for one contract entry (no audit/run evidence)."""
+    if not isinstance(contract, dict):
+        return [f"contract[{index}]: not an object"]
+    errors: list[str] = []
+    cid = contract.get("id")
+    if not isinstance(cid, str) or not cid.strip():
+        cid = f"contract[{index}]"
+        errors.append(f"{cid}: missing id")
+    elif cid in seen_ids:
+        errors.append(f"{cid}: duplicate id")
+    else:
+        seen_ids.add(cid)
+    if not isinstance(contract.get("owner"), str) or not contract["owner"].strip():
+        errors.append(f"{cid}: missing owner")
+    status = contract.get("status")
+    if status not in CALLSITE_STATUSES:
+        errors.append(f"{cid}: invalid status {status!r}")
+    verification = contract.get("verification")
+    if verification not in ("static", "behavior"):
+        errors.append(f"{cid}: invalid verification {verification!r}")
+    if status == "R1" and verification != "behavior":
+        errors.append(f"{cid}: R1 contract must use verification=behavior")
+    if not isinstance(contract.get("rationale"), str) or not contract["rationale"].strip():
+        errors.append(f"{cid}: missing rationale")
+    decision = _callsite_iso(contract.get("decision_date"))
+    if decision is None:
+        errors.append(f"{cid}: invalid decision_date")
+    elif decision > today:
+        errors.append(f"{cid}: decision_date is in the future")
+    review_by = _callsite_iso(contract.get("review_by"))
+    if review_by is None:
+        errors.append(f"{cid}: invalid review_by")
+    elif review_by < today:
+        errors.append(f"{cid}: review expired on {contract.get('review_by')}")
+    anchors = contract.get("anchors")
+    if not isinstance(anchors, list) or not anchors:
+        errors.append(f"{cid}: missing anchors")
+    else:
+        for i, anchor in enumerate(anchors):
+            if (not isinstance(anchor, dict)
+                    or not isinstance(anchor.get("module"), str)
+                    or not anchor["module"].strip()
+                    or not isinstance(anchor.get("symbol"), str)
+                    or not anchor["symbol"].strip()):
+                errors.append(f"{cid}: anchor[{i}] must have module and symbol")
+    tests = contract.get("behavior_tests", [])
+    if not isinstance(tests, list) or any(
+            not isinstance(t, str) or not t.strip() for t in tests):
+        errors.append(f"{cid}: behavior_tests must be a list of non-empty strings")
+        tests = []
+    if verification == "behavior" and not tests:
+        errors.append(f"{cid}: behavior verification requires behavior_tests")
+    must_path = contract.get("must_path", [])
+    if not isinstance(must_path, list) or any(
+            not isinstance(m, str) or not m.strip() for m in must_path):
+        errors.append(f"{cid}: must_path must be a list of symbol ids")
+    previous = contract.get("previous_status")
+    if previous is not None:
+        if previous not in CALLSITE_STATUSES:
+            errors.append(f"{cid}: invalid previous_status {previous!r}")
+        elif (status in CALLSITE_STATUSES
+              and CALLSITE_STATUS_RANK[previous] > CALLSITE_STATUS_RANK[status]):
+            approval = contract.get("downgrade_approval")
+            if not isinstance(approval, dict):
+                errors.append(
+                    f"{cid}: status downgrade {previous}->{status} is not approved")
+            else:
+                approved_by = approval.get("approved_by")
+                approved_on = _callsite_iso(approval.get("approved_on"))
+                reason = approval.get("reason")
+                if (not isinstance(approved_by, str) or not approved_by.strip()
+                        or approved_on is None or approved_on > today
+                        or not isinstance(reason, str) or not reason.strip()):
+                    errors.append(
+                        f"{cid}: status downgrade {previous}->{status} approval is incomplete")
+    return errors
+
+
+def _callsite_registry_top_errors(registry, *, today: datetime.date,
+                                  required_ids=None) -> list[str]:
+    if not isinstance(registry, dict):
+        return ["registry is not a JSON object"]
+    errors: list[str] = []
+    if registry.get("schema_version") != 1:
+        errors.append("unsupported or missing schema_version (expected 1)")
+    reviewed = _callsite_iso(registry.get("reviewed_at"))
+    ttl = registry.get("review_ttl_days")
+    if reviewed is None:
+        errors.append("missing or invalid reviewed_at")
+    elif not isinstance(ttl, int) or isinstance(ttl, bool) or ttl <= 0:
+        errors.append("missing or invalid review_ttl_days")
+    elif today > reviewed + datetime.timedelta(days=ttl):
+        errors.append("registry review expired")
+    contracts = registry.get("contracts")
+    if not isinstance(contracts, list):
+        errors.append("missing contracts list")
+    elif not contracts:
+        errors.append("empty_contract_registry")
+    elif required_ids:
+        present = {c.get("id") for c in contracts if isinstance(c, dict)}
+        for rid in required_ids:
+            if rid not in present:
+                errors.append(f"missing_contract:{rid}")
+    return errors
+
+
+def validate_callsite_registry(registry, *, today: datetime.date | None = None,
+                               required_ids=None) -> list[str]:
+    """Schema/date/required-entry validation without running the audit."""
+    today = today or datetime.date.today()
+    errors = _callsite_registry_top_errors(registry, today=today, required_ids=required_ids)
+    contracts = registry.get("contracts") if isinstance(registry, dict) else None
+    if isinstance(contracts, list):
+        seen: set[str] = set()
+        for index, contract in enumerate(contracts):
+            errors.extend(_callsite_contract_schema_errors(contract, index, today, seen))
+    return errors
+
+
+def _callsite_anchor_evidence(node_id: str, module: str, symbol: str,
+                              row: dict) -> dict:
+    return {
+        "id": node_id,
+        "module": module,
+        "symbol": symbol,
+        "verdict": row.get("verdict"),
+        "file": row.get("file"),
+        "line": row.get("line"),
+        "seed": row.get("r1_seed_reason") or row.get("r2_seed_reason") or "",
+        "callers_prod": list(row.get("callers_prod") or [])[:4],
+        "callers_test": list(row.get("callers_test") or [])[:4],
+        "path": list(row.get("path") or [])[-12:],
+    }
+
+
+def _archived_anchor_row(module: str, symbol: str) -> tuple[dict | None, str]:
+    """Validate a reference-only anchor outside app/ without treating it as runtime."""
+    path = pathlib.Path(REPO) / "ai-platform" / pathlib.Path(*module.split(".")).with_suffix(".py")
+    if not path.is_file():
+        return None, "unknown_module"
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError):
+        return None, "missing_anchor"
+    top = symbol.split(".", 1)[0]
+    line = None
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == top:
+            line = node.lineno
+            break
+    if line is None:
+        return None, "missing_anchor"
+    return {
+        "id": f"{module}.{symbol}", "module": module, "symbol": symbol,
+        "verdict": "R3", "file": str(path), "line": line,
+        "archived_reference": True,
+    }, ""
+
+
+def _callsite_test_file_error(spec: str,
+                              tests_root: pathlib.Path | None) -> str:
+    file_part = spec.split("::", 1)[0]
+    if (not re.fullmatch(r"tests/[A-Za-z0-9_./-]+\.py", file_part)
+            or ".." in pathlib.PurePosixPath(file_part).parts):
+        return "invalid test node id"
+    if tests_root is None:
+        return "tests_root missing"
+    root = tests_root.resolve()
+    path = (tests_root / file_part).resolve()
+    if root not in path.parents or not path.is_file():
+        return "test file missing"
+    return ""
+
+
+def evaluate_callsite_registry(
+    registry,
+    *,
+    symbols=None,
+    modules=None,
+    today: datetime.date | None = None,
+    behavior_runner=None,
+    tests_root: pathlib.Path | None = None,
+    required_ids=None,
+) -> dict:
+    """Check every contract against audit verdicts and mapped behavior tests.
+
+    ``symbols`` maps audit symbol id -> audit row; ``modules`` is the set of
+    parsed app modules.  ``behavior_runner(specs)`` returns
+    ``{spec: {"passed": bool, "rc": int, "tail": str}}``.  There is no
+    known-gap whitelist: PENDING_IMPLEMENTATION contracts always fail.
+    """
+    today = today or datetime.date.today()
+    audit_available = isinstance(symbols, dict) and modules is not None
+    symbols = symbols if isinstance(symbols, dict) else {}
+    modules = modules if modules is not None else set()
+    top_errors = _callsite_registry_top_errors(
+        registry, today=today, required_ids=required_ids)
+    if not audit_available:
+        top_errors.append("audit_evidence_unavailable")
+
+    contracts_raw = registry.get("contracts") if isinstance(registry, dict) else None
+    if not isinstance(contracts_raw, list):
+        contracts_raw = []
+
+    seen: set[str] = set()
+    prepared: list[dict] = []
+    all_specs: list[str] = []
+    for index, contract in enumerate(contracts_raw):
+        schema_errors = _callsite_contract_schema_errors(contract, index, today, seen)
+        if not isinstance(contract, dict):
+            prepared.append({
+                "id": f"contract[{index}]", "title": "",
+                "declared_status": None, "actual_status": "UNRESOLVED",
+                "passed": False, "verification": None, "owner": None,
+                "decision_date": None, "review_by": None, "rationale": None,
+                "must_path": [], "anchors": [], "behavior_tests": [],
+                "errors": schema_errors,
+            })
+            continue
+        cid = (contract.get("id") if isinstance(contract.get("id"), str)
+               and contract.get("id", "").strip() else f"contract[{index}]")
+        status = contract.get("status")
+        errors = list(schema_errors)
+        anchors = contract.get("anchors") if isinstance(contract.get("anchors"), list) else []
+        anchor_rows: list[dict] = []
+        anchor_paths: dict[str, list[str]] = {}
+
+        if audit_available:
+            for anchor in anchors:
+                if not isinstance(anchor, dict):
+                    continue
+                module = anchor.get("module")
+                symbol = anchor.get("symbol")
+                if not (isinstance(module, str) and module.strip()
+                        and isinstance(symbol, str) and symbol.strip()):
+                    continue
+                node_id = f"{module}.{symbol}"
+                if module.startswith("reference.legacy."):
+                    if status not in ("REFERENCE_ONLY", "RETIRED"):
+                        errors.append(f"unknown_module:{module}")
+                        anchor_rows.append({
+                            "id": node_id, "module": module, "symbol": symbol,
+                            "verdict": None, "error": "archived_module_not_reference_only",
+                        })
+                        continue
+                    row, why = _archived_anchor_row(module, symbol)
+                    if row is None:
+                        errors.append(f"{why}:{node_id}")
+                        anchor_rows.append({
+                            "id": node_id, "module": module, "symbol": symbol,
+                            "verdict": None, "error": why,
+                        })
+                    else:
+                        anchor_rows.append(row)
+                    continue
+                if module not in modules:
+                    errors.append(f"unknown_module:{module}")
+                    anchor_rows.append({
+                        "id": node_id, "module": module, "symbol": symbol,
+                        "verdict": None, "error": "unknown_module",
+                    })
+                    continue
+                row = symbols.get(node_id)
+                if row is None:
+                    errors.append(f"missing_anchor:{node_id}")
+                    anchor_rows.append({
+                        "id": node_id, "module": module, "symbol": symbol,
+                        "verdict": None, "error": "missing_anchor",
+                    })
+                    continue
+                verdict = row.get("verdict")
+                anchor_rows.append(_callsite_anchor_evidence(
+                    node_id, module, symbol, row))
+                anchor_paths[node_id] = list(row.get("path") or [])
+                if status == "R1":
+                    if verdict != "R1":
+                        errors.append(f"anchor_not_r1:{node_id}:{verdict}")
+                elif status == "API_ONLY":
+                    if verdict == "R1":
+                        errors.append(f"api_only_but_r1:{node_id}")
+                    elif verdict != "R2":
+                        errors.append(f"api_only_anchor_not_r2:{node_id}:{verdict}")
+                elif status in ("REFERENCE_ONLY", "RETIRED"):
+                    if verdict not in ("R3", "R4"):
+                        errors.append(
+                            f"{status.lower()}_anchor_reachable:{node_id}:{verdict}")
+
+        must_path = contract.get("must_path") if isinstance(
+            contract.get("must_path"), list) else []
+        if audit_available:
+            for mid in must_path:
+                if not isinstance(mid, str) or not mid.strip():
+                    continue
+                row = symbols.get(mid)
+                if row is None:
+                    errors.append(f"missing_must_path:{mid}")
+                    continue
+                verdict = row.get("verdict")
+                if status == "R1":
+                    if verdict != "R1":
+                        errors.append(f"must_path_not_r1:{mid}:{verdict}")
+                    elif not any(mid in path for path in anchor_paths.values()):
+                        errors.append(f"must_path_not_on_anchor_path:{mid}")
+                elif status == "API_ONLY":
+                    if verdict != "R2":
+                        errors.append(f"must_path_not_r2:{mid}:{verdict}")
+                elif status in ("REFERENCE_ONLY", "RETIRED"):
+                    if verdict not in ("R3", "R4"):
+                        errors.append(f"must_path_reachable:{mid}:{verdict}")
+
+        if status == "PENDING_IMPLEMENTATION":
+            errors.append(f"pending_implementation:{cid}")
+
+        tests = contract.get("behavior_tests") if isinstance(
+            contract.get("behavior_tests"), list) else []
+        behavior_evidence: list[dict] = []
+        for spec in tests:
+            if not isinstance(spec, str) or not spec.strip():
+                continue
+            why = _callsite_test_file_error(spec, tests_root)
+            if why:
+                errors.append(f"missing_behavior_test_file:{spec}")
+                behavior_evidence.append({
+                    "spec": spec, "passed": False, "rc": None, "tail": why})
+            else:
+                behavior_evidence.append({
+                    "spec": spec, "passed": None, "rc": None, "tail": "not_run"})
+                all_specs.append(spec)
+
+        verdicts = [r.get("verdict") for r in anchor_rows
+                    if r.get("verdict") in ("R1", "R2", "R3", "R4")]
+        if (not audit_available or not anchor_rows
+                or len(verdicts) != len(anchor_rows)):
+            actual = "UNRESOLVED"
+        elif all(v == "R1" for v in verdicts):
+            actual = "R1"
+        elif all(v == "R2" for v in verdicts):
+            actual = "R2"
+        elif all(v in ("R3", "R4") for v in verdicts):
+            actual = "R3/R4"
+        else:
+            actual = "MIXED"
+
+        prepared.append({
+            "id": cid,
+            "title": contract.get("title", ""),
+            "declared_status": status,
+            "actual_status": actual,
+            "passed": False,
+            "verification": contract.get("verification"),
+            "owner": contract.get("owner"),
+            "decision_date": contract.get("decision_date"),
+            "review_by": contract.get("review_by"),
+            "rationale": contract.get("rationale"),
+            "must_path": must_path,
+            "anchors": anchor_rows,
+            "behavior_tests": behavior_evidence,
+            "errors": errors,
+        })
+
+    unique_specs = list(dict.fromkeys(all_specs))
+    results: dict = {}
+    runner_error: str | None = None
+    if unique_specs:
+        if behavior_runner is None:
+            runner_error = "behavior_runner_unavailable"
+        else:
+            try:
+                results = behavior_runner(unique_specs)
+                if not isinstance(results, dict):
+                    results = {}
+                    runner_error = "behavior_runner_bad_result"
+            except Exception as exc:  # evidence failure, never a pass
+                runner_error = f"behavior_runner_error:{type(exc).__name__}: {exc}"
+
+    for item in prepared:
+        for evidence in item["behavior_tests"]:
+            spec = evidence["spec"]
+            if spec not in unique_specs:
+                continue
+            if runner_error:
+                evidence["passed"] = False
+                evidence["tail"] = runner_error
+                item["errors"].append(f"behavior_test_failed:{spec}")
+                continue
+            result = results.get(spec)
+            if isinstance(result, dict) and result.get("passed") is True:
+                evidence["passed"] = True
+                evidence["rc"] = result.get("rc")
+                evidence["tail"] = str(result.get("tail") or "")[-1200:]
+            else:
+                evidence["passed"] = False
+                evidence["rc"] = result.get("rc") if isinstance(result, dict) else None
+                evidence["tail"] = (str(result.get("tail") or "")[-1200:]
+                                    if isinstance(result, dict) else "no result")
+                item["errors"].append(f"behavior_test_failed:{spec}")
+        item["passed"] = not item["errors"]
+
+    by_status: dict[str, int] = {}
+    for item in prepared:
+        key = (item["declared_status"] if isinstance(item["declared_status"], str)
+               else "INVALID")
+        by_status[key] = by_status.get(key, 0) + 1
+    summary = {
+        "total": len(prepared),
+        "passed": sum(1 for item in prepared if item["passed"]),
+        "failed": sum(1 for item in prepared if not item["passed"]),
+        "pending": sum(1 for item in prepared
+                       if item["declared_status"] == "PENDING_IMPLEMENTATION"),
+        "by_status": by_status,
+    }
+    ok = bool(prepared) and not top_errors and all(item["passed"] for item in prepared)
+    schema_version = (registry.get("schema_version")
+                      if isinstance(registry, dict) else None)
+    return {
+        "ok": ok,
+        "errors": top_errors,
+        "today": today.isoformat(),
+        "registry_schema_version": schema_version,
+        "required_ids": list(required_ids or []),
+        "summary": summary,
+        "contracts": prepared,
+    }
+
+
+def _callsite_audit() -> dict:
+    scripts_dir = str(pathlib.Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import audit_callsite  # noqa: PLC0415 - imported lazily so other checks stay light
+    return audit_callsite.analyze()
+
+
+def _callsite_run_behavior(specs: list[str]) -> dict[str, dict]:
+    """Run mapped pytest nodes in ai-platform and parse PASSED node ids."""
+    ai_root = REPO / "ai-platform"
+    grouped: dict[str, list[str]] = {}
+    for spec in specs:
+        grouped.setdefault(spec.split("::", 1)[0], []).append(spec)
+    env = os.environ.copy()
+    no_proxy = env.get("NO_PROXY") or env.get("no_proxy") or ""
+    parts = [p.strip() for p in no_proxy.split(",") if p.strip()]
+    for host in ("127.0.0.1", "localhost"):
+        if host not in parts:
+            parts.append(host)
+    env["NO_PROXY"] = ",".join(parts)
+    env["no_proxy"] = env["NO_PROXY"]
+    out: dict[str, dict] = {}
+    for file_specs in grouped.values():
+        cmd = [sys.executable, "-m", "pytest", "-q", "--disable-warnings",
+               "--no-header", "-rA", *file_specs]
+        try:
+            proc = subprocess.run(
+                cmd, cwd=ai_root, env=env, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=900)
+        except Exception as exc:
+            for spec in file_specs:
+                out[spec] = {"passed": False, "rc": None,
+                             "tail": f"runner error: {type(exc).__name__}: {exc}"}
+            continue
+        raw = (proc.stdout or "") + (proc.stderr or "")
+        lines = raw.splitlines()
+        passed_nodes: list[str] = []
+        failed_nodes: list[str] = []
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("PASSED "):
+                passed_nodes.append(stripped.split(None, 1)[1].strip())
+            elif stripped.startswith(("FAILED ", "ERROR ")):
+                failed_nodes.append(stripped.split(None, 1)[1].strip())
+        tail = "\n".join(lines[-12:])
+        for spec in file_specs:
+            if "::" in spec:
+                passed = any(node == spec or node.startswith(spec + "[")
+                             for node in passed_nodes)
+            else:
+                passed = proc.returncode == 0 and not failed_nodes
+            out[spec] = {"passed": bool(passed), "rc": proc.returncode,
+                         "tail": tail}
+    return out
+
+
+def c_CALLSITE():
+    """Contract-based call-site gate: static audit + mapped behavior tests.
+
+    Evidence comes from ``audit_callsite.analyze()`` (no report files written)
+    and from really running the pytest nodes declared by R1 contracts.  The
+    registry lives in docs/acceptance/callsite-contracts.json.  PENDING
+    contracts, unapproved downgrades, expired reviews, missing anchors/tests
+    and missing required entries all FAIL.  ``--no-side-effects`` suppresses
+    writing reports/callsite.json; audit reports are never rewritten here.
+    """
+    registry_path = REPO / CALLSITE_REGISTRY_REL
+    if not registry_path.exists():
+        return FAIL, f"contract registry missing: {CALLSITE_REGISTRY_REL}"
+    try:
+        registry = json.loads(read(registry_path))
+    except Exception as exc:
+        return FAIL, f"contract registry unparsable: {type(exc).__name__}: {exc}"
+    try:
+        audit = _callsite_audit()
+    except Exception as exc:
+        return FAIL, f"audit_callsite.analyze failed: {type(exc).__name__}: {exc}"
+    symbols = {s["id"]: s for s in audit.get("symbols", []) if isinstance(s, dict)}
+    modules = {s.get("module") for s in audit.get("symbols", []) if isinstance(s, dict)}
+    report = evaluate_callsite_registry(
+        registry, symbols=symbols, modules=modules,
+        today=datetime.date.today(), behavior_runner=_callsite_run_behavior,
+        tests_root=REPO / "ai-platform", required_ids=CALLSITE_REQUIRED_IDS)
+    report.update({
+        "gate": "CALLSITE",
+        "generated_at": datetime.datetime.now(
+            datetime.timezone.utc).isoformat(timespec="seconds"),
+        "registry_path": CALLSITE_REGISTRY_REL,
+        "registry_sha256": hashlib.sha256(registry_path.read_bytes()).hexdigest(),
+        "audit": {
+            "entrypoint": "scripts/audit_callsite.py:analyze",
+            "head": audit.get("head"),
+            "tag": audit.get("tag"),
+            "modules": audit.get("modules"),
+            "test_modules": audit.get("test_modules"),
+            "symbols_total": audit.get("symbols_total"),
+            "counts": audit.get("counts"),
+        },
+        "report_path": CALLSITE_REPORT_REL,
+        "report_written": not _CALLSITE_NO_SIDE_EFFECTS,
+        "audit_reports_rewritten": False,
+    })
+    if not _CALLSITE_NO_SIDE_EFFECTS:
+        out = REPO / CALLSITE_REPORT_REL
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+
+    summary = report["summary"]
+    failures = [
+        f"{item['id']}({','.join(e.split(':', 1)[0] for e in item['errors'][:3])})"
+        for item in report["contracts"] if not item["passed"]
+    ]
+    suffix = ("report=suppressed(--no-side-effects)" if _CALLSITE_NO_SIDE_EFFECTS
+              else f"report={CALLSITE_REPORT_REL}")
+    if report["ok"]:
+        return PASS, (f"contracts={summary['total']} passed={summary['passed']} "
+                      f"failed=0; {suffix}")
+    detail = (f"contracts={summary['total']} passed={summary['passed']} "
+              f"failed={summary['failed']} pending={summary['pending']}; "
+              f"failures={failures[:8]}; {suffix}")
+    if report["errors"]:
+        detail += f"; registry_errors={report['errors'][:4]}"
+    return FAIL, detail[:1400]
 
 
 def c_S8_01():
@@ -1776,7 +2375,7 @@ def c_B2_02():
     成本或行为会变，但测试如果没覆盖就没人发现——所以门禁也钉一遍。
     """
     topo = "ai-platform/app/runtime/topology.py"
-    planner = "ai-platform/app/agent/planner.py"
+    planner = "ai-platform/reference/legacy/planner.py"
     for rel in (topo, planner):
         if not exists(rel):
             return FAIL, f"missing {rel}"
@@ -1811,7 +2410,7 @@ def c_B2_02():
     if "topology" not in w and "_expand_frontier" not in w:
         return FAIL, "worker 没有接拓扑扩展（前沿不会被补）"
 
-    tests = "ai-platform/tests/test_topology.py"
+    tests = "ai-platform/reference/legacy/tests/test_topology.py"
     if not exists(tests):
         return FAIL, "test_topology.py missing"
     tt = read(REPO / tests)
@@ -2993,8 +3592,8 @@ def c_A1_11():
 
 def c_B2_03():
     """B2-03: planner prompt receives task constraints (planner switch) from task_constraints store."""
-    planner = "ai-platform/app/agent/planner.py"
-    tests = "ai-platform/tests/test_planner_constraints.py"
+    planner = "ai-platform/reference/legacy/planner.py"
+    tests = "ai-platform/reference/legacy/tests/test_planner_constraints.py"
     for rel in (planner, tests):
         if not exists(rel):
             return FAIL, f"missing {rel}"
@@ -3951,7 +4550,7 @@ def c_B3_02():
 
 CHECKS = {
     "TRUTH": c_TRUTH, "ARTEX": c_ARTEX, "WIRING": c_WIRING,
-    "SAFE_RMTREE": c_SAFE_RMTREE,
+    "SAFE_RMTREE": c_SAFE_RMTREE, "CALLSITE": c_CALLSITE,
     "S0-01": c_S0_01, "S0-02": c_S0_02, "S0-03": c_S0_03, "S0-04": c_S0_04,
     "S1-01": c_S1_01, "S1-02": c_S1_02, "S1-03": c_S1_03, "S1-04": c_S1_04,
     "S1-05": c_S1_05, "S1-06": c_S1_06, "S1-07": c_S1_07, "S1-08": c_S1_08,
@@ -3985,28 +4584,28 @@ CHECKS = {
 }
 
 PHASES = {
-    "0": ["TRUTH", "WIRING", "SAFE_RMTREE", "S0-01", "S0-02", "S0-03", "S0-04"],
-    "1": ["TRUTH", "WIRING", "SAFE_RMTREE", "S1-01", "S1-02", "S1-03", "S1-04", "S1-05", "S1-06",
+    "0": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S0-01", "S0-02", "S0-03", "S0-04"],
+    "1": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S1-01", "S1-02", "S1-03", "S1-04", "S1-05", "S1-06",
           "S1-07", "S1-08", "S1-09", "S1-10"],
-    "2.5": ["TRUTH", "WIRING", "SAFE_RMTREE", "S2.5-01", "S2.5-03", "S2.5-05"],
-    "2.6": ["TRUTH", "WIRING", "SAFE_RMTREE", "S2.6-01"],
-    "2": ["TRUTH", "WIRING", "SAFE_RMTREE", "S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07"],
-    "3": ["TRUTH", "WIRING", "SAFE_RMTREE", "S3-01", "S3-02", "S3-03"],
-    "4": ["TRUTH", "WIRING", "SAFE_RMTREE", "P4-01", "P4-02", "P4-03", "P4-04", "P4-05"],
-    "5": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5-01", "S5-01b", "S5-01c", "S5-01d", "S5-02", "S5-03",
+    "2.5": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S2.5-01", "S2.5-03", "S2.5-05"],
+    "2.6": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S2.6-01"],
+    "2": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07"],
+    "3": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S3-01", "S3-02", "S3-03"],
+    "4": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "P4-01", "P4-02", "P4-03", "P4-04", "P4-05"],
+    "5": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S5-01", "S5-01b", "S5-01c", "S5-01d", "S5-02", "S5-03",
           "S5-04", "S5-05", "S5-06", "S5-06b", "S5-07"],
-    "6": ["TRUTH", "WIRING", "SAFE_RMTREE", "S6-01", "S6-02"],
-    "5.5": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5.5-01", "S5.5-02"],
-    "5.6": ["TRUTH", "WIRING", "SAFE_RMTREE", "S5.6-01"],
-    "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "S7-01", "S7-02"],
-    "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE",
+    "6": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S6-01", "S6-02"],
+    "5.5": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S5.5-01", "S5.5-02"],
+    "5.6": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S5.6-01"],
+    "7": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S7-01", "S7-02"],
+    "b": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "FLYWAY_BASELINE",
           "B1-04", "B1-05", "B2-01", "B2-02", "B17-01",
           "A4-01", "A6-01", "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08",
           "A1-09", "A1-10", "A1-11", "A1-12", "A1-13", "A1-14", "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B3-02", "B4-01", "B4-02", "B8-01", "B13-01", "B9-01", "B7-01", "A3-01", "A3-02", "A5-01", "A5-02", "A7-01", "A7-02", "A4-02", "A4-03", "A4-04", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02", "A8-03", "B6-01", "B10-01",
           "A9-01", "A9-02", "A9-03", "A9-04", "A9-05", "A9-06"],
-    "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "S8-01", "S8-02", "S8-03",
+    "8": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "S8-01", "S8-02", "S8-03",
           "S8-04", "S8-05", "S8-06", "S8-07", "S8-08"],
-    "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "FLYWAY_BASELINE", "ARTEX",
+    "final": ["TRUTH", "WIRING", "SAFE_RMTREE", "CALLSITE", "FLYWAY_BASELINE", "ARTEX",
               "B1-04", "B1-05", "B2-01", "B2-02", "B17-01", "A4-01", "A6-01",
               "A1-01", "A1-02", "A1-03", "A1-04", "A1-05", "A1-06", "A1-07", "A1-08", "A1-09", "A1-10", "A1-11", "A1-12", "A1-13", "A1-14",
               "A2-01", "A2-02", "A2-03", "A2-04", "A2-05", "B2-03", "B2-04", "B3-01", "B3-02", "B4-01", "B4-02", "B8-01", "B13-01", "B9-01", "B7-01", "A3-01", "A3-02", "A5-01", "A5-02", "A7-01", "A7-02", "A4-02", "A4-03", "A4-04", "B1-02", "B1-03", "B5-01", "B5-02", "A8-01", "A8-02", "A8-03", "B6-01", "B10-01",
@@ -4018,7 +4617,10 @@ ORDER = list(CHECKS)
 SLOW = {"S2-06", "G-FINAL"}
 
 
-def run(ids: list[str], expect_red: bool, with_slow: bool = True) -> int:
+def run(ids: list[str], expect_red: bool, with_slow: bool = True,
+        no_side_effects: bool = False) -> int:
+    global _CALLSITE_NO_SIDE_EFFECTS
+    _CALLSITE_NO_SIDE_EFFECTS = no_side_effects
     results: list[str] = []
     skipped: list[str] = []
     for tid in ids:
@@ -4071,6 +4673,8 @@ def main() -> int:
     ap.add_argument("--expect-red", action="store_true")
     ap.add_argument("--with-slow", action="store_true")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--no-side-effects", action="store_true",
+                    help="evaluate without writing reports/callsite.json (audit reports are never rewritten)")
     a = ap.parse_args()
 
     if a.list:
@@ -4090,7 +4694,8 @@ def main() -> int:
     if not ids:
         ap.print_help()
         return 3
-    return run(ids, a.expect_red, with_slow=with_slow)
+    return run(ids, a.expect_red, with_slow=with_slow,
+               no_side_effects=a.no_side_effects)
 
 
 if __name__ == "__main__":

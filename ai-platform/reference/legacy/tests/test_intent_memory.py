@@ -16,7 +16,7 @@ import json
 import pytest
 from pydantic import Field
 
-from app.agent import planner
+from reference.legacy import planner
 from app.intent import planner as intent_planner
 from app.runtime.models import TaskContext
 from app.runtime.reasoner import (

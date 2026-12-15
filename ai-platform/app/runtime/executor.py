@@ -16,47 +16,25 @@ from __future__ import annotations
 
 import logging
 from functools import lru_cache
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from app.agent.manifest import manifest_for
 from app.agent.observation import normalize
+from app.kernel.context import current_extra
 from app.kernel.invoke import invoke_tool
 from app.kernel.types import InvocationContext
 
 from . import arg_hints, placeholder
+from .core_tools import CORE_TOOL_NAMES
 from .models import DecisionFrame, RoutedTool
 from .schema import validate_args
 
 logger = logging.getLogger(__name__)
 
-# Mirror of app.agent.planner.CORE_TOOL_NAMES; planner.py is read-only, so the
-# set is imported lazily and this copy is only the fallback for broken imports.
-_RUNTIME_CORE_TOOL_NAMES: frozenset[str] = frozenset({
-    "tool_search", "browser_capture", "crawl_website", "fetch_js_content",
-    "http_request", "execute_code", "decode_js_strings", "decode_base64",
-    "analyze_js", "analyze_crypto", "analyze_dataflow", "analyze_dev_mindset",
-    "analyze_psychology", "evidence_get", "search_knowledge",
-    "cve_search", "cve_get", "cpe_search", "kev_lookup", "epss_lookup",
-    "web_search", "advisory_search", "exploit_search", "community_search",
-    "tree_update",
-    "attack_chain_build", "finding_create",
-    "session_create", "session_switch", "mutate_compare",
-    "ctf_login", "ctf_list_challenges", "ctf_download_attachment",
-    "ctf_submit_flag", "ctf_dasctf_submit",
-})
-
-
 @lru_cache(maxsize=1)
 def core_tool_names() -> frozenset[str]:
-    """Core (strict output schema) tools, sourced from the agent planner."""
-    try:
-        from app.agent.planner import CORE_TOOL_NAMES
-
-        names = frozenset(str(name) for name in CORE_TOOL_NAMES)
-        return names or _RUNTIME_CORE_TOOL_NAMES
-    except Exception as exc:  # planner import must never break the runtime
-        logger.warning("core tool names fallback used: %s", exc)
-        return _RUNTIME_CORE_TOOL_NAMES
+    """Core (strict output schema) tools from the runtime-owned canonical set."""
+    return CORE_TOOL_NAMES
 
 
 def is_core_tool(name: str) -> bool:
@@ -91,6 +69,8 @@ class Executor:
         available: dict[str, Any] | None = None,
         history: Iterable[dict[str, Any]] | None = None,
         session: dict[str, Any] | None = None,
+        read_only: bool | None = None,
+        extra: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         names = {item.name for item in routed}
         if tool_name not in names:
@@ -138,14 +118,38 @@ class Executor:
                    ("ok", "error", "hint", "available", "example", "required", "optional")},
             }
 
+        ctx_extra: dict[str, Any] = {}
+        try:
+            ctx_extra.update(current_extra() or {})
+        except Exception as exc:  # noqa: BLE001 - contextvar 读取失败不阻断执行
+            logger.warning("kernel context extras unavailable: %s", exc)
+        if read_only:
+            ctx_extra["read_only"] = True
+        if extra:
+            ctx_extra.update(dict(extra))
         ctx = InvocationContext(
             user_id=self.user_id,
             task_id=frame.task_id,
             approved=approved or set(),
             phase="reasoning-runtime",
+            extra=ctx_extra,
         )
         result = await invoke_tool(tool_name, args or {}, ctx)
         observation = normalize(tool_name, result)
+        if isinstance(result, dict) and (result.get("blocked") or result.get("pending_approval")):
+            # 策略链的拦截/挂起必须进入 observation 的可判定字段；只归一成
+            # summary JSON 会被 _attempt_status 当成成功，进而把“没执行”记成证据。
+            pending = result.get("pending_approval")
+            rule = str(result.get("rule") or "")
+            observation.update({
+                "blocked": bool(result.get("blocked")),
+                "pending_approval": str(pending) if pending else "",
+                "rule": rule,
+                "reason": str(result.get("reason") or ""),
+                "ok": False,
+                "error": (f"pending_approval: {rule}" if pending else f"blocked: {rule}"),
+                "summary": str(result.get("reason") or observation.get("summary") or ""),
+            })
         manifest = manifest_for(tool_name) or {}
         output_errors = validate_args(manifest.get("output_schema"), observation)
         strict = is_core_tool(tool_name)

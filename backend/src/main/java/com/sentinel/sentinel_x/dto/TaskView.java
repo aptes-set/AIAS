@@ -23,6 +23,8 @@ public class TaskView {
     private Map<String, Object> scope;
     /** P1-11：来自 scope.authorization_ref；没填就是 null（只提示不拦截）。 */
     private String authorizationRef;
+    /** 创建任务时填写的任务意图/提示（落库在 scope.user_intent，供 AI worker 读取）。 */
+    private String userIntent;
     private Integer treeVersion;
     private String reportId;
     private String reportKind;

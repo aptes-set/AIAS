@@ -67,7 +67,10 @@ def test_finding_create_posts_to_task_finding_endpoint(monkeypatch):
 
     assert seen["method"] == "POST"
     assert seen["path"] == f"/api/internal/v1/tasks/{task_id}/tree/finding", seen["path"]
-    assert seen["body"]["status"] == "confirmed"
+    # W1: high-risk confirmed without a server-registered independent proof must
+    # fail closed. This test's verified evidence id alone is now critic_only.
+    assert seen["body"]["status"] == "candidate"
+    assert seen["body"]["verification_level"] == "critic_only"
     assert seen["body"]["evidence_ids"] == ["ev-1"]
     assert result["ok"] is True and result["finding_id"] == "f-1"
 

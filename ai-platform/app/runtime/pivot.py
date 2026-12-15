@@ -163,13 +163,16 @@ async def fetch_auth_session(task_id: str, session_id: str, user_id: int = 0) ->
 
 
 async def write_asset_node(task_id: str, node: dict[str, Any], user_id: int = 0) -> dict[str, Any]:
-    """把内网主机/服务写进 task_tree 的 asset_graph 段（P7-3）。"""
-    url = f"{BACKEND_URL}/api/internal/v1/tasks/{task_id}/asset-graph"
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, trust_env=False) as client:
-        resp = await client.post(url, headers=_headers(user_id), json=node)
-    if resp.status_code != 200:
-        raise AssetGraphError(f"asset-graph write HTTP {resp.status_code}")
-    return (resp.json() or {}).get("data") or {}
+    """已退役的后端资产图写入口（仅保留符号兼容，不访问 backend）。
+
+    W4 后唯一资产真源是共享 runtime AssetGraph；exec_channel 不再向
+    backend ``task_tree.asset_graph`` 写入任何节点。此函数保留只为了避免旧的
+    外部 import/monkeypatch 在升级瞬间报 AttributeError。它不发出 HTTP 请求。
+    """
+    return {
+        "task_id": str(task_id), "written": False, "retired": True,
+        "source": "runtime_asset_graph", "hosts": [{"host": node.get("host")}],
+    }
 
 
 async def read_asset_graph(task_id: str, user_id: int = 0) -> dict[str, Any]:
@@ -707,24 +710,36 @@ async def exec_channel(
         "task_id": task_id,
     }
 
-    # P7-3：成功打通一次就写内网资产图（幂等 upsert）
+    # P7-3：成功打通一次就把内网节点写进唯一运行时资产图（幂等 upsert）。
+    # 旧 backend task_tree.asset_graph 写路径已退役；这里的 write_asset_node 是
+    # 无 HTTP 的兼容钩子，仅为旧 monkeypatch/import 保留，不产生第二真源。
+    node = {
+        "host": host,
+        "port": port,
+        "protocol": split_url(inner_url)[0] or "http",
+        "status": upstream_status,
+        "url": inner_url,
+        "channelId": channel_id,
+        "sessionId": channel.session_id,
+    }
+    await write_asset_node(task_id, node, user_id=user_id)
     try:
-        graph = await write_asset_node(task_id, {
-            "host": host,
-            "port": port,
-            "protocol": split_url(inner_url)[0] or "http",
-            "status": upstream_status,
-            "url": inner_url,
-            "channelId": channel_id,
-            "sessionId": channel.session_id,
-        }, user_id=user_id)
+        from app.runtime.asset_service import sync_pivot_node  # noqa: PLC0415
+
+        sync_node = dict(node)
+        sync_node.update({
+            "label": channel.label,
+            "role_tag": channel.role_tag,
+            "active": channel.open(),
+        })
+        sync_pivot_node(task_id, sync_node)
         result["asset_graph"] = {
             "written": True,
+            "source": "runtime_asset_graph",
             "host": host,
             "port": port,
-            "hosts": len(graph.get("hosts") or []),
         }
-    except Exception as exc:  # noqa: BLE001 资产图写失败不改变"打到了"这个事实
+    except Exception as exc:  # noqa: BLE001 投影失败不改变"打到了"这个事实
         logger.warning("pivot 资产图写入失败 task=%s host=%s: %s", task_id, host, exc)
         result["asset_graph"] = {"written": False, "host": host, "port": port,
                                  "reason": f"{type(exc).__name__}: {exc}"}

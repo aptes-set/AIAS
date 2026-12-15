@@ -21,6 +21,7 @@ public class ContractException extends RuntimeException {
     public static final String TASK_NOT_FOUND = "TASK_NOT_FOUND";
     public static final String UNAUTHORIZED = "UNAUTHORIZED";
     public static final String PARAM_ERROR = "PARAM_ERROR";
+    public static final String VERIFICATION_REQUIRED = "VERIFICATION_REQUIRED";
 
     private final int status;
     private final String code;
@@ -43,6 +44,14 @@ public class ContractException extends RuntimeException {
 
     public static ContractException unauthorized() {
         return new ContractException(401, UNAUTHORIZED, "未登录或 token 无效");
+    }
+
+    public static ContractException verificationRequired(String taskId, String why) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("task_id", taskId);
+        details.put("reason", why == null ? "" : why);
+        return new ContractException(409, VERIFICATION_REQUIRED,
+                "高风险 confirmed finding 缺少有效独立验证：" + (why == null ? "" : why), details);
     }
 
     public static ContractException pocRequired(String taskId, String pocId, String why) {

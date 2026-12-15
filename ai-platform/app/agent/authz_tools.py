@@ -615,7 +615,7 @@ async def jwt_inspect(args: dict, user_id: int = 0, task_id: str = "") -> dict:
     if claims_summary["privilege_claims"]:
         hints.append(f"覆盖 {', '.join(claims_summary['privilege_claims'][:3])} 为 admin/root 后重放，"
                      "验证服务端是否信任客户端 claim")
-    return {
+    out = {
         "ok": True,
         "token_length": len(info["raw"]),
         "header": header,
@@ -633,6 +633,7 @@ async def jwt_inspect(args: dict, user_id: int = 0, task_id: str = "") -> dict:
         "risk_level": verdict,
         "reason": "；".join(reasons),
     }
+    return _attach_jwt_proof(out, task_id=task_id, token=info["raw"])
 
 
 def _as_claims(value) -> dict:
@@ -1343,6 +1344,46 @@ def _engine_module():
     return engine
 
 
+def _attach_authz_proof(result: dict, *, task_id: str, replay_args: dict) -> dict:
+    """执行成功后登记服务端证明；没有 task_id 的离线单测保持原响应形状。
+
+    生产运行时必须带 task_id（kernel 的 InvocationContext 提供），因此模型会
+    在工具响应里拿到 ``proof_id`` / ``evidence_group`` / 无凭据观测计划，后续
+    finding_create 不依赖模型自报 verdict 或 evidence_group。
+    """
+    if not str(task_id or "").strip():
+        return result
+    try:
+        from app.runtime.evidence_producers import (  # noqa: PLC0415
+            attach_proof_to_result,
+            register_authz_proof,
+        )
+
+        proof = register_authz_proof(
+            task_id=str(task_id), result=result, replay_args=dict(replay_args or {}))
+        return attach_proof_to_result(result, proof)
+    except Exception as exc:  # noqa: BLE001 - 不把不可验证结果伪装成已验证
+        result["proof_error"] = f"{type(exc).__name__}: {exc}"
+        return result
+
+
+def _attach_jwt_proof(result: dict, *, task_id: str, token: str) -> dict:
+    """jwt_inspect 是第二个结论型工具：服务端生成可重放 EvidenceGroup。"""
+    if not str(task_id or "").strip():
+        return result
+    try:
+        from app.runtime.evidence_producers import (  # noqa: PLC0415
+            attach_proof_to_result,
+            register_jwt_proof,
+        )
+
+        proof = register_jwt_proof(task_id=str(task_id), result=result, token=token)
+        return attach_proof_to_result(result, proof)
+    except Exception as exc:  # noqa: BLE001 - proof 生成失败不能伪装成已独立验证
+        result["proof_error"] = f"{type(exc).__name__}: {exc}"
+        return result
+
+
 def _session_resolver(user_id: int):
     """运行时会话解析器（测试可替换）：按标签从 SessionStore 取 cookie/headers。"""
     return _engine_module().SessionResolver(user_id=user_id)
@@ -1823,7 +1864,7 @@ async def _compare_with_sessions(*, args: dict, url: str, method: str, label_a: 
         fields=fields or list(AUTHZ_IDENTITY_FIELDS),
     )
     finding = engine.to_finding(result, title=f"IDOR {classification['verdict']}: {url}")
-    return {
+    out = {
         "ok": True,
         "tool": "authz_compare",
         "mode": "sessions",
@@ -1860,6 +1901,7 @@ async def _compare_with_sessions(*, args: dict, url: str, method: str, label_a: 
         "task_id": task_id,
         "user_id": user_id,
     }
+    return _attach_authz_proof(out, task_id=task_id, replay_args=args)
 
 
 async def authz_compare(args: dict, user_id: int = 0, task_id: str = "") -> dict:
@@ -1965,7 +2007,7 @@ async def authz_compare(args: dict, user_id: int = 0, task_id: str = "") -> dict
                                fields=fields or list(AUTHZ_IDENTITY_FIELDS))
     finding = _engine_finding(url, method, probe_a, probe_b, classification, scope)
 
-    return {
+    out = {
         "ok": True,
         "tool": "authz_compare",
         "mode": "identities",
@@ -1998,6 +2040,7 @@ async def authz_compare(args: dict, user_id: int = 0, task_id: str = "") -> dict
         "task_id": task_id,
         "user_id": user_id,
     }
+    return _attach_authz_proof(out, task_id=task_id, replay_args=payload_args)
 
 
 def _authz_auth_blob(headers: dict[str, str]) -> str:

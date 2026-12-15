@@ -16,7 +16,7 @@ APP = Path(__file__).resolve().parents[1] / "ai-platform" / "app"
 
 TREE_FILES = [
     "runtime/hypotheses.py", "agent/tree.py", "runtime/service.py",
-    "runtime/reasoner.py", "runtime/tree_feedback.py", "agent/planner.py",
+    "runtime/reasoner.py", "reference/legacy/tree_feedback.py", "reference/legacy/planner.py",
     "runtime/critic.py", "runtime/models.py", "agent/executor.py",
 ]
 NET_PIVOT_FILES = [

@@ -216,6 +216,8 @@ class TaskContext(BaseModel):
     scope: dict[str, Any] = Field(default_factory=dict)
     tree_digest: dict[str, Any] = Field(default_factory=dict)
     target_model: dict[str, Any] = Field(default_factory=dict)
+    # 任务资产摘要（共享 runtime AssetGraph 的有界投影；agent/pivot 看到的同一批资产）
+    asset_digest: dict[str, Any] = Field(default_factory=dict)
     frontier: list[dict[str, Any]] = Field(default_factory=list)
     exhausted_summary: list[str] = Field(default_factory=list)
     evidence_digest: list[dict[str, Any]] = Field(default_factory=list)

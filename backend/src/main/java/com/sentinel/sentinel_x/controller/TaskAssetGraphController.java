@@ -17,9 +17,12 @@ import java.util.Map;
 /**
  * P7-3 公开只读端点：任务的内网资产图（主机 → 服务 → 凭据引用）。
  *
- * <p>只读：写入走 AI 的内部端点。归属校验口径与 {@link TaskSessionController} 一致：
+ * <p><b>Deprecated / read-only 兼容</b>：唯一资产真源是 runtime AssetGraph。本接口只
+ * 用于旧 UI 读取历史 task_tree.asset_graph 镜像，不再接受写入；旧节点由 AI 首次读取
+ * 时一次性导入 runtime 图。归属校验口径与 {@link TaskSessionController} 一致：
  * 他人任务 / 不存在 → HTTP 404。</p>
  */
+@Deprecated
 @RestController
 @RequestMapping("/api/v1/tasks")
 @RequiredArgsConstructor

@@ -22,6 +22,29 @@ os.environ["KERNEL_EGRESS_ENABLED"] = "0"
 os.environ["KERNEL_SCOPE_ENABLED"] = "0"
 os.environ["KERNEL_APPROVAL_ENABLED"] = "0"
 os.environ["KERNEL_BUDGET_ENABLED"] = "0"
+# 测试运行的共享资产图持久层必须彼此隔离，且不写入真实 data/ 目录。
+# 每个 pytest 会话用独立临时 SQLite；生产默认路径见 app/runtime/asset_ledger.py。
+import tempfile as _tempfile  # noqa: E402
+
+_asset_ledger_test_path = os.path.join(
+    _tempfile.gettempdir(), f"aias_asset_ledger_test_{os.getpid()}.sqlite3")
+try:
+    if os.path.exists(_asset_ledger_test_path):
+        os.unlink(_asset_ledger_test_path)
+except OSError:
+    pass
+os.environ["AIAS_ASSET_LEDGER_DB"] = _asset_ledger_test_path
+
+# 探索图快照持久层同样必须测试隔离：每个 pytest 会话一个独立临时 SQLite，
+# 不写入真实 data/ 目录。生产默认路径见 app/runtime/exploration_store.py。
+_exploration_test_path = os.path.join(
+    _tempfile.gettempdir(), f"aias_exploration_graphs_test_{os.getpid()}.sqlite3")
+try:
+    if os.path.exists(_exploration_test_path):
+        os.unlink(_exploration_test_path)
+except OSError:
+    pass
+os.environ["AIAS_EXPLORATION_DB"] = _exploration_test_path
 
 # ---------------------------------------------------------------------------
 # 归档目录不进收集（2026-12-09 复审补）
@@ -140,3 +163,22 @@ def _default_public_tenant_actor():
 
     with acting_as(RetrievalActor(tenant="public", user_id="", roles=())):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _isolate_exploration_store(tmp_path, monkeypatch):
+    """每个用例独立探索图快照库：旧用例反复用任务名 t1 新建 runtime，不能互相串图。
+
+    会话级 ``AIAS_EXPLORATION_DB`` 已指向临时文件；这里在用例级换成更窄的
+    ``tmp_path`` 文件并重置进程单例（用例结束后同样重置，避免连接/状态泄漏）。
+    需要验证“重启后恢复”的用例在同一用例内新建 runtime 即可共享同一份存储。
+    """
+    from app.runtime import exploration_store
+
+    monkeypatch.setenv("AIAS_EXPLORATION_DB",
+                       str(tmp_path / "exploration_graphs.sqlite3"))
+    exploration_store.reset_exploration_store()
+    try:
+        yield
+    finally:
+        exploration_store.reset_exploration_store()

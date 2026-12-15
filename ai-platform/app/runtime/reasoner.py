@@ -16,6 +16,7 @@ from . import coldgraph
 from .engine_control import EMPTY_TURN_NUDGE, get_engine_control
 from .prompt_registry import get_prompt_registry
 from .task_constraints import get_task_constraint_store
+from .task_goals import get_task_goal_store
 # 门禁 #60 WIRING 的 import 文本扫描是 `(from|import)\s+[\w.]*\bMOD\b`：
 # `from . import coldgraph, compaction` 的逗号名字列表不匹配（逗号后既不是 import 也不是
 # 模块路径），于是 compaction 在门禁眼里仍是孤儿。这里单独一行显式 import，文本可见；
@@ -41,6 +42,7 @@ PAYLOAD_KEYS: tuple[str, ...] = (
     "recent_decisions",
     "tree_digest",
     "target_model",
+    "asset_digest",
     "exhausted_summary",
     # P4.5：投影（有界摘要，env 可关）/ 停滞提示 / critic 拒绝理由
     "projection",
@@ -1103,6 +1105,10 @@ def build_prompt_payload(context: TaskContext,
             context.exhausted_summary or [], PAYLOAD_LIMITS["exhausted_summary"], 240
         ),
     }
+    raw_asset_digest = getattr(context, "asset_digest", {})
+    asset_digest = raw_asset_digest if isinstance(raw_asset_digest, dict) else {}
+    if asset_digest:
+        payload["asset_digest"] = asset_digest
     # P4.5：三段都是「有数据才出现」，空上下文不会让 payload 变形。
     projection = _projection_item(context.projection)
     if projection:
@@ -1285,6 +1291,13 @@ class Reasoner:
                 constraint_block = ""
             if constraint_block:
                 system_prompt = system_prompt + "\n\n" + constraint_block
+            try:
+                goal_block = get_task_goal_store().render_for_task(context.task_id)
+            except Exception as exc:  # noqa: BLE001 - 目标读取失败不阻断推理
+                logger.warning("task goals unavailable: %s", exc)
+                goal_block = ""
+            if goal_block:
+                system_prompt = system_prompt + "\n\n" + goal_block
             raw = await self.llm.chat_json(system_prompt, payload)
             self._accumulate_usage()
             # A1-01：模型只思考/返回空 JSON 时补一条"直接执行"的提醒再请求一次；

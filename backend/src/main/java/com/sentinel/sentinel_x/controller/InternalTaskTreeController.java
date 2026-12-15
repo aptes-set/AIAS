@@ -4,6 +4,7 @@ import com.sentinel.sentinel_x.common.BusinessException;
 import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.task.TaskTreeService;
+import com.sentinel.sentinel_x.task.TaskVerificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -16,6 +17,7 @@ import java.util.Map;
 public class InternalTaskTreeController {
 
     private final TaskTreeService taskTreeService;
+    private final TaskVerificationService taskVerificationService;
 
     @GetMapping("/{taskId}/tree")
     public Result<Map<String, Object>> tree(@PathVariable String taskId) {
@@ -79,7 +81,8 @@ public class InternalTaskTreeController {
                 String.valueOf(body.get("hypothesis_id")),
                 evidenceIds,
                 body.get("title") == null ? null : String.valueOf(body.get("title")),
-                body.get("severity") == null ? "medium" : String.valueOf(body.get("severity"))
+                body.get("severity") == null ? "medium" : String.valueOf(body.get("severity")),
+                verificationRef(body)
         ));
     }
 
@@ -100,15 +103,38 @@ public class InternalTaskTreeController {
         List<String> evidenceIds = body.get("evidence_ids") instanceof List<?> list
                 ? (List<String>) list : List.of();
         Object pocId = body.get("poc_id") == null ? body.get("pocId") : body.get("poc_id");
-        return Result.success(taskTreeService.addFinding(
+        return Result.success(taskTreeService.addFindingEnforced(
                 taskId,
                 body.get("hypothesis_id") == null ? null : String.valueOf(body.get("hypothesis_id")),
                 String.valueOf(body.get("title")),
                 body.get("severity") == null ? "medium" : String.valueOf(body.get("severity")),
                 body.get("status") == null ? "candidate" : String.valueOf(body.get("status")),
                 evidenceIds,
-                pocId == null ? null : String.valueOf(pocId)
+                pocId == null ? null : String.valueOf(pocId),
+                verificationRef(body)
         ));
+    }
+
+    /**
+     * 验证记录事实入口：Python Verifier 完成只读重放后在这里落 backend。
+     * body 可直接是 record，或 {"record": {...}}；level 由
+     * TaskVerificationService 重新判定，不能靠调用方自报。
+     */
+    @PostMapping("/{taskId}/tree/verification")
+    public Result<Map<String, Object>> verification(@PathVariable String taskId,
+                                                    @RequestBody Map<String, Object> body) {
+        return Result.success(taskVerificationService.save(taskId, body));
+    }
+
+    @GetMapping("/{taskId}/tree/verifications")
+    public Result<List<Map<String, Object>>> verifications(@PathVariable String taskId) {
+        return Result.success(taskVerificationService.list(taskId));
+    }
+
+    private static String verificationRef(Map<String, Object> body) {
+        Object value = body.get("verification_ref") == null
+                ? body.get("verificationRef") : body.get("verification_ref");
+        return value == null ? "" : String.valueOf(value);
     }
 
     /**

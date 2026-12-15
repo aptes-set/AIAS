@@ -206,7 +206,7 @@ NEGATIVES: dict[str, dict] = {
         "desc": "a conclusion without evidence must not create a tree edge",
         "cwd": "ai-platform",
         "command": [sys.executable, "-m", "pytest", "-q", "--no-header",
-                    "tests/test_tree_feedback.py", "-k", "evidence or refuted"],
+                    "reference/legacy/tests/test_tree_feedback.py", "-k", "evidence or refuted"],
     },
     "BYOK": {
         "desc": "no key must pause for the user instead of running silently",

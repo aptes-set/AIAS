@@ -16,6 +16,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import pathlib
@@ -403,12 +404,31 @@ async def mcp_call(args: dict, user_id: int = 0, task_id: str = "") -> dict:
     tool = str(args.get("tool") or "")
     if not tool:
         return {"ok": False, "error": "tool required", "reason": "需要 MCP 工具名"}
+    arguments = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
+    # catalog 管理的已知 server 一律走 discovery/MCP gate 的统一执行器：
+    # allow/deny、启用状态、只读/engagement 闸门、参数上限与审计在那边重查，
+    # 旧 MCP_CONFIG 白名单不能成为绕过 catalog 的后门。
+    try:
+        from app.mcp import catalog as mcp_catalog
+
+        known_catalog_server = mcp_catalog.entry(server) is not None
+    except Exception:  # noqa: BLE001
+        known_catalog_server = False
+    if known_catalog_server:
+        from app.runtime.tool_sources import run_mcp_tool
+
+        result = await asyncio.to_thread(run_mcp_tool, server, tool, arguments)
+        out = dict(result)
+        out["tool"] = "mcp_call"
+        out["server"] = server
+        out["mcp_tool"] = tool
+        out.setdefault("reason", str(out.get("error") or "ok"))
+        return out
     conf, reason = select_mcp_call(servers, server, tool,
                                    allow_dangerous=bool(args.get("allow_dangerous")))
     if conf is None:
         return {"ok": False, "error": "policy_denied", "reason": reason,
                 "servers": sorted(servers)}
-    arguments = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
     client = _open_mcp(conf)
     try:
         client.start()

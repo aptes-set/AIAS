@@ -51,10 +51,10 @@ FILE_LEVEL: dict[str, str] = {
     # hypothesis-tree pivot (rename scope)
     "runtime/hypotheses.py": "tree",
     "agent/tree.py": "tree",
-    "runtime/tree_feedback.py": "tree",
+    "reference/legacy/tree_feedback.py": "tree",
     # mixed: decided by symbol rules
     "runtime/service.py": "mixed",
-    "agent/planner.py": "mixed",
+    "reference/legacy/planner.py": "mixed",
     "agent/executor.py": "mixed",
     "runtime/models.py": "mixed",
     "runtime/reasoner.py": "mixed",

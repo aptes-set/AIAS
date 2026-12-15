@@ -10,6 +10,7 @@ import hashlib
 import inspect
 import json
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from .client import TaskRuntimeClient
@@ -562,6 +563,70 @@ def _bounded_observation(observation: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _coerce_intent_id(value: Any) -> int | None:
+    """IntentGraph node ids are ints; anything else is not a reusable frontier intent."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _backend_finding_id(finding: Any) -> str:
+    """Extract the backend finding id from a verify_hypothesis result."""
+    if finding is None:
+        return ""
+    if isinstance(finding, Mapping):
+        for key in ("finding_id", "findingId", "id"):
+            value = finding.get(key)
+            if value not in (None, ""):
+                return str(value)
+        nested = finding.get("finding")
+        if isinstance(nested, Mapping):
+            return _backend_finding_id(nested)
+        return ""
+    for key in ("finding_id", "findingId", "id"):
+        value = getattr(finding, key, None)
+        if value not in (None, ""):
+            return str(value)
+    return ""
+
+
+def _observation_finding_id(observation: Mapping[str, Any]) -> str:
+    """Extract a backend finding id reported by a tool observation."""
+    if not isinstance(observation, Mapping):
+        return ""
+    sources: list[Any] = [observation]
+    data = observation.get("data")
+    if isinstance(data, Mapping):
+        sources.append(data)
+    nested = observation.get("finding")
+    if isinstance(nested, Mapping):
+        sources.append(nested)
+    for source in sources:
+        if not isinstance(source, Mapping):
+            continue
+        for key in ("finding_id", "findingId"):
+            value = source.get(key)
+            if value not in (None, ""):
+                return str(value)
+        inner = source.get("finding")
+        if isinstance(inner, Mapping):
+            value = inner.get("id") or inner.get("finding_id")
+            if value not in (None, ""):
+                return str(value)
+    return ""
+
+
+class _VerificationDowngraded(RuntimeError):
+    """内部信号：带证明的自动确认已降级 candidate（不写 confirmed）。"""
+
+    def __init__(self, verdict: str = "") -> None:
+        super().__init__(verdict or "verification downgraded")
+        self.verdict = verdict
+
+
 class ReasoningRuntime:
     def __init__(
         self,
@@ -570,11 +635,14 @@ class ReasoningRuntime:
         router: ToolRouter | None = None,
         executor: Executor | None = None,
         client: TaskRuntimeClient | None = None,
+        matrix_runtime: Any = None,
     ):
         self.reasoner = reasoner or Reasoner()
         self.router = router or ToolRouter()
         self.executor = executor or Executor()
         self.client = client or TaskRuntimeClient()
+        # S5-02 矩阵运行时（可选注入；None = 按需取进程单例）。无资产时完全不介入。
+        self.matrix_runtime = matrix_runtime
         # 批 2：跨步骤占位符（{{stepN.field}} / {{last.body.x}}）要引用"前几步的 observation"。
         # B3（N-39）：这里是**内存缓存**（task_id → {step: 完整 observation}）——
         # 完整 observation 才有 body_preview，进程内跨步骤取 body 字段靠它；
@@ -582,10 +650,15 @@ class ReasoningRuntime:
         # task_context.context.step_history 回读摘要重建（落盘的是摘要，见
         # app/runtime/step_history.py 的 docstring：不落响应体全文）。
         self._step_history: dict[str, dict[int, dict[str, Any]]] = {}
-        # WIRING(60)：每个任务一份探索图（进程内，探索图本身零 I/O、不落盘）。
+        # WIRING(60)：每个任务一份探索图。内存图本身零 I/O；服务层在图每次变更后
+        # 通过 on_change 钩子把快照落到 exploration_store（按 task_id），冷启动
+        # （新进程/新 runtime）时先尝试从快照恢复，没有才调用 `_graph_factory`。
         # `_graph_factory` 是构造点：测试/上层可以替换它来验证降级路径。
         self._exploration_graphs: dict[str, Any] = {}
         self._graph_factory = exploration_module.ExplorationGraph
+        # 每个任务在 ExplorationGraph 里的 ASSET 节点索引：asset_key -> 节点 id。
+        # 只保存进程内映射；找不到时按权威资产视图重建，不伪造资产。
+        self._exploration_asset_nodes: dict[str, dict[str, int]] = {}
         # WIRING(60)：弹药索引。默认按 payload_dict.SEED_ENTRIES 现建（每目标一个桶），
         # 也可以由上层/测试注入一份现成索引（`runtime.payload_index = idx`）。
         self.payload_index: Any = None
@@ -602,6 +675,46 @@ class ReasoningRuntime:
         budget: dict[str, Any] | None = None,
         read_only: bool = False,
         max_risk: str = "high",
+        intent_id: int | None = None,
+    ) -> dict[str, Any]:
+        """S5-02：矩阵 cell 指派可见 + 步骤结论回写账本的唯一入口。
+
+        若 ``intent_id`` 指向的意图 payload 带 ``matrix_cell``：
+        1) 把有界指派行追加到**当步** ``user_intent``（reasoner payload 里可见；
+           不写回全局/任务意图）；
+        2) 正常完成由 ``_step_impl`` 在有 backend evidence id 时记 done，否则
+           blocked；任何异常/取消由这里兜底记 blocked（可 requeue）。
+        无矩阵意图时调用形状与旧行为逐字一致。
+        """
+        matrix_cell = self._matrix_cell_for_intent(task_id, intent_id)
+        step_intent = (self._matrix_user_intent(user_intent, matrix_cell)
+                       if matrix_cell is not None else user_intent)
+        try:
+            return await self._step_impl(
+                task_id, tool_name=tool_name, tool_args=tool_args,
+                user_intent=step_intent, budget=budget, read_only=read_only,
+                max_risk=max_risk, intent_id=intent_id, _matrix_cell=matrix_cell,
+            )
+        except BaseException as exc:
+            if matrix_cell is not None:
+                await self._matrix_record_outcome(
+                    task_id, matrix_cell, evidence_ids=(), ok=False,
+                    reason=f"step_failed: {type(exc).__name__}: {exc}"[:280],
+                )
+            raise
+
+    async def _step_impl(
+        self,
+        task_id: str,
+        *,
+        tool_name: str | None = None,
+        tool_args: dict[str, Any] | None = None,
+        user_intent: str = "",
+        budget: dict[str, Any] | None = None,
+        read_only: bool = False,
+        max_risk: str = "high",
+        intent_id: int | None = None,
+        _matrix_cell: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         task = await self.client.get_task(task_id)
         event_page = await self.client.get_events(task_id, 0)
@@ -641,7 +754,8 @@ class ReasoningRuntime:
         # （queued→running + owner/lease/fencing，与既有 intent 语义同一套状态机）。
         # 图不可用时只降级、不抛：事件 + 返回值里带 degraded 原因。
         exploration = self._exploration_begin(
-            task_id, step_index, task=task, user_intent=user_intent
+            task_id, step_index, task=task, user_intent=user_intent,
+            intent_id=intent_id,
         )
         if exploration.get("degraded"):
             try:
@@ -797,7 +911,11 @@ class ReasoningRuntime:
             # 否则图里会留下 perpetual running 的僵尸意图。
             exploration = self._exploration_finish(
                 exploration, outcome="duplicate", summary="duplicate fingerprint")
-            return {
+            matrix_note = await self._matrix_record_outcome(
+                task_id, _matrix_cell, evidence_ids=(), ok=False,
+                reason="duplicate fingerprint: no new backend evidence",
+            )
+            result = {
                 "task_id": task_id,
                 "frame": frame.model_dump(mode="json"),
                 "usage": getattr(self.reasoner, "last_usage", {}) or {},
@@ -811,6 +929,9 @@ class ReasoningRuntime:
                 "exploration": self._exploration_view(exploration),
                 "payload_ref": str(args.get("payload_ref") or ""),
             }
+            if matrix_note is not None:
+                result["matrix"] = matrix_note
+            return result
 
         await self.client.append_event(task_id, "decision_frame", frame.model_dump(mode="json"))
         # Phase 1.2: tell the UI that this step probably needs a second account.
@@ -860,6 +981,12 @@ class ReasoningRuntime:
         # WIRING(60)：执行窗口 = 一条 activity 行（intent --(activity)--> 工具/结果），
         # 开在真正执行前、关在拿到 observation 后；失败/异常也只会留下 is_error 行。
         exploration_activity = self._exploration_activity_open(exploration, chosen, args)
+        # Provenance：真正的执行尝试落 attempt 节点（intent --attempt--> attempt）。
+        # 重复分支在上面已返回，不会执行工具，所以这里只在真执行前写。
+        self._exploration_record_attempt(
+            exploration, tool=chosen, step=step_index, fingerprint=fingerprint,
+            args_hash=args_hash, hypothesis_id=str(frame.current_hypothesis or ""),
+        )
         # P1-5：把 task.target（以及 scope 里显式声明的目标）登记进 egress 白名单。
         # 不登记的话 app/security/egress.py 会把内网/本地靶场判成越界，P4 的自测、
         # P6 的 OOB 回连、P7 的 pivot 全部会被自己的策略挡住。
@@ -871,6 +998,7 @@ class ReasoningRuntime:
                 args,
                 approved=set(context.approved),
                 available=available,
+                read_only=bool(context.read_only),
                 # 2A 批 2：跨步骤占位符（{{stepN.field}} / {{last.body.x}}）需要"前几步的
                 # observation"和"当前会话"；两者都从已有的树/上下文里取，不新增状态。
                 # B3（N-39）：内存缓存 miss（进程重启/换 worker）时由
@@ -950,6 +1078,43 @@ class ReasoningRuntime:
                 await self.client.append_event(task_id, "evidence", evidence)
             except Exception as exc:
                 logger.warning("record evidence failed: %s", exc)
+        # 结论型工具的服务端 EvidenceProof 与实际 backend evidence id 绑定：
+        # 后续 finding_create 只凭 evidenceIds 就能自动取证明，不需要 LLM 额外
+        # 传 verify=true / proof_id，也堵住了调用方自报 evidence_group 的旁路。
+        try:
+            from app.runtime.evidence_proofs import bind_evidence_ids
+
+            verification_meta = observation.get("verification")
+            proof_id = (
+                verification_meta.get("proof_id") if isinstance(verification_meta, dict) else ""
+            )
+            if proof_id and evidence_ids:
+                bind_evidence_ids(task_id, proof_id, evidence_ids)
+        except Exception as exc:  # noqa: BLE001 - proof 绑定失败不让普通步骤崩，但无自动验证
+            logger.warning("evidence proof binding failed task=%s: %s", task_id, exc)
+
+        # Provenance：backend evidence id（字符串）→ attempt --evidence--> evidence 节点。
+        # 工具自己报的 evidence_ids 与运行时补写的 tool_result 都走同一张映射。
+        self._exploration_record_evidence(
+            exploration, evidence_ids, summary=str(observation.get("summary") or ""),
+            tool=chosen,
+        )
+        self._exploration_anchor_assets(
+            exploration, task_id=task_id, task=task, args=args, observation=observation,
+        )
+        # Provenance：工具直接返回 finding_id（如 finding_create）时也补一条 finding 节点。
+        tool_finding_id = _observation_finding_id(observation)
+        if tool_finding_id:
+            self._exploration_record_finding(
+                exploration, finding_id=tool_finding_id, evidence_ids=evidence_ids,
+                tool=chosen,
+                payload={
+                    "source": "tool_observation",
+                    "tool": chosen,
+                    "title": str(observation.get("summary") or "")[:240],
+                },
+                title=str(observation.get("summary") or "")[:240],
+            )
 
         # P4.5 critic：模型/工具自述 verified 时同样要审证据 id 是否真实存在。
         # 只有「本步刚由 backend 建出来的」id 能被直接信任；工具自己报的 id 必须
@@ -1047,15 +1212,98 @@ class ReasoningRuntime:
         if observation.get("verified") and evidence_ids:
             try:
                 verification = observation.get("verification") or {}
-                finding = await self.client.verify_hypothesis(
-                    task_id,
-                    frame.current_hypothesis,
-                    evidence_ids,
-                    title=str(verification.get("title")
-                              or observation.get("summary") or frame.claim)[:240],
-                    severity=str(verification.get("severity") or "medium"),
+                finding_title = str(
+                    verification.get("title") or observation.get("summary") or frame.claim
+                )[:240]
+                finding_severity = str(verification.get("severity") or "medium")
+                raw_proof_id = (
+                    verification.get("proof_id") if isinstance(verification, Mapping) else ""
                 )
+                proof_id = str(raw_proof_id or "").strip()
+                if proof_id:
+                    from app.runtime.verification_gate import verify_finding_claim
+
+                    verification_outcome = await verify_finding_claim(
+                        task_id=task_id,
+                        user_id=int(getattr(self.executor, "user_id", 0) or 0),
+                        title=finding_title,
+                        claim=str(verification.get("claim") or finding_title),
+                        proof_id=proof_id,
+                        requested_status="confirmed",
+                    )
+                    # backend 记录优先写事实表；失败时不能继续 confirmed。
+                    if verification_outcome.record is not None:
+                        add_record = getattr(self.client, "add_verification", None)
+                        if callable(add_record):
+                            await add_record(task_id, verification_outcome.record)
+                    if not verification_outcome.confirmed:
+                        observation["verified"] = False
+                        observation["verification"] = dict(verification_outcome.verification)
+                        create_finding = getattr(self.client, "create_finding", None)
+                        if callable(create_finding):
+                            await create_finding(
+                                task_id, title=finding_title, severity=finding_severity,
+                                status="candidate", evidence_ids=evidence_ids,
+                                verification_ref=str(
+                                    (verification_outcome.record or {}).get("evidence_ref") or ""),
+                                verification_level="candidate",
+                                verification_verdict=verification_outcome.verdict,
+                            )
+                        await self.client.append_event(
+                            task_id, "verification_downgraded",
+                            {"verification": dict(verification_outcome.verification),
+                             "evidence_ids": list(evidence_ids), "tool": chosen},
+                        )
+                        raise _VerificationDowngraded(verification_outcome.verdict)
+                    verification_ref = str(
+                        (verification_outcome.record or {}).get("evidence_ref") or "")
+                    finding = await self.client.verify_hypothesis(
+                        task_id,
+                        frame.current_hypothesis,
+                        evidence_ids,
+                        title=finding_title,
+                        severity=finding_severity,
+                        verification_ref=verification_ref,
+                    )
+                    observation["verification"] = dict(verification_outcome.verification)
+                    await self.client.append_event(
+                        task_id, "verification_confirmed",
+                        {"verification": dict(verification_outcome.verification),
+                         "evidence_ids": list(evidence_ids), "tool": chosen},
+                    )
+                else:
+                    # 兼容旧工具自述 verified 的路径；backend 对高风险 confirmed 的
+                    # verification_ref 门禁仍会拒绝/降级没有独立记录的请求。
+                    finding = await self.client.verify_hypothesis(
+                        task_id,
+                        frame.current_hypothesis,
+                        evidence_ids,
+                        title=finding_title,
+                        severity=finding_severity,
+                    )
+                # Provenance：verify_hypothesis 返回的 backend finding → finding 节点，
+                # 优先挂到本步 evidence 节点上（intent --finding--> finding）。
+                backend_finding_id = _backend_finding_id(finding)
+                if backend_finding_id:
+                    self._exploration_record_finding(
+                        exploration, finding_id=backend_finding_id,
+                        evidence_ids=evidence_ids, tool=chosen,
+                        payload={
+                            "source": "verify_hypothesis",
+                            "hypothesis_id": str(frame.current_hypothesis or ""),
+                            "title": finding_title,
+                            "severity": finding_severity,
+                            "evidence_ids": [str(item) for item in evidence_ids if item],
+                        },
+                        title=finding_title, severity=finding_severity,
+                    )
+                else:
+                    self._exploration_degrade(
+                        exploration, "finding_write:verify_hypothesis_missing_id"
+                    )
                 await self.client.append_event(task_id, "verified", finding)
+            except _VerificationDowngraded:
+                pass
             except Exception as exc:
                 logger.warning("auto verify failed: %s", exc)
 
@@ -1097,7 +1345,12 @@ class ReasoningRuntime:
             outcome=str(_attempt_status(observation)),
             summary=str(observation.get("summary") or "")[:200],
         )
-        return {
+        matrix_note = await self._matrix_record_outcome(
+            task_id, _matrix_cell, evidence_ids=evidence_ids,
+            ok=bool(observation.get("ok", True)) and not bool(captcha_paused),
+            reason="", observation=observation,
+        )
+        result = {
             "task_id": task_id,
             "frame": frame.model_dump(mode="json"),
             "routed": [item.model_dump(mode="json") for item in routed],
@@ -1115,6 +1368,97 @@ class ReasoningRuntime:
             "exploration": self._exploration_view(exploration),
             "payload_ref": str(args.get("payload_ref") or ""),
         }
+        if matrix_note is not None:
+            result["matrix"] = matrix_note
+        return result
+
+    # ------------------------------------------------- S5-02 矩阵 cell 接线
+    def _matrix_cell_for_intent(self, task_id: str,
+                                intent_id: Any) -> dict[str, Any] | None:
+        """取意图节点 payload 上的 ``matrix_cell``（没有/图不可用返回 None）。"""
+        if intent_id is None:
+            return None
+        try:
+            node_id = _coerce_intent_id(intent_id)
+            if node_id is None:
+                return None
+            graph = self._graph_for(str(task_id))
+            node = graph.get_node(node_id)
+        except Exception:  # noqa: BLE001 - 图不可用/未知节点=非矩阵步
+            return None
+        payload = getattr(node, "payload", None)
+        if not isinstance(payload, Mapping):
+            return None
+        cell = payload.get("matrix_cell")
+        if not isinstance(cell, Mapping) or cell.get("cell_id") is None:
+            return None
+        owner = cell.get("task_id")
+        if owner not in (None, "") and str(owner) != str(task_id):
+            return None
+        return dict(cell)
+
+    @staticmethod
+    def _matrix_user_intent(user_intent: str, cell: Mapping[str, Any]) -> str:
+        """当步 user_intent + 有界矩阵指派行（保证在 reasoner 600 字截断内可见）。"""
+        line = (
+            "[matrix_cell] "
+            f"cell_id={cell.get('cell_id')} "
+            f"asset={str(cell.get('asset_ref') or cell.get('asset_key') or '')[:100]} "
+            f"test_kind={str(cell.get('test_kind') or '')[:24]} "
+            f"payload_ref={str(cell.get('payload_ref') or '')[:64]} "
+            f"summary={str(cell.get('summary') or '')[:150]}"
+        )[:420]
+        base = str(user_intent or "").strip()
+        if not base:
+            return line[:600]
+        room = max(0, 600 - len(line) - 1)
+        head = base[:room].rstrip()
+        return f"{head}\n{line}" if head else line[:600]
+
+    async def _matrix_record_outcome(self, task_id: str, cell: Mapping[str, Any] | None, *,
+                                     evidence_ids: Any = (), ok: bool = True,
+                                     reason: str = "",
+                                     observation: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+        """把一步结论写回任务矩阵账本（done 只在有 backend evidence id 时）。"""
+        if not isinstance(cell, Mapping) or cell.get("cell_id") is None:
+            return None
+        try:
+            from .matrix_runtime import get_matrix_runtime
+
+            runtime = self.matrix_runtime if self.matrix_runtime is not None \
+                else get_matrix_runtime()
+            if runtime is None or not bool(getattr(runtime, "enabled", False)):
+                return None
+            refs = [str(item).strip() for item in (evidence_ids or ())
+                    if item not in (None, "") and str(item).strip()
+                    and str(item).strip().lower() not in ("none", "null")]
+            step_ok = bool(ok)
+            note = str(reason or "").strip()
+            explicit_negative = False
+            if isinstance(observation, Mapping):
+                if observation.get("ok") is False:
+                    step_ok = False
+                verdict = str(observation.get("verdict") or observation.get("result") or "").lower()
+                explicit_negative = bool(
+                    observation.get("explicit_negative") is True
+                    or observation.get("negative") is True
+                    or verdict in ("negative", "not_vulnerable", "not-vulnerable",
+                                   "false_positive", "false-positive")
+                )
+                if not note:
+                    note = str(observation.get("summary") or "")[:200]
+            if not note:
+                if not step_ok:
+                    note = "step reported failure"
+                elif not refs:
+                    note = "no backend evidence id for this step"
+            return runtime.record_outcome(
+                str(task_id), cell.get("cell_id"), evidence_ids=refs, ok=step_ok,
+                explicit_negative=explicit_negative, reason=note[:300],
+            )
+        except Exception as exc:  # noqa: BLE001 - 账本写失败不能拖垮推理
+            logger.warning("matrix outcome %s failed: %s", task_id, exc)
+            return None
 
     # ------------------------------------------------- B2 并行 agent loop
 
@@ -1230,6 +1574,11 @@ class ReasoningRuntime:
                 kwargs["user_intent"] = fields["summary"][:400]
             if budget is not None:
                 kwargs["budget"] = child_budget(budget, share_by_id.get(key))
+            # B2 血缘：frontier 意图是真实节点；FanOutRunner 已在执行前 claim 它，
+            # step 只复用（RUNNING + 同 owner）或 claim（QUEUED），不再新建孤立意图。
+            frontier_intent_id = _coerce_intent_id(key)
+            if frontier_intent_id is not None:
+                kwargs["intent_id"] = frontier_intent_id
             value = await self.step(tid, **kwargs)
             if book is not None:
                 # 各 worker 独立计数：超自己份额只影响这一格，不回收、不牵连兄弟。
@@ -1262,6 +1611,8 @@ class ReasoningRuntime:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("record intent_parallel_degraded failed: %s", exc)
         stats = writer.stats()
+        # 显式收口落盘（钩子已覆盖单次变更；这里再保一次归并后的最终状态）。
+        self._persist_exploration(tid, graph)
         return {
             "task_id": tid,
             "results": [item.as_dict() for item in results],
@@ -1285,32 +1636,145 @@ class ReasoningRuntime:
 
     # ------------------------------------------------- WIRING(60) 探索图 / 弹药索引
 
+    def _hydrate_exploration_graph(self, task_id: str) -> Any:
+        """冷启动恢复：按 task_id 从快照库重建图；无快照/坏库返回 None。"""
+        try:
+            from .exploration_store import get_exploration_store
+
+            payload = get_exploration_store().load(str(task_id))
+            if not payload:
+                return None
+            return exploration_module.ExplorationGraph.from_snapshot(payload)
+        except Exception as exc:  # noqa: BLE001 - 坏快照/坏库退化为新建空图
+            logger.warning("exploration graph hydrate %s failed; starting fresh: %s",
+                           task_id, exc)
+            return None
+
+    def _attach_exploration_persistence(self, task_id: str, graph: Any) -> None:
+        """给图装 best-effort 落盘钩子（worker 直接 add_intent 等写也会入库）。"""
+        setter = getattr(graph, "set_on_change", None)
+        if not callable(setter):
+            return
+
+        def _on_change(changed: Any = None) -> None:
+            self._persist_exploration(str(task_id), changed)
+
+        try:
+            setter(_on_change)
+        except Exception as exc:  # noqa: BLE001 - 钩子装不上不拖垮取图
+            logger.warning("exploration persistence hook %s failed: %s", task_id, exc)
+
+    def _persist_exploration(self, task_id: str, graph: Any = None) -> bool:
+        """把当前图快照写入 SQLite；best-effort，失败只记日志不抛。"""
+        key = str(task_id or "")
+        if not key:
+            return False
+        target = graph if graph is not None else self._exploration_graphs.get(key)
+        if target is None:
+            return False
+        snapshot = getattr(target, "to_snapshot", None)
+        if not callable(snapshot):
+            return False
+        try:
+            from .exploration_store import get_exploration_store
+
+            get_exploration_store().save(key, snapshot())
+            return True
+        except Exception as exc:  # noqa: BLE001 - 持久化旁路失败不能让图写/step 失败
+            logger.warning("exploration graph persistence %s failed: %s", key, exc)
+            return False
+
     def _graph_for(self, task_id: str) -> Any:
-        """取本任务的探索图；进程内一份，构造点可被测试替换（降级用例）。"""
+        """取本任务的探索图：内存 → SQLite 快照 → 新建；构造点可被测试替换。"""
         graph = self._exploration_graphs.get(task_id)
         if graph is None:
-            graph = self._graph_factory(
-                exploration_id=len(self._exploration_graphs) + 1, label=str(task_id)
-            )
+            graph = self._hydrate_exploration_graph(task_id)
+            if graph is None:
+                graph = self._graph_factory(
+                    exploration_id=len(self._exploration_graphs) + 1, label=str(task_id)
+                )
             self._exploration_graphs[task_id] = graph
+            self._attach_exploration_persistence(task_id, graph)
         # A1-08：同一张图登记到进程级 registry，供 rerun/asset-refs HTTP 面取用。
         register_graph(str(task_id), graph)
         return graph
 
-    def _exploration_begin(self, task_id: str, step_index: int, *,
-                          task: dict[str, Any], user_intent: str = "") -> dict[str, Any]:
-        """决策前：add_intent（queued）→ claim_intent（owner/lease/fencing）。
+    def _exploration_reuse_intent(self, graph: Any, requested: int,
+                                  owner: str) -> tuple[Any, Any, str, str]:
+        """Try to reuse an existing frontier intent.
 
-        失败只降级（`degraded` 记录原因），绝不抛：探索图不是任务主循环的前置条件，
-        但它的失败必须可见 —— step 会把原因写进 `exploration_degraded` 事件与返回值。
+        Returns ``(node, claim, reason, fallback_reason)``.  ``node`` is only
+        returned when the intent is ours to run: a queued intent is claimed
+        (claim returned), while a RUNNING intent already claimed by the same
+        owner (FanOutRunner) is reused without a second claim.
+        """
+        try:
+            node = graph.get_intent(requested)
+        except Exception as exc:  # noqa: BLE001 - 未知/已清理的 id → 回退新建
+            return None, None, "", f"intent_not_found:{type(exc).__name__}"
+        state = getattr(node, "state", None)
+        if state is exploration_module.IntentState.QUEUED:
+            try:
+                claim = graph.claim_intent(
+                    requested, owner=owner, lease_seconds=EXPLORATION_LEASE_SECONDS
+                )
+            except Exception as exc:  # noqa: BLE001
+                return None, None, "", f"claim_failed:{type(exc).__name__}: {exc}"
+            if bool(getattr(claim, "claimed", False)):
+                return node, claim, "claimed_queued", ""
+            return None, None, "", f"claim_lost:{getattr(claim, 'reason', '') or 'lease_held'}"
+        if state is exploration_module.IntentState.RUNNING:
+            if str(getattr(node, "owner", "") or "") == owner:
+                return node, None, "running_same_owner", ""
+            return None, None, "", f"running_other_owner:{getattr(node, 'owner', '') or '-'}"
+        return None, None, "", f"state_{getattr(state, 'value', state)}"
+
+    def _exploration_begin(self, task_id: str, step_index: int, *,
+                          task: dict[str, Any], user_intent: str = "",
+                          intent_id: int | None = None) -> dict[str, Any]:
+        """决策前：复用/新建意图 → claim_intent（owner/lease/fencing）。
+
+        ``intent_id`` 非空时优先复用真实 frontier 意图：QUEUED 现场 claim；
+        RUNNING 且 owner 相同（FanOutRunner 已 claim）直接复用、不重复 claim；
+        其他状态/租约冲突/未知 id 回退到新建意图并把原因写进 ``reuse_reason``
+        与 ``degraded``。失败只降级，绝不抛：探索图不是任务主循环的前置条件，
+        但它的失败必须可见 —— step 会把原因写进 ``exploration_degraded`` 事件与返回值。
         """
         state: dict[str, Any] = {
             "task_id": task_id, "intent_id": None, "activity_id": None,
             "state": "", "claimed": False, "fencing": 0, "degraded": "",
+            "requested_intent_id": intent_id if intent_id is not None else None,
+            "reused": False, "reuse_reason": "", "claimed_here": False,
+            "attempt_node_id": None, "evidence_nodes": {}, "finding_nodes": {},
         }
+        owner = f"runtime:{task_id}"
+        fallback_reason = ""
         try:
             graph = self._graph_for(task_id)
-            intent_id = graph.add_intent({
+            state["graph"] = graph
+            if intent_id is not None:
+                requested = _coerce_intent_id(intent_id)
+                if requested is None:
+                    fallback_reason = f"invalid_intent_id:{intent_id!r}"
+                else:
+                    node, claim, reason, fallback_reason = self._exploration_reuse_intent(
+                        graph, requested, owner
+                    )
+                    if node is not None:
+                        state.update({
+                            "intent_id": int(node.id),
+                            "claimed": True,
+                            "claimed_here": claim is not None,
+                            "fencing": int(
+                                getattr(claim, "fencing_token", 0)
+                                if claim is not None else getattr(node, "fencing_token", 0)
+                            ),
+                            "state": graph.get_intent(node.id).state.value,
+                            "reused": True,
+                            "reuse_reason": reason,
+                        })
+                        return state
+            new_id = graph.add_intent({
                 "summary": f"step {step_index}: "
                            f"{str(user_intent or task.get('target') or '')[:120]}",
                 "task_id": task_id,
@@ -1319,16 +1783,276 @@ class ReasoningRuntime:
                 "user_intent": str(user_intent or "")[:200],
             }, priority=0, origin="runtime")
             claim = graph.claim_intent(
-                intent_id, owner=f"runtime:{task_id}", lease_seconds=EXPLORATION_LEASE_SECONDS
+                new_id, owner=owner, lease_seconds=EXPLORATION_LEASE_SECONDS
             )
             state.update({
-                "graph": graph, "intent_id": int(intent_id),
-                "claimed": bool(claim.claimed), "fencing": int(claim.fencing_token),
-                "state": graph.get_intent(intent_id).state.value,
+                "intent_id": int(new_id),
+                "claimed": bool(claim.claimed),
+                "claimed_here": True,
+                "fencing": int(claim.fencing_token),
+                "state": graph.get_intent(new_id).state.value,
+                "reused": False,
+                "reuse_reason": ("fallback:" + fallback_reason) if fallback_reason else "created",
             })
+            if fallback_reason:
+                state["degraded"] = f"intent_reuse_fallback: {fallback_reason}"
         except Exception as exc:  # noqa: BLE001 - 图坏掉不能拖垮 step，但要说清楚
             state["degraded"] = f"{type(exc).__name__}: {exc}"
         return state
+
+    @staticmethod
+    def _exploration_degrade(exploration: dict[str, Any], reason: str) -> None:
+        """Best-effort provenance write failure: keep the reason, never raise."""
+        text = str(reason or "").strip()
+        if not text:
+            return
+        current = str(exploration.get("degraded") or "")
+        if text in current:
+            return
+        exploration["degraded"] = (f"{current}; {text}" if current else text)[:600]
+
+    def _exploration_record_attempt(self, exploration: dict[str, Any], *, tool: str,
+                                    step: int, fingerprint: str, args_hash: str,
+                                    hypothesis_id: str = "") -> int | None:
+        """Write ``intent --attempt--> attempt`` before the tool executes."""
+        graph, intent_id = exploration.get("graph"), exploration.get("intent_id")
+        if graph is None or intent_id is None:
+            return None
+        if exploration.get("attempt_node_id") is not None:
+            return int(exploration["attempt_node_id"])
+        try:
+            node_id = graph.add_attempt(intent_id, {
+                "tool": str(tool or ""),
+                "stage": "execute",
+                "fingerprint": str(fingerprint or ""),
+                "args_hash": str(args_hash or ""),
+                "step": int(step),
+                "task_id": str(exploration.get("task_id") or ""),
+                "hypothesis_id": str(hypothesis_id or ""),
+            }, origin="worker")
+            exploration["attempt_node_id"] = int(node_id)
+            return int(node_id)
+        except Exception as exc:  # noqa: BLE001 - provenance is best-effort
+            self._exploration_degrade(
+                exploration, f"attempt_write:{type(exc).__name__}: {exc}"
+            )
+            return None
+
+    def _exploration_record_evidence(self, exploration: dict[str, Any],
+                                     evidence_ids: Any, *, summary: str = "",
+                                     tool: str = "") -> list[int]:
+        """Map backend evidence ids (strings) to ``attempt --evidence-->`` nodes.
+
+        Idempotent per step/retry: the same backend id reuses its node, and
+        an id already present in the graph is linked rather than duplicated.
+        Asset anchors stay empty until the authoritative asset ledger is wired.
+        """
+        graph = exploration.get("graph")
+        attempt_id = exploration.get("attempt_node_id")
+        if graph is None or attempt_id is None:
+            return []
+        nodes: dict[str, Any] = exploration.setdefault("evidence_nodes", {})
+        out: list[int] = []
+        for raw in evidence_ids or ():
+            evidence_id = str(raw).strip() if raw is not None else ""
+            if not evidence_id:
+                continue
+            if evidence_id in nodes:
+                if nodes[evidence_id] is not None:
+                    out.append(int(nodes[evidence_id]))
+                continue
+            existing = None
+            finder = getattr(graph, "find_evidence_node", None)
+            if callable(finder):
+                try:
+                    existing = finder(evidence_id)
+                except Exception:  # noqa: BLE001
+                    existing = None
+            if existing is not None:
+                node_id = int(existing.id)
+                try:
+                    graph.link(attempt_id, exploration_module.EdgeKind.EVIDENCE, node_id)
+                except Exception as exc:  # noqa: BLE001
+                    self._exploration_degrade(
+                        exploration, f"evidence_link:{type(exc).__name__}: {exc}"
+                    )
+                nodes[evidence_id] = node_id
+                out.append(node_id)
+                continue
+            try:
+                node_id = int(graph.add_evidence(attempt_id, {
+                    "evidence_id": evidence_id,
+                    "summary": str(summary or "")[:1200],
+                    "tool": str(tool or ""),
+                }, origin="worker"))
+                nodes[evidence_id] = node_id
+                out.append(node_id)
+            except Exception as exc:  # noqa: BLE001
+                nodes[evidence_id] = None
+                self._exploration_degrade(
+                    exploration, f"evidence_write:{type(exc).__name__}: {exc}"
+                )
+        return out
+
+    def _exploration_evidence_node_for(self, exploration: dict[str, Any],
+                                       evidence_ids: Any) -> int | None:
+        """First graph evidence node mapped from the given backend ids, if any."""
+        graph = exploration.get("graph")
+        if graph is None:
+            return None
+        nodes: dict[str, Any] = exploration.setdefault("evidence_nodes", {})
+        for raw in evidence_ids or ():
+            evidence_id = str(raw).strip() if raw is not None else ""
+            if not evidence_id:
+                continue
+            node_id = nodes.get(evidence_id)
+            if node_id is not None:
+                return int(node_id)
+            finder = getattr(graph, "find_evidence_node", None)
+            if callable(finder):
+                try:
+                    node = finder(evidence_id)
+                except Exception:  # noqa: BLE001
+                    node = None
+                if node is not None:
+                    nodes[evidence_id] = int(node.id)
+                    return int(node.id)
+        return None
+
+    def _exploration_anchor_assets(self, exploration: dict[str, Any], *, task_id: str,
+                                   task: dict[str, Any], args: dict[str, Any],
+                                   observation: dict[str, Any]) -> list[int]:
+        """把本步涉及的任务资产挂到当前 intent 上。
+
+        资产真源是共享 runtime AssetGraph（API/traffic/enrich/pivot 都写它），
+        通过 ``get_task_asset_view`` 取任务别名隔离后的安全视图。只在参数或观测
+        里出现该资产标识时建边；找不到资产就不建，避免伪造 provenance。
+        """
+        graph, intent_id = exploration.get("graph"), exploration.get("intent_id")
+        if graph is None or intent_id is None:
+            return []
+        try:
+            from .asset_service import get_task_asset_view
+
+            view = get_task_asset_view(task_id)
+        except Exception as exc:  # noqa: BLE001
+            self._exploration_degrade(
+                exploration, f"asset_view:{type(exc).__name__}: {exc}"
+            )
+            return []
+        assets = list(view.get("assets") or [])
+        if not assets:
+            return []
+        data = observation.get("data") if isinstance(observation.get("data"), dict) else {}
+        parts: list[str] = [str(task.get("target") or "")]
+        for key in ("url", "host", "target", "domain"):
+            if args.get(key):
+                parts.append(str(args.get(key)))
+        for key in ("url", "title", "body_preview"):
+            if data.get(key):
+                parts.append(str(data.get(key))[:4000])
+        parts.append(str(observation.get("summary") or "")[:2000])
+        blob = " ".join(parts).lower()
+        cache = self._exploration_asset_nodes.setdefault(str(task_id), {})
+        anchored: list[int] = []
+        for asset in assets[:100]:
+            tokens = [asset.get("ref"), asset.get("url"), asset.get("domain"), asset.get("ip"),
+                      asset.get("service_name")]
+            if not any(tok and len(str(tok)) >= 3 and str(tok).lower() in blob for tok in tokens):
+                continue
+            key = str(asset.get("natural_key") or asset.get("ref") or asset.get("asset_id") or "")
+            if not key:
+                continue
+            node_id = cache.get(key)
+            if node_id is None:
+                payload = {
+                    field: asset.get(field)
+                    for field in ("asset_id", "ref", "type", "domain", "ip", "url", "method",
+                                  "port", "service_name", "technologies", "last_seen")
+                    if asset.get(field) not in (None, "", [], {})
+                }
+                payload["asset_key"] = key
+                try:
+                    node_id = int(graph.add_asset(payload, origin="runtime"))
+                except Exception as exc:  # noqa: BLE001
+                    self._exploration_degrade(
+                        exploration, f"asset_node:{type(exc).__name__}: {exc}"
+                    )
+                    continue
+                cache[key] = node_id
+            try:
+                graph.anchor(intent_id, node_id)
+            except Exception as exc:  # noqa: BLE001
+                self._exploration_degrade(
+                    exploration, f"asset_anchor:{type(exc).__name__}: {exc}"
+                )
+                continue
+            if int(node_id) not in anchored:
+                anchored.append(int(node_id))
+        if anchored:
+            exploration["asset_node_ids"] = anchored
+        return anchored
+
+    def _exploration_record_finding(self, exploration: dict[str, Any], *,
+                                    finding_id: str, evidence_ids: Any = (),
+                                    payload: dict[str, Any] | None = None,
+                                    tool: str = "", title: str = "",
+                                    severity: str = "medium") -> int | None:
+        """Write ``intent --finding--> finding`` for a backend finding id.
+
+        Only anchors to evidence nodes already mapped in this graph; asset
+        anchors are intentionally empty (root integrates the asset ledger).
+        """
+        graph, intent_id = exploration.get("graph"), exploration.get("intent_id")
+        if graph is None or intent_id is None:
+            return None
+        backend_id = str(finding_id or "").strip()
+        if not backend_id:
+            self._exploration_degrade(exploration, "finding_write:missing_backend_id")
+            return None
+        nodes: dict[str, Any] = exploration.setdefault("finding_nodes", {})
+        if backend_id in nodes:
+            return int(nodes[backend_id]) if nodes[backend_id] is not None else None
+        existing = None
+        finder = getattr(graph, "find_finding_node", None)
+        if callable(finder):
+            try:
+                existing = finder(backend_id)
+            except Exception:  # noqa: BLE001
+                existing = None
+        if existing is not None:
+            node_id = int(existing.id)
+            try:
+                graph.link(intent_id, exploration_module.EdgeKind.FINDING, node_id)
+            except Exception as exc:  # noqa: BLE001
+                self._exploration_degrade(
+                    exploration, f"finding_link:{type(exc).__name__}: {exc}"
+                )
+            nodes[backend_id] = node_id
+            return node_id
+        body: dict[str, Any] = dict(payload or {}) if isinstance(payload, Mapping) else {}
+        body["finding_id"] = backend_id
+        body.setdefault("tool", str(tool or ""))
+        if title:
+            body.setdefault("title", str(title)[:240])
+        if severity:
+            body.setdefault("severity", str(severity))
+        mapped = [str(item) for item in (evidence_ids or ()) if item]
+        if mapped:
+            body.setdefault("evidence_ids", mapped)
+        evidence_node = self._exploration_evidence_node_for(exploration, evidence_ids)
+        try:
+            node_id = int(graph.add_finding(
+                intent_id, evidence_node, payload=body, asset_ids=None,
+            ))
+            nodes[backend_id] = node_id
+            return node_id
+        except Exception as exc:  # noqa: BLE001
+            nodes[backend_id] = None
+            self._exploration_degrade(
+                exploration, f"finding_write:{type(exc).__name__}: {exc}"
+            )
+            return None
 
     def _exploration_activity_open(self, exploration: dict[str, Any], tool: str,
                                    args: dict[str, Any]) -> int | None:
@@ -1386,16 +2110,24 @@ class ReasoningRuntime:
             activity_id = exploration.get("activity_id")
             if activity_id is not None:
                 graph.activity_close(activity_id, is_error=outcome != "success")
-            exploration["cas_done"] = bool(graph.compare_and_set_intent_state(
-                intent_id,
-                exploration_module.IntentState.RUNNING,
-                exploration_module.IntentState.DONE,
-                reason=f"step:{outcome}",
-            ))
+            if bool(exploration.get("claimed_here", True)):
+                exploration["cas_done"] = bool(graph.compare_and_set_intent_state(
+                    intent_id,
+                    exploration_module.IntentState.RUNNING,
+                    exploration_module.IntentState.DONE,
+                    reason=f"step:{outcome}",
+                ))
+            else:
+                # FanOutRunner 持有该意图的 claim，会在子结果交账时 release_lease(outcome="done")。
+                # 这里不抢着 CAS，避免 running→done 之后 runner 再 release 触发非法迁移。
+                exploration["cas_done"] = False
+                exploration["finished_by_claim_holder"] = True
             exploration["state"] = graph.get_intent(intent_id).state.value
             exploration["summary"] = str(summary or "")
         except Exception as exc:  # noqa: BLE001
             exploration["degraded"] = f"{type(exc).__name__}: {exc}"
+        # 本步收口后显式落盘（图内钩子已逐次保存；这里保一份最终状态）。
+        self._persist_exploration(str(exploration.get("task_id") or ""), graph)
         return exploration
 
     @staticmethod
@@ -1404,7 +2136,22 @@ class ReasoningRuntime:
         graph = exploration.get("graph")
         view = {
             "intent_id": exploration.get("intent_id"),
+            "requested_intent_id": exploration.get("requested_intent_id"),
+            "reused": bool(exploration.get("reused")),
+            "reuse_reason": str(exploration.get("reuse_reason") or ""),
             "activity_id": exploration.get("activity_id"),
+            "attempt_node_id": exploration.get("attempt_node_id"),
+            "asset_node_ids": [
+                int(value) for value in (exploration.get("asset_node_ids") or [])
+            ],
+            "evidence_node_ids": [
+                int(value) for value in (exploration.get("evidence_nodes") or {}).values()
+                if value is not None
+            ],
+            "finding_node_ids": [
+                int(value) for value in (exploration.get("finding_nodes") or {}).values()
+                if value is not None
+            ],
             "state": str(exploration.get("state") or ""),
             "claimed": bool(exploration.get("claimed")),
             "fencing": int(exploration.get("fencing") or 0),
@@ -1879,15 +2626,27 @@ class ReasoningRuntime:
         if intent_mode not in planner_module.MODE_BUDGET:
             # 任务上的 "mode" 是执行模式（例如 login），不是意图预算档位，别混用。
             intent_mode = "auto"
+        task_scope = task.get("scope") if isinstance(task.get("scope"), dict) else {}
+        resolved_intent = (user_intent
+                           or str(task.get("userIntent") or task.get("user_intent")
+                                  or task.get("hint") or task_scope.get("user_intent") or "")).strip()
         profile = planner_module.analyze_intent(
-            user_intent or str(task.get("userIntent") or task.get("user_intent") or ""),
+            resolved_intent,
             target=str(task.get("target") or ""),
             mode=intent_mode,
         )
+        task_id = str(task.get("taskId") or task.get("task_id") or "")
+        try:
+            from .asset_service import task_asset_digest
+
+            asset_digest = task_asset_digest(task_id, limit=10)
+        except Exception as exc:  # noqa: BLE001 - 资产读失败不阻断推理
+            logger.warning("task asset digest unavailable: %s", exc)
+            asset_digest = {}
         return TaskContext(
-            task_id=str(task.get("taskId") or task.get("task_id") or ""),
+            task_id=task_id,
             target=str(task.get("target") or ""),
-            user_intent=user_intent,
+            user_intent=resolved_intent,
             scope=scope,
             allowed_capabilities=list(scope["allowed_capabilities"]),
             denied_domains=list(scope["denied_domains"]),
@@ -1895,6 +2654,7 @@ class ReasoningRuntime:
             max_risk=scope["max_risk"],
             tree_digest=_tree_digest(tree),
             target_model=tree.get("target") or {},
+            asset_digest=asset_digest,
             frontier=_frontier(tree),
             exhausted_summary=_exhausted_summary(tree),
             evidence_digest=_evidence_digest(events),

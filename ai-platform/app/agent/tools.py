@@ -425,7 +425,12 @@ TOOL_FINDING_CREATE = {
         "description": (
             "Persist a finding for this task into task_finding. A finding with "
             "status=confirmed MUST carry evidenceIds from this task; otherwise it is "
-            "stored as candidate."
+            "stored as candidate. For a finding backed by a conclusion tool "
+            "(authz_compare / jwt_inspect), the runtime binds the tool's server-side "
+            "EvidenceProof to its evidenceIds and automatically runs the independent "
+            "Verifier - no verify=true or evidence_group argument is needed or trusted. "
+            "Only verdict=confirmed is posted as confirmed; anything else is downgraded "
+            "to candidate. Caller-supplied evidence_group/verdict/confidence are ignored."
         ),
         "parameters": {
             "type": "object",
@@ -443,7 +448,14 @@ TOOL_FINDING_CREATE = {
                 "evidenceIds": {"type": "array", "items": {"type": "string"}},
                 "attackChain": {"type": "array", "items": {"type": "object"}},
                 "hypothesisId": {"type": "string"},
-                "status": {"type": "string", "enum": ["candidate", "confirmed", "rejected"]}
+                "status": {"type": "string", "enum": ["candidate", "confirmed", "rejected"]},
+                "verification_proof_id": {
+                    "type": "string",
+                    "description": (
+                        "Optional server proof id emitted by a conclusion tool. Usually "
+                        "omitted: runtime resolves the proof from evidenceIds automatically."
+                    )
+                }
             },
             "required": ["title", "vulnType", "severity"]
         }

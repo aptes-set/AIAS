@@ -17,7 +17,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.runtime.intent_session import (  # noqa: E402
+from reference.legacy.intent_session import (  # noqa: E402
     ANONYMOUS_CREDENTIAL,
     IsolationError,
     IntentIdentity,

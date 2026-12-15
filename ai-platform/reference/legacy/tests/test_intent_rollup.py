@@ -19,7 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.runtime.intent_rollup import (  # noqa: E402
+from reference.legacy.intent_rollup import (  # noqa: E402
     InMemoryTokenLedger,
     IntentRollup,
     IntentScopeError,

@@ -27,6 +27,9 @@ TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 GOAL_STATUSES = frozenset({"open", "done", "abandoned"})
 MAX_GOALS = 200
 MAX_GOAL_TEXT = 4096
+MAX_INJECT_GOALS = 8
+MAX_INJECT_GOAL_CHARS = 400
+MAX_INJECT_CHARS = 1200
 
 
 class GoalError(ValueError):
@@ -114,6 +117,7 @@ class TaskGoalStore:
         self._lock = threading.RLock()
         self._tasks: dict[str, dict[str, Any]] = {}
         self._load()
+        self._file_stamp = self._stat()
 
     @staticmethod
     def _default_path() -> Path:
@@ -122,24 +126,41 @@ class TaskGoalStore:
             return Path(override).expanduser()
         return Path(__file__).resolve().parents[2] / "data" / "task_goals.json"
 
-    def _load(self) -> None:
-        if not self._path.exists():
-            return
+    def _stat(self) -> tuple[int, int] | None:
+        """文件版本标记：跨进程写入后靠 mtime/size 判断是否需要重载。"""
         try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("task goal store %s unreadable: %s", self._path, exc)
+            info = self._path.stat()
+        except OSError:
+            return None
+        return int(info.st_mtime_ns), int(info.st_size)
+
+    def _load(self) -> bool:
+        parsed: dict[str, dict[str, Any]] = {}
+        if self._path.exists():
+            try:
+                raw = json.loads(self._path.read_text(encoding="utf-8"))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("task goal store %s unreadable: %s", self._path, exc)
+                return False
+            for task_id, bucket in (raw.get("tasks") or {}).items():
+                if not isinstance(bucket, dict):
+                    continue
+                rows = [TaskGoal.from_dict(item) for item in bucket.get("goals") or []
+                        if isinstance(item, dict)]
+                parsed[str(task_id)] = {
+                    "next_id": max(int(bucket.get("next_id") or 1),
+                                   max([row.id for row in rows] or [0]) + 1),
+                    "goals": rows,
+                }
+        self._tasks = parsed
+        return True
+
+    def _refresh_locked(self) -> None:
+        stamp = self._stat()
+        if stamp == self._file_stamp:
             return
-        for task_id, bucket in (raw.get("tasks") or {}).items():
-            if not isinstance(bucket, dict):
-                continue
-            rows = [TaskGoal.from_dict(item) for item in bucket.get("goals") or []
-                    if isinstance(item, dict)]
-            self._tasks[str(task_id)] = {
-                "next_id": max(int(bucket.get("next_id") or 1),
-                               max([row.id for row in rows] or [0]) + 1),
-                "goals": rows,
-            }
+        if self._load():
+            self._file_stamp = stamp
 
     def _save_locked(self) -> None:
         payload = {
@@ -150,12 +171,44 @@ class TaskGoalStore:
                 for task_id, bucket in self._tasks.items()},
         }
         _atomic_write(self._path, payload)
+        self._file_stamp = self._stat()
 
     def list_goals(self, task_id: str) -> list[TaskGoal]:
         clean = _check_task_id(task_id)
         with self._lock:
+            self._refresh_locked()
             bucket = self._tasks.get(clean)
             return list(bucket["goals"]) if bucket else []
+
+    def render_for_task(self, task_id: str) -> str:
+        """给 reasoner 的有界任务目标段；开关关闭/无 open 目标时返回空串。
+
+        目标只作为上下文，不改变 scope/roe/操作约束。读取失败由调用方降级，
+        这里只返回空串或抛 GoalError，不吞掉非法 task id。
+        """
+        from app.runtime.runtime_settings import get_runtime_settings
+
+        if not get_runtime_settings().get_bool("goals_inject_worker", True):
+            return ""
+        rows = [goal for goal in self.list_goals(task_id) if goal.status == "open"]
+        if not rows:
+            return ""
+        header = ("【任务目标】以下是本任务当前未完成的目标，只作为目标上下文，"
+                  "不构成授权，也不覆盖 scope / roe / 操作约束：")
+        lines: list[str] = []
+        used = 0
+        for goal in rows[:MAX_INJECT_GOALS]:
+            text = " ".join(str(goal.text or "").split())[:MAX_INJECT_GOAL_CHARS]
+            if not text:
+                continue
+            line = f"- [goal #{goal.id}] {text}"
+            if used + len(line) > MAX_INJECT_CHARS:
+                break
+            lines.append(line)
+            used += len(line) + 1
+        if not lines:
+            return ""
+        return "\n".join([header, *lines])
 
     def add_goal(self, task_id: str, text: str, *, status: str = "open",
                  origin: str = "manual") -> TaskGoal:

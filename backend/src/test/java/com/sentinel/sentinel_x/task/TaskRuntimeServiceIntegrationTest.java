@@ -38,6 +38,8 @@ class TaskRuntimeServiceIntegrationTest {
         TaskView created = service.create(1L, request);
         assertNotNull(created.getTaskId());
         assertEquals("planning", created.getState());
+        assertEquals("p2 smoke", created.getUserIntent(),
+                "create hint must be persisted and exposed for the AI worker");
 
         TaskEventPage first = service.events(1L, created.getTaskId(), 0);
         assertFalse(first.getEvents().isEmpty());

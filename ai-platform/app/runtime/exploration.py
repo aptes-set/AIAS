@@ -4,9 +4,11 @@ Pure in-memory port of the frozen ARTEX reference ``db/exploration.go``: an
 8-state intent machine plus the Activity / Token / Session / Facts topology the
 planner, the workers and the UI all read from.
 
-* zero I/O -- no database, no filesystem, no network.  The only ambient input is
-  an injectable clock (``clock=``), so lease expiry and rate windows are
-  deterministic under test.
+* zero I/O by default -- no database, no filesystem, no network.  The only
+  ambient input is an injectable clock (``clock=``), so lease expiry and rate
+  windows are deterministic under test.  A host that needs durability installs
+  an optional best-effort ``set_on_change`` hook (called after every mutation);
+  a failing hook never breaks the graph operation.
 * every mutation is validated; an illegal intent transition raises
   :class:`IllegalIntentTransition` instead of corrupting the graph silently.
 * every state change leaves a typed event node behind, so a finding's lineage is
@@ -25,6 +27,9 @@ blocker / reopen / abandon / cancel / claim / lease / lineage``.
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
+import math
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -34,6 +39,9 @@ DEFAULT_LEASE_SECONDS = 60.0
 DEFAULT_ACTIVITY_LIMIT = 200
 MAX_ACTIVITY_ROWS = 20000
 MAX_GRAPH_NODES = 200000
+SNAPSHOT_VERSION = 1
+
+logger = logging.getLogger(__name__)
 
 
 class IntentState(str, Enum):
@@ -414,6 +422,46 @@ def _coerce_edge(value: Any) -> EdgeKind:
     return value if isinstance(value, EdgeKind) else EdgeKind(str(value))
 
 
+def _coerce_kind(value: Any) -> NodeKind:
+    return value if isinstance(value, NodeKind) else NodeKind(str(value))
+
+
+def _json_safe(value: Any) -> Any:
+    """Deterministically coerce ``value`` into JSON-safe primitives.
+
+    Only used when building snapshots: live graph records are never rewritten,
+    so an exotic payload value keeps working in memory and degrades gracefully
+    (enum -> value, set -> sorted list, unknown -> str) on disk.
+    """
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, Enum):
+        return _json_safe(value.value)
+    if isinstance(value, Mapping):
+        out: Dict[str, Any] = {}
+        for key in sorted(value.keys(), key=lambda item: str(item)):
+            out[str(key)] = _json_safe(value[key])
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        items = [_json_safe(item) for item in value]
+        return sorted(items, key=lambda item: json.dumps(
+            item, ensure_ascii=False, sort_keys=True, default=str))
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", "replace")
+    return str(value)
+
+
+def _usage_snapshot(usage: TokenUsage) -> Dict[str, int]:
+    return {"input_tokens": int(usage.input_tokens),
+            "output_tokens": int(usage.output_tokens),
+            "cache_read_tokens": int(usage.cache_read_tokens),
+            "cache_write_tokens": int(usage.cache_write_tokens)}
+
+
 def _as_float(value: Any, default: float = 0.0) -> float:
     try:
         return float(value)
@@ -515,12 +563,31 @@ class ExplorationGraph:
         self._segments: List[MainSegment] = [MainSegment(seq=0, opened_at=self.now())]
         self._current_seg = 0
         self._owner_nodes: Dict[str, int] = {}
+        # Optional persistence hook (host-installed): called after every real
+        # mutation, never allowed to break the mutation itself.
+        self._on_change: Optional[Callable[["ExplorationGraph"], None]] = None
 
     # -- clock and internal plumbing --------------------------------------
 
     def now(self) -> float:
         """Current time from the injected clock (monotonic by default)."""
         return float(self._clock())
+
+    def set_on_change(
+        self, callback: Optional[Callable[["ExplorationGraph"], None]]
+    ) -> None:
+        """Install (or clear) the best-effort post-mutation persistence hook."""
+        self._on_change = callback
+
+    def _changed(self) -> None:
+        """Notify the host hook after a successful mutation; never raise."""
+        callback = self._on_change
+        if callback is None:
+            return
+        try:
+            callback(self)
+        except Exception:  # noqa: BLE001 - persistence must not break graph writes
+            logger.warning("exploration graph change callback failed", exc_info=True)
 
     def _new_node(self, kind: NodeKind, payload: Optional[Mapping[str, Any]] = None,
                   state: IntentState = IntentState.QUEUED, priority: int = 0,
@@ -715,6 +782,7 @@ class ExplorationGraph:
         node = self._new_node(NodeKind.OWNER, {"owner": key},
                               state=IntentState.RUNNING, origin="runtime")
         self._owner_nodes[key] = node.id
+        self._changed()
         return node.id
 
     # -- node creation ----------------------------------------------------
@@ -728,6 +796,7 @@ class ExplorationGraph:
         for asset_id in node.anchors:
             self._link(node.id, EdgeKind.ASSET, asset_id)
         self._emit(node.id, None, "intent_added", node.created_at, priority=priority)
+        self._changed()
         return node.id
 
     def add_goal(self, payload: Optional[Mapping[str, Any]] = None,
@@ -736,6 +805,7 @@ class ExplorationGraph:
         node = self._new_node(NodeKind.GOAL, payload, state=IntentState.QUEUED,
                               origin=origin)
         self._emit(None, None, "goal_added", node.created_at, goal=node.id)
+        self._changed()
         return node.id
 
     def add_attempt(self, intent_id: Any, payload: Optional[Mapping[str, Any]] = None,
@@ -744,6 +814,7 @@ class ExplorationGraph:
         intent = self._intent(intent_id)
         node = self._new_node(NodeKind.ATTEMPT, payload, origin=origin, now=self.now())
         self._link(intent.id, EdgeKind.ATTEMPT, node.id, dedupe=False)
+        self._changed()
         return node.id
 
     def add_evidence(self, attempt_id: Any,
@@ -756,14 +827,17 @@ class ExplorationGraph:
         body = payload if isinstance(payload, Mapping) else {}
         for asset_id in body.get("asset_ids") or ():
             self._link(node.id, EdgeKind.ASSET, int(asset_id), dedupe=False)
+        self._changed()
         return node.id
 
     def add_asset(self, payload: Optional[Mapping[str, Any]] = None,
                   origin: str = "recon",
                   anchors: Optional[Iterable[int]] = None) -> int:
         """Create a target asset node (host / endpoint / service)."""
-        return self._new_node(NodeKind.ASSET, payload, origin=origin,
-                              anchors=anchors).id
+        node = self._new_node(NodeKind.ASSET, payload, origin=origin,
+                              anchors=anchors)
+        self._changed()
+        return node.id
 
     def add_finding(self, intent_id: Any, evidence_id: Optional[Any] = None,
                     payload: Optional[Mapping[str, Any]] = None,
@@ -780,6 +854,7 @@ class ExplorationGraph:
         self._link(node.id, EdgeKind.LINEAGE, intent.id, dedupe=False)
         for asset_id in asset_ids or ():
             self._link(node.id, EdgeKind.ASSET, int(asset_id), dedupe=False)
+        self._changed()
         return node.id
 
     def add_hypothesis(self, intent_id: Any,
@@ -788,6 +863,7 @@ class ExplorationGraph:
         intent = self._intent(intent_id)
         node = self._new_node(NodeKind.HYPOTHESIS, payload, origin="planner")
         self._link(intent.id, EdgeKind.HYPOTHESIS, node.id, dedupe=False)
+        self._changed()
         return node.id
 
     def add_fact(self, intent_id: Any, payload: Optional[Mapping[str, Any]] = None,
@@ -797,6 +873,7 @@ class ExplorationGraph:
         node = self._new_node(NodeKind.FACT, payload, state=IntentState.DONE,
                               origin="worker")
         self._link(intent.id, rel, node.id, dedupe=False)
+        self._changed()
         return node.id
 
     # -- node and topology reads ------------------------------------------
@@ -808,6 +885,33 @@ class ExplorationGraph:
     def get_intent(self, intent_id: Any) -> GraphNode:
         """Return the live intent record (raises :class:`IntentNotFound`)."""
         return self._intent(intent_id)
+
+    def find_evidence_node(self, evidence_id: Any) -> Optional[GraphNode]:
+        """Return the evidence node carrying backend ``evidence_id``, if any.
+
+        Additive helper for runtime provenance writes: backend evidence ids are
+        strings (UUIDs in production), so callers map them into the graph once
+        and reuse the node on retry instead of creating duplicate evidence.
+        """
+        wanted = str(evidence_id or "").strip()
+        if not wanted:
+            return None
+        for node in self._nodes.values():
+            if node.kind is NodeKind.EVIDENCE and \
+                    str(node.payload.get("evidence_id") or "").strip() == wanted:
+                return node
+        return None
+
+    def find_finding_node(self, finding_id: Any) -> Optional[GraphNode]:
+        """Return the finding node carrying backend ``finding_id``, if any."""
+        wanted = str(finding_id or "").strip()
+        if not wanted:
+            return None
+        for node in self._nodes.values():
+            if node.kind is NodeKind.FINDING and \
+                    str(node.payload.get("finding_id") or "").strip() == wanted:
+                return node
+        return None
 
     def edges(self, rel: Optional[Any] = None, limit: int = 0) -> List[GraphEdge]:
         """List edges in insertion order, optionally filtered by relation."""
@@ -826,7 +930,10 @@ class ExplorationGraph:
         """Public raw edge writer; returns True when the edge is new."""
         self._node(src)
         self._node(dst)
-        return self._link(src, rel, dst, weight=weight, meta=meta) is not None
+        added = self._link(src, rel, dst, weight=weight, meta=meta) is not None
+        if added:
+            self._changed()
+        return added
 
     def anchor(self, intent_id: Any, asset_id: Any) -> bool:
         """Anchor an intent to an asset (idempotent); True when anything changed."""
@@ -839,6 +946,8 @@ class ExplorationGraph:
             changed = True
         if self._link(intent.id, EdgeKind.ASSET, asset) is not None:
             changed = True
+        if changed:
+            self._changed()
         return changed
 
     def stats(self) -> Dict[str, int]:
@@ -928,6 +1037,7 @@ class ExplorationGraph:
         if not self._apply(node, target, now, reason):
             return False
         self._post_transition(node, target, now, reason)
+        self._changed()
         return True
 
     def compare_and_set_intent_state(self, intent_id: Any, expected: Any,
@@ -939,11 +1049,13 @@ class ExplorationGraph:
             return False
         if want is target:
             node.updated_at = self.now()
+            self._changed()
             return True
         now = self.now()
         if not self._apply(node, target, now, reason):
             return False
         self._post_transition(node, target, now, reason)
+        self._changed()
         return True
 
     def reset_running_intents(self, now: Optional[float] = None,
@@ -967,6 +1079,8 @@ class ExplorationGraph:
                 self._emit(node.id, EdgeKind.REOPEN, "reset_running", stamp,
                            previous_owner=previous_owner, fencing=node.fencing_token)
                 count += 1
+        if count:
+            self._changed()
         return count
 
     def reopen_intent(self, intent_id: Any, reason: str = "") -> bool:
@@ -982,6 +1096,7 @@ class ExplorationGraph:
             return False
         self._emit(node.id, EdgeKind.REOPEN, "reopen", now, reason=reason,
                    from_state=previous.value)
+        self._changed()
         return True
 
     def reopen_blocked_intents(self, reason: str = "", limit: int = 0) -> int:
@@ -1009,6 +1124,7 @@ class ExplorationGraph:
         retired = self._retire_claims(node)
         self._apply(node, IntentState.SOFT_DELETED, now, reason)
         self._emit(node.id, EdgeKind.CANCEL, "soft_delete", now, reason=reason)
+        self._changed()
         return {"intent_id": node.id, "summary": summary,
                 "previous_state": previous.value, "state": node.state.value,
                 "delete_reason": node.delete_reason,
@@ -1023,6 +1139,7 @@ class ExplorationGraph:
         now = self.now()
         self._apply(node, IntentState.QUEUED, now, reason or "restored")
         self._emit(node.id, EdgeKind.REOPEN, "restore", now, reason=reason)
+        self._changed()
         return {"intent_id": node.id, "state": node.state.value,
                 "delete_reason": node.delete_reason, "restored": True}
 
@@ -1040,6 +1157,7 @@ class ExplorationGraph:
         cleanup.edges = self._retire_claims(node)
         self._apply(node, IntentState.CANCELLED, now, reason)
         self._emit(node.id, EdgeKind.CANCEL, "cancelled", now, reason=reason)
+        self._changed()
         return cleanup
 
     def claim_intent(self, intent_id: Any, owner: str,
@@ -1076,6 +1194,7 @@ class ExplorationGraph:
                          "expires_at": round(node.lease_expires_at, 3)})
         self._emit(node.id, None, "claimed", now, owner=str(owner),
                    fencing=node.fencing_token, preempted=preempted)
+        self._changed()
         return ClaimResult(True, node.id, str(owner), node.fencing_token,
                            node.lease_expires_at, previous_owner,
                            "preempted" if preempted else "claimed", preempted)
@@ -1096,6 +1215,7 @@ class ExplorationGraph:
         node.updated_at = now
         self._emit(node.id, EdgeKind.LEASE, "lease_renewed", now, owner=str(owner),
                    expires_at=node.lease_expires_at)
+        self._changed()
         return node.lease_expires_at
 
     def release_lease(self, intent_id: Any, owner: Optional[str] = None,
@@ -1116,6 +1236,7 @@ class ExplorationGraph:
         if self._apply(node, target, now, f"released:{outcome}"):
             self._emit(node.id, None, "lease_released", now,
                        owner=released_by, outcome=str(outcome))
+        self._changed()
         return {"intent_id": node.id, "released_by": released_by,
                 "outcome": str(outcome), "state": node.state.value}
 
@@ -1138,6 +1259,8 @@ class ExplorationGraph:
                 node.fencing_token += 1
                 self._emit(node.id, EdgeKind.LEASE, "lease_expired", stamp, owner=owner)
                 count += 1
+        if count:
+            self._changed()
         return count
 
 
@@ -1154,6 +1277,7 @@ class ExplorationGraph:
         body = dict(payload or {})
         body["reason"] = reason
         self._emit(node.id, EdgeKind.BLOCKER, "blocked", now, **body)
+        self._changed()
         return True
 
     def abandon_intent(self, intent_id: Any, reason: str = "") -> bool:
@@ -1167,6 +1291,7 @@ class ExplorationGraph:
         if not self._apply(node, IntentState.ABANDONED, now, reason):
             return False
         self._emit(node.id, EdgeKind.ABANDON, "abandoned", now, reason=reason)
+        self._changed()
         return True
 
 
@@ -1185,6 +1310,7 @@ class ExplorationGraph:
         self._close_open_activities(node.id, now, "result")
         self._apply(node, IntentState.DONE, now, "")
         self._emit(node.id, None, "completed", now, summary=summary)
+        self._changed()
         return {"intent_id": node.id, "state": node.state.value,
                 "completed_at": node.completed_at, "fencing": node.fencing_token}
 
@@ -1225,6 +1351,7 @@ class ExplorationGraph:
         self._activities = [r for r in self._activities if r.intent_id != intent.id]
         cleanup.edges += self._drop_node(intent.id)
         self._emit(None, None, "purged", self.now(), intent=intent.id)
+        self._changed()
         return cleanup
 
 
@@ -1250,6 +1377,7 @@ class ExplorationGraph:
             self._sessions[session_name].activity_ids.append(record.id)
         if len(self._activities) > MAX_ACTIVITY_ROWS:
             self.activity_prune(MAX_ACTIVITY_ROWS)
+        self._changed()
         return record.id
 
     def activity_touch(self, activity_id: Any, summary: Optional[str] = None,
@@ -1265,6 +1393,7 @@ class ExplorationGraph:
             record.detail = f"{record.detail}\n{detail}".strip() if record.detail else str(detail)
         if metadata:
             record.metadata.update({str(k): v for k, v in metadata.items()})
+        self._changed()
         return True
 
     def activity_close(self, activity_id: Any, is_error: bool = False,
@@ -1287,6 +1416,7 @@ class ExplorationGraph:
             record.tokens.add(usage)
             self.token_spend(usage, intent_id=record.intent_id,
                              session=record.session or None, worker=record.worker)
+        self._changed()
         return {"id": record.id, "intent_id": record.intent_id,
                 "duration": record.duration(now), "is_error": record.is_error,
                 "tokens": record.tokens.as_dict(), "kind": record.kind}
@@ -1387,6 +1517,8 @@ class ExplorationGraph:
                     survivor.detail = f"{survivor.detail}\n{loser.detail}".strip()
                 loser.merged_into = survivor.id
                 merged += 1
+        if merged:
+            self._changed()
         return {"intent_id": iid, "merged": merged, "kept": sorted(set(kept))}
 
     def activity_prune(self, keep: int = 2000, now: Optional[float] = None) -> int:
@@ -1409,6 +1541,7 @@ class ExplorationGraph:
             removed += 1
         if removed:
             self._emit(None, None, "activity_pruned", stamp, removed=removed)
+            self._changed()
         return removed
 
     def activity_export(self, intent_id: Optional[Any] = None) -> List[Dict[str, Any]]:
@@ -1452,6 +1585,8 @@ class ExplorationGraph:
             self._activity_seq = max(self._activity_seq, rid)
             count += 1
         self._activities.sort(key=lambda r: r.id)
+        if count:
+            self._changed()
         return count
 
     def activity_trace(self, intent_id: Any, limit: int = 50) -> List[Dict[str, Any]]:
@@ -1478,6 +1613,7 @@ class ExplorationGraph:
             iid = int(intent_id)
             self._intent(intent_id)
             self._intent_budget[iid] = cap
+        self._changed()
         return {"scope": "graph" if intent_id is None else "intent",
                 "intent_id": None if intent_id is None else int(intent_id),
                 "budget": cap, "spent": self._spent.total(),
@@ -1514,6 +1650,7 @@ class ExplorationGraph:
                 self._sessions[str(session)].tokens.add(spent)
         if worker:
             self._spent_by_worker.setdefault(str(worker), TokenUsage()).add(spent)
+        self._changed()
         return {"spent": spent.as_dict(), "total_spent": self._spent.total(),
                 "intent_id": iid, "remaining": self.token_remaining(iid)}
 
@@ -1580,6 +1717,7 @@ class ExplorationGraph:
         if key not in self._session_order:
             self._session_order.append(key)
         self._current_session = key
+        self._changed()
         return record.as_dict()
 
     def session_current(self) -> str:
@@ -1597,6 +1735,7 @@ class ExplorationGraph:
             record.outcome = str(outcome)
         if self._current_session == key:
             self._current_session = ""
+        self._changed()
         return record.as_dict()
 
 
@@ -1611,6 +1750,7 @@ class ExplorationGraph:
         seq = max(seg.seq for seg in self._segments) + 1
         self._segments.append(MainSegment(seq=seq, opened_at=now, label=str(label)))
         self._current_seg = len(self._segments) - 1
+        self._changed()
         return seq
 
     def segment_current(self) -> int:
@@ -1622,6 +1762,7 @@ class ExplorationGraph:
         target = self._segments[self._current_seg] if seg is None else self._find_segment(seg)
         if target.closed_at is None:
             target.closed_at = self.now()
+        self._changed()
         return target.as_dict()
 
 
@@ -1631,6 +1772,288 @@ class ExplorationGraph:
             if item.seq == seq:
                 return item
         raise ExplorationError(f"segment {seq} not found")
+
+    # -- snapshots --------------------------------------------------------
+
+    def to_snapshot(self) -> Dict[str, Any]:
+        """Deterministic, JSON-safe dump of every piece of graph state.
+
+        Includes nodes (all fields, enums as values), edges (with metadata),
+        id sequences, activities, budgets/spend, sessions, main-agent segments,
+        owner-node index and the internal event trail.  Indexes (``_intents``,
+        ``_out`` / ``_in`` / ``_edge_keys``, ``_activity_index``) are derived
+        and rebuilt by :meth:`from_snapshot`.
+        """
+        sessions: List[SessionRecord] = []
+        seen: Set[str] = set()
+        for name in self._session_order:
+            record = self._sessions.get(name)
+            if record is not None and name not in seen:
+                sessions.append(record)
+                seen.add(name)
+        for name in sorted(self._sessions):
+            if name not in seen:
+                sessions.append(self._sessions[name])
+                seen.add(name)
+        return {
+            "version": SNAPSHOT_VERSION,
+            "exploration_id": int(self.exploration_id),
+            "label": str(self.label),
+            "seq": int(self._seq),
+            "activity_seq": int(self._activity_seq),
+            "nodes": [{
+                "id": int(node.id),
+                "kind": node.kind.value,
+                "payload": _json_safe(node.payload),
+                "state": node.state.value,
+                "priority": int(node.priority),
+                "origin": str(node.origin),
+                "owner": str(node.owner),
+                "blocked_reason": str(node.blocked_reason),
+                "delete_reason": str(node.delete_reason),
+                "anchors": [int(a) for a in node.anchors],
+                "created_at": float(node.created_at),
+                "updated_at": float(node.updated_at),
+                "completed_at": (None if node.completed_at is None
+                                 else float(node.completed_at)),
+                "content_version": int(node.content_version),
+                "lease_expires_at": (None if node.lease_expires_at is None
+                                     else float(node.lease_expires_at)),
+                "fencing_token": int(node.fencing_token),
+                "restore_state": (None if node.restore_state is None
+                                  else node.restore_state.value),
+            } for node in sorted(self._nodes.values(), key=lambda n: n.id)],
+            "edges": [{
+                "src": int(edge.src), "rel": edge.rel.value, "dst": int(edge.dst),
+                "weight": float(edge.weight), "created_at": float(edge.created_at),
+                "meta": [[str(k), str(v)] for k, v in edge.meta],
+            } for edge in self._edges],
+            "activities": [{
+                "id": int(row.id),
+                "intent_id": (None if row.intent_id is None else int(row.intent_id)),
+                "worker": str(row.worker), "kind": str(row.kind),
+                "tool": str(row.tool), "tool_use_id": str(row.tool_use_id),
+                "is_error": bool(row.is_error), "summary": str(row.summary),
+                "detail": str(row.detail),
+                "metadata": _json_safe(row.metadata),
+                "created_at": float(row.created_at),
+                "closed_at": (None if row.closed_at is None else float(row.closed_at)),
+                "tokens": _usage_snapshot(row.tokens),
+                "session": str(row.session), "segment": int(row.segment),
+                "merged_into": (None if row.merged_into is None
+                                else int(row.merged_into)),
+            } for row in self._activities],
+            "events": [_json_safe(dict(event)) for event in self._events],
+            "budget": int(self._budget),
+            "intent_budget": {str(k): int(v) for k, v in
+                              sorted(self._intent_budget.items())},
+            "spent": _usage_snapshot(self._spent),
+            "spent_by_intent": {str(k): _usage_snapshot(v) for k, v in
+                                sorted(self._spent_by_intent.items())},
+            "spent_by_session": {str(k): _usage_snapshot(v) for k, v in
+                                 sorted(self._spent_by_session.items())},
+            "spent_by_worker": {str(k): _usage_snapshot(v) for k, v in
+                                sorted(self._spent_by_worker.items())},
+            "sessions": [{
+                "name": record.name,
+                "intent_id": (None if record.intent_id is None
+                              else int(record.intent_id)),
+                "worker": str(record.worker), "label": str(record.label),
+                "opened_at": float(record.opened_at),
+                "closed_at": (None if record.closed_at is None
+                              else float(record.closed_at)),
+                "outcome": str(record.outcome),
+                "activity_ids": [int(i) for i in record.activity_ids],
+                "tokens": _usage_snapshot(record.tokens),
+                "segment": int(record.segment),
+            } for record in sessions],
+            "current_session": str(self._current_session),
+            "segments": [{
+                "seq": int(segment.seq), "opened_at": float(segment.opened_at),
+                "closed_at": (None if segment.closed_at is None
+                              else float(segment.closed_at)),
+                "label": str(segment.label),
+            } for segment in self._segments],
+            "current_segment": int(self._current_seg),
+            "owner_nodes": {str(k): int(v) for k, v in
+                            sorted(self._owner_nodes.items())},
+        }
+
+    @classmethod
+    def from_snapshot(
+        cls, payload: Mapping[str, Any],
+        clock: Optional[Callable[[], float]] = None,
+    ) -> "ExplorationGraph":
+        """Rebuild a graph from :meth:`to_snapshot`; all indexes are re-derived.
+
+        ``clock`` is injectable for deterministic lease checks in tests; the
+        snapshot stores whatever timestamps the original clock produced.
+        """
+        if not isinstance(payload, Mapping):
+            raise ExplorationError("exploration snapshot must be a mapping")
+        graph = cls(
+            exploration_id=int(payload.get("exploration_id") or 0),
+            label=str(payload.get("label") or ""),
+            clock=clock,
+        )
+        for raw in payload.get("nodes") or ():
+            if not isinstance(raw, Mapping):
+                raise ExplorationError("exploration snapshot node must be a mapping")
+            restore = raw.get("restore_state")
+            node = GraphNode(
+                id=int(raw["id"]),
+                kind=_coerce_kind(raw.get("kind")),
+                payload=dict(raw.get("payload") or {}),
+                state=_coerce_state(raw.get("state") or IntentState.QUEUED.value),
+                priority=int(raw.get("priority") or 0),
+                origin=str(raw.get("origin") or ""),
+                owner=str(raw.get("owner") or ""),
+                blocked_reason=str(raw.get("blocked_reason") or ""),
+                delete_reason=str(raw.get("delete_reason") or ""),
+                anchors=[int(a) for a in (raw.get("anchors") or ())],
+                created_at=float(raw.get("created_at") or 0.0),
+                updated_at=float(raw.get("updated_at") or 0.0),
+                completed_at=(None if raw.get("completed_at") is None
+                              else float(raw["completed_at"])),
+                content_version=int(raw.get("content_version") or 0),
+                lease_expires_at=(None if raw.get("lease_expires_at") is None
+                                  else float(raw["lease_expires_at"])),
+                fencing_token=int(raw.get("fencing_token") or 0),
+                restore_state=(None if restore in (None, "")
+                               else _coerce_state(restore)),
+            )
+            graph._nodes[node.id] = node
+            if node.kind is NodeKind.INTENT:
+                graph._intents[node.id] = node
+        graph._seq = max(int(payload.get("seq") or 0), max(graph._nodes, default=0))
+
+        for raw in payload.get("edges") or ():
+            if not isinstance(raw, Mapping):
+                raise ExplorationError("exploration snapshot edge must be a mapping")
+            meta_raw = raw.get("meta") or ()
+            if isinstance(meta_raw, Mapping):
+                meta = tuple(sorted((str(k), str(v)) for k, v in meta_raw.items()))
+            else:
+                meta = tuple(sorted((str(pair[0]), str(pair[1]))
+                                    for pair in meta_raw))
+            edge = GraphEdge(
+                src=int(raw["src"]), rel=_coerce_edge(raw.get("rel")),
+                dst=int(raw["dst"]),
+                weight=(1.0 if raw.get("weight") is None else float(raw["weight"])),
+                created_at=float(raw.get("created_at") or 0.0),
+                meta=meta,
+            )
+            graph._edges.append(edge)
+            graph._out.setdefault(edge.src, []).append(edge)
+            graph._in.setdefault(edge.dst, []).append(edge)
+            graph._edge_keys.add(edge.key())
+
+        max_activity = 0
+        for raw in payload.get("activities") or ():
+            if not isinstance(raw, Mapping):
+                raise ExplorationError(
+                    "exploration snapshot activity must be a mapping")
+            record = ActivityRecord(
+                id=int(raw["id"]),
+                intent_id=(None if raw.get("intent_id") is None
+                           else int(raw["intent_id"])),
+                worker=str(raw.get("worker") or ""),
+                kind=str(raw.get("kind") or ""),
+                tool=str(raw.get("tool") or ""),
+                tool_use_id=str(raw.get("tool_use_id") or ""),
+                is_error=bool(raw.get("is_error", False)),
+                summary=str(raw.get("summary") or ""),
+                detail=str(raw.get("detail") or ""),
+                metadata=dict(raw.get("metadata") or {}),
+                created_at=float(raw.get("created_at") or 0.0),
+                closed_at=(None if raw.get("closed_at") is None
+                           else float(raw["closed_at"])),
+                tokens=TokenUsage.coerce(raw.get("tokens")),
+                session=str(raw.get("session") or ""),
+                segment=int(raw.get("segment") or 0),
+                merged_into=(None if raw.get("merged_into") is None
+                             else int(raw["merged_into"])),
+            )
+            graph._activities.append(record)
+            graph._activity_index[record.id] = record
+            max_activity = max(max_activity, record.id)
+        graph._activity_seq = max(int(payload.get("activity_seq") or 0),
+                                  max_activity)
+
+        graph._budget = int(payload.get("budget") or 0)
+        graph._intent_budget = {
+            int(k): int(v) for k, v in (payload.get("intent_budget") or {}).items()
+        }
+        graph._spent = TokenUsage.coerce(payload.get("spent"))
+        graph._spent_by_intent = {
+            int(k): TokenUsage.coerce(v)
+            for k, v in (payload.get("spent_by_intent") or {}).items()
+        }
+        graph._spent_by_session = {
+            str(k): TokenUsage.coerce(v)
+            for k, v in (payload.get("spent_by_session") or {}).items()
+        }
+        graph._spent_by_worker = {
+            str(k): TokenUsage.coerce(v)
+            for k, v in (payload.get("spent_by_worker") or {}).items()
+        }
+
+        for raw in payload.get("sessions") or ():
+            if not isinstance(raw, Mapping):
+                raise ExplorationError(
+                    "exploration snapshot session must be a mapping")
+            record = SessionRecord(
+                name=str(raw.get("name") or ""),
+                intent_id=(None if raw.get("intent_id") is None
+                           else int(raw["intent_id"])),
+                worker=str(raw.get("worker") or ""),
+                label=str(raw.get("label") or ""),
+                opened_at=float(raw.get("opened_at") or 0.0),
+                closed_at=(None if raw.get("closed_at") is None
+                           else float(raw["closed_at"])),
+                outcome=str(raw.get("outcome") or ""),
+                activity_ids=[int(i) for i in (raw.get("activity_ids") or ())],
+                tokens=TokenUsage.coerce(raw.get("tokens")),
+                segment=int(raw.get("segment") or 0),
+            )
+            graph._sessions[record.name] = record
+            if record.name not in graph._session_order:
+                graph._session_order.append(record.name)
+        graph._current_session = str(payload.get("current_session") or "")
+
+        segments: List[MainSegment] = []
+        for raw in payload.get("segments") or ():
+            if not isinstance(raw, Mapping):
+                raise ExplorationError(
+                    "exploration snapshot segment must be a mapping")
+            segments.append(MainSegment(
+                seq=int(raw.get("seq") or 0),
+                opened_at=float(raw.get("opened_at") or 0.0),
+                closed_at=(None if raw.get("closed_at") is None
+                           else float(raw["closed_at"])),
+                label=str(raw.get("label") or ""),
+            ))
+        graph._segments = segments or [MainSegment(seq=0, opened_at=graph.now())]
+        index = int(payload.get("current_segment") or 0)
+        graph._current_seg = (index if 0 <= index < len(graph._segments)
+                              else len(graph._segments) - 1)
+
+        owners = payload.get("owner_nodes")
+        if isinstance(owners, Mapping):
+            graph._owner_nodes = {str(k): int(v) for k, v in owners.items()}
+        else:
+            graph._owner_nodes = {}
+            for node in graph._nodes.values():
+                if node.kind is NodeKind.OWNER:
+                    owner = str(node.payload.get("owner") or "")
+                    if owner and owner not in graph._owner_nodes:
+                        graph._owner_nodes[owner] = node.id
+
+        graph._events = [
+            dict(event) for event in (payload.get("events") or ())
+            if isinstance(event, Mapping)
+        ]
+        return graph
 
     # -- lineage ----------------------------------------------------------
 

@@ -43,6 +43,10 @@ from app.agent.report_tools import REPORT_HANDLERS, REPORT_TOOL_SCHEMAS
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
+from app.runtime.verification_gate import (
+    record_backend_result,
+    verify_finding_claim,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -70,20 +74,8 @@ async def execute_tool(name: str, args: dict, user_id: int = 0, task_id: str = "
         # P1：把"当前交战/已批准动作"从 contextvar 带进策略层（见 app.kernel.context）
         extra=current_extra(),
     )
-    # S8-08：自定义工具是运行时数据（不进 kernel 注册表），先在这里分流。用 to_thread
-    # 是因为执行器会起真实子进程/发 HTTP，直接跑会堵住事件循环。成功/失败/超时都记一条
-    # 用量；记账本身失败不影响返回（见 tool_usage_record 的旁路语义）。
-    from app.runtime.tool_custom import is_custom_tool, run_custom_tool
-
-    if is_custom_tool(name):
-        custom = await asyncio.to_thread(run_custom_tool, name, args or {})
-        from app.runtime.tool_usage import tool_usage_record
-
-        tool_usage_record(name, ok=bool(custom.get("ok")),
-                          elapsed_ms=float(custom.get("elapsed_ms") or 0.0),
-                          task_id=task_id, error=str(custom.get("error") or ""),
-                          kind=str(custom.get("kind") or ""))
-        return custom
+    # 自定义工具也走 invoke_tool：kernel.catalog 解析动态源，策略链、审批与
+    # tool_usage 记账因此与内置工具共用同一条执行路径，没有旁路可漏。
     result = await invoke_tool(name, args, ctx)
     # 一次性审批：执行成功后才消费；失败/挂起不消费
     if isinstance(result, dict) and not result.get("blocked") and not result.get("pending_approval") \
@@ -619,48 +611,201 @@ def _backend_result(resp) -> tuple[bool, object, str, object]:
     return True, code if code is not None else 200, "", body.get("data")
 
 
+async def _persist_backend_verification(task_id: str, record: dict) -> tuple[bool, str]:
+    """把验证记录写入 backend 事实表；失败时由调用方 fail-closed。"""
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(trust_env=False, timeout=30.0) as client:
+            resp = await client.post(
+                f"{BACKEND_URL}/api/internal/v1/tasks/{task_id}/tree/verification",
+                headers={"X-Internal-Token": INTERNAL_API_TOKEN},
+                json={"record": record},
+            )
+    except Exception as exc:  # noqa: BLE001
+        return False, f"{type(exc).__name__}: {exc}"
+    ok, code, message, _data = _backend_result(resp)
+    if not ok:
+        return False, f"code={code}: {message}"
+    return True, ""
+
+
 async def _dispatch_finding_create(args: dict, user_id: int, task_id: str) -> dict:
     """P1-2：Finding 只写 task_finding（经 backend task-tree 内部接口）。
 
     旧实现把 UUID 任务号截断成 int 再写旧表 finding，导致新 UI（读 task_finding）
     看不到 AI 产出的 finding、还可能挂到别的任务上。现在：
- - 任务号原样透传（UUID 不截断）；
- - 证据必须属于当前任务（backend 侧门禁）；
- - confirmed 必须有 evidence，否则 backend 直接 40002，绝不静默降级。
+     - 任务号原样透传（UUID 不截断）；
+     - 证据必须属于当前任务（backend 侧门禁）；
+     - confirmed 必须有 evidence，否则 backend 直接 40002，绝不静默降级。
+
+    独立验证闸门（本阶段）：工具真实执行后在服务端登记 EvidenceProof；finding_create
+    只按 ``verification_proof_id`` 或已绑定的 evidence_id 取证明。调用方自报的
+    ``evidence_group`` / ``verify`` / verdict / confidence 一律不采信。高风险
+    confirmed 没有服务端证明时 Python 直接降级 candidate；低/中风险保留 critic_only
+    语义，最终由 backend 再校验 verification_ref。
     """
     import httpx
 
     if not task_id:
         return {"error": "finding_create 需要任务上下文（task_id 缺失）"}
     evidence_ids = [str(x) for x in (args.get("evidenceIds") or args.get("evidence_ids") or []) if x]
+    title = args.get("title") or "(untitled)"
+    severity = str(args.get("severity") or "medium").lower()
     status = str(args.get("status") or ("confirmed" if evidence_ids else "candidate")).lower()
+    verification_outcome = None
+    verification_summary = None
+    verification_level = "candidate"
+    claim_text = str(args.get("claim") or title)
+    proof_id = str(
+        args.get("verification_proof_id") or args.get("verificationProofId")
+        or args.get("proof_id") or ""
+    ).strip()
+    if not proof_id and evidence_ids:
+        from app.runtime.evidence_proofs import lookup_proof_for_evidence  # noqa: PLC0415
+
+        proof = lookup_proof_for_evidence(task_id, evidence_ids)
+        proof_id = proof.proof_id if proof is not None else ""
+    forged_inputs_ignored = bool(
+        args.get("evidence_group") or args.get("evidenceGroup")
+        or args.get("verify") or args.get("verification"))
+    if status == "confirmed" and proof_id:
+        verification_outcome = await verify_finding_claim(
+            task_id=task_id,
+            user_id=user_id,
+            title=title,
+            claim=claim_text,
+            proof_id=proof_id,
+            requested_status=status,
+        )
+        verification_summary = verification_outcome.verification
+        status = "confirmed" if verification_outcome.confirmed else "candidate"
+        verification_level = verification_outcome.verification_level
+        logger.info(
+            "finding_create verification task=%s finding=%s verdict=%s status=%s "
+            "evidence_ref=%s confidence=%s stored=%s",
+            task_id, verification_outcome.finding_id, verification_outcome.verdict, status,
+            (verification_outcome.record or {}).get("evidence_ref"),
+            (verification_outcome.record or {}).get("confidence"),
+            verification_outcome.stored,
+        )
+        if not verification_outcome.confirmed:
+            logger.warning(
+                "finding_create downgraded to candidate task=%s finding=%s reason=%s",
+                task_id, verification_outcome.finding_id, verification_outcome.reason)
+    elif status == "confirmed":
+        # 无服务端证明的新调用不能再产生高风险 confirmed；低/中风险允许保留，
+        # 但必须诚实标记 critic_only，绝不能被报告为 independent_verified。
+        verification_level = "critic_only"
+        if severity in ("high", "critical"):
+            status = "candidate"
+            reason = ("high/critical confirmed finding requires a server-registered "
+                      "independent verification proof")
+            verification_summary = {
+                "verdict": "blocked", "verification_level": "critic_only",
+                "reason": reason, "evidence_ref": "", "budget": 0, "budget_used": 0,
+                "calls": [], "negative": [reason],
+            }
+        elif forged_inputs_ignored:
+            verification_summary = {
+                "verdict": "critic_only", "verification_level": "critic_only",
+                "reason": "caller-supplied evidence_group/verify ignored; no server proof",
+                "budget": 0, "budget_used": 0, "calls": [], "negative": [],
+            }
+    elif status == "candidate":
+        verification_level = "critic_only" if evidence_ids else "candidate"
+
+    # 验证记录先写 backend（不是只写本地 SQLite）。写失败时 confirmed fail-closed。
+    if verification_outcome is not None and verification_outcome.record is not None:
+        stored_ok, stored_error = await _persist_backend_verification(
+            task_id, verification_outcome.record)
+        if not stored_ok:
+            verification_summary = {
+                **(verification_summary or {}),
+                "verdict": "blocked",
+                "verification_level": "candidate",
+                "reason": f"backend verification persistence failed: {stored_error}",
+                "backend_persist_error": stored_error,
+            }
+            verification_level = "candidate"
+            status = "candidate"
+            if verification_outcome.record is not None:
+                verification_outcome.record["backend_persist_error"] = stored_error
+    verification_ref = ""
+    verification_verdict = ""
+    if verification_outcome is not None:
+        verification_ref = str((verification_outcome.record or {}).get("evidence_ref") or "")
+        verification_verdict = str(verification_outcome.verdict or "")
+    elif isinstance(verification_summary, dict):
+        verification_ref = str(verification_summary.get("evidence_ref") or "")
+        verification_verdict = str(verification_summary.get("verdict") or "")
     payload = {
-        "title": args.get("title") or "(untitled)",
-        "severity": str(args.get("severity") or "medium").lower(),
+        "title": title,
+        "severity": severity,
         "status": status,
         "evidence_ids": evidence_ids,
+        "verification_ref": verification_ref,
+        "verification_level": verification_level
+        if status == "confirmed" else ("candidate" if verification_level == "candidate"
+                                       else "critic_only"),
+        "verification_verdict": verification_verdict,
     }
     hypothesis_id = args.get("hypothesisId") or args.get("hypothesis_id")
     if hypothesis_id:
         payload["hypothesis_id"] = str(hypothesis_id)
 
-    async with httpx.AsyncClient(trust_env=False, timeout=30.0) as client:
-        r = await client.post(
-            f"{BACKEND_URL}/api/internal/v1/tasks/{task_id}/tree/finding",
-            headers={"X-Internal-Token": INTERNAL_API_TOKEN, "X-User-Id": str(user_id)},
-            json=payload,
-        )
+    try:
+        async with httpx.AsyncClient(trust_env=False, timeout=30.0) as client:
+            r = await client.post(
+                f"{BACKEND_URL}/api/internal/v1/tasks/{task_id}/tree/finding",
+                headers={"X-Internal-Token": INTERNAL_API_TOKEN, "X-User-Id": str(user_id)},
+                json=payload,
+            )
+    except Exception as exc:
+        if verification_outcome is not None:
+            record_backend_result(verification_outcome, None,
+                                  error=f"{type(exc).__name__}: {exc}")
+        raise
     ok, code, message, data = _backend_result(r)
     if not ok:
-        return {"error": f"finding_create code={code}: {message}"}
+        if verification_outcome is not None:
+            record_backend_result(verification_outcome, None, error=f"code={code}: {message}")
+        result = {"error": f"finding_create code={code}: {message}"}
+        if verification_summary is not None:
+            result["verification"] = verification_summary
+        result["verification_level"] = verification_level
+        return result
     data = data or {}
-    return {
+    if verification_outcome is not None:
+        record_backend_result(verification_outcome, data if isinstance(data, dict) else None)
+    result = {
         "ok": True,
         "finding": data,
         "finding_id": data.get("id"),
         "status": data.get("status"),
         "evidence_ids": data.get("evidence_ids") or evidence_ids,
     }
+    if verification_summary is not None:
+        result["verification"] = verification_summary
+        if verification_outcome is not None:
+            result["verification_verdict"] = verification_outcome.verdict
+            result["verification_status"] = verification_outcome.status
+            result["finding_key"] = verification_outcome.finding_key
+            result["evidence_ref"] = (verification_outcome.record or {}).get("evidence_ref")
+    result["verification_level"] = str(
+        data.get("verification_level")
+        or (verification_outcome.verification_level if verification_outcome is not None
+            else verification_level)
+    )
+    result["verification_verdict"] = str(
+        data.get("verification_verdict")
+        or (verification_summary or {}).get("verdict") or ""
+    )
+    result["evidence_ref"] = str(
+        data.get("verification_evidence_ref") or data.get("evidence_ref")
+        or result.get("evidence_ref") or ""
+    )
+    return result
 
 
 async def _dispatch_tree_update(args: dict, user_id: int, task_id: str) -> dict:

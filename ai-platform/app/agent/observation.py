@@ -13,11 +13,22 @@ _PASSTHROUGH_KEYS: tuple[str, ...] = (
     "channel_id", "channelId", "session_id", "sessionId", "current",
     "label", "role_tag", "roleTag", "auth_session_id",
     "cookie_count", "cookies_count",
+    # 工具自己产出的 finding id 要透传给 runtime 做血缘；丢掉会在尝试写
+    # ExplorationGraph finding 节点时看不到后端 id。
+    "finding_id", "findingId",
 )
 
 
 def normalize(tool: str, result: Any) -> dict[str, Any]:
     doc = result if isinstance(result, dict) else {"value": result}
+    verdict = str(doc.get("verdict") or doc.get("result") or "").strip().lower()
+    explicit_negative = bool(
+        doc.get("explicit_negative") is True or doc.get("negative") is True
+        or verdict in (
+            "negative", "not_vulnerable", "not-vulnerable",
+            "false_positive", "false-positive",
+        )
+    )
     evidence_ids = []
     for key in ("exchange_id", "exchangeId"):
         if doc.get(key) not in (None, ""):
@@ -43,6 +54,10 @@ def normalize(tool: str, result: Any) -> dict[str, Any]:
         # 否则新 runtime 看不到它（旧 planner 直接读 result["__pause__"]）。
         "pause": doc.get("__pause__") if isinstance(doc.get("__pause__"), dict) else None,
         "verified": bool(doc.get("verified") or doc.get("is_verified") or doc.get("confirmed")),
+        # 工具明确给出阴性结论（不是“没打成”）：矩阵结局可据此进入
+        # explicit_negative → abandoned，而不必依赖人工 API。
+        "explicit_negative": explicit_negative,
+        "verdict": verdict,
         "verification": doc.get("verification") if isinstance(doc.get("verification"), dict) else {},
         "evidence_ids": evidence_ids,
         "artifacts": artifacts,

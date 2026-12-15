@@ -182,6 +182,12 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         } else {
             scopeData.put("authorization_ref", authorizationRef);
         }
+        // 创建任务时的 hint 是用户真实意图；此前只存在于请求 DTO，创建后即丢。
+        // 存进 scope JSON（避免新增列），由 TaskView.userIntent 暴露给 AI worker。
+        String hint = request.getHint() == null ? "" : request.getHint().trim();
+        if (!hint.isEmpty()) {
+            scopeData.put("user_intent", hint);
+        }
         scope.setScope(writeJson(scopeData));
         scope.setReadOnly(Boolean.TRUE.equals(request.getReadOnly()) ? 1 : 0);
         scope.setCreatedAt(now);
@@ -742,6 +748,10 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
                 Object authorizationRef = scopeMap.get("authorization_ref");
                 if (authorizationRef != null) {
                     view.setAuthorizationRef(String.valueOf(authorizationRef));
+                }
+                Object userIntent = scopeMap.get("user_intent");
+                if (userIntent != null) {
+                    view.setUserIntent(String.valueOf(userIntent));
                 }
             } catch (Exception ignored) {
                 view.setScope(Map.of());

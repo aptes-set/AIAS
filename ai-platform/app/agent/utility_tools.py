@@ -371,11 +371,23 @@ async def tool_search(args: dict) -> dict:
     except Exception:  # noqa: BLE001
         pass
     from app.agent.tools import ALL_TOOLS
+    try:
+        from app.runtime.agent_registry import get_agent_registry
+
+        disabled = get_agent_registry().disabled_tools()
+    except Exception:  # noqa: BLE001 - 管理面故障不阻塞旧搜索
+        disabled = set()
+    from app.agent.manifest import manifest_for
+
     hits = []
     for schema in ALL_TOOLS:
         fn = schema.get("function") or {}
         name = str(fn.get("name") or "")
         desc = str(fn.get("description") or "")
+        if name in disabled:
+            continue
+        if not manifest_for(name):
+            continue
         if query in name.lower() or query in desc.lower():
             hits.append({"name": name, "description": desc[:300]})
     return {"ok": True, "query": query, "tools": hits[:40], "count": len(hits)}

@@ -1,0 +1,2449 @@
+{
+  "ok": true,
+  "errors": [],
+  "today": "2026-12-15",
+  "registry_schema_version": 1,
+  "required_ids": [
+    "goals-in-reasoner",
+    "userintent-propagation",
+    "custom-mcp-skill-tool-plane",
+    "task-assets-api-only",
+    "task-assets-in-context",
+    "runtime-asset-view",
+    "scheduler-reference-only",
+    "intent-session-reference-only",
+    "intent-rollup-reference-only",
+    "tree-feedback-reference-only",
+    "legacy-planner-retired",
+    "asset-unification",
+    "exploration-provenance",
+    "verifier",
+    "verifier-evidence-producers",
+    "verifier-server-proof-main-path",
+    "runtime-state-ops",
+    "core-tools-runtime-owned",
+    "matrix"
+  ],
+  "summary": {
+    "total": 20,
+    "passed": 20,
+    "failed": 0,
+    "pending": 0,
+    "by_status": {
+      "R1": 13,
+      "API_ONLY": 2,
+      "REFERENCE_ONLY": 4,
+      "RETIRED": 1
+    }
+  },
+  "contracts": [
+    {
+      "id": "goals-in-reasoner",
+      "title": "Task goals injected into Reasoner prompt (open goals only, bounded)",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/reasoner",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "TaskGoalStore.render_for_task is called from Reasoner._from_provider; goals_inject_worker switch, open-only filtering, bounded truncation and mtime reload are proven by behavior tests. Static reachability alone cannot prove prompt content or the open-only rule.",
+      "must_path": [
+        "app.runtime.reasoner.Reasoner.decide",
+        "app.runtime.task_goals.TaskGoalStore.render_for_task"
+      ],
+      "anchors": [
+        {
+          "id": "app.runtime.reasoner.Reasoner.decide",
+          "module": "app.runtime.reasoner",
+          "symbol": "Reasoner.decide",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/reasoner.py",
+          "line": 1226,
+          "seed": "reasoner.decide",
+          "callers_prod": [
+            "ai-platform/app/runtime/service.py:2235",
+            "ai-platform/app/runtime/service.py:2239",
+            "ai-platform/app/runtime/service.py:2240"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_runtime_p3_contract.py:304",
+            "ai-platform/tests/test_runtime_p3_contract.py:442",
+            "ai-platform/tests/test_runtime_p3_contract.py:458",
+            "ai-platform/tests/test_runtime_p3_contract.py:534"
+          ],
+          "path": [
+            "app.runtime.reasoner.Reasoner.decide"
+          ]
+        },
+        {
+          "id": "app.runtime.task_goals.TaskGoalStore.render_for_task",
+          "module": "app.runtime.task_goals",
+          "symbol": "TaskGoalStore.render_for_task",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/task_goals.py",
+          "line": 183,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/reasoner.py:1295"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_callsite_repairs.py:139",
+            "ai-platform/tests/test_callsite_repairs.py:146",
+            "ai-platform/tests/test_callsite_repairs.py:150",
+            "ai-platform/tests/test_callsite_repairs.py:155"
+          ],
+          "path": [
+            "app.runtime.reasoner.Reasoner.decide",
+            "app.runtime.reasoner.Reasoner._from_provider",
+            "app.runtime.task_goals.TaskGoalStore.render_for_task"
+          ]
+        },
+        {
+          "id": "app.runtime.task_goals.TaskGoalStore",
+          "module": "app.runtime.task_goals",
+          "symbol": "TaskGoalStore",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/task_goals.py",
+          "line": 110,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/task_goals.py:270",
+            "ai-platform/app/runtime/task_goals.py:274",
+            "ai-platform/app/runtime/task_goals.py:278"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_callsite_repairs.py:131",
+            "ai-platform/tests/test_callsite_repairs.py:132",
+            "ai-platform/tests/test_callsite_repairs.py:169",
+            "ai-platform/tests/test_runtime_state_ops.py:44"
+          ],
+          "path": [
+            "app.runtime.reasoner.Reasoner.decide",
+            "app.runtime.reasoner.Reasoner._from_provider",
+            "app.runtime.task_goals.get_task_goal_store",
+            "app.runtime.task_goals.TaskGoalStore"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_callsite_repairs.py::test_task_goal_store_renders_open_goals_and_reloads",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_reasoner_injects_open_goals_only",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "userintent-propagation",
+      "title": "Task userIntent propagation through worker, service.step and step_many",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/worker",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "Worker must prefer the task's real userIntent over RUNTIME_USER_INTENT/default for both serial and fan-out paths, with legacy scope.user_intent as fallback. Task fields and dynamic plan values are not modeled by the static call graph; the parametrized worker tests are the evidence.",
+      "must_path": [
+        "app.runtime.worker.RuntimeWorker",
+        "app.runtime.service.ReasoningRuntime.step"
+      ],
+      "anchors": [
+        {
+          "id": "app.runtime.worker.RuntimeWorker",
+          "module": "app.runtime.worker",
+          "symbol": "RuntimeWorker",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/worker.py",
+          "line": 286,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/bench/b05.py:105",
+            "ai-platform/app/main.py:162",
+            "ai-platform/app/runtime/dispatch.py:1366",
+            "ai-platform/app/runtime/dispatch.py:1375"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_cost_wall.py:144",
+            "ai-platform/tests/test_cost_wall.py:145",
+            "ai-platform/tests/test_engine_control.py:179",
+            "ai-platform/tests/test_engine_timeout.py:790"
+          ],
+          "path": [
+            "app.runtime.worker.RuntimeWorker.tick",
+            "app.runtime.worker.RuntimeWorker._tick_tasks",
+            "app.runtime.worker.RuntimeWorker._engine_tick",
+            "app.runtime.dispatch.engine_tick",
+            "app.runtime.dispatch.EngineTick.run",
+            "app.runtime.worker.RuntimeWorker"
+          ]
+        },
+        {
+          "id": "app.runtime.service.ReasoningRuntime.step",
+          "module": "app.runtime.service",
+          "symbol": "ReasoningRuntime.step",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/service.py",
+          "line": 668,
+          "seed": "service.step",
+          "callers_prod": [
+            "ai-platform/app/routers/runtime.py:156",
+            "ai-platform/app/runtime/service.py:1582",
+            "ai-platform/app/runtime/service.py:1829",
+            "ai-platform/app/runtime/worker.py:1290"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_action_memory.py:251",
+            "ai-platform/tests/test_action_memory.py:260",
+            "ai-platform/tests/test_action_memory.py:273",
+            "ai-platform/tests/test_action_memory.py:275"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step"
+          ]
+        },
+        {
+          "id": "app.runtime.service.ReasoningRuntime.step_many",
+          "module": "app.runtime.service",
+          "symbol": "ReasoningRuntime.step_many",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/service.py",
+          "line": 1469,
+          "seed": "service.step_many",
+          "callers_prod": [
+            "ai-platform/app/runtime/worker.py:1744",
+            "ai-platform/app/runtime/worker.py:1746"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step_many"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_callsite_repairs.py::test_worker_uses_task_user_intent_over_default",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_worker_reads_legacy_scope_user_intent",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "custom-mcp-skill-tool-plane",
+      "title": "Custom / MCP / skill dynamic tool sources share manifest, routing and execution",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-kernel/tools",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "Custom, MCP (allowlist/cache/state gated) and skill (read-only skill_read loader) manifests and execution come from the same kernel catalog. MCP now has a local Python stdio fixture, real StdioMcpClient subprocess E2E through discover/cache/McpToolSource/ToolRouter/kernel/audit, executable preflight, deny/read-only/timeout coverage. Behavior tests exercise all three dynamic sources.",
+      "must_path": [
+        "app.kernel.invoke.invoke_tool",
+        "app.runtime.tool_router.ToolRouter.manifests",
+        "app.kernel.catalog.resolve_dynamic"
+      ],
+      "anchors": [
+        {
+          "id": "app.kernel.invoke.invoke_tool",
+          "module": "app.kernel.invoke",
+          "symbol": "invoke_tool",
+          "verdict": "R1",
+          "file": "ai-platform/app/kernel/invoke.py",
+          "line": 67,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/executor.py:79",
+            "ai-platform/app/bench/b08.py:234",
+            "ai-platform/app/bench/b08.py:329",
+            "ai-platform/app/kernel/invoke.py:132"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_approval_scope.py:79",
+            "ai-platform/tests/test_approval_scope.py:80",
+            "ai-platform/tests/test_approval_scope.py:93",
+            "ai-platform/tests/test_callsite_repairs.py:272"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.executor.Executor.execute",
+            "app.kernel.invoke.invoke_tool"
+          ]
+        },
+        {
+          "id": "app.runtime.tool_router.ToolRouter.manifests",
+          "module": "app.runtime.tool_router",
+          "symbol": "ToolRouter.manifests",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/tool_router.py",
+          "line": 429,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/tool_router.py:424",
+            "ai-platform/app/runtime/tool_router.py:493"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_agent_registry.py:190",
+            "ai-platform/tests/test_agent_registry.py:193",
+            "ai-platform/tests/test_callsite_repairs.py:253",
+            "ai-platform/tests/test_callsite_repairs.py:256"
+          ],
+          "path": [
+            "app.runtime.tool_router.ToolRouter.route_detailed",
+            "app.runtime.tool_router.ToolRouter.manifests"
+          ]
+        },
+        {
+          "id": "app.agent.manifest.manifest_for",
+          "module": "app.agent.manifest",
+          "symbol": "manifest_for",
+          "verdict": "R1",
+          "file": "ai-platform/app/agent/manifest.py",
+          "line": 24,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/manifest.py:57",
+            "ai-platform/app/agent/utility_tools.py:389",
+            "ai-platform/app/runtime/executor.py:101",
+            "ai-platform/app/runtime/executor.py:153"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_mcp_stdio_e2e.py:106",
+            "ai-platform/tests/test_mcp_stdio_e2e.py:107",
+            "ai-platform/tests/test_mcp_stdio_e2e.py:108",
+            "ai-platform/tests/test_mcp_stdio_e2e.py:109"
+          ],
+          "path": [
+            "app.agent.utility_tools.tool_search",
+            "app.agent.manifest.manifest_for"
+          ]
+        },
+        {
+          "id": "app.agent.manifest.all_manifests",
+          "module": "app.agent.manifest",
+          "symbol": "all_manifests",
+          "verdict": "R1",
+          "file": "ai-platform/app/agent/manifest.py",
+          "line": 54,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/manifest.py:82",
+            "ai-platform/app/runtime/agent_registry.py:604",
+            "ai-platform/app/runtime/agent_registry.py:619",
+            "ai-platform/app/runtime/tool_router.py:442"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_a7_platform_wiring.py:24",
+            "ai-platform/tests/test_custom_tools.py:451",
+            "ai-platform/tests/test_custom_tools.py:463",
+            "ai-platform/tests/test_custom_tools.py:469"
+          ],
+          "path": [
+            "app.agent.utility_tools.tool_search",
+            "app.agent.manifest.search_manifests",
+            "app.agent.manifest.all_manifests"
+          ]
+        },
+        {
+          "id": "app.kernel.catalog.resolve_dynamic",
+          "module": "app.kernel.catalog",
+          "symbol": "resolve_dynamic",
+          "verdict": "R1",
+          "file": "ai-platform/app/kernel/catalog.py",
+          "line": 69,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/manifest.py:32",
+            "ai-platform/app/kernel/invoke.py:81"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.utility_tools.tool_search",
+            "app.agent.manifest.manifest_for",
+            "app.kernel.catalog.resolve_dynamic"
+          ]
+        },
+        {
+          "id": "app.kernel.catalog.dynamic_manifests",
+          "module": "app.kernel.catalog",
+          "symbol": "dynamic_manifests",
+          "verdict": "R1",
+          "file": "ai-platform/app/kernel/catalog.py",
+          "line": 78,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/manifest.py:64"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.utility_tools.tool_search",
+            "app.agent.manifest.search_manifests",
+            "app.agent.manifest.all_manifests",
+            "app.kernel.catalog.dynamic_manifests"
+          ]
+        },
+        {
+          "id": "app.runtime.tool_sources.CustomToolSource",
+          "module": "app.runtime.tool_sources",
+          "symbol": "CustomToolSource",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/tool_sources.py",
+          "line": 232,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/tool_sources.py:391"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.utility_tools.tool_search",
+            "app.agent.manifest.manifest_for",
+            "app.kernel.catalog.resolve_dynamic",
+            "app.kernel.catalog.get_sources",
+            "app.kernel.catalog._default_sources",
+            "app.runtime.tool_sources.default_sources",
+            "app.runtime.tool_sources.CustomToolSource"
+          ]
+        },
+        {
+          "id": "app.runtime.tool_sources.McpToolSource",
+          "module": "app.runtime.tool_sources",
+          "symbol": "McpToolSource",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/tool_sources.py",
+          "line": 173,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/tool_sources.py:391"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_mcp_stdio_e2e.py:155",
+            "ai-platform/tests/test_mcp_stdio_e2e.py:84"
+          ],
+          "path": [
+            "app.agent.utility_tools.tool_search",
+            "app.agent.manifest.manifest_for",
+            "app.kernel.catalog.resolve_dynamic",
+            "app.kernel.catalog.get_sources",
+            "app.kernel.catalog._default_sources",
+            "app.runtime.tool_sources.default_sources",
+            "app.runtime.tool_sources.McpToolSource"
+          ]
+        },
+        {
+          "id": "app.runtime.tool_sources.SkillToolSource",
+          "module": "app.runtime.tool_sources",
+          "symbol": "SkillToolSource",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/tool_sources.py",
+          "line": 341,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/tool_sources.py:391"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.utility_tools.tool_search",
+            "app.agent.manifest.manifest_for",
+            "app.kernel.catalog.resolve_dynamic",
+            "app.kernel.catalog.get_sources",
+            "app.kernel.catalog._default_sources",
+            "app.runtime.tool_sources.default_sources",
+            "app.runtime.tool_sources.SkillToolSource"
+          ]
+        },
+        {
+          "id": "app.mcp.client.StdioMcpClient",
+          "module": "app.mcp.client",
+          "symbol": "StdioMcpClient",
+          "verdict": "R1",
+          "file": "ai-platform/app/mcp/client.py",
+          "line": 50,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/platform_tools.py:365",
+            "ai-platform/app/agent/platform_tools.py:366",
+            "ai-platform/app/mcp/client.py:122",
+            "ai-platform/app/mcp/discover.py:220"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_mcp_client.py:17",
+            "ai-platform/tests/test_mcp_layers.py:241",
+            "ai-platform/tests/test_mcp_layers.py:253",
+            "ai-platform/tests/test_mcp_layers.py:271"
+          ],
+          "path": [
+            "app.agent.platform_tools.mcp_call",
+            "app.agent.platform_tools._open_mcp",
+            "app.mcp.client.StdioMcpClient"
+          ]
+        },
+        {
+          "id": "app.mcp.preflight.preflight_entry",
+          "module": "app.mcp.preflight",
+          "symbol": "preflight_entry",
+          "verdict": "R1",
+          "file": "ai-platform/app/mcp/preflight.py",
+          "line": 23,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/mcp/discover.py:207",
+            "ai-platform/app/mcp/enable.py:102",
+            "ai-platform/app/mcp/preflight.py:51",
+            "ai-platform/app/runtime/tool_sources.py:139"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_mcp_stdio_e2e.py:212"
+          ],
+          "path": [
+            "app.agent.platform_tools.mcp_call",
+            "app.runtime.tool_sources.run_mcp_tool",
+            "app.mcp.preflight.preflight_entry"
+          ]
+        },
+        {
+          "id": "app.runtime.tool_sources.run_mcp_tool",
+          "module": "app.runtime.tool_sources",
+          "symbol": "run_mcp_tool",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/tool_sources.py",
+          "line": 125,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/platform_tools.py:420",
+            "ai-platform/app/runtime/tool_sources.py:216"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_mcp_stdio_e2e.py:198"
+          ],
+          "path": [
+            "app.agent.platform_tools.mcp_call",
+            "app.runtime.tool_sources.run_mcp_tool"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_mcp_stdio_e2e.py::test_full_chain_uses_real_stdio_process_router_kernel_and_audit",
+          "passed": true,
+          "rc": 0,
+          "tail": "......                                                                   [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_mcp_stdio_e2e.py::test_full_chain_uses_real_stdio_process_router_kernel_and_audit\nPASSED tests/test_mcp_stdio_e2e.py::test_deny_list_and_real_client_denial_are_audited\nPASSED tests/test_mcp_stdio_e2e.py::test_disabled_server_manifest_disappears_and_cache_refresh_visible\nPASSED tests/test_mcp_stdio_e2e.py::test_kernel_read_only_policy_blocks_non_read_mcp_before_process\nPASSED tests/test_mcp_stdio_e2e.py::test_slow_server_timeout_is_structured_error\nPASSED tests/test_mcp_stdio_e2e.py::test_missing_executable_preflight_is_diagnostic_and_cli_does_not_enable\n6 passed in 3.64s"
+        },
+        {
+          "spec": "tests/test_mcp_stdio_e2e.py::test_deny_list_and_real_client_denial_are_audited",
+          "passed": true,
+          "rc": 0,
+          "tail": "......                                                                   [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_mcp_stdio_e2e.py::test_full_chain_uses_real_stdio_process_router_kernel_and_audit\nPASSED tests/test_mcp_stdio_e2e.py::test_deny_list_and_real_client_denial_are_audited\nPASSED tests/test_mcp_stdio_e2e.py::test_disabled_server_manifest_disappears_and_cache_refresh_visible\nPASSED tests/test_mcp_stdio_e2e.py::test_kernel_read_only_policy_blocks_non_read_mcp_before_process\nPASSED tests/test_mcp_stdio_e2e.py::test_slow_server_timeout_is_structured_error\nPASSED tests/test_mcp_stdio_e2e.py::test_missing_executable_preflight_is_diagnostic_and_cli_does_not_enable\n6 passed in 3.64s"
+        },
+        {
+          "spec": "tests/test_mcp_stdio_e2e.py::test_disabled_server_manifest_disappears_and_cache_refresh_visible",
+          "passed": true,
+          "rc": 0,
+          "tail": "......                                                                   [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_mcp_stdio_e2e.py::test_full_chain_uses_real_stdio_process_router_kernel_and_audit\nPASSED tests/test_mcp_stdio_e2e.py::test_deny_list_and_real_client_denial_are_audited\nPASSED tests/test_mcp_stdio_e2e.py::test_disabled_server_manifest_disappears_and_cache_refresh_visible\nPASSED tests/test_mcp_stdio_e2e.py::test_kernel_read_only_policy_blocks_non_read_mcp_before_process\nPASSED tests/test_mcp_stdio_e2e.py::test_slow_server_timeout_is_structured_error\nPASSED tests/test_mcp_stdio_e2e.py::test_missing_executable_preflight_is_diagnostic_and_cli_does_not_enable\n6 passed in 3.64s"
+        },
+        {
+          "spec": "tests/test_mcp_stdio_e2e.py::test_kernel_read_only_policy_blocks_non_read_mcp_before_process",
+          "passed": true,
+          "rc": 0,
+          "tail": "......                                                                   [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_mcp_stdio_e2e.py::test_full_chain_uses_real_stdio_process_router_kernel_and_audit\nPASSED tests/test_mcp_stdio_e2e.py::test_deny_list_and_real_client_denial_are_audited\nPASSED tests/test_mcp_stdio_e2e.py::test_disabled_server_manifest_disappears_and_cache_refresh_visible\nPASSED tests/test_mcp_stdio_e2e.py::test_kernel_read_only_policy_blocks_non_read_mcp_before_process\nPASSED tests/test_mcp_stdio_e2e.py::test_slow_server_timeout_is_structured_error\nPASSED tests/test_mcp_stdio_e2e.py::test_missing_executable_preflight_is_diagnostic_and_cli_does_not_enable\n6 passed in 3.64s"
+        },
+        {
+          "spec": "tests/test_mcp_stdio_e2e.py::test_slow_server_timeout_is_structured_error",
+          "passed": true,
+          "rc": 0,
+          "tail": "......                                                                   [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_mcp_stdio_e2e.py::test_full_chain_uses_real_stdio_process_router_kernel_and_audit\nPASSED tests/test_mcp_stdio_e2e.py::test_deny_list_and_real_client_denial_are_audited\nPASSED tests/test_mcp_stdio_e2e.py::test_disabled_server_manifest_disappears_and_cache_refresh_visible\nPASSED tests/test_mcp_stdio_e2e.py::test_kernel_read_only_policy_blocks_non_read_mcp_before_process\nPASSED tests/test_mcp_stdio_e2e.py::test_slow_server_timeout_is_structured_error\nPASSED tests/test_mcp_stdio_e2e.py::test_missing_executable_preflight_is_diagnostic_and_cli_does_not_enable\n6 passed in 3.64s"
+        },
+        {
+          "spec": "tests/test_mcp_stdio_e2e.py::test_missing_executable_preflight_is_diagnostic_and_cli_does_not_enable",
+          "passed": true,
+          "rc": 0,
+          "tail": "......                                                                   [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_mcp_stdio_e2e.py::test_full_chain_uses_real_stdio_process_router_kernel_and_audit\nPASSED tests/test_mcp_stdio_e2e.py::test_deny_list_and_real_client_denial_are_audited\nPASSED tests/test_mcp_stdio_e2e.py::test_disabled_server_manifest_disappears_and_cache_refresh_visible\nPASSED tests/test_mcp_stdio_e2e.py::test_kernel_read_only_policy_blocks_non_read_mcp_before_process\nPASSED tests/test_mcp_stdio_e2e.py::test_slow_server_timeout_is_structured_error\nPASSED tests/test_mcp_stdio_e2e.py::test_missing_executable_preflight_is_diagnostic_and_cli_does_not_enable\n6 passed in 3.64s"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "tool-usage-metering",
+      "title": "Tool usage is metered once inside kernel.invoke for builtin and dynamic tools",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-kernel/tools",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "Kernel invocation meters success and failure exactly once and does not meter policy-blocked calls. Static path evidence (invoke_tool -> _meter -> tool_usage_record) is combined with behavior tests because double-metering and blocked-call accounting are runtime semantics.",
+      "must_path": [
+        "app.kernel.invoke.invoke_tool",
+        "app.runtime.tool_usage.tool_usage_record"
+      ],
+      "anchors": [
+        {
+          "id": "app.kernel.invoke.invoke_tool",
+          "module": "app.kernel.invoke",
+          "symbol": "invoke_tool",
+          "verdict": "R1",
+          "file": "ai-platform/app/kernel/invoke.py",
+          "line": 67,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/executor.py:79",
+            "ai-platform/app/bench/b08.py:234",
+            "ai-platform/app/bench/b08.py:329",
+            "ai-platform/app/kernel/invoke.py:132"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_approval_scope.py:79",
+            "ai-platform/tests/test_approval_scope.py:80",
+            "ai-platform/tests/test_approval_scope.py:93",
+            "ai-platform/tests/test_callsite_repairs.py:272"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.executor.Executor.execute",
+            "app.kernel.invoke.invoke_tool"
+          ]
+        },
+        {
+          "id": "app.runtime.tool_usage.tool_usage_record",
+          "module": "app.runtime.tool_usage",
+          "symbol": "tool_usage_record",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/tool_usage.py",
+          "line": 254,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/kernel/invoke.py:54",
+            "ai-platform/app/routers/customtool_api.py:187"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_custom_tools.py:664",
+            "ai-platform/tests/test_custom_tools.py:697",
+            "ai-platform/tests/test_custom_tools.py:699",
+            "ai-platform/tests/test_custom_tools.py:721"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.executor.Executor.execute",
+            "app.kernel.invoke.invoke_tool",
+            "app.kernel.invoke._meter",
+            "app.runtime.tool_usage.tool_usage_record"
+          ]
+        },
+        {
+          "id": "app.runtime.tool_usage.ToolUsageStore.record",
+          "module": "app.runtime.tool_usage",
+          "symbol": "ToolUsageStore.record",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/tool_usage.py",
+          "line": 79,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/tool_usage.py:275"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.executor.Executor.execute",
+            "app.kernel.invoke.invoke_tool",
+            "app.kernel.invoke._meter",
+            "app.runtime.tool_usage.tool_usage_record",
+            "app.runtime.tool_usage.ToolUsageStore.record"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_policy_block_is_not_metered",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "task-assets-api-only",
+      "title": "Manual task-asset attach/detach HTTP CRUD stays API-only",
+      "declared_status": "API_ONLY",
+      "actual_status": "R2",
+      "passed": true,
+      "verification": "static",
+      "owner": "aias-runtime/api",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "Attach/detach remain manual HTTP CRUD operations (R2). Read-side bindings now enter the decision context under the separate task-assets-in-context R1 contract; this entry stays API_ONLY so a future runtime read through attach/detach fails the gate.",
+      "must_path": [
+        "app.runtime.task_assets.TaskAssetStore.attach"
+      ],
+      "anchors": [
+        {
+          "id": "app.runtime.task_assets.TaskAssetStore.attach",
+          "module": "app.runtime.task_assets",
+          "symbol": "TaskAssetStore.attach",
+          "verdict": "R2",
+          "file": "ai-platform/app/runtime/task_assets.py",
+          "line": 134,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/routers/runtime.py:1226"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_callsite_repairs.py:522",
+            "ai-platform/tests/test_runtime_state_ops.py:47",
+            "ai-platform/tests/test_task_asset_bindings.py:21",
+            "ai-platform/tests/test_task_asset_bindings.py:23"
+          ],
+          "path": [
+            "app.routers.runtime.attach_task_assets",
+            "app.runtime.task_assets.TaskAssetStore.attach"
+          ]
+        },
+        {
+          "id": "app.runtime.task_assets.TaskAssetStore.detach",
+          "module": "app.runtime.task_assets",
+          "symbol": "TaskAssetStore.detach",
+          "verdict": "R2",
+          "file": "ai-platform/app/runtime/task_assets.py",
+          "line": 148,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/routers/runtime.py:1235"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_task_asset_bindings.py:24",
+            "ai-platform/tests/test_task_asset_bindings.py:25"
+          ],
+          "path": [
+            "app.routers.runtime.detach_task_asset",
+            "app.runtime.task_assets.TaskAssetStore.detach"
+          ]
+        }
+      ],
+      "behavior_tests": [],
+      "errors": []
+    },
+    {
+      "id": "task-assets-in-context",
+      "title": "Operator task-asset bindings are read into the Reasoner asset context",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/assets",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "TaskAssetStore.list_bindings is called by asset_service.task_asset_digest from ReasoningRuntime._build_context. Bound assets are resolved through the shared AssetGraph, marked as operator context (not authorization), and bounded in the digest. The attach/detach CRUD path remains API_ONLY separately.",
+      "must_path": [
+        "app.runtime.asset_service.task_asset_digest"
+      ],
+      "anchors": [
+        {
+          "id": "app.runtime.task_assets.TaskAssetStore.list_bindings",
+          "module": "app.runtime.task_assets",
+          "symbol": "TaskAssetStore.list_bindings",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/task_assets.py",
+          "line": 128,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/asset_service.py:1199",
+            "ai-platform/app/runtime/task_views.py:254"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_callsite_repairs.py:525",
+            "ai-platform/tests/test_task_asset_bindings.py:20",
+            "ai-platform/tests/test_task_asset_bindings.py:22",
+            "ai-platform/tests/test_task_asset_bindings.py:32"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.service.ReasoningRuntime._build_context",
+            "app.runtime.asset_service.task_asset_digest",
+            "app.runtime.task_assets.TaskAssetStore.list_bindings"
+          ]
+        },
+        {
+          "id": "app.runtime.task_assets.get_task_asset_store",
+          "module": "app.runtime.task_assets",
+          "symbol": "get_task_asset_store",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/task_assets.py",
+          "line": 174,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/routers/runtime.py:1226",
+            "ai-platform/app/routers/runtime.py:1235",
+            "ai-platform/app/runtime/asset_service.py:1199",
+            "ai-platform/app/runtime/task_views.py:253"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.service.ReasoningRuntime._build_context",
+            "app.runtime.asset_service.task_asset_digest",
+            "app.runtime.task_assets.get_task_asset_store"
+          ]
+        },
+        {
+          "id": "app.runtime.asset_service.task_asset_digest",
+          "module": "app.runtime.asset_service",
+          "symbol": "task_asset_digest",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/asset_service.py",
+          "line": 1172,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/service.py:2642"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.service.ReasoningRuntime._build_context",
+            "app.runtime.asset_service.task_asset_digest"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "runtime-asset-view",
+      "title": "AI asset tool and Reasoner prompt read the shared task-scoped runtime AssetGraph",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/assets",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "asset_graph_get and ReasoningRuntime._build_context now use the same task-scoped view of the process AssetGraph written by traffic/enrich/API/pivot; UUID tasks map through the TaskIdAlias-compatible key. This closes the AI read split. Persistent canonical storage across restarts/multiple processes remains tracked by the asset-unification pending contract.",
+      "must_path": [
+        "app.runtime.asset_service.get_task_asset_view"
+      ],
+      "anchors": [
+        {
+          "id": "app.runtime.asset_service.get_task_asset_view",
+          "module": "app.runtime.asset_service",
+          "symbol": "get_task_asset_view",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/asset_service.py",
+          "line": 1002,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/pivot_tools.py:230",
+            "ai-platform/app/agent/pivot_tools.py:251",
+            "ai-platform/app/runtime/asset_service.py:1176",
+            "ai-platform/app/runtime/matrix_runtime.py:291"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_asset_graph_retirement.py:74",
+            "ai-platform/tests/test_matrix_runtime.py:128",
+            "ai-platform/tests/test_matrix_runtime.py:167",
+            "ai-platform/tests/test_task_asset_runtime_view.py:116"
+          ],
+          "path": [
+            "app.agent.pivot_tools._asset_graph_get",
+            "app.runtime.asset_service.get_task_asset_view"
+          ]
+        },
+        {
+          "id": "app.runtime.asset_service.task_asset_digest",
+          "module": "app.runtime.asset_service",
+          "symbol": "task_asset_digest",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/asset_service.py",
+          "line": 1172,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/service.py:2642"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.service.ReasoningRuntime._build_context",
+            "app.runtime.asset_service.task_asset_digest"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_task_asset_runtime_view.py::test_uuid_task_asset_from_upsert_and_enrich_is_visible",
+          "passed": true,
+          "rc": 0,
+          "tail": "..                                                                       [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_task_asset_runtime_view.py::test_uuid_task_asset_from_upsert_and_enrich_is_visible\nPASSED tests/test_task_asset_runtime_view.py::test_legacy_backend_graph_is_imported_without_secrets\n2 passed in 4.57s"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "scheduler-reference-only",
+      "title": "ParallelScheduler is archived under reference/legacy and is not the production worker scheduler",
+      "declared_status": "REFERENCE_ONLY",
+      "actual_status": "R3/R4",
+      "passed": true,
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "The production worker schedules through its own tick/dispatch/intent_parallel path. ParallelScheduler was physically moved to ai-platform/reference/legacy/ with its tests; the gate validates the archived reference anchor but never counts it as runtime coverage.",
+      "must_path": [],
+      "anchors": [
+        {
+          "id": "reference.legacy.scheduler.ParallelScheduler",
+          "module": "reference.legacy.scheduler",
+          "symbol": "ParallelScheduler",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\scheduler.py",
+          "line": 243,
+          "archived_reference": true
+        },
+        {
+          "id": "reference.legacy.scheduler.SchedulerConfig",
+          "module": "reference.legacy.scheduler",
+          "symbol": "SchedulerConfig",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\scheduler.py",
+          "line": 114,
+          "archived_reference": true
+        }
+      ],
+      "behavior_tests": [],
+      "errors": []
+    },
+    {
+      "id": "intent-session-reference-only",
+      "title": "IntentSession / IntentSessionRegistry are archived isolation helpers only",
+      "declared_status": "REFERENCE_ONLY",
+      "actual_status": "R3/R4",
+      "passed": true,
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "Intent session isolation is covered by relocated reference tests but physically lives outside app/ and is not wired into the worker runtime chain. Recorded as REFERENCE_ONLY rather than forced to R1.",
+      "must_path": [],
+      "anchors": [
+        {
+          "id": "reference.legacy.intent_session.IntentSessionRegistry",
+          "module": "reference.legacy.intent_session",
+          "symbol": "IntentSessionRegistry",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\intent_session.py",
+          "line": 173,
+          "archived_reference": true
+        },
+        {
+          "id": "reference.legacy.intent_session.IntentSession",
+          "module": "reference.legacy.intent_session",
+          "symbol": "IntentSession",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\intent_session.py",
+          "line": 118,
+          "archived_reference": true
+        }
+      ],
+      "behavior_tests": [],
+      "errors": []
+    },
+    {
+      "id": "intent-rollup-reference-only",
+      "title": "IntentRollup / intent_token_rollup are archived reference accounting code only",
+      "declared_status": "REFERENCE_ONLY",
+      "actual_status": "R3/R4",
+      "passed": true,
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "Worker token accounting is implemented in worker.py; IntentRollup was moved to reference/legacy and is test-reachable only. Do not count it as AI main-loop coverage.",
+      "must_path": [],
+      "anchors": [
+        {
+          "id": "reference.legacy.intent_rollup.IntentRollup",
+          "module": "reference.legacy.intent_rollup",
+          "symbol": "IntentRollup",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\intent_rollup.py",
+          "line": 143,
+          "archived_reference": true
+        },
+        {
+          "id": "reference.legacy.intent_rollup.intent_token_rollup",
+          "module": "reference.legacy.intent_rollup",
+          "symbol": "intent_token_rollup",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\intent_rollup.py",
+          "line": 230,
+          "archived_reference": true
+        }
+      ],
+      "behavior_tests": [],
+      "errors": []
+    },
+    {
+      "id": "tree-feedback-reference-only",
+      "title": "tree_feedback verdict helpers are archived reference code, not wired into worker/reasoner",
+      "declared_status": "REFERENCE_ONLY",
+      "actual_status": "R3/R4",
+      "passed": true,
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "Only relocated reference tests call it; no production runtime contract. The module was physically moved to reference/legacy and remains REFERENCE_ONLY, never AI runtime coverage.",
+      "must_path": [],
+      "anchors": [
+        {
+          "id": "reference.legacy.tree_feedback.apply_verdict",
+          "module": "reference.legacy.tree_feedback",
+          "symbol": "apply_verdict",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\tree_feedback.py",
+          "line": 195,
+          "archived_reference": true
+        },
+        {
+          "id": "reference.legacy.tree_feedback.summarize",
+          "module": "reference.legacy.tree_feedback",
+          "symbol": "summarize",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\tree_feedback.py",
+          "line": 312,
+          "archived_reference": true
+        }
+      ],
+      "behavior_tests": [],
+      "errors": []
+    },
+    {
+      "id": "legacy-planner-retired",
+      "title": "Legacy agent planner run_agent path is archived and retired from the production runtime",
+      "declared_status": "RETIRED",
+      "actual_status": "R3/R4",
+      "passed": true,
+      "verification": "static",
+      "owner": "aias-runtime/legacy",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "The production planner is app.intent.planner; the legacy agent planner was physically moved to reference/legacy with its CORE_TOOL_NAMES decoupled into app.runtime.core_tools. It remains RETIRED and must not be treated as AI runtime coverage.",
+      "must_path": [],
+      "anchors": [
+        {
+          "id": "reference.legacy.planner.run_agent",
+          "module": "reference.legacy.planner",
+          "symbol": "run_agent",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\planner.py",
+          "line": 697,
+          "archived_reference": true
+        },
+        {
+          "id": "reference.legacy.planner.run_agent_in_background",
+          "module": "reference.legacy.planner",
+          "symbol": "run_agent_in_background",
+          "verdict": "R3",
+          "file": "D:\\projects\\AIAS\\ai-platform\\reference\\legacy\\planner.py",
+          "line": 1367,
+          "archived_reference": true
+        }
+      ],
+      "behavior_tests": [],
+      "errors": []
+    },
+    {
+      "id": "asset-unification",
+      "title": "Single runtime asset graph for AI/traffic/enrich/API/pivot, UUID alias mapping and cold-start persistence",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/assets",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "The process AssetGraph is the unique asset write/read source: traffic/enrich/API and pivot sync write it; AI asset_graph_get and the Reasoner asset digest read it through the same task-scoped view (UUID -> TaskIdAlias key). W4 removed the backend task_tree.asset_graph double write: pivot success only syncs runtime AssetGraph, the old backend POST returns 410, the old GET remains read-only compatibility and is imported once into runtime on first read. AssetGraph change callbacks persist a local SQLite snapshot for the single-node deployment contract.",
+      "must_path": [
+        "app.runtime.asset_service.get_task_asset_view"
+      ],
+      "anchors": [
+        {
+          "id": "app.runtime.asset_ledger.AssetLedgerStore",
+          "module": "app.runtime.asset_ledger",
+          "symbol": "AssetLedgerStore",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/asset_ledger.py",
+          "line": 30,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/asset_ledger.py:103",
+            "ai-platform/app/runtime/asset_ledger.py:107",
+            "ai-platform/app/runtime/asset_ledger.py:108",
+            "ai-platform/app/runtime/asset_ledger.py:113"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_runtime_state_ops.py:127",
+            "ai-platform/tests/test_runtime_state_ops.py:28"
+          ],
+          "path": [
+            "app.agent.pivot_tools._asset_graph_get",
+            "app.runtime.asset_service.get_task_asset_view",
+            "app.runtime.asset_service.get_asset_graph",
+            "app.runtime.asset_ledger.get_asset_ledger_store",
+            "app.runtime.asset_ledger.AssetLedgerStore"
+          ]
+        },
+        {
+          "id": "app.runtime.asset_ledger.get_asset_ledger_store",
+          "module": "app.runtime.asset_ledger",
+          "symbol": "get_asset_ledger_store",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/asset_ledger.py",
+          "line": 99,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/asset_service.py:110",
+            "ai-platform/app/runtime/asset_service.py:92"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_callsite_repairs.py:554"
+          ],
+          "path": [
+            "app.agent.pivot_tools._asset_graph_get",
+            "app.runtime.asset_service.get_task_asset_view",
+            "app.runtime.asset_service.get_asset_graph",
+            "app.runtime.asset_ledger.get_asset_ledger_store"
+          ]
+        },
+        {
+          "id": "app.runtime.asset_service.get_asset_graph",
+          "module": "app.runtime.asset_service",
+          "symbol": "get_asset_graph",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/asset_service.py",
+          "line": 102,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/routers/assets.py:143",
+            "ai-platform/app/routers/chat.py:106",
+            "ai-platform/app/routers/chat.py:88",
+            "ai-platform/app/runtime/asset_service.py:1011"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_b13_enrich_wiring.py:24",
+            "ai-platform/tests/test_callsite_repairs.py:547",
+            "ai-platform/tests/test_callsite_repairs.py:551",
+            "ai-platform/tests/test_chat_mentions_upload.py:492"
+          ],
+          "path": [
+            "app.agent.pivot_tools._asset_graph_get",
+            "app.runtime.asset_service.get_task_asset_view",
+            "app.runtime.asset_service.get_asset_graph"
+          ]
+        },
+        {
+          "id": "app.runtime.asset_service.get_task_asset_view",
+          "module": "app.runtime.asset_service",
+          "symbol": "get_task_asset_view",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/asset_service.py",
+          "line": 1002,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/pivot_tools.py:230",
+            "ai-platform/app/agent/pivot_tools.py:251",
+            "ai-platform/app/runtime/asset_service.py:1176",
+            "ai-platform/app/runtime/matrix_runtime.py:291"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_asset_graph_retirement.py:74",
+            "ai-platform/tests/test_matrix_runtime.py:128",
+            "ai-platform/tests/test_matrix_runtime.py:167",
+            "ai-platform/tests/test_task_asset_runtime_view.py:116"
+          ],
+          "path": [
+            "app.agent.pivot_tools._asset_graph_get",
+            "app.runtime.asset_service.get_task_asset_view"
+          ]
+        },
+        {
+          "id": "app.runtime.asset_service.sync_pivot_node",
+          "module": "app.runtime.asset_service",
+          "symbol": "sync_pivot_node",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/asset_service.py",
+          "line": 1328,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/pivot.py:735"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.pivot_tools._pivot_exec",
+            "app.runtime.pivot.exec_channel",
+            "app.runtime.asset_service.sync_pivot_node"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_task_asset_runtime_view.py::test_uuid_task_asset_from_upsert_and_enrich_is_visible",
+          "passed": true,
+          "rc": 0,
+          "tail": "..                                                                       [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_task_asset_runtime_view.py::test_uuid_task_asset_from_upsert_and_enrich_is_visible\nPASSED tests/test_task_asset_runtime_view.py::test_legacy_backend_graph_is_imported_without_secrets\n2 passed in 4.57s"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        },
+        {
+          "spec": "tests/test_asset_graph_retirement.py::test_pivot_success_writes_only_runtime_graph_and_never_posts_legacy_asset_graph",
+          "passed": true,
+          "rc": 0,
+          "tail": ".                                                                        [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_asset_graph_retirement.py::test_pivot_success_writes_only_runtime_graph_and_never_posts_legacy_asset_graph\n1 passed, 1 warning in 1.11s"
+        },
+        {
+          "spec": "tests/test_task_asset_runtime_view.py::test_legacy_backend_graph_is_imported_without_secrets",
+          "passed": true,
+          "rc": 0,
+          "tail": "..                                                                       [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_task_asset_runtime_view.py::test_uuid_task_asset_from_upsert_and_enrich_is_visible\nPASSED tests/test_task_asset_runtime_view.py::test_legacy_backend_graph_is_imported_without_secrets\n2 passed in 4.57s"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "exploration-provenance",
+      "title": "ExplorationGraph asset/evidence/attempt/finding provenance wired into the real intent ids",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/exploration",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "ReasoningRuntime.step reuses real frontier intent ids and writes intent-attempt-evidence-finding nodes with backend string evidence ids; matching task assets are added as ASSET nodes and anchored to the intent, so finding_lineage.complete is proven by behavior tests. Graph persistence across restarts remains tracked separately.",
+      "must_path": [
+        "app.runtime.exploration.ExplorationGraph.add_evidence"
+      ],
+      "anchors": [
+        {
+          "id": "app.runtime.exploration.ExplorationGraph.add_asset",
+          "module": "app.runtime.exploration",
+          "symbol": "ExplorationGraph.add_asset",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/exploration.py",
+          "line": 833,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/service.py:1976",
+            "ai-platform/app/runtime/worker.py:1493",
+            "ai-platform/app/runtime/worker.py:1495"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_exploration.py:59",
+            "ai-platform/tests/test_exploration_store.py:57"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.service.ReasoningRuntime._exploration_anchor_assets",
+            "app.runtime.exploration.ExplorationGraph.add_asset"
+          ]
+        },
+        {
+          "id": "app.runtime.exploration.ExplorationGraph.add_attempt",
+          "module": "app.runtime.exploration",
+          "symbol": "ExplorationGraph.add_attempt",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/exploration.py",
+          "line": 811,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/service.py:1824"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_exploration.py:62",
+            "ai-platform/tests/test_exploration_store.py:219",
+            "ai-platform/tests/test_exploration_store.py:65"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.service.ReasoningRuntime._exploration_record_attempt",
+            "app.runtime.exploration.ExplorationGraph.add_attempt"
+          ]
+        },
+        {
+          "id": "app.runtime.exploration.ExplorationGraph.add_evidence",
+          "module": "app.runtime.exploration",
+          "symbol": "ExplorationGraph.add_evidence",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/exploration.py",
+          "line": 820,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/service.py:1595"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_exploration.py:63",
+            "ai-platform/tests/test_exploration_store.py:219",
+            "ai-platform/tests/test_exploration_store.py:68"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.service.ReasoningRuntime._exploration_record_evidence",
+            "app.runtime.exploration.ExplorationGraph.add_evidence"
+          ]
+        },
+        {
+          "id": "app.runtime.exploration.ExplorationGraph.add_finding",
+          "module": "app.runtime.exploration",
+          "symbol": "ExplorationGraph.add_finding",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/exploration.py",
+          "line": 842,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/service.py:2045"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_exploration.py:64",
+            "ai-platform/tests/test_exploration_store.py:71",
+            "ai-platform/tests/test_rerun_asset_refs.py:39"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.service.ReasoningRuntime._exploration_record_finding",
+            "app.runtime.exploration.ExplorationGraph.add_finding"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_exploration_lineage_runtime.py::test_step_tool_result_creates_attempt_and_evidence_linked_to_intent",
+          "passed": true,
+          "rc": 0,
+          "tail": "..                                                                       [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_exploration_lineage_runtime.py::test_step_tool_result_creates_attempt_and_evidence_linked_to_intent\nPASSED tests/test_exploration_lineage_runtime.py::test_step_verified_finding_creates_finding_linked_to_evidence_and_intent\n2 passed in 0.54s"
+        },
+        {
+          "spec": "tests/test_exploration_lineage_runtime.py::test_step_verified_finding_creates_finding_linked_to_evidence_and_intent",
+          "passed": true,
+          "rc": 0,
+          "tail": "..                                                                       [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_exploration_lineage_runtime.py::test_step_tool_result_creates_attempt_and_evidence_linked_to_intent\nPASSED tests/test_exploration_lineage_runtime.py::test_step_verified_finding_creates_finding_linked_to_evidence_and_intent\n2 passed in 0.54s"
+        },
+        {
+          "spec": "tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches",
+          "passed": true,
+          "rc": 0,
+          "tail": "PASSED tests/test_callsite_repairs.py::test_runtime_executor_passes_read_only_to_kernel_and_blocks_custom\nPASSED tests/test_callsite_repairs.py::test_custom_tool_is_resolvable_by_kernel_and_routed_without_registry_pollution\nPASSED tests/test_callsite_repairs.py::test_custom_tool_through_kernel_gets_one_usage_and_visible_output\nPASSED tests/test_callsite_repairs.py::test_mcp_discovered_tool_routes_and_executes_with_gate\nPASSED tests/test_callsite_repairs.py::test_skill_read_is_a_visible_read_only_tool_with_usage\nPASSED tests/test_callsite_repairs.py::test_kernel_meters_success_and_failure_once\nPASSED tests/test_callsite_repairs.py::test_policy_block_is_not_metered\nPASSED tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context\nPASSED tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary\nPASSED tests/test_callsite_repairs.py::test_runtime_asset_graph_survives_process_cold_start\nPASSED tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches\n16 passed in 187.81s (0:03:07)"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "verifier",
+      "title": "Independent verifier confirmation gate is wired into the production finding path",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/verifier",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "finding_create resolves a server-registered EvidenceProof (by proof id or evidence-id binding) and calls app.runtime.verification_gate.verify_finding_claim; caller-supplied evidence_group/verify/verdict/confidence are ignored, so the main path cannot self-certify. It runs Verifier.verify in a worker thread with KernelReadOnlyObserver (READ_ONLY_TOOLS through the real kernel policy), budget=len(observations), Verifier.write_back, local SQLite persistence, and a backend task_finding_verification POST before any confirmed finding POST. Only verdict=confirmed + read_only produces independent_verified; refuted/candidate/blocked and persistence failures downgrade to candidate. High/critical confirmed without a valid backend verification record is downgraded/rejected on the backend; low/medium unstructured confirmations stay critic_only, never independent_verified.",
+      "must_path": [
+        "app.runtime.verification_gate.verify_finding_claim",
+        "app.runtime.verifier.Verifier.verify",
+        "app.runtime.verifier.Verifier.write_back",
+        "app.runtime.verification_store.VerificationStore.save"
+      ],
+      "anchors": [
+        {
+          "id": "app.runtime.verifier.Verifier",
+          "module": "app.runtime.verifier",
+          "symbol": "Verifier",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verifier.py",
+          "line": 301,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/verification_gate.py:388"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_retest.py:291",
+            "ai-platform/tests/test_verifier.py:202",
+            "ai-platform/tests/test_verifier.py:222",
+            "ai-platform/tests/test_verifier.py:230"
+          ],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.verify_finding_claim",
+            "app.runtime.verification_gate._run_verification_sync",
+            "app.runtime.verifier.Verifier"
+          ]
+        },
+        {
+          "id": "app.runtime.verifier.Verifier.verify",
+          "module": "app.runtime.verifier",
+          "symbol": "Verifier.verify",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verifier.py",
+          "line": 352,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/verification_gate.py:389"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_verifier.py:261",
+            "ai-platform/tests/test_verifier.py:280",
+            "ai-platform/tests/test_verifier.py:291",
+            "ai-platform/tests/test_verifier.py:310"
+          ],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.verify_finding_claim",
+            "app.runtime.verification_gate._run_verification_sync",
+            "app.runtime.verifier.Verifier.verify"
+          ]
+        },
+        {
+          "id": "app.runtime.verifier.Verifier.write_back",
+          "module": "app.runtime.verifier",
+          "symbol": "Verifier.write_back",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verifier.py",
+          "line": 430,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/verification_gate.py:413"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_retest.py:295",
+            "ai-platform/tests/test_retest.py:302",
+            "ai-platform/tests/test_verifier.py:397",
+            "ai-platform/tests/test_verifier.py:398"
+          ],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.verify_finding_claim",
+            "app.runtime.verification_gate._run_verification_sync",
+            "app.runtime.verifier.Verifier.write_back"
+          ]
+        },
+        {
+          "id": "app.runtime.verification_gate.verify_finding_claim",
+          "module": "app.runtime.verification_gate",
+          "symbol": "verify_finding_claim",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verification_gate.py",
+          "line": 453,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/executor.py:673",
+            "ai-platform/app/runtime/service.py:1226"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_verifier_coverage.py:114",
+            "ai-platform/tests/test_verifier_coverage.py:157",
+            "ai-platform/tests/test_verifier_coverage.py:180"
+          ],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.verify_finding_claim"
+          ]
+        },
+        {
+          "id": "app.runtime.verification_gate.KernelReadOnlyObserver",
+          "module": "app.runtime.verification_gate",
+          "symbol": "KernelReadOnlyObserver",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verification_gate.py",
+          "line": 186,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/verification_gate.py:384"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.verify_finding_claim",
+            "app.runtime.verification_gate._run_verification_sync",
+            "app.runtime.verification_gate.KernelReadOnlyObserver"
+          ]
+        },
+        {
+          "id": "app.runtime.verification_gate.build_verification_request",
+          "module": "app.runtime.verification_gate",
+          "symbol": "build_verification_request",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verification_gate.py",
+          "line": 151,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/verification_gate.py:500"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_verifier_runtime.py:429",
+            "ai-platform/tests/test_verifier_runtime.py:441",
+            "ai-platform/tests/test_verifier_runtime.py:445"
+          ],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.verify_finding_claim",
+            "app.runtime.verification_gate.build_verification_request"
+          ]
+        },
+        {
+          "id": "app.runtime.verification_store.VerificationStore",
+          "module": "app.runtime.verification_store",
+          "symbol": "VerificationStore",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verification_store.py",
+          "line": 51,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/verification_gate.py:379",
+            "ai-platform/app/runtime/verification_gate.py:465",
+            "ai-platform/app/runtime/verification_gate.py:514",
+            "ai-platform/app/runtime/verification_gate.py:537"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_runtime_state_ops.py:130",
+            "ai-platform/tests/test_runtime_state_ops.py:37",
+            "ai-platform/tests/test_verifier_coverage.py:222",
+            "ai-platform/tests/test_verifier_runtime.py:215"
+          ],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.record_backend_result",
+            "app.runtime.verification_store.VerificationStore"
+          ]
+        },
+        {
+          "id": "app.runtime.verification_store.VerificationStore.save",
+          "module": "app.runtime.verification_store",
+          "symbol": "VerificationStore.save",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verification_store.py",
+          "line": 109,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/verification_gate.py:430",
+            "ai-platform/app/runtime/verification_gate.py:566"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_runtime_state_ops.py:38",
+            "ai-platform/tests/test_verifier_runtime.py:454",
+            "ai-platform/tests/test_verifier_runtime.py:455",
+            "ai-platform/tests/test_verifier_runtime.py:466"
+          ],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.record_backend_result",
+            "app.runtime.verification_store.VerificationStore.save"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "matrix",
+      "title": "Attack matrix closed loop driven by the unified asset ledger and backend evidence",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/matrix",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "TaskMatrixRuntime builds a persisted step-budget ledger from the shared task asset view; worker adds cell intents with asset anchors, service passes the cell assignment into the step prompt, and record_outcome marks done only with backend evidence ids. Tests cover restart persistence, no double-execution, no-evidence blocking, stale inflight TTL recovery/requeue, explicit-negative tool verdict to abandoned, explicit persisted budget resize, and prompt visibility. The ledger uses local SQLite for single-node deployment; multi-host shared storage is a deployment extension.",
+      "must_path": [
+        "app.runtime.matrix_runtime.TaskMatrixRuntime.claim_next"
+      ],
+      "anchors": [
+        {
+          "id": "app.runtime.attack_matrix.MatrixLedger",
+          "module": "app.runtime.attack_matrix",
+          "symbol": "MatrixLedger",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/attack_matrix.py",
+          "line": 417,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/asset_graph.py:1358",
+            "ai-platform/app/runtime/asset_graph.py:1364",
+            "ai-platform/app/runtime/asset_graph.py:1400",
+            "ai-platform/app/runtime/asset_graph.py:1403"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_attack_matrix.py:146",
+            "ai-platform/tests/test_attack_matrix.py:183",
+            "ai-platform/tests/test_attack_matrix.py:185",
+            "ai-platform/tests/test_attack_matrix.py:191"
+          ],
+          "path": [
+            "app.runtime.worker.RuntimeWorker._process_task",
+            "app.runtime.worker.RuntimeWorker._handle_budget_overrun",
+            "app.runtime.matrix_runtime.TaskMatrixRuntime.ledger",
+            "app.runtime.attack_matrix.MatrixLedger"
+          ]
+        },
+        {
+          "id": "app.runtime.attack_matrix.MatrixLedger.mark_done",
+          "module": "app.runtime.attack_matrix",
+          "symbol": "MatrixLedger.mark_done",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/attack_matrix.py",
+          "line": 586,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/matrix_runtime.py:581"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_attack_matrix.py:195",
+            "ai-platform/tests/test_attack_matrix.py:201",
+            "ai-platform/tests/test_attack_matrix.py:231",
+            "ai-platform/tests/test_attack_matrix.py:233"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._matrix_record_outcome",
+            "app.runtime.matrix_runtime.TaskMatrixRuntime.record_outcome",
+            "app.runtime.attack_matrix.MatrixLedger.mark_done"
+          ]
+        },
+        {
+          "id": "app.runtime.attack_matrix.MatrixLedger.next_cell",
+          "module": "app.runtime.attack_matrix",
+          "symbol": "MatrixLedger.next_cell",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/attack_matrix.py",
+          "line": 549,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/asset_graph.py:1385",
+            "ai-platform/app/runtime/matrix_runtime.py:516"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_attack_matrix.py:198",
+            "ai-platform/tests/test_attack_matrix.py:262",
+            "ai-platform/tests/test_attack_matrix.py:285",
+            "ai-platform/tests/test_attack_matrix.py:295"
+          ],
+          "path": [
+            "app.runtime.worker.RuntimeWorker._process_task",
+            "app.runtime.worker.RuntimeWorker._intent_plan",
+            "app.runtime.worker.RuntimeWorker._matrix_plan",
+            "app.runtime.matrix_runtime.TaskMatrixRuntime.claim_next",
+            "app.runtime.attack_matrix.MatrixLedger.next_cell"
+          ]
+        },
+        {
+          "id": "app.runtime.matrix_runtime.TaskMatrixRuntime.claim_next",
+          "module": "app.runtime.matrix_runtime",
+          "symbol": "TaskMatrixRuntime.claim_next",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/matrix_runtime.py",
+          "line": 518,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/worker.py:1538"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_matrix_runtime.py:193",
+            "ai-platform/tests/test_matrix_runtime.py:199",
+            "ai-platform/tests/test_matrix_runtime.py:204",
+            "ai-platform/tests/test_matrix_runtime.py:221"
+          ],
+          "path": [
+            "app.runtime.worker.RuntimeWorker._process_task",
+            "app.runtime.worker.RuntimeWorker._intent_plan",
+            "app.runtime.worker.RuntimeWorker._matrix_plan",
+            "app.runtime.matrix_runtime.TaskMatrixRuntime.claim_next"
+          ]
+        },
+        {
+          "id": "app.runtime.matrix_runtime.TaskMatrixRuntime.record_outcome",
+          "module": "app.runtime.matrix_runtime",
+          "symbol": "TaskMatrixRuntime.record_outcome",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/matrix_runtime.py",
+          "line": 565,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/service.py:1455",
+            "ai-platform/app/runtime/worker.py:1556"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_matrix_runtime.py:222"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._matrix_record_outcome",
+            "app.runtime.matrix_runtime.TaskMatrixRuntime.record_outcome"
+          ]
+        },
+        {
+          "id": "app.runtime.matrix_runtime.TaskMatrixRuntime.resize_budget",
+          "module": "app.runtime.matrix_runtime",
+          "symbol": "TaskMatrixRuntime.resize_budget",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/matrix_runtime.py",
+          "line": 481,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/worker.py:676"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_matrix_runtime.py:392"
+          ],
+          "path": [
+            "app.runtime.worker.RuntimeWorker._process_task",
+            "app.runtime.worker.RuntimeWorker._handle_budget_overrun",
+            "app.runtime.matrix_runtime.TaskMatrixRuntime.resize_budget"
+          ]
+        },
+        {
+          "id": "app.runtime.attack_matrix.MatrixLedger.resize",
+          "module": "app.runtime.attack_matrix",
+          "symbol": "MatrixLedger.resize",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/attack_matrix.py",
+          "line": 493,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/matrix_runtime.py:507"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.runtime.worker.RuntimeWorker._process_task",
+            "app.runtime.worker.RuntimeWorker._handle_budget_overrun",
+            "app.runtime.matrix_runtime.TaskMatrixRuntime.resize_budget",
+            "app.runtime.attack_matrix.MatrixLedger.resize"
+          ]
+        },
+        {
+          "id": "app.runtime.matrix_runtime.MatrixLedgerStore",
+          "module": "app.runtime.matrix_runtime",
+          "symbol": "MatrixLedgerStore",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/matrix_runtime.py",
+          "line": 131,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/matrix_runtime.py:270",
+            "ai-platform/app/runtime/matrix_runtime.py:273"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_matrix_runtime.py:192",
+            "ai-platform/tests/test_matrix_runtime.py:203",
+            "ai-platform/tests/test_matrix_runtime.py:220",
+            "ai-platform/tests/test_matrix_runtime.py:227"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._matrix_record_outcome",
+            "app.runtime.matrix_runtime.get_matrix_runtime",
+            "app.runtime.matrix_runtime.TaskMatrixRuntime.__init__",
+            "app.runtime.matrix_runtime.MatrixLedgerStore"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors",
+          "passed": true,
+          "rc": 0,
+          "tail": ".......                                                                  [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[1-False]\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[2-True]\nPASSED tests/test_matrix_runtime.py::test_worker_plan_to_service_step_records_done_and_prompt_assignment\nPASSED tests/test_matrix_runtime.py::test_restart_keeps_cell_state_and_budget\nPASSED tests/test_matrix_runtime.py::test_claim_ttl_housekeeping_requeues_stale_inflight\nPASSED tests/test_matrix_runtime.py::test_matrix_budget_resize_persists_after_restart\nPASSED tests/test_matrix_runtime.py::test_tool_verdict_not_vulnerable_abandons_matrix_cell_without_api\n7 passed in 0.78s"
+        },
+        {
+          "spec": "tests/test_matrix_runtime.py::test_worker_plan_to_service_step_records_done_and_prompt_assignment",
+          "passed": true,
+          "rc": 0,
+          "tail": ".......                                                                  [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[1-False]\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[2-True]\nPASSED tests/test_matrix_runtime.py::test_worker_plan_to_service_step_records_done_and_prompt_assignment\nPASSED tests/test_matrix_runtime.py::test_restart_keeps_cell_state_and_budget\nPASSED tests/test_matrix_runtime.py::test_claim_ttl_housekeeping_requeues_stale_inflight\nPASSED tests/test_matrix_runtime.py::test_matrix_budget_resize_persists_after_restart\nPASSED tests/test_matrix_runtime.py::test_tool_verdict_not_vulnerable_abandons_matrix_cell_without_api\n7 passed in 0.78s"
+        },
+        {
+          "spec": "tests/test_matrix_runtime.py::test_restart_keeps_cell_state_and_budget",
+          "passed": true,
+          "rc": 0,
+          "tail": ".......                                                                  [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[1-False]\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[2-True]\nPASSED tests/test_matrix_runtime.py::test_worker_plan_to_service_step_records_done_and_prompt_assignment\nPASSED tests/test_matrix_runtime.py::test_restart_keeps_cell_state_and_budget\nPASSED tests/test_matrix_runtime.py::test_claim_ttl_housekeeping_requeues_stale_inflight\nPASSED tests/test_matrix_runtime.py::test_matrix_budget_resize_persists_after_restart\nPASSED tests/test_matrix_runtime.py::test_tool_verdict_not_vulnerable_abandons_matrix_cell_without_api\n7 passed in 0.78s"
+        },
+        {
+          "spec": "tests/test_matrix_runtime.py::test_claim_ttl_housekeeping_requeues_stale_inflight",
+          "passed": true,
+          "rc": 0,
+          "tail": ".......                                                                  [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[1-False]\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[2-True]\nPASSED tests/test_matrix_runtime.py::test_worker_plan_to_service_step_records_done_and_prompt_assignment\nPASSED tests/test_matrix_runtime.py::test_restart_keeps_cell_state_and_budget\nPASSED tests/test_matrix_runtime.py::test_claim_ttl_housekeeping_requeues_stale_inflight\nPASSED tests/test_matrix_runtime.py::test_matrix_budget_resize_persists_after_restart\nPASSED tests/test_matrix_runtime.py::test_tool_verdict_not_vulnerable_abandons_matrix_cell_without_api\n7 passed in 0.78s"
+        },
+        {
+          "spec": "tests/test_matrix_runtime.py::test_matrix_budget_resize_persists_after_restart",
+          "passed": true,
+          "rc": 0,
+          "tail": ".......                                                                  [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[1-False]\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[2-True]\nPASSED tests/test_matrix_runtime.py::test_worker_plan_to_service_step_records_done_and_prompt_assignment\nPASSED tests/test_matrix_runtime.py::test_restart_keeps_cell_state_and_budget\nPASSED tests/test_matrix_runtime.py::test_claim_ttl_housekeeping_requeues_stale_inflight\nPASSED tests/test_matrix_runtime.py::test_matrix_budget_resize_persists_after_restart\nPASSED tests/test_matrix_runtime.py::test_tool_verdict_not_vulnerable_abandons_matrix_cell_without_api\n7 passed in 0.78s"
+        },
+        {
+          "spec": "tests/test_matrix_runtime.py::test_tool_verdict_not_vulnerable_abandons_matrix_cell_without_api",
+          "passed": true,
+          "rc": 0,
+          "tail": ".......                                                                  [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[1-False]\nPASSED tests/test_matrix_runtime.py::test_worker_matrix_plan_creates_real_intents_with_asset_anchors[2-True]\nPASSED tests/test_matrix_runtime.py::test_worker_plan_to_service_step_records_done_and_prompt_assignment\nPASSED tests/test_matrix_runtime.py::test_restart_keeps_cell_state_and_budget\nPASSED tests/test_matrix_runtime.py::test_claim_ttl_housekeeping_requeues_stale_inflight\nPASSED tests/test_matrix_runtime.py::test_matrix_budget_resize_persists_after_restart\nPASSED tests/test_matrix_runtime.py::test_tool_verdict_not_vulnerable_abandons_matrix_cell_without_api\n7 passed in 0.78s"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "verifier-evidence-producers",
+      "title": "Conclusion tools emit server-generated EvidenceGroup + replayable proof plans",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/verifier",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "authz_compare (identities and sessions) and jwt_inspect now construct strict EvidenceGroup objects from real execution results, validate them through services.evidence_schema, and register replayable observations plus server-side proof args. The behavior tests invoke the real tools, validate the emitted group, replay through the real Verifier/kernel, and prove a flipped local target downgrades confirmed to candidate. reports/verifier-coverage.json is generated by scripts/generate_verifier_coverage.py from the producer registry plus passing behavior nodes; only these two tools are marked independent_verified.",
+      "must_path": [],
+      "anchors": [
+        {
+          "id": "app.runtime.evidence_producers.build_authz_evidence_group",
+          "module": "app.runtime.evidence_producers",
+          "symbol": "build_authz_evidence_group",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/evidence_producers.py",
+          "line": 101,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/evidence_producers.py:180"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.authz_tools.authz_compare",
+            "app.agent.authz_tools._attach_authz_proof",
+            "app.runtime.evidence_producers.register_authz_proof",
+            "app.runtime.evidence_producers.build_authz_evidence_group"
+          ]
+        },
+        {
+          "id": "app.runtime.evidence_producers.build_jwt_evidence_group",
+          "module": "app.runtime.evidence_producers",
+          "symbol": "build_jwt_evidence_group",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/evidence_producers.py",
+          "line": 134,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/evidence_producers.py:201"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.authz_tools.jwt_inspect",
+            "app.agent.authz_tools._attach_jwt_proof",
+            "app.runtime.evidence_producers.register_jwt_proof",
+            "app.runtime.evidence_producers.build_jwt_evidence_group"
+          ]
+        },
+        {
+          "id": "app.runtime.evidence_proofs.EvidenceProofStore",
+          "module": "app.runtime.evidence_proofs",
+          "symbol": "EvidenceProofStore",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/evidence_proofs.py",
+          "line": 68,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/evidence_proofs.py:210",
+            "ai-platform/app/runtime/evidence_proofs.py:214"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.evidence_proofs.lookup_proof_for_evidence",
+            "app.runtime.evidence_proofs.get_evidence_proof_store",
+            "app.runtime.evidence_proofs.EvidenceProofStore"
+          ]
+        },
+        {
+          "id": "app.agent.authz_tools.authz_compare",
+          "module": "app.agent.authz_tools",
+          "symbol": "authz_compare",
+          "verdict": "R1",
+          "file": "ai-platform/app/agent/authz_tools.py",
+          "line": 1907,
+          "seed": "kernel.ToolSpec handler (registry dispatch)",
+          "callers_prod": [],
+          "callers_test": [
+            "ai-platform/tests/test_authz_compare_tool.py:214",
+            "ai-platform/tests/test_authz_compare_tool.py:249",
+            "ai-platform/tests/test_authz_compare_tool.py:262",
+            "ai-platform/tests/test_authz_compare_tool.py:269"
+          ],
+          "path": [
+            "app.agent.authz_tools.authz_compare"
+          ]
+        },
+        {
+          "id": "app.agent.authz_tools.jwt_inspect",
+          "module": "app.agent.authz_tools",
+          "symbol": "jwt_inspect",
+          "verdict": "R1",
+          "file": "ai-platform/app/agent/authz_tools.py",
+          "line": 566,
+          "seed": "kernel.ToolSpec handler (registry dispatch)",
+          "callers_prod": [],
+          "callers_test": [
+            "ai-platform/tests/test_authz_tools.py:393",
+            "ai-platform/tests/test_authz_tools.py:410",
+            "ai-platform/tests/test_authz_tools.py:423",
+            "ai-platform/tests/test_authz_tools.py:431"
+          ],
+          "path": [
+            "app.agent.authz_tools.jwt_inspect"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies",
+          "passed": true,
+          "rc": 0,
+          "tail": "....                                                                     [100%]\n=================================== PASSES ====================================\n_______ test_flipping_target_response_downgrades_confirmed_to_candidate _______\n------------------------------ Captured log call ------------------------------\nWARNING  app.agent.executor:executor.py:693 finding_create downgraded to candidate task=task-flip-proof finding=fnd_4cd4989f4a00 reason=未满足 authz.verdict/equals\n=========================== short test summary info ===========================\nPASSED tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies\nPASSED tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies\nPASSED tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies\nPASSED tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate\n4 passed in 1.19s"
+        },
+        {
+          "spec": "tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies",
+          "passed": true,
+          "rc": 0,
+          "tail": "....                                                                     [100%]\n=================================== PASSES ====================================\n_______ test_flipping_target_response_downgrades_confirmed_to_candidate _______\n------------------------------ Captured log call ------------------------------\nWARNING  app.agent.executor:executor.py:693 finding_create downgraded to candidate task=task-flip-proof finding=fnd_4cd4989f4a00 reason=未满足 authz.verdict/equals\n=========================== short test summary info ===========================\nPASSED tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies\nPASSED tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies\nPASSED tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies\nPASSED tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate\n4 passed in 1.19s"
+        },
+        {
+          "spec": "tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies",
+          "passed": true,
+          "rc": 0,
+          "tail": "....                                                                     [100%]\n=================================== PASSES ====================================\n_______ test_flipping_target_response_downgrades_confirmed_to_candidate _______\n------------------------------ Captured log call ------------------------------\nWARNING  app.agent.executor:executor.py:693 finding_create downgraded to candidate task=task-flip-proof finding=fnd_4cd4989f4a00 reason=未满足 authz.verdict/equals\n=========================== short test summary info ===========================\nPASSED tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies\nPASSED tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies\nPASSED tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies\nPASSED tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate\n4 passed in 1.19s"
+        },
+        {
+          "spec": "tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate",
+          "passed": true,
+          "rc": 0,
+          "tail": "....                                                                     [100%]\n=================================== PASSES ====================================\n_______ test_flipping_target_response_downgrades_confirmed_to_candidate _______\n------------------------------ Captured log call ------------------------------\nWARNING  app.agent.executor:executor.py:693 finding_create downgraded to candidate task=task-flip-proof finding=fnd_4cd4989f4a00 reason=未满足 authz.verdict/equals\n=========================== short test summary info ===========================\nPASSED tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies\nPASSED tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies\nPASSED tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies\nPASSED tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate\n4 passed in 1.19s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime_e2e.py::test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically",
+          "passed": true,
+          "rc": 0,
+          "tail": ".                                                                        [100%]\n=================================== PASSES ====================================\n_ test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically _\n------------------------------ Captured log call ------------------------------\nWARNING  app.runtime.reasoner:reasoner.py:1239 reasoner next_action repeated ('对 search 参数做一次注入验证'); requesting a different action once\nWARNING  app.runtime.reasoner:reasoner.py:1247 reasoner retry still repeated; falling back to deterministic frame\n=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime_e2e.py::test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically\n1 passed in 0.78s"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "verifier-server-proof-main-path",
+      "title": "Independent verification is automatic from server proof binding; caller-supplied verdicts are ignored",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/verifier",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "Runtime binds a tool's server-side EvidenceProof to the real backend evidence id. finding_create automatically resolves that proof (no verify=true/proof_id from the model) and runs the real Verifier; raw caller evidence_group/verdict/confidence are ignored. KernelReadOnlyObserver invokes only READ_ONLY_TOOLS through kernel policy, resolves private replay args by proof id, and treats error/blocked/pending/ok=false as non-facts. Only confirmed/read_only produces independent_verified; all failure paths downgrade to candidate.",
+      "must_path": [],
+      "anchors": [
+        {
+          "id": "app.runtime.evidence_proofs.EvidenceProofStore",
+          "module": "app.runtime.evidence_proofs",
+          "symbol": "EvidenceProofStore",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/evidence_proofs.py",
+          "line": 68,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/evidence_proofs.py:210",
+            "ai-platform/app/runtime/evidence_proofs.py:214"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.evidence_proofs.lookup_proof_for_evidence",
+            "app.runtime.evidence_proofs.get_evidence_proof_store",
+            "app.runtime.evidence_proofs.EvidenceProofStore"
+          ]
+        },
+        {
+          "id": "app.runtime.evidence_proofs.get_evidence_proof_store",
+          "module": "app.runtime.evidence_proofs",
+          "symbol": "get_evidence_proof_store",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/evidence_proofs.py",
+          "line": 210,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/evidence_producers.py:188",
+            "ai-platform/app/runtime/evidence_producers.py:209",
+            "ai-platform/app/runtime/evidence_proofs.py:225",
+            "ai-platform/app/runtime/evidence_proofs.py:230"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_verifier_runtime.py:105"
+          ],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.evidence_proofs.lookup_proof_for_evidence",
+            "app.runtime.evidence_proofs.get_evidence_proof_store"
+          ]
+        },
+        {
+          "id": "app.runtime.verification_gate.KernelReadOnlyObserver",
+          "module": "app.runtime.verification_gate",
+          "symbol": "KernelReadOnlyObserver",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verification_gate.py",
+          "line": 186,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/verification_gate.py:384"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.verify_finding_claim",
+            "app.runtime.verification_gate._run_verification_sync",
+            "app.runtime.verification_gate.KernelReadOnlyObserver"
+          ]
+        },
+        {
+          "id": "app.runtime.verification_gate.verify_finding_claim",
+          "module": "app.runtime.verification_gate",
+          "symbol": "verify_finding_claim",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verification_gate.py",
+          "line": 453,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/agent/executor.py:673",
+            "ai-platform/app/runtime/service.py:1226"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_verifier_coverage.py:114",
+            "ai-platform/tests/test_verifier_coverage.py:157",
+            "ai-platform/tests/test_verifier_coverage.py:180"
+          ],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.verify_finding_claim"
+          ]
+        },
+        {
+          "id": "app.runtime.verification_gate.verification_level_for_verdict",
+          "module": "app.runtime.verification_gate",
+          "symbol": "verification_level_for_verdict",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/verification_gate.py",
+          "line": 286,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/verification_gate.py:300",
+            "ai-platform/app/runtime/verification_gate.py:353"
+          ],
+          "callers_test": [],
+          "path": [
+            "app.agent.executor._dispatch_finding_create",
+            "app.runtime.verification_gate.verify_finding_claim",
+            "app.runtime.verification_gate._blocked_outcome",
+            "app.runtime.verification_gate._verification_summary",
+            "app.runtime.verification_gate.verification_level_for_verdict"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only",
+          "passed": true,
+          "rc": 0,
+          "tail": "=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed\nPASSED tests/test_verifier_runtime.py::test_replay_mismatch_downgrades_to_candidate\nPASSED tests/test_verifier_runtime.py::test_observer_error_blocks_and_downgrades\nPASSED tests/test_verifier_runtime.py::test_non_read_only_tool_is_blocked_without_observation\nPASSED tests/test_verifier_runtime.py::test_missing_server_proof_with_verify_true_fails_closed\nPASSED tests/test_verifier_runtime.py::test_unknown_proof_id_fails_closed\nPASSED tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only\nPASSED tests/test_verifier_runtime.py::test_low_risk_unstructured_confirmed_is_labeled_critic_only\nPASSED tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit\nPASSED tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at\n10 passed in 0.60s"
+        },
+        {
+          "spec": "tests/test_verifier_runtime_e2e.py::test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically",
+          "passed": true,
+          "rc": 0,
+          "tail": ".                                                                        [100%]\n=================================== PASSES ====================================\n_ test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically _\n------------------------------ Captured log call ------------------------------\nWARNING  app.runtime.reasoner:reasoner.py:1239 reasoner next_action repeated ('对 search 参数做一次注入验证'); requesting a different action once\nWARNING  app.runtime.reasoner:reasoner.py:1247 reasoner retry still repeated; falling back to deterministic frame\n=========================== short test summary info ===========================\nPASSED tests/test_verifier_runtime_e2e.py::test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically\n1 passed in 0.78s"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "runtime-state-ops",
+      "title": "Single-node runtime state health, online SQLite backup, manifest/sha256 and temporary restore drill",
+      "declared_status": "API_ONLY",
+      "actual_status": "R2",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/ops",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "The ops capability is exposed through the runtime HTTP health/backup routes and standalone scripts, not the AI decision loop, so it is API_ONLY. Tests verify all four SQLite stores plus task JSON stores (path, writable, PRAGMA integrity_check, schema/version/row counts), online sqlite backup without changing sources, manifest+sha256, corrupted-store exit code, and restore-to-temp consistency. docs/RUNTIME-STATE-OPS.md states the single-instance/single-worker/persistent-volume contract and the multi-replica migration triggers.",
+      "must_path": [],
+      "anchors": [
+        {
+          "id": "app.runtime.state_ops.health_check",
+          "module": "app.runtime.state_ops",
+          "symbol": "health_check",
+          "verdict": "R2",
+          "file": "ai-platform/app/runtime/state_ops.py",
+          "line": 181,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/routers/runtime.py:83",
+            "ai-platform/app/runtime/state_ops.py:305"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_runtime_state_ops.py:57",
+            "ai-platform/tests/test_runtime_state_ops.py:78"
+          ],
+          "path": [
+            "app.routers.runtime.runtime_state_health",
+            "app.runtime.state_ops.health_check"
+          ]
+        },
+        {
+          "id": "app.runtime.state_ops.backup_state",
+          "module": "app.runtime.state_ops",
+          "symbol": "backup_state",
+          "verdict": "R2",
+          "file": "ai-platform/app/runtime/state_ops.py",
+          "line": 202,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/routers/runtime.py:89"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_runtime_state_ops.py:102",
+            "ai-platform/tests/test_runtime_state_ops.py:120"
+          ],
+          "path": [
+            "app.routers.runtime.runtime_state_backup",
+            "app.runtime.state_ops.backup_state"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_runtime_state_ops.py::test_health_reports_paths_integrity_schema_and_rows",
+          "passed": true,
+          "rc": 0,
+          "tail": ".....                                                                    [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_runtime_state_ops.py::test_health_reports_paths_integrity_schema_and_rows\nPASSED tests/test_runtime_state_ops.py::test_health_detects_corrupt_sqlite_and_cli_exits_nonzero\nPASSED tests/test_runtime_state_ops.py::test_backup_uses_online_copy_manifest_sha_and_does_not_touch_original\nPASSED tests/test_runtime_state_ops.py::test_restore_to_temp_dir_preserves_key_data_and_health\nPASSED tests/test_runtime_state_ops.py::test_backup_cli_round_trip\n5 passed in 2.19s"
+        },
+        {
+          "spec": "tests/test_runtime_state_ops.py::test_health_detects_corrupt_sqlite_and_cli_exits_nonzero",
+          "passed": true,
+          "rc": 0,
+          "tail": ".....                                                                    [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_runtime_state_ops.py::test_health_reports_paths_integrity_schema_and_rows\nPASSED tests/test_runtime_state_ops.py::test_health_detects_corrupt_sqlite_and_cli_exits_nonzero\nPASSED tests/test_runtime_state_ops.py::test_backup_uses_online_copy_manifest_sha_and_does_not_touch_original\nPASSED tests/test_runtime_state_ops.py::test_restore_to_temp_dir_preserves_key_data_and_health\nPASSED tests/test_runtime_state_ops.py::test_backup_cli_round_trip\n5 passed in 2.19s"
+        },
+        {
+          "spec": "tests/test_runtime_state_ops.py::test_backup_uses_online_copy_manifest_sha_and_does_not_touch_original",
+          "passed": true,
+          "rc": 0,
+          "tail": ".....                                                                    [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_runtime_state_ops.py::test_health_reports_paths_integrity_schema_and_rows\nPASSED tests/test_runtime_state_ops.py::test_health_detects_corrupt_sqlite_and_cli_exits_nonzero\nPASSED tests/test_runtime_state_ops.py::test_backup_uses_online_copy_manifest_sha_and_does_not_touch_original\nPASSED tests/test_runtime_state_ops.py::test_restore_to_temp_dir_preserves_key_data_and_health\nPASSED tests/test_runtime_state_ops.py::test_backup_cli_round_trip\n5 passed in 2.19s"
+        },
+        {
+          "spec": "tests/test_runtime_state_ops.py::test_restore_to_temp_dir_preserves_key_data_and_health",
+          "passed": true,
+          "rc": 0,
+          "tail": ".....                                                                    [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_runtime_state_ops.py::test_health_reports_paths_integrity_schema_and_rows\nPASSED tests/test_runtime_state_ops.py::test_health_detects_corrupt_sqlite_and_cli_exits_nonzero\nPASSED tests/test_runtime_state_ops.py::test_backup_uses_online_copy_manifest_sha_and_does_not_touch_original\nPASSED tests/test_runtime_state_ops.py::test_restore_to_temp_dir_preserves_key_data_and_health\nPASSED tests/test_runtime_state_ops.py::test_backup_cli_round_trip\n5 passed in 2.19s"
+        },
+        {
+          "spec": "tests/test_runtime_state_ops.py::test_backup_cli_round_trip",
+          "passed": true,
+          "rc": 0,
+          "tail": ".....                                                                    [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_runtime_state_ops.py::test_health_reports_paths_integrity_schema_and_rows\nPASSED tests/test_runtime_state_ops.py::test_health_detects_corrupt_sqlite_and_cli_exits_nonzero\nPASSED tests/test_runtime_state_ops.py::test_backup_uses_online_copy_manifest_sha_and_does_not_touch_original\nPASSED tests/test_runtime_state_ops.py::test_restore_to_temp_dir_preserves_key_data_and_health\nPASSED tests/test_runtime_state_ops.py::test_backup_cli_round_trip\n5 passed in 2.19s"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "core-tools-runtime-owned",
+      "title": "CORE_TOOL_NAMES is runtime-owned and retired legacy modules live outside app",
+      "declared_status": "R1",
+      "actual_status": "R1",
+      "passed": true,
+      "verification": "behavior",
+      "owner": "aias-runtime/legacy",
+      "decision_date": "2026-12-15",
+      "review_by": "2027-03-15",
+      "rationale": "The runtime executor and router source CORE_TOOL_NAMES from app.runtime.core_tools. scheduler/intent_session/intent_rollup/tree_feedback and legacy planner were physically moved to reference/legacy with their tests, and both behavioral tests and an AST import scan prove production app/ has zero imports of them.",
+      "must_path": [],
+      "anchors": [
+        {
+          "id": "app.runtime.executor.core_tool_names",
+          "module": "app.runtime.executor",
+          "symbol": "core_tool_names",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/executor.py",
+          "line": 35,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/runtime/executor.py:41"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_legacy_archive.py:43",
+            "ai-platform/tests/test_runtime_p3_contract.py:792",
+            "ai-platform/tests/test_runtime_p3_contract.py:804",
+            "ai-platform/tests/test_runtime_p3_contract.py:820"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.step",
+            "app.runtime.service.ReasoningRuntime._step_impl",
+            "app.runtime.executor.Executor.execute",
+            "app.runtime.executor.is_core_tool",
+            "app.runtime.executor.core_tool_names"
+          ]
+        },
+        {
+          "id": "app.runtime.tool_router.ToolRouter",
+          "module": "app.runtime.tool_router",
+          "symbol": "ToolRouter",
+          "verdict": "R1",
+          "file": "ai-platform/app/runtime/tool_router.py",
+          "line": 420,
+          "seed": "",
+          "callers_prod": [
+            "ai-platform/app/bench/b06.py:122",
+            "ai-platform/app/bench/b06.py:123",
+            "ai-platform/app/bench/b08.py:323",
+            "ai-platform/app/routers/runtime.py:139"
+          ],
+          "callers_test": [
+            "ai-platform/tests/test_agent_registry.py:190",
+            "ai-platform/tests/test_agent_registry.py:193",
+            "ai-platform/tests/test_callsite_repairs.py:252",
+            "ai-platform/tests/test_callsite_repairs.py:377"
+          ],
+          "path": [
+            "app.runtime.service.ReasoningRuntime.__init__",
+            "app.runtime.tool_router.ToolRouter"
+          ]
+        }
+      ],
+      "behavior_tests": [
+        {
+          "spec": "tests/test_legacy_archive.py::test_retired_modules_absent_from_app_and_core_tools_runtime_owned",
+          "passed": true,
+          "rc": 0,
+          "tail": "...                                                                      [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_legacy_archive.py::test_retired_modules_absent_from_app_and_core_tools_runtime_owned\nPASSED tests/test_legacy_archive.py::test_app_source_has_no_imports_of_retired_or_reference_modules\nPASSED tests/test_legacy_archive.py::test_reference_archive_keeps_original_behaviour_symbols\n3 passed in 1.91s"
+        },
+        {
+          "spec": "tests/test_legacy_archive.py::test_app_source_has_no_imports_of_retired_or_reference_modules",
+          "passed": true,
+          "rc": 0,
+          "tail": "...                                                                      [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_legacy_archive.py::test_retired_modules_absent_from_app_and_core_tools_runtime_owned\nPASSED tests/test_legacy_archive.py::test_app_source_has_no_imports_of_retired_or_reference_modules\nPASSED tests/test_legacy_archive.py::test_reference_archive_keeps_original_behaviour_symbols\n3 passed in 1.91s"
+        },
+        {
+          "spec": "tests/test_legacy_archive.py::test_reference_archive_keeps_original_behaviour_symbols",
+          "passed": true,
+          "rc": 0,
+          "tail": "...                                                                      [100%]\n=================================== PASSES ====================================\n=========================== short test summary info ===========================\nPASSED tests/test_legacy_archive.py::test_retired_modules_absent_from_app_and_core_tools_runtime_owned\nPASSED tests/test_legacy_archive.py::test_app_source_has_no_imports_of_retired_or_reference_modules\nPASSED tests/test_legacy_archive.py::test_reference_archive_keeps_original_behaviour_symbols\n3 passed in 1.91s"
+        }
+      ],
+      "errors": []
+    }
+  ],
+  "gate": "CALLSITE",
+  "generated_at": "2026-12-15T10:25:58+00:00",
+  "registry_path": "docs/acceptance/callsite-contracts.json",
+  "registry_sha256": "46c4bb248e38784b741f421e4253a536c1deca1b84bbf9e1bf8f9428797fb6d3",
+  "audit": {
+    "entrypoint": "scripts/audit_callsite.py:analyze",
+    "head": "9e0e978",
+    "tag": "v9.0.0-1-g9e0e978",
+    "modules": 485,
+    "test_modules": 374,
+    "symbols_total": 5319,
+    "counts": {
+      "R1": 1415,
+      "R2": 1995,
+      "R3": 980,
+      "R4": 929
+    }
+  },
+  "report_path": "reports/callsite.json",
+  "report_written": true,
+  "audit_reports_rewritten": false
+}

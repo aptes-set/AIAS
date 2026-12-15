@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import inspect
 
-from app.agent.planner import planner_constraints_message, run_agent
+from reference.legacy.planner import planner_constraints_message, run_agent
 from app.runtime.runtime_settings import (
     MemorySettingsStore,
     RuntimeSettings,

@@ -1,14 +1,10 @@
 package com.sentinel.sentinel_x.service;
 
-import com.sentinel.sentinel_x.common.ContractException;
 import com.sentinel.sentinel_x.entity.AuthSession;
 import com.sentinel.sentinel_x.mapper.AuthSessionMapper;
 import com.sentinel.sentinel_x.task.TaskTreeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -19,12 +15,8 @@ import java.util.Set;
 /**
  * P7-3：内网资产图（主机 → 服务 → 凭据引用）。
  *
- * <p>存哪里：task_tree 的 {@code asset_graph} 段（JSON）。**不建新表、不碰
- * asset / asset_group 的既有行为**（契约 I7）——资产图是"这次任务打到哪"的证据，
- * 与用户资产台账是两套东西。</p>
- *
- * <p>幂等：同一 host / (host, port, protocol) 重复写入只更新 last_seen 与状态，
- * 所以 pivot_exec 每次成功都能无脑调一次，不会把图撑爆。</p>
+ * <p><b>只读兼容投影</b>：唯一资产真源是 runtime AssetGraph。本服务只读取旧
+ * task_tree.asset_graph JSON 供历史 UI/一次性导入，不再提供 upsertNode。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -34,87 +26,6 @@ public class AssetGraphService {
 
     private final TaskTreeService taskTreeService;
     private final AuthSessionMapper authSessionMapper;
-
-    // ------------------------------------------------------------------ 写
-
-    @Transactional
-    public Map<String, Object> upsertNode(String taskId, Map<String, Object> body) {
-        Map<String, Object> payload = body == null ? Map.of() : body;
-        String host = str(payload.get("host"));
-        if (host.isBlank()) {
-            throw new ContractException(400, ContractException.PARAM_ERROR,
-                    "host 必填", Map.of("task_id", taskId));
-        }
-        int port = (int) number(payload.get("port"));
-        String requestedProtocol = str(payload.get("protocol"));
-        final String protocol = requestedProtocol.isBlank()
-                ? (port == 443 ? "https" : "http") : requestedProtocol;
-        final String now = LocalDateTime.now().toString();
-
-        Map<String, Object> tree = taskTreeService.get(taskId);  // 任务不存在 → 404
-        Map<String, Object> graph = graphOf(tree);
-        Map<String, Object> hosts = hostsOf(graph);
-
-        @SuppressWarnings("unchecked")
-        Map<String, Object> node = (Map<String, Object>) hosts.computeIfAbsent(host, key -> {
-            Map<String, Object> fresh = new LinkedHashMap<>();
-            fresh.put("host", key);
-            fresh.put("first_seen", now);
-            fresh.put("last_seen", now);
-            fresh.put("services", new LinkedHashMap<String, Object>());
-            fresh.put("credentials", new ArrayList<String>());
-            return fresh;
-        });
-        node.put("last_seen", now);
-
-        if (port > 0) {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> services = (Map<String, Object>) node.computeIfAbsent(
-                    "services", key -> new LinkedHashMap<String, Object>());
-            String serviceKey = port + "/" + protocol;
-            @SuppressWarnings("unchecked")
-            Map<String, Object> service = (Map<String, Object>) services.computeIfAbsent(
-                    serviceKey, key -> {
-                        Map<String, Object> fresh = new LinkedHashMap<>();
-                        fresh.put("id", key);
-                        fresh.put("port", port);
-                        fresh.put("protocol", protocol);
-                        fresh.put("first_seen", now);
-                        return fresh;
-                    });
-            service.put("port", port);
-            service.put("protocol", protocol);
-            service.put("last_seen", now);
-            if (payload.get("status") != null) {
-                service.put("last_status", (int) number(payload.get("status")));
-            }
-            if (payload.get("url") != null) {
-                service.put("sample_url", str(payload.get("url")));
-            }
-            if (payload.get("banner") != null) {
-                service.put("banner", str(payload.get("banner")));
-            }
-            if (payload.get("channelId") != null) {
-                service.put("channel_id", str(payload.get("channelId")));
-            }
-        }
-
-        String sessionId = str(payload.get("sessionId"));
-        if (!sessionId.isBlank()) {
-            @SuppressWarnings("unchecked")
-            List<String> credentials = (List<String>) node.computeIfAbsent(
-                    "credentials", key -> new ArrayList<String>());
-            if (!credentials.contains(sessionId)) {
-                credentials.add(sessionId);
-            }
-        }
-
-        graph.put("version", (int) number(graph.get("version")) + 1);
-        graph.put("updated_at", now);
-        tree.put(TREE_KEY, graph);
-        taskTreeService.save(taskId, tree);
-        return view(taskId, graph);
-    }
 
     // ------------------------------------------------------------------ 读
 

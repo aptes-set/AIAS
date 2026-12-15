@@ -22,7 +22,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app.runtime.intent_lease import InMemoryLeaseStore, IntentLease  # noqa: E402
-from app.runtime.scheduler import (  # noqa: E402
+from reference.legacy.scheduler import (  # noqa: E402
     DEFAULT_MAX_WORKERS,
     MAX_WORKERS,
     WorkerPhase,

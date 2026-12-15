@@ -131,6 +131,7 @@ class SkillService:
         self._clock = clock or time.time
         self._mutex = threading.RLock()
         self._visibility: dict[str, bool] | None = None
+        self._visibility_stamp: tuple[int, int] | None = None
 
     # ------------------------------------------------------------ 基础
 
@@ -141,11 +142,16 @@ class SkillService:
         return self.root / assert_skill_name(name)
 
     def _visible_map(self) -> dict[str, bool]:
-        """读可见性文件（惰性 + 缓存）。坏文件当作「全可见」而不是崩。"""
+        """读可见性文件（惰性 + mtime 校验缓存）。坏文件当作「全可见」而不是崩。"""
         with self._mutex:
-            if self._visibility is not None:
-                return dict(self._visibility)
             path = self.root / VISIBILITY_FILE
+            try:
+                info = path.stat()
+                stamp = (int(info.st_mtime_ns), int(info.st_size))
+            except OSError:
+                stamp = None
+            if self._visibility is not None and stamp == self._visibility_stamp:
+                return dict(self._visibility)
             data: dict[str, bool] = {}
             if path.exists():
                 try:
@@ -155,6 +161,7 @@ class SkillService:
                 except (OSError, json.JSONDecodeError):
                     logger.warning("可见性文件损坏，按默认全可见处理：%s", path)
             self._visibility = data
+            self._visibility_stamp = stamp
             return dict(data)
 
     def _write_visibility(self, data: Mapping[str, bool]) -> None:
@@ -174,6 +181,11 @@ class SkillService:
                     os.unlink(tmp)
         with self._mutex:
             self._visibility = dict(data)
+            try:
+                info = path.stat()
+                self._visibility_stamp = (int(info.st_mtime_ns), int(info.st_size))
+            except OSError:
+                self._visibility_stamp = None
 
     def _scan_names(self) -> list[str]:
         """列出根目录下的 skill 目录（跳过以 ``.`` 开头的临时/隐藏目录）。"""

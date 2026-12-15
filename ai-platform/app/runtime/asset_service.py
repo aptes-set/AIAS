@@ -32,12 +32,27 @@ resolver + ``httpx.MockTransport`` 即可零外网跑完整条链路。
 
 from __future__ import annotations
 
+import logging
 import math
+import re
+from datetime import datetime, timezone
 from typing import Any, Callable, Iterable, Mapping, Sequence
+from urllib.parse import urlsplit
 
 from app.enrich import enrich_asset as _real_enrich_asset
 from app.runtime import asset_dsl
-from app.runtime.asset_graph import Asset, AssetGraph, coerce_asset_type
+from app.runtime.asset_graph import (
+    Asset,
+    AssetGraph,
+    coerce_asset_type,
+    domain_key,
+    is_ip,
+    parse_url_parts,
+)
+
+logger = logging.getLogger(__name__)
+from app.runtime.task_identity import resolve_task_key
+from app.security.redact import redact_text as _redact_text
 
 __all__ = [
     "AssetNotFoundError",
@@ -53,6 +68,10 @@ __all__ = [
     "get_asset_graph",
     "set_asset_graph",
     "reset_asset_graph",
+    "get_task_asset_view",
+    "import_legacy_asset_graph",
+    "sync_pivot_node",
+    "task_asset_digest",
     "set_enrich_defaults",
     "enrich_defaults",
 ]
@@ -66,11 +85,34 @@ _ENRICH_DEFAULTS: dict[str, Any] = {"resolver": None, "client": None, "timeout":
 _GRAPH: AssetGraph | None = None
 
 
+def _persist_asset_graph(graph: AssetGraph) -> None:
+    try:
+        from app.runtime.asset_ledger import get_asset_ledger_store
+
+        get_asset_ledger_store().save(graph.to_dict())
+    except Exception:  # noqa: BLE001 - 持久化旁路失败不能让资产写失败
+        logger.exception("asset graph persistence failed")
+
+
+def _attach_asset_ledger(graph: AssetGraph) -> AssetGraph:
+    graph.set_on_change(_persist_asset_graph)
+    return graph
+
+
 def get_asset_graph() -> AssetGraph:
-    """进程级资产图（懒创建）。router、工具层与流量录制共用同一张图。"""
+    """进程级资产图（懒创建，冷启动从 SQLite 快照恢复）。router、工具层与流量录制共用同一张图。"""
     global _GRAPH
     if _GRAPH is None:
-        _GRAPH = AssetGraph()
+        graph: AssetGraph | None = None
+        try:
+            from app.runtime.asset_ledger import get_asset_ledger_store
+
+            payload = get_asset_ledger_store().load()
+            if payload is not None:
+                graph = AssetGraph.from_dict(payload)
+        except Exception:  # noqa: BLE001 - 坏快照/坏库退化为空图
+            logger.exception("asset graph hydrate failed; starting empty")
+        _GRAPH = _attach_asset_ledger(graph or AssetGraph())
     return _GRAPH
 
 
@@ -552,3 +594,844 @@ def upsert_and_enrich_many(
         except Exception as exc:  # noqa: BLE001 - 批量里单条失败不能中断整批
             out.append({"asset_id": 0, "error": f"{type(exc).__name__}: {exc}"})
     return out
+
+
+# =====================================================================================
+# 任务级统一资产视图（UUID 任务 → 后端 TaskIdAlias 整数键）
+# =====================================================================================
+# 进程 AssetGraph 的 task_ids 是 int；AI 任务对外是 UUID。traffic / enrich / 资产 API
+# 写入时都带 ``task_graph_key(uuid)``，这里按同一个别名键把任务资产读成 AI 可用的安全
+# 结构（hosts/services/credentials/edges/assets），不把 auth 里的明文密码/token 带出去。
+
+_VIEW_MASK = "***REDACTED***"
+_SENSITIVE_KEY_PARTS = (
+    "password", "passwd", "secret", "token", "api_key", "apikey", "cookie",
+    "authorization", "private_key", "access_key",
+)
+_SENSITIVE_KEY_EXACT = {"pwd", "pass", "session", "credential", "credentials"}
+_SECRET_PARAM_NAME_RE = re.compile(
+    r"(pass(word|wd)?|pwd|secret|token|api[-_]?key|apikey|auth|session|sessid|"
+    r"jsessionid|phpsessid|credential|private|signature|sign|otp|captcha)", re.I)
+
+
+def _is_sensitive_key(key: Any) -> bool:
+    norm = str(key or "").strip().lower().replace("-", "_")
+    if norm in _SENSITIVE_KEY_EXACT:
+        return True
+    return any(part in norm for part in _SENSITIVE_KEY_PARTS)
+
+
+def _scrub(value: Any, depth: int = 0) -> Any:
+    """递归抹掉敏感键 + 常见秘密文本形态（Bearer / token= / Cookie: ...）。"""
+    if depth > 16:
+        return "<max-depth>"
+    if isinstance(value, Mapping):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            name = str(key)
+            if _is_sensitive_key(name):
+                out[name] = _VIEW_MASK if item not in (None, "") else item
+            else:
+                out[name] = _scrub(item, depth + 1)
+        return out
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_scrub(item, depth + 1) for item in value]
+    if isinstance(value, str):
+        return _redact_text(value)
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return _redact_text(str(value))
+
+
+def _safe_params(raw_params: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """参数样例值：敏感参数名整体抹掉，其余只做文本级脱敏。"""
+    out: list[dict[str, Any]] = []
+    for raw in raw_params or ():
+        if not isinstance(raw, Mapping):
+            continue
+        name = str(raw.get("name") or "")
+        value = str(raw.get("value") or "")
+        if name and _SECRET_PARAM_NAME_RE.search(name):
+            value = _VIEW_MASK if value else ""
+        else:
+            value = _redact_text(value)
+        out.append({
+            "location": str(raw.get("location") or ""),
+            "name": name,
+            "value": value,
+            "sink": str(raw.get("sink") or ""),
+            "precondition_ref": str(raw.get("precondition_ref") or ""),
+        })
+    return out
+
+
+def _safe_credentials_from_asset(asset: Asset) -> list[dict[str, Any]]:
+    """资产 auth → 安全凭证视图：只保留存在性/元数据，绝不含 password/token 值。"""
+    out: list[dict[str, Any]] = []
+    for auth in asset.auth:
+        if (auth.type or "").strip().lower() == "session_ref" and auth.scope_hint:
+            out.append({
+                "session_id": auth.scope_hint,
+                "label": auth.description or "",
+                "role_tag": auth.username or "",
+                "active": None,
+                "type": auth.type,
+                "source": "asset_auth",
+                "asset_id": asset.id,
+            })
+            continue
+        out.append({
+            "type": auth.type,
+            "username": auth.username,
+            "description": _redact_text(auth.description or ""),
+            "scope_hint": _redact_text(auth.scope_hint or ""),
+            "expires_at": auth.expires_at,
+            "has_password": bool(auth.password),
+            "has_token": bool(auth.token),
+            "active": None,
+            "source": "asset_auth",
+            "asset_id": asset.id,
+        })
+    return out
+
+
+def _normalize_credential_ref(raw: Any, *, asset_id: int | None = None,
+                              default_source: str = "legacy") -> dict[str, Any] | None:
+    """外部/持久化的凭据引用 → 安全引用（仅 session_id / label / role_tag / active）。"""
+    if isinstance(raw, Mapping):
+        session_id = str(raw.get("session_id") or raw.get("sessionId") or "").strip()
+        if not session_id:
+            return None
+        active = raw.get("active")
+        if not isinstance(active, bool):
+            active = None
+        entry: dict[str, Any] = {
+            "session_id": session_id,
+            "label": _redact_text(str(raw.get("label") or "")),
+            "role_tag": _redact_text(str(raw.get("role_tag") or raw.get("roleTag") or "")),
+            "active": active,
+            "source": str(raw.get("source") or default_source),
+        }
+    elif isinstance(raw, str) and raw.strip():
+        entry = {"session_id": raw.strip(), "label": "", "role_tag": "",
+                 "active": None, "source": default_source}
+    else:
+        return None
+    if asset_id is not None:
+        entry["asset_id"] = int(asset_id)
+    return entry
+
+
+def _credential_key(entry: Mapping[str, Any]) -> tuple:
+    if entry.get("session_id"):
+        return ("session", str(entry["session_id"]))
+    return (
+        "auth", str(entry.get("type") or ""), str(entry.get("username") or ""),
+        str(entry.get("scope_hint") or ""), str(entry.get("description") or ""),
+        bool(entry.get("has_password")), bool(entry.get("has_token")),
+    )
+
+
+def _merge_credential_refs(refs: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """按 session_id / auth 键去重并补齐空字段（不覆盖已有非空值）。"""
+    merged: dict[tuple, dict[str, Any]] = {}
+    for raw in refs or ():
+        if not isinstance(raw, Mapping):
+            continue
+        entry = dict(raw)
+        key = _credential_key(entry)
+        current = merged.get(key)
+        if current is None:
+            merged[key] = entry
+            continue
+        for field in ("session_id", "label", "role_tag", "active", "type", "username",
+                      "description", "scope_hint", "asset_id", "source"):
+            if current.get(field) in (None, "") and entry.get(field) not in (None, ""):
+                current[field] = entry[field]
+    return list(merged.values())
+
+
+def _dedupe_flat_credentials(entries: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[tuple] = set()
+    out: list[dict[str, Any]] = []
+    for raw in entries or ():
+        if not isinstance(raw, Mapping):
+            continue
+        entry = dict(raw)
+        key = (str(entry.get("host") or ""), _credential_key(entry))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(entry)
+    return out
+
+
+def _asset_host_name(asset: Asset) -> str:
+    """资产归属的主机名（host 层视角），统一小写去尾点。"""
+    if asset.type in ("root_domain", "subdomain"):
+        return domain_key(asset.domain)
+    if asset.type == "ip":
+        return str(asset.ip or "").strip().lower().rstrip(".")
+    if asset.type in ("http_service", "endpoint"):
+        host = asset.domain or ""
+        if not host and asset.url:
+            try:
+                host = parse_url_parts(asset.url)[0]
+            except Exception:  # noqa: BLE001 - 畸形 URL 不应打挂读取
+                host = ""
+        return domain_key(host or asset.ip)
+    if asset.type == "other_service":
+        return domain_key(asset.domain or asset.ip)
+    return ""
+
+
+def _iso_ts(value: Any) -> str:
+    try:
+        number = float(value or 0.0)
+    except (TypeError, ValueError):
+        return ""
+    if number <= 0:
+        return ""
+    return (datetime.fromtimestamp(number, tz=timezone.utc)
+            .replace(microsecond=0).isoformat().replace("+00:00", "Z"))
+
+
+def _jsonable_key(value: Any) -> Any:
+    if isinstance(value, tuple):
+        return [_jsonable_key(item) for item in value]
+    if isinstance(value, list):
+        return [_jsonable_key(item) for item in value]
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
+def _service_entries_from_asset(asset: Asset) -> list[dict[str, Any]]:
+    """http_service / other_service 资产 → 旧契约兼容的 service 视图。"""
+    if asset.type not in ("http_service", "other_service"):
+        return []
+    if asset.type == "http_service":
+        try:
+            scheme = (urlsplit(asset.url or "").scheme or "").lower()
+        except ValueError:
+            scheme = ""
+        protocol = scheme or "http"
+        port = asset.port
+        if port is None:
+            try:
+                port = parse_url_parts(asset.url)[1]
+            except Exception:  # noqa: BLE001
+                port = None
+        extra_sample = (str(asset.extra.get("sample_url") or "")
+                        if isinstance(asset.extra, Mapping) else "")
+        sample_url = extra_sample or asset.url or ""
+        service_name = asset.service_name or ""
+    else:
+        protocol = (asset.service_name or "tcp").lower()
+        port = asset.port
+        sample_url = str(asset.extra.get("sample_url") or "") if isinstance(asset.extra, Mapping) else ""
+        service_name = asset.service_name or protocol
+    service_id = f"{port}/{protocol}" if port else asset.ref()
+    entry = {
+        "id": service_id,
+        "asset_id": asset.id,
+        "asset_type": asset.type,
+        "host": _asset_host_name(asset),
+        "port": port,
+        "protocol": protocol,
+        "service_name": service_name,
+        "last_status": asset.status_code,
+        "status_code": asset.status_code,
+        "sample_url": sample_url,
+        "url": sample_url,
+        "page_title": asset.page_title,
+        "technologies": list(asset.technologies or []),
+        "channel_id": (str(asset.extra.get("channel_id") or "")
+                       if isinstance(asset.extra, Mapping) else ""),
+        "banner": (str(asset.extra.get("banner") or "")
+                   if isinstance(asset.extra, Mapping) else ""),
+        "first_seen": _iso_ts(asset.first_seen_ts),
+        "last_seen": asset.last_seen or "",
+        "source": asset.task_source or (
+            str(asset.src.get("tool") or "") if isinstance(asset.src, Mapping) else ""),
+        "extra": _scrub(asset.extra),
+    }
+    return [_scrub(entry)]
+
+
+def _safe_asset_dict(asset: Asset, *, task_key: int | None = None) -> dict[str, Any]:
+    """单条任务资产 → 安全导出（auth 只留存在性，参数样例按敏感名抹掉）。"""
+    raw = asset.as_dict()
+    raw_params = raw.pop("params", []) or []
+    raw.pop("auth", None)
+    safe = _scrub(raw)
+    if task_key is not None:
+        # 视图按任务隔离：共享资产不把其他任务的 task_id 暴露给当前 AI 任务。
+        safe["task_ids"] = [int(task_key)]
+    safe["auth"] = _safe_credentials_from_asset(asset)
+    safe["params"] = _safe_params(raw_params)
+    safe["asset_id"] = safe.get("id")
+    safe["ref"] = _scrub(asset.ref())
+    safe["natural_key"] = _scrub(_jsonable_key(asset.natural_key()))
+    return safe
+
+
+def _credential_refs_for_host(graph: AssetGraph, asset_key: int, host: str) -> list[dict[str, Any]]:
+    """该任务里同一主机上已记录的凭据引用（用于合并而非覆盖）。"""
+    host_key = domain_key(host)
+    refs: list[dict[str, Any]] = []
+    for asset in graph.iter_assets():
+        if asset_key not in (asset.task_ids or []):
+            continue
+        if _asset_host_name(asset) != host_key:
+            continue
+        for raw in (asset.extra.get("credential_refs") or []):
+            entry = _normalize_credential_ref(raw, asset_id=asset.id)
+            if entry is not None:
+                refs.append(entry)
+    return _merge_credential_refs(refs)
+
+
+def _url_host(host: str) -> str:
+    return f"[{host}]" if ":" in host and is_ip(host) else host
+
+
+def _base_service_url(host: str, port: int | None, protocol: str) -> str:
+    netloc = _url_host(host)
+    default_port = 443 if protocol == "https" else 80
+    if port and int(port) != default_port:
+        netloc = f"{netloc}:{int(port)}"
+    return f"{protocol}://{netloc}"
+
+
+def _upsert_host_asset(graph: AssetGraph, key: int, host: str,
+                       refs: Sequence[Mapping[str, Any]], src: Mapping[str, Any],
+                       extra: Mapping[str, Any] | None = None) -> int:
+    payload_extra = {"credential_refs": [dict(ref) for ref in refs]}
+    if extra:
+        payload_extra.update(dict(extra))
+    if is_ip(host):
+        item = {"type": "ip", "ip": host, "task_id": key, "src": dict(src),
+                "extra": payload_extra}
+    else:
+        item = {"type": "subdomain", "domain": host, "task_id": key, "src": dict(src),
+                "extra": payload_extra}
+    return int(graph.upsert_many([item])[0])
+
+
+def _legacy_service_item(key: int, host: str, service: Mapping[str, Any],
+                         src: Mapping[str, Any]) -> dict[str, Any] | None:
+    """旧 backend service 节点 → upsert_many 条目；http(s) 落 http_service，其余落 other_service。"""
+    port = _as_int(service.get("port")) or 0
+    protocol = str(service.get("protocol") or "").strip().lower()
+    sample_url = str(service.get("sample_url") or "").strip()
+    if not protocol:
+        protocol = "https" if port == 443 else "http"
+    if protocol not in ("http", "https") and sample_url.lower().startswith(("http://", "https://")):
+        try:
+            protocol = urlsplit(sample_url).scheme.lower()
+        except ValueError:
+            pass
+    extra: dict[str, Any] = {
+        "sample_url": sample_url,
+        "channel_id": str(service.get("channel_id") or ""),
+        "banner": str(service.get("banner") or ""),
+        "legacy_service_id": str(service.get("id") or ""),
+        "legacy": True,
+    }
+    if protocol in ("http", "https") or sample_url.lower().startswith(("http://", "https://")):
+        url = sample_url or _base_service_url(host, port, protocol or "http")
+        item: dict[str, Any] = {
+            "type": "http_service", "url": url, "task_id": key, "src": dict(src),
+            "extra": extra,
+        }
+        status = _as_int(service.get("last_status"))
+        if status is not None:
+            item["status_code"] = status
+        return item
+    if port <= 0:
+        return None
+    return {
+        "type": "other_service",
+        "domain": "" if is_ip(host) else host,
+        "ip": host if is_ip(host) else "",
+        "port": port,
+        "service_name": protocol or "tcp",
+        "task_id": key,
+        "src": dict(src),
+        "extra": extra,
+    }
+
+
+def _legacy_credential_refs(raw_credentials: Any) -> list[dict[str, Any]]:
+    """只取 session 引用；旧对象里即使混入 password/token 也一律丢弃。"""
+    out: list[dict[str, Any]] = []
+    for raw in _as_list(raw_credentials):
+        entry = _normalize_credential_ref(raw, default_source="legacy")
+        if entry is not None:
+            out.append(entry)
+    return _merge_credential_refs(out)
+
+
+def _empty_task_view(task_id: str, key: int | None, *, version: int = 0) -> dict[str, Any]:
+    return {
+        "task_id": task_id,
+        "task_key": key,
+        "version": int(version or 0),
+        "updated_at": "",
+        "hosts": [],
+        "services": [],
+        "credentials": [],
+        "edges": [],
+        "assets": [],
+        "asset_ids": [],
+        "asset_keys": [],
+        "host_count": 0,
+        "service_count": 0,
+        "credential_count": 0,
+    }
+
+
+def _graph_version(graph: AssetGraph) -> int:
+    try:
+        return int(getattr(graph, "_mutations", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def get_task_asset_view(task_id: Any = "", *, graph: AssetGraph | None = None,
+                        asset_key: int | None = None) -> dict[str, Any]:
+    """任务级统一视图：进程 ``AssetGraph`` 中属于该任务（别名键）的安全资产快照。
+
+    返回键兼容旧 ``asset_graph_get``：``hosts`` / ``edges`` / 计数 / ``version`` /
+    ``updated_at``；另给 AI 读的 ``assets``（安全脱敏 + 原始 asset id / natural_key）、
+    顶层扁平 ``services`` / ``credentials``。按 ``task_graph_key(task_id)`` 过滤，
+    传 ``asset_key`` 时使用显式整数键。没有别名键或没有资产时返回空视图（不抛异常）。
+    """
+    graph = graph if graph is not None else get_asset_graph()
+    tid = "" if task_id is None else str(task_id)
+    key = resolve_task_key(task_id, asset_key)
+    version = _graph_version(graph)
+    if key is None:
+        return _empty_task_view(tid, None, version=version)
+    task_assets = [asset for asset in graph.iter_assets()
+                   if key in (asset.task_ids or [])]
+    if not task_assets:
+        return _empty_task_view(tid, key, version=version)
+
+    asset_id_set = {int(asset.id) for asset in task_assets}
+    hosts_map: dict[str, dict[str, Any]] = {}
+    loose_credentials: list[dict[str, Any]] = []
+
+    def ensure_host(name: str) -> dict[str, Any] | None:
+        clean = domain_key(name)
+        if not clean:
+            return None
+        host = hosts_map.get(clean)
+        if host is None:
+            host = {
+                "host": clean,
+                "first_seen": "",
+                "last_seen": "",
+                "services": [],
+                "credentials": [],
+                "asset_ids": [],
+                "asset_types": [],
+            }
+            hosts_map[clean] = host
+        return host
+
+    def touch_host(host: dict[str, Any], asset: Asset) -> None:
+        if int(asset.id) not in host["asset_ids"]:
+            host["asset_ids"].append(int(asset.id))
+        if asset.type not in host["asset_types"]:
+            host["asset_types"].append(asset.type)
+        first_seen = _iso_ts(asset.first_seen_ts)
+        if first_seen and (not host["first_seen"] or first_seen < host["first_seen"]):
+            host["first_seen"] = first_seen
+        last_seen = str(asset.last_seen or "")
+        if last_seen and last_seen > host["last_seen"]:
+            host["last_seen"] = last_seen
+
+    for asset in task_assets:
+        host_name = _asset_host_name(asset)
+        host = ensure_host(host_name) if host_name else None
+        credentials = _safe_credentials_from_asset(asset)
+        for raw in (asset.extra.get("credential_refs") or []):
+            entry = _normalize_credential_ref(raw, asset_id=asset.id)
+            if entry is not None:
+                credentials.append(entry)
+        if host is not None:
+            touch_host(host, asset)
+            host["credentials"].extend(credentials)
+            for service in _service_entries_from_asset(asset):
+                host["services"].append(service)
+        else:
+            loose_credentials.extend(credentials)
+
+    hosts: list[dict[str, Any]] = []
+    services: list[dict[str, Any]] = []
+    credentials_flat: list[dict[str, Any]] = []
+    for name in sorted(hosts_map):
+        host = hosts_map[name]
+        host["asset_ids"] = sorted(set(host["asset_ids"]))
+        host["asset_types"] = sorted(set(host["asset_types"]))
+        host["credentials"] = _merge_credential_refs(host["credentials"])
+        hosts.append(host)
+        for service in host["services"]:
+            item = dict(service)
+            item["host"] = name
+            services.append(item)
+        for credential in host["credentials"]:
+            item = dict(credential)
+            item["host"] = name
+            credentials_flat.append(item)
+    credentials_flat = _dedupe_flat_credentials(credentials_flat)
+    credentials_flat = _dedupe_flat_credentials([*credentials_flat, *loose_credentials])
+
+    edges: list[dict[str, Any]] = []
+    seen_edges: set[tuple] = set()
+
+    def add_edge(edge: dict[str, Any]) -> None:
+        marker = (str(edge.get("from") or ""), str(edge.get("to") or ""),
+                  str(edge.get("type") or ""))
+        if marker in seen_edges:
+            return
+        seen_edges.add(marker)
+        edges.append(edge)
+
+    for host in hosts:
+        for service in host["services"]:
+            add_edge({
+                "from": f"host:{host['host']}",
+                "to": f"service:{host['host']}:{service.get('id')}",
+                "type": "host_service",
+            })
+    for host in hosts:
+        for credential in host["credentials"]:
+            session_id = credential.get("session_id")
+            if session_id:
+                add_edge({
+                    "from": f"credential:{session_id}",
+                    "to": f"host:{host['host']}",
+                    "type": "credential_use",
+                })
+    try:
+        relations = graph.build_relations()
+    except Exception:  # noqa: BLE001 - 关系计算失败不能挡住资产读取
+        relations = []
+    for relation in relations:
+        # actor_company 的 source_ref 可能把 auth.token 拼进 ref；凭证边已由
+        # credential_use 单独给出，这里跳过 actor 层，避免任何 secret 值进入读模型。
+        if relation.layer == "actor" or relation.relation == "actor_company":
+            continue
+        ids = [int(i) for i in (relation.source_id, relation.target_id) if i is not None]
+        if not ids or not any(i in asset_id_set for i in ids):
+            continue
+        if len(ids) == 2 and not all(i in asset_id_set for i in ids):
+            continue
+        edge = _scrub({
+            "from": relation.source_ref,
+            "to": relation.target_ref,
+            "type": relation.relation,
+            "relation": relation.relation,
+            "layer": relation.layer,
+            "source_ref": relation.source_ref,
+            "target_ref": relation.target_ref,
+            "source_id": relation.source_id,
+            "target_id": relation.target_id,
+            "evidence_ids": list(relation.evidence_ids),
+            "reason": relation.reason or "",
+        })
+        add_edge(edge)
+
+    assets = [_safe_asset_dict(asset, task_key=key) for asset in task_assets]
+    updated_at = max((str(asset.last_seen or "") for asset in task_assets), default="")
+    return {
+        "task_id": tid,
+        "task_key": key,
+        "version": version,
+        "updated_at": updated_at,
+        "hosts": hosts,
+        "services": services,
+        "credentials": credentials_flat,
+        "edges": edges,
+        "assets": assets,
+        "asset_ids": [int(asset.id) for asset in task_assets],
+        "asset_keys": [
+            {"asset_id": int(asset.id), "ref": _scrub(asset.ref()),
+             "natural_key": _scrub(_jsonable_key(asset.natural_key()))}
+            for asset in task_assets
+        ],
+        "host_count": len(hosts),
+        "service_count": len(services),
+        "credential_count": len(credentials_flat),
+    }
+
+
+def task_asset_digest(task_id: Any = "", *, graph: AssetGraph | None = None,
+                      asset_key: int | None = None, limit: int = 20) -> dict[str, Any]:
+    """有界的任务资产摘要，供 reasoner payload 使用（不放明文凭证/参数）。"""
+    graph = graph if graph is not None else get_asset_graph()
+    view = get_task_asset_view(task_id, graph=graph, asset_key=asset_key)
+    assets = list(view.get("assets") or [])
+    items: list[dict[str, Any]] = []
+    for asset in assets[: max(0, int(limit))]:
+        item: dict[str, Any] = {}
+        for key in ("asset_id", "ref", "type", "domain", "ip", "url", "method", "port",
+                    "service_name", "status_code", "title", "source", "last_seen"):
+            value = asset.get(key)
+            if value in (None, "", [], {}):
+                continue
+            if isinstance(value, str):
+                value = value[:300]
+            item[key] = value
+        technologies = [str(v)[:80] for v in (asset.get("technologies") or [])[:10]]
+        if technologies:
+            item["technologies"] = technologies
+        if item:
+            items.append(item)
+    bound_items: list[dict[str, Any]] = []
+    bound_total = 0
+    try:
+        from app.runtime.task_assets import get_task_asset_store
+
+        bindings = get_task_asset_store().list_bindings(str(task_id))
+        bound_total = len(bindings)
+        for asset_id in bindings[:max(0, int(limit))]:
+            asset = graph.get(int(asset_id))
+            if asset is None:
+                continue
+            safe = _safe_asset_dict(asset, task_key=view.get("task_key"))
+            item: dict[str, Any] = {
+                "asset_id": int(asset.id), "ref": safe.get("ref"),
+                "type": asset.type, "domain": asset.domain, "ip": asset.ip,
+                "url": asset.url, "method": asset.method, "port": asset.port,
+                "service_name": asset.service_name,
+            }
+            item = {k: (v[:300] if isinstance(v, str) else v)
+                    for k, v in item.items() if v not in (None, "", [], {})}
+            if item:
+                bound_items.append(item)
+    except Exception as exc:  # noqa: BLE001 - 绑定读取失败不阻断资产摘要
+        logger.warning("task asset bindings unavailable: %s", exc)
+    if not assets and not bound_items:
+        return {}
+    out = {
+        "task_key": view.get("task_key"),
+        "asset_count": len(assets),
+        "host_count": int(view.get("host_count") or 0),
+        "service_count": int(view.get("service_count") or 0),
+        "credential_count": int(view.get("credential_count") or 0),
+        "assets": items,
+        "truncated": len(assets) > len(items),
+        "note": "known task assets from the shared runtime AssetGraph; use asset_graph_get for detail",
+    }
+    if bound_items or bound_total:
+        out["bound_asset_count"] = bound_total
+        out["bound_assets"] = bound_items
+        out["bound_note"] = "task_asset_bindings are operator-selected context, not extra authorization"
+    return out
+
+
+def import_legacy_asset_graph(task_id: Any, legacy_graph: Mapping[str, Any] | None, *,
+                              graph: AssetGraph | None = None,
+                              asset_key: int | None = None) -> dict[str, Any]:
+    """把后端旧 pivot ``asset_graph`` 节点并入进程 AssetGraph（按任务别名键）。
+
+    只迁移 host / service / credential 引用（``session_id`` 等），忽略任何 password /
+    token / cookie 字段；来源记为 ``src={"tool": "pivot", "legacy": True, ...}``。
+    幂等：同自然键合并不新增；凭据引用先读取已有值再合并。返回导入计数与 asset_id。
+    """
+    graph = graph if graph is not None else get_asset_graph()
+    tid = "" if task_id is None else str(task_id)
+    key = resolve_task_key(task_id, asset_key)
+    result: dict[str, Any] = {
+        "task_id": tid, "task_key": key, "imported": False,
+        "host_count": 0, "service_count": 0, "credential_count": 0,
+        "asset_ids": [], "errors": [],
+        "legacy_version": (legacy_graph.get("version")
+                           if isinstance(legacy_graph, Mapping) else None),
+        "legacy_updated_at": (legacy_graph.get("updated_at")
+                              if isinstance(legacy_graph, Mapping) else None),
+    }
+    if key is None:
+        result["reason"] = "task id has no asset-graph alias"
+        return result
+    if not isinstance(legacy_graph, Mapping):
+        result["reason"] = "legacy asset graph is not a mapping"
+        return result
+
+    raw_hosts = legacy_graph.get("hosts") or []
+    if isinstance(raw_hosts, Mapping):
+        host_items: list[Mapping[str, Any]] = []
+        for host_name, raw_node in raw_hosts.items():
+            if isinstance(raw_node, Mapping):
+                item = dict(raw_node)
+                item.setdefault("host", host_name)
+                host_items.append(item)
+    elif isinstance(raw_hosts, (list, tuple)):
+        host_items = [item for item in raw_hosts if isinstance(item, Mapping)]
+    else:
+        host_items = []
+
+    seen_credentials: set[tuple] = set()
+    for raw_node in host_items:
+        host = str(raw_node.get("host") or "").strip().lower().rstrip(".")
+        if not host:
+            continue
+        src_host = {
+            "tool": "pivot", "legacy": True, "stage": "import_legacy_asset_graph",
+            "summary": f"legacy pivot asset graph host {host}",
+        }
+        refs = _merge_credential_refs([
+            *_credential_refs_for_host(graph, key, host),
+            *_legacy_credential_refs(raw_node.get("credentials")),
+        ])
+        for ref in refs:
+            if ref.get("session_id"):
+                seen_credentials.add(("session", str(ref["session_id"])))
+        try:
+            host_id = _upsert_host_asset(
+                graph, key, host, refs, src_host,
+                extra={"legacy": True, "legacy_host": {
+                    "first_seen": str(raw_node.get("first_seen") or ""),
+                    "last_seen": str(raw_node.get("last_seen") or ""),
+                }})
+            result["asset_ids"].append(host_id)
+            result["host_count"] += 1
+        except Exception as exc:  # noqa: BLE001 - 单节点坏数据不拖垮整图导入
+            result["errors"].append(f"host {host}: {type(exc).__name__}: {exc}")
+        for raw_service in _as_list(raw_node.get("services")):
+            if not isinstance(raw_service, Mapping):
+                continue
+            src_service = {
+                "tool": "pivot", "legacy": True, "stage": "import_legacy_asset_graph",
+                "summary": f"legacy pivot service {raw_service.get('id') or raw_service.get('port') or ''}@{host}",
+            }
+            item = _legacy_service_item(key, host, raw_service, src_service)
+            if item is None:
+                continue
+            try:
+                service_id = int(graph.upsert_many([item])[0])
+                result["asset_ids"].append(service_id)
+                result["service_count"] += 1
+            except Exception as exc:  # noqa: BLE001
+                result["errors"].append(
+                    f"service {host}:{raw_service.get('port')}: {type(exc).__name__}: {exc}")
+    result["credential_count"] = len(seen_credentials)
+    result["asset_ids"] = sorted(set(result["asset_ids"]))
+    result["imported"] = bool(result["asset_ids"])
+    return result
+
+
+def sync_pivot_node(task_id: Any, node: Mapping[str, Any] | None, *,
+                    graph: AssetGraph | None = None,
+                    asset_key: int | None = None) -> dict[str, Any]:
+    """把一次成功的 pivot 节点（host/port/protocol/status/url）同步进进程 AssetGraph。
+
+    ``exec_channel`` 在 backend ``write_asset_node`` 成功后调用；按任务别名键写入，
+    provenance 为 ``tool="pivot"``，sessionId 只作为凭据引用保存。返回同步结果。
+    """
+    graph = graph if graph is not None else get_asset_graph()
+    tid = "" if task_id is None else str(task_id)
+    key = resolve_task_key(task_id, asset_key)
+    result: dict[str, Any] = {
+        "task_id": tid, "task_key": key, "synced": False, "asset_ids": [], "errors": [],
+    }
+    if key is None:
+        result["reason"] = "task id has no asset-graph alias"
+        return result
+    if not isinstance(node, Mapping):
+        result["reason"] = "pivot node is not a mapping"
+        return result
+    host = str(node.get("host") or "").strip().lower().rstrip(".")
+    if not host:
+        result["reason"] = "pivot node has no host"
+        return result
+    port = _as_int(node.get("port")) or 0
+    url = str(node.get("url") or "").strip()
+    protocol = str(node.get("protocol") or "").strip().lower()
+    if not protocol:
+        try:
+            protocol = (urlsplit(url).scheme.lower() if url else "")
+        except ValueError:
+            protocol = ""
+        protocol = protocol or ("https" if port == 443 else "http")
+    channel_id = str(node.get("channelId") or node.get("channel_id") or "")
+    session_id = str(node.get("sessionId") or node.get("session_id") or "").strip()
+    banner = str(node.get("banner") or "")
+    status = node.get("status")
+    if status is None:
+        status = node.get("last_status")
+    if status is None:
+        status = node.get("status_code")
+
+    src_host = {
+        "tool": "pivot", "stage": "pivot_exec",
+        "summary": f"pivot target {host}", "channel_id": channel_id,
+    }
+    src_service = {
+        "tool": "pivot", "stage": "pivot_exec",
+        "summary": f"pivot {protocol} {host}:{port or ''}".strip(),
+        "channel_id": channel_id,
+    }
+    refs = _credential_refs_for_host(graph, key, host)
+    if session_id:
+        fresh = _normalize_credential_ref({
+            "session_id": session_id,
+            "label": node.get("label") or "",
+            "role_tag": node.get("role_tag") or "",
+            "active": node.get("active"),
+            "source": "pivot",
+        }, default_source="pivot")
+        if fresh is not None:
+            refs = _merge_credential_refs([*refs, fresh])
+    try:
+        host_id = _upsert_host_asset(graph, key, host, refs, src_host)
+        result["asset_ids"].append(host_id)
+    except Exception as exc:  # noqa: BLE001
+        result["errors"].append(f"host {host}: {type(exc).__name__}: {exc}")
+
+    if protocol in ("http", "https"):
+        base_url = _base_service_url(host, port, protocol)
+        extra = {
+            "sample_url": url or base_url,
+            "channel_id": channel_id,
+            "banner": banner,
+            "pivot": True,
+        }
+        item: dict[str, Any] = {
+            "type": "http_service", "url": base_url, "task_id": key,
+            "src": src_service, "extra": extra,
+        }
+        if status is not None:
+            item["status_code"] = status
+    elif port > 0:
+        item = {
+            "type": "other_service",
+            "domain": "" if is_ip(host) else host,
+            "ip": host if is_ip(host) else "",
+            "port": port,
+            "service_name": protocol or "tcp",
+            "task_id": key,
+            "src": src_service,
+            "extra": {"sample_url": url, "channel_id": channel_id, "banner": banner,
+                      "pivot": True},
+        }
+    else:
+        item = None
+        result["errors"].append(f"service {host}:{port}: unsupported pivot service")
+    if item is not None:
+        try:
+            service_id = int(graph.upsert_many([item])[0])
+            result["asset_ids"].append(service_id)
+        except Exception as exc:  # noqa: BLE001
+            result["errors"].append(
+                f"service {host}:{port or ''}: {type(exc).__name__}: {exc}")
+    result["asset_ids"] = sorted(set(result["asset_ids"]))
+    result["synced"] = bool(result["asset_ids"])
+    result["host"] = host
+    result["port"] = port
+    result["protocol"] = protocol
+    return result

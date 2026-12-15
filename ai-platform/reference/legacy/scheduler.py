@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from .intent_lease import DEFAULT_LEASE_TTL, IntentLease
+from app.runtime.intent_lease import DEFAULT_LEASE_TTL, IntentLease
 
 logger = logging.getLogger(__name__)
 
@@ -292,7 +292,7 @@ class ParallelScheduler:
     # ------------------------------------------------------------ 执行权
     def _get_lease(self) -> IntentLease:
         if self._lease is None:
-            from .intent_lease import InMemoryLeaseStore
+            from app.runtime.intent_lease import InMemoryLeaseStore
 
             self._lease = IntentLease(InMemoryLeaseStore(),
                                       intent_ttl=self.config.intent_lease_ttl)

@@ -9,11 +9,14 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 import traceback
 
 from app.agent.tools import TOOL_NAMES
 from app.kernel import hooks
+from app.kernel.catalog import resolve_dynamic
 from app.kernel.policy import Policy, build_policy_chain
 from app.kernel.registry import get_spec
 from app.kernel.types import Decision, Invocation, InvocationContext
@@ -40,6 +43,27 @@ def _blocked(d: Decision) -> dict:
     return {"blocked": True, "rule": d.rule, "reason": d.reason}
 
 
+async def _meter(inv: Invocation, result: dict, started: float) -> None:
+    """把真实执行（含失败）记进工具账本；策略拦截不计为调用。"""
+    try:
+        from app.runtime.tool_usage import tool_usage_record
+
+        ok = not bool(result.get("error"))
+        if result.get("ok") is False:
+            ok = False
+        await asyncio.to_thread(
+            tool_usage_record,
+            inv.name,
+            ok=ok,
+            elapsed_ms=(time.perf_counter() - started) * 1000.0,
+            task_id=inv.ctx.task_id,
+            error=str(result.get("error") or ""),
+            kind=str(result.get("kind") or inv.spec.source),
+        )
+    except Exception:  # noqa: BLE001 - 记账永远不能改变工具结果
+        logger.exception("tool usage record failed: %s", inv.name)
+
+
 async def invoke_tool(
     name: str,
     args: dict,
@@ -52,6 +76,15 @@ async def invoke_tool(
     args = args or {}
 
     spec = get_spec(name)
+    if spec is None:
+        try:
+            resolved = resolve_dynamic(name)
+        except Exception as exc:  # noqa: BLE001 - 动态源配置错误要有独立错误码
+            code = getattr(exc, "code", type(exc).__name__)
+            logger.warning("dynamic tool resolution failed: %s (%s)", name, code)
+            return {"error": f"tool resolution failed: {code}"}
+        if resolved is not None:
+            spec = resolved.spec
     if spec is None:
         # 与旧实现保持相同的两种错误措辞
         if name in TOOL_NAMES:
@@ -80,13 +113,18 @@ async def invoke_tool(
             hooks.on_blocked(inv, decision)
             return _blocked(decision)
 
+    started = time.perf_counter()
     try:
         result = await spec.call(inv)
     except Exception as exc:  # noqa: BLE001  与旧实现一致：返回错误 dict，不抛
         traceback.print_exc()
-        return {"error": f"{type(exc).__name__}: {exc}"}
+        result = {"error": f"{type(exc).__name__}: {exc}"}
+        await _meter(inv, result, started)
+        return result
 
-    return hooks.after(inv, result)
+    result = hooks.after(inv, result)
+    await _meter(inv, result, started)
+    return result
 
 
 async def invoke(name: str, args: dict, user_id: int = 0, task_id: str = "") -> dict:

@@ -20,6 +20,7 @@ import json
 import sys
 
 from . import catalog as catalog_mod
+from . import preflight as preflight_mod
 from . import state as state_mod
 
 
@@ -98,6 +99,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"已停用 {name}（state: {state_mod.state_path()}）")
         return 0
 
+    checked = preflight_mod.preflight_entry(row)
+    if not checked["ok"]:
+        print(f"启用失败（preflight）：{checked['error']}: {checked['reason']}", file=sys.stderr)
+        return 1
     state_mod.enable(name, note="cli")
     print(f"已启用 {name}（state: {state_mod.state_path()}）")
     if not row["read_only"]:

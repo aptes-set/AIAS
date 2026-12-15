@@ -25,6 +25,7 @@ import logging
 import os
 import socket
 import time
+from typing import Any, Mapping, Sequence
 
 from app.kernel.context import task_context
 from app.providers.context import UserCredentials, use as use_user_creds
@@ -287,7 +288,7 @@ class RuntimeWorker:
                  interval: float | None = None, max_steps: int | None = None,
                  redis: object | None = None,
                  engine_control: EngineControl | None = None,
-                 task_orchestrator=None):
+                 task_orchestrator=None, matrix_runtime=None):
         self.client = client or TaskRuntimeClient()
         # A1-01：与 reasoner / 控制路由共享同一份引擎控制面（暂停、删除屏障、心跳）。
         self.engine_control = engine_control or get_engine_control()
@@ -350,6 +351,10 @@ class RuntimeWorker:
         self.credentials_pending: set[str] = set()
         # A2-03：任务 LLM 链额度耗尽后已转 waiting_user 的任务（防重复事件）
         self.llm_exhausted_pending: set[str] = set()
+        # S5-02 矩阵运行时（可选注入；None = 按需取进程单例）。资产视图为空时完全不介入。
+        self.matrix_runtime = matrix_runtime
+        # worker 侧资产节点缓存（仅当 runtime 没有共享缓存时使用）：task_id → asset_key → node_id
+        self._matrix_asset_nodes: dict[str, dict[str, int]] = {}
 
     def lease_key(self, task_id: str) -> str:
         return f"{LEASE_PREFIX}{task_id}"
@@ -664,6 +669,16 @@ class RuntimeWorker:
             context["budget"] = budget
             state["context"] = context
             await self._save_state(task_id, state)
+            # 任务预算追加后显式 resize 矩阵账本；不重建 cell，只扩大可用额度。
+            try:
+                matrix = self._matrix_runtime()
+                if matrix is not None and matrix.ledger(task_id) is not None:
+                    matrix.resize_budget(
+                        task_id, task_budget={"steps_limit": budget["steps_limit"]},
+                        reason="runtime budget auto-extended",
+                    )
+            except Exception as exc:  # noqa: BLE001 - 矩阵 resize 失败不阻断预算追加
+                logger.warning("matrix budget resize %s failed: %s", task_id, exc)
             logger.info("runtime budget auto-extended task=%s (%s/%s) -> %s",
                         task_id, self.extensions[task_id], self.max_extensions, budget)
             return False
@@ -1186,6 +1201,11 @@ class RuntimeWorker:
         所以"关掉并行 = 回到旧行为"是可断言的，而不是"看起来差不多"。
         """
         task_id = str(task.get("taskId") or "")
+        task_scope = task.get("scope") if isinstance(task.get("scope"), dict) else {}
+        task_intent = str(
+            task.get("userIntent") or task.get("user_intent") or task.get("hint")
+            or task_scope.get("user_intent") or ""
+        ).strip()
         if task.get("mode") == "login":
             # Direct local-login tasks are human handoffs; never scan them.
             return
@@ -1237,6 +1257,8 @@ class RuntimeWorker:
             return
 
         self.active.add(task_id)
+        # S5-02：本轮计划里矩阵意图占用的 cell（未落结论的在 finally 里兜底 blocked）
+        matrix_cells: list[int] = []
         try:
             # A1-02：首次真正进入执行时盖 first_run_at/deadline_at（幂等，重启不重盖）。
             try:
@@ -1250,7 +1272,11 @@ class RuntimeWorker:
             with task_context(task_id, _engagement_of(task)):
                 with use_user_creds(user_creds):
                     hint = self.intent_quota_hint(task_id)
-                    plan = await self._intent_plan(task_id, state, hint=hint, limits=limits)
+                    plan = await self._intent_plan(
+                        task_id, state, hint=hint, limits=limits,
+                        task_intent=task_intent,
+                    )
+                    matrix_cells = self._matrix_cells_in_plan(plan)
                     # A1-01：plan 本身可能查图/扩前沿；从这里开始才计一次真实推理调用。
                     self.engine_control.begin_llm_call(task_id)
                     try:
@@ -1258,8 +1284,17 @@ class RuntimeWorker:
                             # 逐字退回旧行为（需求 5）：一次 ``runtime.step``，同一份 budget、
                             # 同一份 user_intent。AIAS_FANOUT=0 / 并发度 1 / 前沿不够 / 图坏了
                             # 都走这条分支 —— 它与改动前逐字一致。
-                            result = await self.runtime.step(
-                                task_id, budget=plan.budget, user_intent=plan.user_intent)
+                            serial_intent_id = self._first_frontier_intent_id(plan)
+                            if serial_intent_id is not None:
+                                # 血缘：串行轮也复用 frontier 上的真实意图（step 负责 claim）。
+                                result = await self.runtime.step(
+                                    task_id, budget=plan.budget, user_intent=plan.user_intent,
+                                    intent_id=serial_intent_id,
+                                )
+                            else:
+                                # 没有可用 frontier 意图（图坏/前沿空）：逐字保持旧调用形状。
+                                result = await self.runtime.step(
+                                    task_id, budget=plan.budget, user_intent=plan.user_intent)
                             executed = 1
                             if plan.degraded:
                                 # 需求 6：降级不抛，但要留事件（任务继续跑）。
@@ -1326,6 +1361,15 @@ class RuntimeWorker:
             # S8-07 接线（追加）：本步结果交引擎收尾链记账（收尾中照样记，
             # 收尾后丢弃并计数）。没有引擎对象时是空操作，行为与之前一致。
             self._engine_record_result(task_id, state)
+            # S5-02：service 已为真正执行的步骤落结论；这里只处理本轮认领了却
+            # 没执行/异常中断的矩阵 cell → blocked（可 requeue），避免 inflight 卡死。
+            try:
+                await self._release_matrix_pending(
+                    task_id, matrix_cells,
+                    reason="matrix cell not completed in this tick (failed or skipped)",
+                )
+            except Exception:  # noqa: BLE001 - 兜底失败不能影响收尾
+                pass
             # S6-01：本轮结束就放掉 intent 租约（异常/登录墙/验证码路径都会走到）
             await self._release_intent_lease(task_id)
             self.active.discard(task_id)
@@ -1342,14 +1386,19 @@ class RuntimeWorker:
         return {**{k: int(state[k]) for k in ("steps", "seconds", "tokens")},
                 **{f"max_{k}": v for k, v in self.budgets().items()}}
 
-    def _shared_user_intent(self, hint: str = "") -> str:
+    def _shared_user_intent(self, hint: str = "", task_intent: str = "") -> str:
         """任务级 ``user_intent``：整个任务取**一次**，本轮所有意图共用这一份（需求 1）。
 
-        与改动前的表达式逐字同值（``RUNTIME_USER_INTENT`` 或默认串，再拼 intent 配额提示）；
-        变化只在"它被算一次然后发给每个子意图"，不再由各意图按自己的 summary 改写。
+        优先级：任务自身的 ``userIntent`` → 显式 ``RUNTIME_USER_INTENT`` → 默认串，
+        再拼 intent 配额提示。任务意图为空时才使用环境级默认值，避免把每个任务的
+        prompt 都覆盖成同一个全局串。
         """
+        base = str(task_intent or "").strip()
+        if not base:
+            base = (os.getenv("RUNTIME_USER_INTENT", "").strip()
+                    or intent_parallel.DEFAULT_USER_INTENT)
         return intent_parallel.shared_user_intent(
-            os.getenv("RUNTIME_USER_INTENT", intent_parallel.DEFAULT_USER_INTENT), hint)
+            base, hint)
 
     def _fanout_config(self):
         """意图级并行的开关/并发度：``AIAS_FANOUT`` / ``AIAS_FANOUT_CONCURRENCY``。
@@ -1366,9 +1415,181 @@ class RuntimeWorker:
             logger.warning("fanout config invalid, fall back to defaults: %s", exc)
             return FanOutConfig()
 
+    # ------------------------------------------------- S5-02 矩阵运行时接线
+    def _matrix_runtime(self):
+        """取矩阵运行时（注入优先，否则进程单例；不可用返回 None）。"""
+        if self.matrix_runtime is not None:
+            return self.matrix_runtime
+        try:
+            from .matrix_runtime import get_matrix_runtime
+
+            return get_matrix_runtime()
+        except Exception as exc:  # noqa: BLE001 - 矩阵不可用=退化回旧规划
+            logger.warning("matrix runtime unavailable: %s", exc)
+            return None
+
+    @staticmethod
+    def _matrix_cell_of(node: object) -> dict | None:
+        """取意图节点 payload 里的 ``matrix_cell``（没有返回 None）。"""
+        payload = None
+        if isinstance(node, dict):
+            payload = node.get("payload") if isinstance(node.get("payload"), dict) else node
+        else:
+            payload = getattr(node, "payload", None)
+        if not isinstance(payload, dict):
+            return None
+        cell = payload.get("matrix_cell")
+        return dict(cell) if isinstance(cell, dict) and cell.get("cell_id") is not None else None
+
+    def _matrix_cells_in_plan(self, plan: object) -> list[int]:
+        """本次计划（frontier）里矩阵意图的 cell_id 列表（兜底释放用）。"""
+        out: list[int] = []
+        for node in (getattr(plan, "frontier", None) or ()):
+            cell = self._matrix_cell_of(node)
+            if cell is None:
+                continue
+            try:
+                value = int(cell.get("cell_id"))
+            except (TypeError, ValueError):
+                continue
+            if value not in out:
+                out.append(value)
+        return out
+
+    def _matrix_asset_cache(self, task_id: str) -> dict[str, int]:
+        """与 service 共享同一份资产节点索引（runtime 是真 ReasoningRuntime 时）。"""
+        shared = getattr(self.runtime, "_exploration_asset_nodes", None)
+        if isinstance(shared, dict):
+            return shared.setdefault(str(task_id), {})
+        return self._matrix_asset_nodes.setdefault(str(task_id), {})
+
+    def _matrix_anchor_asset(self, task_id: str, graph: object, intent_id: int,
+                             cell: Mapping[str, Any],
+                             assets: Sequence[Mapping[str, Any]]) -> int | None:
+        """把 cell 的资产建/复用为 ExplorationGraph 的 ASSET 节点并 anchor 到意图。"""
+        target_ref = str(cell.get("asset_ref") or cell.get("asset_key") or "")
+        if not target_ref:
+            return None
+        asset = next((item for item in assets
+                      if isinstance(item, Mapping)
+                      and str(item.get("ref") or item.get("asset_ref") or "") == target_ref),
+                     None)
+        if asset is None:
+            return None
+        key = str(asset.get("natural_key") or asset.get("ref") or asset.get("asset_id") or "")
+        if not key:
+            return None
+        cache = self._matrix_asset_cache(str(task_id))
+        node_id = cache.get(key)
+        if node_id is None:
+            payload = {
+                field: asset.get(field)
+                for field in ("asset_id", "ref", "type", "domain", "ip", "url", "method",
+                              "port", "service_name", "technologies", "last_seen")
+                if asset.get(field) not in (None, "", [], {})
+            }
+            payload["asset_key"] = key
+            add_asset = getattr(graph, "add_asset", None)
+            if not callable(add_asset):
+                return None
+            node_id = int(add_asset(payload, origin="runtime"))
+            cache[key] = node_id
+        try:
+            graph.anchor(int(intent_id), int(node_id))
+        except Exception as exc:  # noqa: BLE001 - 血缘写失败不拖垮规划
+            logger.warning("matrix asset anchor %s failed: %s", task_id, exc)
+            return None
+        return int(node_id)
+
+    async def _matrix_plan(self, task_id: str, graph: object, *,
+                           limits: dict[str, int] | None = None,
+                           limit: int = 3) -> dict:
+        """前沿不足时，从任务资产视图长出的矩阵 cell 补成真实意图。
+
+        只在「图可用 + 有任务资产 + 前沿 < 2 且前沿里没有待跑的矩阵意图」时介入；
+        每条新意图带 ``matrix_cell`` payload（service 据此把指派写进当步 prompt），
+        资产节点经 ``graph.add_asset``/``graph.anchor`` 挂到意图上。无资产时
+        一个意图都不加，旧规划逐字不变。
+        """
+        if graph is None:
+            return {}
+        try:
+            runtime = self._matrix_runtime()
+            if runtime is None or not bool(getattr(runtime, "enabled", False)):
+                return {}
+            assets = runtime.task_assets(str(task_id))
+            if not assets:
+                return {}
+            concurrency = max(1, int(limit or 1))
+            try:
+                frontier = list(graph.frontier(limit=concurrency))
+            except Exception:  # noqa: BLE001 - 前沿读不到=不补，交给旧降级链
+                return {}
+            if any(self._matrix_cell_of(node) for node in frontier):
+                return {}
+            slots = min(concurrency, 2) - len(frontier)
+            if slots <= 0:
+                return {}
+            task_budget = None
+            if isinstance(limits, Mapping) and int(limits.get("steps") or 0) > 0:
+                task_budget = {"steps_limit": int(limits["steps"])}
+            added: list[dict] = []
+            for index in range(slots):
+                assignment = runtime.claim_next(
+                    str(task_id), assets=assets, task_budget=task_budget,
+                    requeue_blocked=(index == 0),
+                )
+                if not assignment:
+                    break
+                cell = dict(assignment)
+                try:
+                    node_id = int(graph.add_intent({
+                        "summary": str(cell.get("summary") or "")[:240],
+                        "task_id": str(task_id),
+                        "origin": "matrix",
+                        "user_intent": str(cell.get("summary") or "")[:200],
+                        "matrix_cell": cell,
+                    }, priority=0, origin="matrix"))
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("matrix intent add %s failed: %s", task_id, exc)
+                    try:
+                        runtime.record_outcome(
+                            str(task_id), cell.get("cell_id"), ok=False,
+                            reason=f"intent_create_failed: {type(exc).__name__}",
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+                    break
+                asset_node = self._matrix_anchor_asset(
+                    str(task_id), graph, node_id, cell, assets)
+                added.append({
+                    "intent_id": int(node_id),
+                    "cell_id": int(cell.get("cell_id") or 0),
+                    "asset_node_id": asset_node,
+                })
+            return {"added": added} if added else {}
+        except Exception as exc:  # noqa: BLE001 - 矩阵规划失败只降级，不影响旧轮次
+            logger.warning("matrix plan %s degraded: %s", task_id, exc)
+            return {"degraded": f"matrix_plan_failed: {type(exc).__name__}: {exc}"[:300]}
+
+    async def _release_matrix_pending(self, task_id: str, cell_ids: list[int],
+                                      reason: str = "matrix cell not completed in this tick") -> int:
+        """本轮认领但 service 未落结论的 cell（仍 inflight）→ blocked（可 requeue）。"""
+        if not cell_ids:
+            return 0
+        runtime = self._matrix_runtime()
+        if runtime is None or not bool(getattr(runtime, "enabled", False)):
+            return 0
+        try:
+            return int(runtime.release_pending(str(task_id), cell_ids, reason=reason))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("matrix release pending %s failed: %s", task_id, exc)
+            return 0
+
     async def _intent_plan(self, task_id: str, state: dict[str, object], *,
                            hint: str = "",
-                           limits: dict[str, int] | None = None
+                           limits: dict[str, int] | None = None,
+                           task_intent: str = "",
                            ) -> "intent_parallel.IntentPlan":
         """本 tick 的意图级并行计划：串行还是并行、并行哪些意图、每人分多少。
 
@@ -1398,18 +1619,48 @@ class RuntimeWorker:
         # 先按「剩余槽位」补意图，再让 build_plan 看补过的前沿 —— 否则"并行"永远只有 1 条，
         # 等于把 N 写进了文档却没写进图里。关掉/图坏/前沿已够/深度到顶/预算不足都在 topology
         # 或 _expand_frontier 里各自退化成"不扩"或"只扩 1 条"，这里不解释、不抛。
-        await self._expand_frontier(task_id, graph, config=config,
-                                    limit=int(config.limit), remaining=remaining)
+        # S5-02：前沿不足时先让攻击矩阵从任务资产长出真实意图（带 matrix_cell
+        # payload）。无资产/总开关关闭时返回 {}，下面拓扑扩展与旧行为逐字一致。
+        matrix_note = await self._matrix_plan(
+            task_id, graph, limits=resolved, limit=int(config.limit))
+        if not matrix_note.get("added"):
+            await self._expand_frontier(task_id, graph, config=config,
+                                        limit=int(config.limit), remaining=remaining)
         plan = intent_parallel.build_plan(
             task_id=task_id,
             graph=graph,
             enabled=bool(config.enabled),
             concurrency=int(config.limit),
-            user_intent=self._shared_user_intent(hint),
+            user_intent=self._shared_user_intent(hint, task_intent),
             budget=self._step_budget(state),
             remaining_tokens=remaining,
             used_tokens=used,
         )
+        # 串行计划也可能有真实 frontier 意图（并发度 1 / 前沿不足 / 预算耗尽）。
+        # 把第一条带进 plan.frontier，交给 _process_task 串行分支作为 step(intent_id=...)
+        # 复用；取不到就维持空 frontier，调用形状与旧行为一致。
+        # ``AIAS_FANOUT=0`` 是显式退回旧行为的开关：保持旧的 step 调用形状（不传
+        # intent_id），与既有契约测试 ``test_fanout_disabled_keeps_the_legacy...`` 一致。
+        if plan.serial and not plan.frontier and graph is not None \
+                and plan.reason != "fanout_disabled":
+            try:
+                first = list(graph.frontier(limit=1))
+            except Exception as exc:  # noqa: BLE001 - 前沿取不到就退回旧单步
+                first = []
+                logger.warning("runtime serial frontier %s degraded: %s", task_id, exc)
+            if first:
+                plan.frontier = first
+        # AIAS_FANOUT=0 是显式旧行为开关；但矩阵 cell 是本轮刚认领的真实指派，
+        # 不把它交进 serial 分支就等于白扣预算/永远不执行。只在首条意图确为
+        # 矩阵意图时附加，无资产场景调用形状仍逐字不变。
+        if plan.serial and not plan.frontier and graph is not None \
+                and plan.reason == "fanout_disabled":
+            try:
+                first = list(graph.frontier(limit=1))
+            except Exception:  # noqa: BLE001
+                first = []
+            if first and self._matrix_cell_of(first[0]) is not None:
+                plan.frontier = first
         if graph_note:
             # 具体异常比 build_plan 的通用原因更有排障价值（"图坏了" + 到底为什么）。
             plan.degraded = graph_note
@@ -1464,6 +1715,21 @@ class RuntimeWorker:
             value = 0
         return max(1, value)
 
+    @staticmethod
+    def _first_frontier_intent_id(plan: "intent_parallel.IntentPlan") -> int | None:
+        """First planned frontier intent as an int graph id (None when none/invalid)."""
+        for item in (getattr(plan, "frontier", None) or ()):
+            raw = item if isinstance(item, (int, str)) else getattr(item, "id", None)
+            if raw is None and isinstance(item, dict):
+                raw = item.get("intent_id", item.get("id"))
+            if raw is None:
+                continue
+            try:
+                return int(str(raw).strip())
+            except (TypeError, ValueError):
+                continue
+        return None
+
     async def _parallel_step(self, task_id: str, plan: "intent_parallel.IntentPlan"
                              ) -> tuple[dict, dict]:
         """意图级并行跑一轮：frontier → ``step_many``（FanOutRunner）→ 归并 → 交给下游落库。
@@ -1514,8 +1780,15 @@ class RuntimeWorker:
                     "intents": len(plan.frontier), "concurrency": int(plan.limit),
                     "elapsed": round(time.time() - started, 3)}
             await self._record_intent_parallel_event(task_id, note)
-            result = await self.runtime.step(task_id, budget=plan.budget,
-                                             user_intent=plan.user_intent)
+            serial_intent_id = self._first_frontier_intent_id(plan)
+            if serial_intent_id is not None:
+                result = await self.runtime.step(
+                    task_id, budget=plan.budget, user_intent=plan.user_intent,
+                    intent_id=serial_intent_id,
+                )
+            else:
+                result = await self.runtime.step(task_id, budget=plan.budget,
+                                                 user_intent=plan.user_intent)
             return result, note
 
     async def _record_intent_parallel_event(self, task_id: str, note: dict) -> None:

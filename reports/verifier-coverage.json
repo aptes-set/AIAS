@@ -1,0 +1,1204 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-15T10:19:36.756688+00:00",
+  "generator": "scripts/generate_verifier_coverage.py",
+  "scope": "all registered kernel tools (superset of finding-producing tools)",
+  "status_semantics": {
+    "independent_verified": "has a real EvidenceGroup producer and all mapped behavior tests passed",
+    "critic_only": "no independent EvidenceGroup producer; at most critic/evidence-existence checks"
+  },
+  "summary": {
+    "registered_tools": 124,
+    "finding_capable_tools": 20,
+    "independent_verified": 2,
+    "critic_only": 122
+  },
+  "finding_tools": [
+    {
+      "tool": "amount_tamper_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "attack_chain_build",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "authz_compare",
+      "finding_capable": true,
+      "evidence_group_producer": true,
+      "status": "independent_verified",
+      "behavior_tests": [
+        "tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies",
+        "tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies",
+        "tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate"
+      ],
+      "test_result": {
+        "passed": true,
+        "rc": 0,
+        "command": "python -m pytest -q tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate",
+        "tail": "...                                                                      [100%]\n3 passed in 1.15s"
+      }
+    },
+    {
+      "tool": "container_image_scan",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "deserialize_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "finding_create",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "idempotency_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "jwt_inspect",
+      "finding_capable": true,
+      "evidence_group_producer": true,
+      "status": "independent_verified",
+      "behavior_tests": [
+        "tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies"
+      ],
+      "test_result": {
+        "passed": true,
+        "rc": 0,
+        "command": "python -m pytest -q tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies",
+        "tail": ".                                                                        [100%]\n1 passed in 0.39s"
+      }
+    },
+    {
+      "tool": "lfi_traversal_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "mutate_compare",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "nikto_scan",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "nuclei_scan",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "oob_poll",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "poc_create",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "race_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "report_finalize",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "sqlmap_scan",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "state_space_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "tree_update",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "upload_bypass_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    }
+  ],
+  "tools": [
+    {
+      "tool": "adcs_web_check",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "advisory_search",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "amount_tamper_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "analyze_crypto",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "analyze_dataflow",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "analyze_dev_mindset",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "analyze_js",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "analyze_psychology",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "asset_graph_get",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "attack_chain_build",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "authz_compare",
+      "finding_capable": true,
+      "evidence_group_producer": true,
+      "status": "independent_verified",
+      "behavior_tests": [
+        "tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies",
+        "tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies",
+        "tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate"
+      ],
+      "test_result": {
+        "passed": true,
+        "rc": 0,
+        "command": "python -m pytest -q tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies tests/test_verifier_coverage.py::test_sessions_authz_compare_emits_valid_group_and_verifies tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate",
+        "tail": "...                                                                      [100%]\n3 passed in 1.15s"
+      }
+    },
+    {
+      "tool": "browser_capture",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "caesar_bruteforce",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "captcha_submit",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "community_search",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "container_image_scan",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "cors_check",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "cpe_search",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "crawl_website",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "credential_use",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "ctf_dasctf_submit",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "ctf_download_attachment",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "ctf_list_challenges",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "ctf_login",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "ctf_submit_flag",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "cve_get",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "cve_normalize",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "cve_search",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "cvss_severity",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "decode_base64",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "decode_html",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "decode_js_strings",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "decode_jwt",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "deserialize_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "diff_text",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "dns_lookup",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "elf_info",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "encode_base64",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "endpoint_file_scan",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "epss_lookup",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "evidence_get",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "execute_code",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "exploit_search",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "extract_urls",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "fetch_js_content",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "file_type",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "finding_create",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "forge_tool",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "frequency_analysis",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "graphql_schema_dump",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "hash_file",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "hash_identify",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "hash_text",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "http_methods_check",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "http_request",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "iac_scan",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "idempotency_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "infer_state_machine",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "ioc_extract",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "js_api_extract",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "js_extract_apis",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "json_query",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "jwt_analyze",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "jwt_forge",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "jwt_inspect",
+      "finding_capable": true,
+      "evidence_group_producer": true,
+      "status": "independent_verified",
+      "behavior_tests": [
+        "tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies"
+      ],
+      "test_result": {
+        "passed": true,
+        "rc": 0,
+        "command": "python -m pytest -q tests/test_verifier_coverage.py::test_jwt_inspect_is_second_group_producer_and_verifies",
+        "tail": ".                                                                        [100%]\n1 passed in 0.39s"
+      }
+    },
+    {
+      "tool": "k8s_api_check",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "k8s_benchmark",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "kev_lookup",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "ldap_filter_check",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "ldap_search",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "lfi_traversal_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "linux_persistence_scan",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "log_timeline",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "login_handoff",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "mcp_call",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "mcp_list_tools",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "mechanism_lookup",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "modbus_parse",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "modbus_read",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "mutate_compare",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "nikto_scan",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "nuclei_scan",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "oauth_flow_map",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "oob_poll",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "oob_probe",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "open_redirect_check",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "parse_headers",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "pcap_summary",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "pe_info",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "pivot_close",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "pivot_exec",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "pivot_open",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "poc_create",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "port_scan",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "privacy_file_scan",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "privacy_text_scan",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "protocol_probe",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "race_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "raw_http",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "regex_search",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "registry_check",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "report_finalize",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "risk_matrix",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "s3_bucket_check",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "sandbox_http",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "search_knowledge",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "security_headers_check",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "session_create",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "session_switch",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "solidity_scan",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "sqlmap_scan",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "state_space_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "strings_extract",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "tls_cert_info",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "tool_search",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "tree_update",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "upload_bypass_probe",
+      "finding_capable": true,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "url_decode",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "url_encode",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "web3_rpc",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "web_search",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "windows_persistence_scan",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "xor_bruteforce",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    },
+    {
+      "tool": "zip_list",
+      "finding_capable": false,
+      "evidence_group_producer": false,
+      "status": "critic_only",
+      "behavior_tests": [],
+      "test_result": null
+    }
+  ]
+}

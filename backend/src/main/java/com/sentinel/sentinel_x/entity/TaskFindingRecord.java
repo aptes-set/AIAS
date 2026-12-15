@@ -20,5 +20,9 @@ public class TaskFindingRecord {
     private String evidenceIds;
     /** P5-05：confirmed finding 必须挂在 verified=1 的 task_poc 上。 */
     private String pocId;
+    /** 验证级别投影：independent_verified / critic_only / candidate。 */
+    private String verificationLevel;
+    private String verificationVerdict;
+    private String verificationEvidenceRef;
     private LocalDateTime createdAt;
 }

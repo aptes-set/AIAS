@@ -85,6 +85,46 @@
           </button>
         </div>
 
+        <div v-if="tab === 'findings'" class="tab-pane" data-test="findings-pane">
+          <div class="row-between">
+            <h2 class="section-title">发现与验证级别</h2>
+            <span class="small">只有 independent_verified 才代表独立 Verifier 重放通过</span>
+          </div>
+          <el-alert
+            v-if="findingsError"
+            type="error"
+            :title="findingsError"
+            :closable="false"
+            style="margin-top: 12px"
+          />
+          <el-table
+            v-loading="findingsLoading"
+            :data="findings"
+            row-key="id"
+            style="width: 100%; margin-top: 14px"
+            empty-text="暂无发现"
+          >
+            <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
+            <el-table-column prop="severity" label="严重级" width="92" />
+            <el-table-column prop="status" label="状态" width="100" />
+            <el-table-column label="验证级别" width="180">
+              <template #default="{ row }">
+                <span
+                  class="verification-badge"
+                  :class="`verification-badge--${verificationLevelOf(row)}`"
+                >
+                  {{ verificationLabel(verificationLevelOf(row)) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="证据引用" min-width="180">
+              <template #default="{ row }">
+                <span class="mono">{{ row.verification_evidence_ref || '—' }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
         <div v-if="tab === 'overview'" class="tab-pane">
           <div class="overview-grid" data-test="task-facts">
             <div class="overview-fact">
@@ -332,6 +372,7 @@ import {
   getTaskAttackChain,
   getTaskEvidence,
   getTaskEvents,
+  getTaskFindings,
   getTaskFrontier,
   getTaskReport,
   getTaskTimeline,
@@ -383,6 +424,9 @@ const frontier = ref([])
 const frontierLoading = ref(false)
 const frontierError = ref('')
 const attackChain = ref({ candidate: [], confirmed: [], dead: [], edges: [] })
+const findings = ref([])
+const findingsLoading = ref(false)
+const findingsError = ref('')
 const evidence = ref([])
 const evidenceLoading = ref(false)
 const report = ref(null)
@@ -405,6 +449,7 @@ let sseFailures = 0
 
 const tabs = [
   { key: 'overview', label: '概览' },
+  { key: 'findings', label: '发现' },
   { key: 'timeline', label: '时间线' },
   { key: 'events', label: '事件' },
   { key: 'tree', label: '树' },
@@ -610,6 +655,34 @@ async function loadAttack() {
     attackChain.value = res?.data || { candidate: [], confirmed: [], dead: [], edges: [] }
   } catch {
     attackChain.value = { candidate: [], confirmed: [], dead: [], edges: [] }
+  }
+}
+
+function verificationLevelOf(row) {
+  const level = String(row?.verification_level || row?.verification?.level || '').toLowerCase()
+  if (level === 'independent_verified') return 'independent_verified'
+  if (level === 'critic_only') return 'critic_only'
+  return 'candidate'
+}
+
+function verificationLabel(level) {
+  if (level === 'independent_verified') return '独立验证'
+  if (level === 'critic_only') return '仅 critic 预检'
+  return '候选（未验证）'
+}
+
+async function loadFindings() {
+  findingsLoading.value = true
+  findingsError.value = ''
+  try {
+    const res = await getTaskFindings(taskId.value)
+    const data = res?.data
+    findings.value = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
+  } catch (e) {
+    findings.value = []
+    findingsError.value = e?.message || '发现加载失败'
+  } finally {
+    findingsLoading.value = false
   }
 }
 
@@ -827,6 +900,7 @@ async function copyId() {
 }
 
 watch(tab, (value) => {
+  if (value === 'findings') loadFindings()
   if (value === 'timeline') loadTimeline()
   if (value === 'tree') {
     loadTree()
@@ -1022,6 +1096,34 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   font-size: 12.5px;
+}
+
+.verification-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  background: var(--surface-2);
+}
+
+.verification-badge--independent_verified {
+  color: #1c7c4a;
+  border-color: rgba(28, 124, 74, 0.35);
+  background: rgba(28, 124, 74, 0.1);
+}
+
+.verification-badge--critic_only {
+  color: #9a5b00;
+  border-color: rgba(154, 91, 0, 0.35);
+  background: rgba(154, 91, 0, 0.08);
+}
+
+.verification-badge--candidate {
+  color: var(--text-3);
 }
 
 .subhead {

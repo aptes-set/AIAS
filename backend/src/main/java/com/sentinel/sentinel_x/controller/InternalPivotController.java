@@ -20,7 +20,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * P7-2/P7-3 内部端点：任务 scope 快照 + 内网资产图读写。
+ * P7-2/P7-3 内部端点：任务 scope 快照 + 内网资产图**只读兼容**。
  *
  * <p>为什么 scope 也要一个端点：pivot 的"越界拒绝"必须是**产品路径**的判定
  * （task_scope 里真实登记的 allow_hosts），不能靠 AI 侧自报或环境变量开关。
@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>鉴权：`X-Internal-Token`（{@code InternalTokenFilter}，default-deny）。</p>
  */
+@Deprecated
 @RestController
 @RequestMapping("/api/internal/v1/tasks")
 @RequiredArgsConstructor
@@ -92,7 +93,8 @@ public class InternalPivotController {
     @PostMapping("/{taskId}/asset-graph")
     public Result<Map<String, Object>> upsert(@PathVariable String taskId,
                                               @RequestBody(required = false) Map<String, Object> body) {
-        return Result.success(assetGraphService.upsertNode(taskId, body == null ? Map.of() : body));
+        throw new ContractException(410, "ASSET_GRAPH_WRITE_RETIRED",
+                "task_tree.asset_graph 写路径已退役：唯一资产真源是 runtime AssetGraph");
     }
 
     @GetMapping("/{taskId}/asset-graph")
