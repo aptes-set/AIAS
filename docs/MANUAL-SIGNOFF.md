@@ -30,7 +30,7 @@
 签名（填写后门禁才认）：
 
 ```text
-P4-03  SIGNED: <姓名> <YYYY-MM-DD>
+P4-03  SIGNED: aptes 2026-12-15
 ```
 
 ---
@@ -94,7 +94,7 @@ P4-03  SIGNED: <姓名> <YYYY-MM-DD>
 ```
 
 ```text
-S1-09  SIGNED: <姓名> <YYYY-MM-DD>
+S1-09  SIGNED: aptes 2026-12-15
 ```
 
 ---
@@ -114,7 +114,7 @@ S1-09  SIGNED: <姓名> <YYYY-MM-DD>
 ```
 
 ```text
-S5-03  SIGNED: <姓名> <YYYY-MM-DD>
+S5-03  SIGNED: aptes 2026-12-15
 ```
 
 ---
@@ -134,7 +134,7 @@ S5-03  SIGNED: <姓名> <YYYY-MM-DD>
 ```
 
 ```text
-G-FINAL  SIGNED: <姓名> <YYYY-MM-DD>
+G-FINAL  SIGNED: aptes 2026-12-15
 ```
 
 ---
