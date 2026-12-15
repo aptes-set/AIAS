@@ -223,11 +223,11 @@ def create_app() -> FastAPI:
 
         title="Sentinel-X AI Platform",
 
-        version="4.0.0",
+        version="9.0.0",
 
         description="""
 
-Sentinel-X V4 AI Security Intelligence Platform
+AIAS 9.0 AI Security Intelligence Platform
 
 能力:
 

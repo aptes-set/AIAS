@@ -6,6 +6,27 @@
 > P 系列能力的验收状态以 `docs/STATE-MASTER.md` 与 `docs/evidence/signoff/` 为准，
 > 版本日期取对应 tag 的提交日期（`git log -1 --date=short <tag>`）。
 
+## 9.0.0 (2026-12-15)
+
+ARTEX 对等升级完成：26 行能力矩阵加权覆盖 **64 970 / 64 970 = 100%**（26/26 满分），门禁 127 键、`--final --with-slow` exit 0。
+
+### 新增
+
+- **server 层补齐（A1–A9）**：引擎控制面（暂停/删除屏障/心跳/错误分类）、manager 级任务编排、prompt 版本、运行设置、agent 注册表、LLM 池控制、任务视图与覆盖图、图 registry + rerun、LLM 链 validate/update、runtime LLM 配置、MCP 工具发现/缓存；会话线程、批量控制、任务 LLM 链故障转移；ScopeSentry 同步、任务级 broadcaster + SSE、日志 ring、操作约束、用量/记录视图；chat 提及与附件、旁路会话历史。
+- **独立模块补齐（B1–B17）**：db 全套（sqlite 九表 + MySQL V38/V39 + 状态机 CAS + append-only 触发器）、公司归并、finding 复测、auth session vault（AES-256-GCM）；意图级并行 fan-out + 拓扑扩展 + 步数成本墙；traffic 回放 API + HTTP/2 ALPN 桥；notify 外部队列/优先级/防饿死 + 模板预览；intercept 审计/记忆；selfupdate Ed25519 发布签名链；llmrec 旧记录迁移；跨进程共享 provider 配额；skills 三包（api-recon / playwright-cli / scopesentry）与 CI。
+- **验收体系**：门禁 127 键（新增 WIRING / SAFE_RMTREE / FLYWAY_BASELINE 等），`--final --with-slow` exit 0。
+
+### 修复
+
+- V1 baseline 迁移中 14 处写死 schema 名的幂等守卫改为 `DATABASE()`（修 MySQL 8.0.16+ 约束名唯一 / 跨库跳过 ADD COLUMN 两类迁移失败）。
+- 安全删除：`app/common/fs.py::safe_rmtree` 统一守卫，全仓清理 14 处裸 `shutil.rmtree`（防 CWD 误删）。
+
+### 变更
+
+- 版本号统一 9.0.0：backend pom、ai-platform FastAPI、frontend package.json，README 标题。
+- **已有部署升级须知**：V1 checksum 变更，启动新版本前需先执行 `flyway repair`（详见 `docs/DB-MIGRATION.md`）；空库部署不受影响。
+- 验收：ai-platform `4062 passed / 39 skipped / 0 failed`；backend `331 tests`；G-MANUAL 4 项已人工签核（2026-12-15）。
+
 ## 8.0.0 (2026-12-11)
 
 ### 新增

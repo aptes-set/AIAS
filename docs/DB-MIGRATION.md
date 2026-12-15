@@ -120,6 +120,17 @@ DROP DATABASE IF EXISTS aias_test;   -- 下次跑测试重新建库 + 迁移
 
 ---
 
+## 2.4 V39 创建触发器需要 MySQL 开关
+
+V39 的 4 个 append-only 触发器由应用账号 `aias` 创建。MySQL 8 开启 binlog 时会要求
+`log_bin_trust_function_creators=1`（或 SUPER 权限），否则报 `Error 1419`，迁移失败。
+
+- AIAS-docker 的 `mysql` 服务已在 `command:` 加 `--log-bin-trust-function-creators=1`；
+  改完要 `docker compose up -d mysql` 让容器按新参数重建。
+- 自建 MySQL：`SET PERSIST log_bin_trust_function_creators = 1;` 或用 root 迁移。
+- 现象（2026-12-15 实测）：`repair: actions=[Removed failed migrations] ; migrate: executed=1 now=39`
+  在开启开关后通过。
+
 ## 3. 连接参数（本机 / CI 用环境变量，不改文件）
 
 `application.yml` 与 `src/test/resources/application.properties` 都改成

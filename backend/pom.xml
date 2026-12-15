@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>com.sentinel</groupId>
 	<artifactId>sentinel-x</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<version>9.0.0</version>
 	<name/>
 	<description/>
 	<url/>
