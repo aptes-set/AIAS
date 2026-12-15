@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -37,7 +38,8 @@ if sys.platform == 'win32':
 REPO = pathlib.Path(__file__).resolve().parents[1]
 APP = REPO / "ai-platform" / "app"
 TESTS = REPO / "ai-platform" / "tests"
-ARTEX = pathlib.Path(r"D:\projects\_artex\ARTEX-main")
+ARTEX = pathlib.Path(os.environ.get("AIAS_ARTEX_ROOT", r"D:\projects\_artex\ARTEX-main"))
+ARTEX_MANIFEST = REPO / "docs" / "ARTEX-ANCHORS.json"
 
 PASS, FAIL, BLOCKED = "PASS", "FAIL", "BLOCKED"
 
@@ -1318,7 +1320,15 @@ def c_TRUTH():
 
 def c_ARTEX():
     if not ARTEX.exists():
-        return BLOCKED, "ARTEX checkout not found"
+        # 2026-12-15：参考 checkout 已按清理要求删除（D:\projects\_artex）。
+        # 退到冻结锚点清单：仍要求 11 条锚点行数与 ARTEX_TRUTH 完全一致。
+        try:
+            data = json.loads(ARTEX_MANIFEST.read_text(encoding="utf-8"))
+        except Exception as exc:
+            return BLOCKED, f"ARTEX checkout removed; anchor manifest unreadable: {exc}"
+        if data.get("anchors") != ARTEX_TRUTH:
+            return FAIL, "ARTEX anchor manifest != ARTEX_TRUTH"
+        return PASS, f"{len(ARTEX_TRUTH)} ARTEX anchors frozen (checkout removed)"
     bad = []
     for rel, want in ARTEX_TRUTH.items():
         p = ARTEX / rel

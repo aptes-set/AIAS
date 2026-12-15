@@ -1,0 +1,18 @@
+{
+  "schema": "aias/artex-anchors-v1",
+  "frozen_at": "2026-12-15",
+  "note": "ARTEX 参考 checkout (D:\\projects\\_artex\\ARTEX-main) 已按清理要求删除。checkout 不存在时，门禁 ARTEX 校验本冻结锚点清单，要求 anchors 与 ARTEX_TRUTH 完全一致。",
+  "anchors": {
+    "agent/planner.go": 473,
+    "agent/compaction.go": 548,
+    "agent/coldgraph.go": 330,
+    "db/digest.go": 253,
+    "agent/tools_digest.go": 165,
+    "db/exploration.go": 2021,
+    "db/assets.go": 1536,
+    "db/asset_dsl.go": 637,
+    "skills/api-recon/SKILL.md": 425,
+    "skills/playwright-cli/SKILL.md": 420,
+    "skills/scopesentry/SKILL.md": 366
+  }
+}

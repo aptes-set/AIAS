@@ -104,7 +104,12 @@ V39 会创建 4 个 append-only 触发器。应用账号 `aias` 不是 SUPER，�
 - A9 SSE 为 200ms 短轮询；日志 ring 进程内、重启清空
 - 部分控制状态默认进程内（`AIAS_TASK_ORCHESTRATOR_DB` 等才持久化）
 
-## 六、声明
+## 六、参考源清理
+
+- `D:\projects\_artex`（ARTEX 参考 checkout，1.9 GB）与若干遗留目录（`_tmp`、`AIAS-runtime`、`_external-skills`、`.tmp-*.log`）已清理。
+- 门禁 `ARTEX` 同步适配：checkout 存在时按行数逐文件核对；已删除时校验冻结锚点清单 [ARTEX-ANCHORS.json](ARTEX-ANCHORS.json)（11 条锚点行数与 `ARTEX_TRUTH` 一致）。可用 `AIAS_ARTEX_ROOT` 环境变量指定参考源路径。
+
+## 七、声明
 
 - 本版完成 26 行对等矩阵 100%；**是否"强于 ARTEX"需 benchmark 对比**（B01–B08 基线已落盘）。
 - 门禁 127 键全过、`G-MANUAL` 4 项已由本人签核。
