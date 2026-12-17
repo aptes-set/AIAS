@@ -67,10 +67,9 @@ def test_finding_create_posts_to_task_finding_endpoint(monkeypatch):
 
     assert seen["method"] == "POST"
     assert seen["path"] == f"/api/internal/v1/tasks/{task_id}/tree/finding", seen["path"]
-    # W1: high-risk confirmed without a server-registered independent proof must
-    # fail closed. This test's verified evidence id alone is now critic_only.
+    # AI-first: omitted status defaults to candidate; no local proof downgrade.
     assert seen["body"]["status"] == "candidate"
-    assert seen["body"]["verification_level"] == "critic_only"
+    assert seen["body"]["verification_level"] == "candidate"
     assert seen["body"]["evidence_ids"] == ["ev-1"]
     assert result["ok"] is True and result["finding_id"] == "f-1"
 
@@ -103,7 +102,7 @@ def test_finding_create_business_error_code_is_surfaced(monkeypatch):
     bad = asyncio.run(_dispatch_finding_create(
         {"title": "x", "vulnType": "x", "severity": "low"}, user_id=7, task_id=str(uuid.uuid4())))
     assert "error" in bad and "40002" in bad["error"]
-    assert "ok" not in bad
+    assert bad.get("ok") is False
 
 
 def test_finding_create_http_error_is_surfaced(monkeypatch):

@@ -1,0 +1,942 @@
+"""AI-native task session: the single default driver for task execution.
+
+The model receives the complete tool catalogue, free-form conversation history
+and native tool results.  A resident worker may call :meth:`run_turn` when a
+task has a new human message or has never started; it never creates a plan or
+wakes the AI because of frontier/matrix/budget state.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
+from typing import Any, Mapping
+
+from app.runtime.agent_tools import (
+    build_tool_catalog,
+    execute_tool,
+    full_tool_manifest,
+    native_tool_definitions,
+)
+from app.runtime.client import task_client_scope
+
+logger = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = """你是当前安全任务里的专家大脑。以下是本实现不可违背的四条工作原则：
+1. AI 是请来的专家，工具是给它配套的设施。所有工具都向你开放，你可以直接调用任意已注册工具。
+2. AI 的推理能力在正常工作中不受拘束。你不需要输出固定 JSON，不需要填写 hypothesis、capability、next_action 或 expected_result；按自己的思路自由分析、推理和行动。
+3. 用户可以在任务对话框里和 AI 直接对话、随时提要求、问当前证据；AI 也可以主动对用户说话、提要求。对话就是当前任务的同一条 AI 会话。
+4. 本地自研规则只做兜底、记忆、执行和事后记录，永远不冒充大脑。上下文压缩、树突假设、攻击矩阵、Verifier 都是你的记忆或可选意见，不能替你做决定，也不能否决你的结论。
+
+你可以用原生 tool calling 一次调用一个或多个工具；工具结果会完整回到会话。工具参数错误、命令不存在、网络或环境失败都只是工具结果，由你自行决定重试、换工具或向用户说明。需要用户响应时调用 ask_user 或 say_to_user；它们和普通文本回复都会把你这一轮交还给用户。需要读取原始证据时使用 evidence_query、evidence_get、task_state_get、asset_query、exploration_get、report_draft 或 session_history_get，不要猜测。你可以忽略或按自己的判断使用探索图、树和矩阵。"""
+
+CONTEXT_COMPACT_RATIO = 0.82
+DEFAULT_CONTEXT_WINDOW = 128_000
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _is_json_safe(value: Any) -> bool:
+    try:
+        json.dumps(value, ensure_ascii=False)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def jsonable(value: Any) -> Any:
+    """Return a JSON-safe copy while keeping every field (fallback=str)."""
+    if _is_json_safe(value):
+        return json.loads(json.dumps(value, ensure_ascii=False))
+    return json.loads(json.dumps(value, ensure_ascii=False, default=str))
+
+
+def estimate_tokens(value: Any) -> int:
+    try:
+        text = value if isinstance(value, str) else json.dumps(
+            value, ensure_ascii=False, default=str)
+    except Exception:  # noqa: BLE001
+        text = str(value)
+    if not text:
+        return 0
+    return max(len(text) // 4, len(text.encode("utf-8", errors="replace")) // 3, 1)
+
+
+def _default_session_db() -> Path:
+    override = (os.getenv("AIAS_AGENT_SESSION_DB") or "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path(__file__).resolve().parents[2] / "data" / "agent_sessions.sqlite3"
+
+
+class AgentSessionStore:
+    """Small durable transcript store (SQLite JSON document per task)."""
+
+    def __init__(self, path: str | os.PathLike[str] | None = None) -> None:
+        self.path = Path(path) if path else _default_session_db()
+        self._lock = threading.RLock()
+        self._conn: sqlite3.Connection | None = None
+
+    def _connect(self) -> sqlite3.Connection:
+        if self._conn is None:
+            if str(self.path) != ":memory:":
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._conn = sqlite3.connect(
+                str(self.path), timeout=30.0, check_same_thread=False)
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS agent_session ("
+                "task_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at REAL NOT NULL)"
+            )
+            self._conn.commit()
+        return self._conn
+
+    def load(self, task_id: str) -> dict[str, Any] | None:
+        key = str(task_id or "").strip()
+        if not key:
+            return None
+        with self._lock:
+            conn = self._connect()
+            row = conn.execute(
+                "SELECT state_json FROM agent_session WHERE task_id = ?", (key,)
+            ).fetchone()
+        if not row:
+            return None
+        try:
+            value = json.loads(row[0])
+        except (TypeError, ValueError):
+            return None
+        return value if isinstance(value, dict) else None
+
+    def save(self, task_id: str, state: Mapping[str, Any]) -> None:
+        key = str(task_id or "").strip()
+        if not key:
+            raise ValueError("task_id must be non-empty")
+        blob = json.dumps(jsonable(dict(state)), ensure_ascii=False, separators=(",", ":"))
+        with self._lock:
+            conn = self._connect()
+            with conn:
+                conn.execute(
+                    "INSERT INTO agent_session(task_id, state_json, updated_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(task_id) DO UPDATE SET "
+                    "state_json=excluded.state_json, updated_at=excluded.updated_at",
+                    (key, blob, _now()),
+                )
+
+    def delete(self, task_id: str) -> bool:
+        with self._lock:
+            conn = self._connect()
+            with conn:
+                cursor = conn.execute(
+                    "DELETE FROM agent_session WHERE task_id = ?",
+                    (str(task_id or "").strip(),),
+                )
+                return bool(cursor.rowcount)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
+
+
+_DEFAULT_STORE_LOCK = threading.RLock()
+_DEFAULT_STORE: AgentSessionStore | None = None
+_DEFAULT_STORE_PATH: str = ""
+_CURRENT_STORE: ContextVar[AgentSessionStore | None] = ContextVar(
+    "aias_current_agent_session_store", default=None)
+
+
+def get_session_store() -> AgentSessionStore:
+    global _DEFAULT_STORE, _DEFAULT_STORE_PATH
+    target = str(_default_session_db())
+    with _DEFAULT_STORE_LOCK:
+        if _DEFAULT_STORE is None or _DEFAULT_STORE_PATH != target:
+            if _DEFAULT_STORE is not None:
+                _DEFAULT_STORE.close()
+            _DEFAULT_STORE = AgentSessionStore(target)
+            _DEFAULT_STORE_PATH = target
+        return _DEFAULT_STORE
+
+
+def reset_session_store() -> None:
+    global _DEFAULT_STORE, _DEFAULT_STORE_PATH
+    with _DEFAULT_STORE_LOCK:
+        if _DEFAULT_STORE is not None:
+            _DEFAULT_STORE.close()
+        _DEFAULT_STORE = None
+        _DEFAULT_STORE_PATH = ""
+
+
+def current_session_store() -> AgentSessionStore:
+    return _CURRENT_STORE.get() or get_session_store()
+
+
+@contextmanager
+def session_store_scope(store: AgentSessionStore):
+    token = _CURRENT_STORE.set(store)
+    try:
+        yield store
+    finally:
+        _CURRENT_STORE.reset(token)
+
+
+def load_session_raw_state(task_id: str) -> dict[str, Any]:
+    return current_session_store().load(task_id) or {}
+
+
+_LOCKS_GUARD = threading.RLock()
+_TASK_LOCKS: dict[tuple[int, str], asyncio.Lock] = {}
+
+
+def _task_lock(task_id: str) -> asyncio.Lock:
+    loop_id = id(asyncio.get_running_loop())
+    key = (loop_id, str(task_id))
+    with _LOCKS_GUARD:
+        lock = _TASK_LOCKS.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _TASK_LOCKS[key] = lock
+        return lock
+
+
+def _new_state() -> dict[str, Any]:
+    now = _now()
+    return {
+        "version": 1,
+        "initialized": False,
+        "status": "new",
+        "raw_messages": [],
+        "active_start": 0,
+        "compactions": [],
+        "last_message_id": 0,
+        "turn_count": 0,
+        "rounds_this_turn": 0,
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls": 0},
+        "paused_reason": "",
+        "paused_error": "",
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def _ensure_state_shape(state: dict[str, Any]) -> dict[str, Any]:
+    fresh = _new_state()
+    for key, value in fresh.items():
+        state.setdefault(key, value)
+    if not isinstance(state.get("raw_messages"), list):
+        state["raw_messages"] = []
+    if not isinstance(state.get("compactions"), list):
+        state["compactions"] = []
+    if not isinstance(state.get("usage"), dict):
+        state["usage"] = fresh["usage"]
+    state["active_start"] = max(0, min(int(state.get("active_start") or 0),
+                                      len(state["raw_messages"])))
+    return state
+
+
+def _public_message(message: Mapping[str, Any]) -> dict[str, Any]:
+    """Strip internal metadata before sending to an OpenAI-compatible API."""
+    allowed = ("role", "content", "tool_calls", "tool_call_id", "name")
+    return {key: message[key] for key in allowed if key in message and message[key] is not None}
+
+
+def _message_groups(raw: list[dict[str, Any]], start: int) -> list[tuple[int, int]]:
+    groups: list[tuple[int, int]] = []
+    index = max(0, start)
+    while index < len(raw):
+        role = str(raw[index].get("role") or "")
+        end = index + 1
+        if role == "assistant" and raw[index].get("tool_calls"):
+            while end < len(raw) and str(raw[end].get("role") or "") == "tool":
+                end += 1
+        groups.append((index, end))
+        index = end
+    return groups
+
+
+def _content_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if content is None:
+        return ""
+    try:
+        return json.dumps(content, ensure_ascii=False, default=str)
+    except Exception:  # noqa: BLE001
+        return str(content)
+
+
+def _summarize_prefix(raw: list[dict[str, Any]], start: int, end: int) -> str:
+    lines = [
+        f"较早会话原文索引 [{start}..{end - 1}] 已压缩为记忆索引；原文完整保存在会话存储中，"
+        f"可用 session_history_get(from_index={start}, to_index={end}) 回读。"
+    ]
+    for index in range(start, min(end, len(raw))):
+        message = raw[index] if isinstance(raw[index], Mapping) else {}
+        role = str(message.get("role") or "?")
+        content = " ".join(_content_text(message.get("content")).split())
+        snippet = content[:220] + ("…" if len(content) > 220 else "")
+        calls = message.get("tool_calls") or []
+        call_bits: list[str] = []
+        if isinstance(calls, list):
+            for call in calls:
+                if not isinstance(call, Mapping):
+                    continue
+                fn = call.get("function") if isinstance(call.get("function"), Mapping) else {}
+                call_bits.append(f"{fn.get('name') or call.get('name') or '?'}"
+                                 f"[id={call.get('id') or '?'}]")
+        tool_id = message.get("tool_call_id")
+        detail = f" '{(snippet[:90] + '…') if len(snippet) > 90 else snippet}'" if snippet else ""
+        if call_bits:
+            detail += " calls=" + ",".join(call_bits)
+        if tool_id:
+            detail += f" tool_call_id={tool_id}"
+        lines.append(f"#{index} {role}{detail}")
+    return "\n".join(lines)
+
+
+class ContextWindowExceeded(RuntimeError):
+    pass
+
+
+class AgentSession:
+    """One native-tool-calling conversation/driver for a task."""
+
+    def __init__(
+        self,
+        *,
+        llm: Any | None = None,
+        client: Any | None = None,
+        store: AgentSessionStore | None = None,
+        context_window_tokens: int | None = None,
+        compact_ratio: float | None = None,
+        token_limit: int | None = None,
+        max_tool_rounds: int | None = None,
+    ) -> None:
+        if llm is None:
+            from app.llm import LLMClient
+
+            llm = LLMClient()
+        if client is None:
+            from app.runtime.client import TaskRuntimeClient
+
+            client = TaskRuntimeClient()
+        self.llm = llm
+        self.client = client
+        self.store = store or get_session_store()
+        env_window = os.getenv("AIAS_MODEL_CONTEXT_TOKENS")
+        self.context_window_tokens = max(
+            256, int(context_window_tokens or (
+                int(env_window) if env_window and env_window.isdigit() else DEFAULT_CONTEXT_WINDOW
+            ))
+        )
+        env_ratio = os.getenv("AIAS_CONTEXT_COMPACT_RATIO")
+        try:
+            ratio = float(compact_ratio if compact_ratio is not None else (env_ratio or CONTEXT_COMPACT_RATIO))
+        except (TypeError, ValueError):
+            ratio = CONTEXT_COMPACT_RATIO
+        self.compact_ratio = max(0.1, min(0.98, ratio))
+        env_limit = os.getenv("AIAS_AGENT_TOKEN_LIMIT")
+        self.token_limit = int(
+            token_limit if token_limit is not None else (
+                int(env_limit) if env_limit and env_limit.isdigit() else 0
+            )
+        )
+        env_rounds = os.getenv("AIAS_AGENT_MAX_TOOL_ROUNDS")
+        self.max_tool_rounds = int(
+            max_tool_rounds if max_tool_rounds is not None else (
+                int(env_rounds) if env_rounds and env_rounds.isdigit() else 128
+            )
+        )
+
+    async def _emit(self, task_id: str, event_type: str, payload: Any) -> None:
+        try:
+            await self.client.append_event(task_id, event_type, jsonable(payload))
+        except Exception as exc:  # noqa: BLE001 - visibility failure is logged, not a veto
+            logger.warning("agent event %s/%s failed: %s", task_id, event_type, exc)
+
+    async def _post_message(
+        self,
+        task_id: str,
+        state: dict[str, Any],
+        *,
+        sender: str,
+        content: str,
+        kind: str = "message",
+        tool_name: str | None = None,
+        tool_call_id: str | None = None,
+        payload: Any = None,
+    ) -> dict[str, Any] | None:
+        poster = getattr(self.client, "post_message", None)
+        view: dict[str, Any] | None = None
+        if callable(poster):
+            try:
+                raw = await poster(
+                    task_id, sender=sender, content=content, kind=kind,
+                    tool_name=tool_name, tool_call_id=tool_call_id, payload=payload,
+                )
+                view = dict(raw) if isinstance(raw, Mapping) else None
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("task message delivery failed: %s", exc)
+                view = None
+        # Never jump the *read* cursor to a message we just wrote: a human
+        # message with a lower id may have arrived concurrently.  The next
+        # poll will walk over our own rows (ignored by sender) and every
+        # unread human message in strict id order.
+        if view is None:
+            # Fallback visibility when the message endpoint is unavailable.
+            await self._emit(task_id, "message" if sender == "assistant" else f"{sender}_message", {
+                "sender": sender, "content": content, "kind": kind,
+                "toolName": tool_name, "toolCallId": tool_call_id, "payload": payload,
+            })
+        return view
+
+    async def _pause(
+        self,
+        task_id: str,
+        state: dict[str, Any],
+        *,
+        reason: str,
+        error: str,
+        kind: str,
+    ) -> None:
+        state["status"] = "paused"
+        state["paused_reason"] = reason
+        state["paused_error"] = error
+        state["updated_at"] = _now()
+        self.store.save(task_id, state)
+        await self._emit(task_id, "runtime_paused", {
+            "kind": kind, "reason": reason, "error": error,
+            "note": "AI session paused on a real technical error; no local rule planner was substituted.",
+        })
+
+    async def _poll_user_messages(self, task_id: str, state: dict[str, Any]) -> int:
+        getter = getattr(self.client, "get_messages", None)
+        if not callable(getter):
+            return 0
+        cursor = int(state.get("last_message_id") or 0)
+        try:
+            page = await getter(task_id, since=cursor, limit=100)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("task messages poll failed %s: %s", task_id, exc)
+            return 0
+        items = page.get("items") if isinstance(page, Mapping) else []
+        if not isinstance(items, list):
+            return 0
+        fresh = 0
+        for item in items:
+            if not isinstance(item, Mapping):
+                continue
+            try:
+                mid = int(item.get("id"))
+            except (TypeError, ValueError):
+                continue
+            if mid > cursor:
+                cursor = mid
+            sender = str(item.get("sender") or item.get("role") or "").lower()
+            if sender != "user":
+                continue
+            content = _content_text(item.get("content")).strip()
+            if not content:
+                continue
+            # Guard against an old backend replaying an already-consumed row.
+            digest = hashlib.sha256(f"{mid}\n{content}".encode("utf-8")).hexdigest()
+            known = {m.get("_user_message_digest") for m in state["raw_messages"]
+                     if isinstance(m, Mapping)}
+            if digest in known:
+                continue
+            stamp = item.get("createdAt") or item.get("created_at") or ""
+            state["raw_messages"].append({
+                "role": "user",
+                "content": f"[用户消息 id={mid} {stamp}]\n{content}",
+                "_user_message_digest": digest,
+                "_received_at": _now(),
+            })
+            fresh += 1
+        state["last_message_id"] = cursor
+        if fresh:
+            # A user reply/re-engagement is the event that resumes a paused round.
+            if state.get("paused_reason"):
+                state["paused_reason"] = ""
+                state["paused_error"] = ""
+            state["status"] = "new"
+        return fresh
+
+    async def _initial_briefing(self, task_id: str) -> None:
+        getter = getattr(self.client, "get_task", None)
+        task: dict[str, Any] = {}
+        if callable(getter):
+            try:
+                raw = await getter(task_id)
+                task = dict(raw) if isinstance(raw, Mapping) else {}
+            except Exception as exc:  # noqa: BLE001
+                task = {"_load_error": f"{type(exc).__name__}: {exc}"}
+        content = (
+            "[任务开始]\n"
+            f"任务 ID：{task_id}\n"
+            "下面是任务后端记录（完整原文，未裁剪）：\n"
+            f"{json.dumps(task, ensure_ascii=False, default=str)}"
+        )
+        return content
+
+    def _compacted_context(self, state: dict[str, Any]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for item in state.get("compactions") or []:
+            if not isinstance(item, Mapping):
+                continue
+            out.append({
+                "role": "system",
+                "content": str(item.get("summary") or ""),
+            })
+        return out
+
+    def _request_messages(
+        self,
+        state: dict[str, Any],
+        *,
+        task_id: str,
+    ) -> list[dict[str, Any]]:
+        start = int(state.get("active_start") or 0)
+        raw = state.get("raw_messages") or []
+        active = [_public_message(m) for m in raw[start:] if isinstance(m, Mapping)]
+        return [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            *self._compacted_context(state),
+            *active,
+        ]
+
+    def _messages_tokens(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> int:
+        return estimate_tokens(messages) + estimate_tokens(tools)
+
+    def _compact_state(
+        self,
+        state: dict[str, Any],
+        tools: list[dict[str, Any]],
+        *,
+        task_id: str,
+        force: bool = False,
+    ) -> int:
+        """Compact oldest message groups only when over/near window; index originals."""
+        raw = state.get("raw_messages") or []
+        start = int(state.get("active_start") or 0)
+        if start >= len(raw):
+            return 0
+        messages = self._request_messages(state, task_id=task_id)
+        current_tokens = self._messages_tokens(messages, tools)
+        threshold = int(self.context_window_tokens * self.compact_ratio)
+        if not force and current_tokens <= threshold:
+            return 0
+        base_messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            *self._compacted_context(state),
+        ]
+        overhead = self._messages_tokens(base_messages, tools)
+        target = int(self.context_window_tokens * (0.55 if force else self.compact_ratio * 0.72))
+        available = max(1, target - overhead)
+        groups = _message_groups(raw, start)
+        if len(groups) <= 1:
+            return 0
+        kept: list[tuple[int, int]] = []
+        used = 0
+        for group in reversed(groups):
+            g_start, g_end = group
+            cost = estimate_tokens([_public_message(m) for m in raw[g_start:g_end]])
+            if kept and used + cost > available:
+                break
+            kept.append(group)
+            used += cost
+        kept.reverse()
+        if not kept:
+            return 0
+        split = kept[0][0]
+        if split <= start:
+            return 0
+        summary = _summarize_prefix(raw, start, split)
+        state.setdefault("compactions", []).append({
+            "from_index": start,
+            "to_index": split,
+            "summary": summary,
+            "created_at": _now(),
+            "tokens_before": current_tokens,
+            "window_tokens": self.context_window_tokens,
+        })
+        state["active_start"] = split
+        state["updated_at"] = _now()
+        self.store.save(task_id, state)
+        return split - start
+
+    def _fit_or_raise(
+        self,
+        state: dict[str, Any],
+        tools: list[dict[str, Any]],
+        *,
+        task_id: str,
+        force: bool = False,
+    ) -> list[dict[str, Any]]:
+        before = self._messages_tokens(self._request_messages(state, task_id=task_id), tools)
+        if force or before > int(self.context_window_tokens * self.compact_ratio):
+            self._compact_state(state, tools, task_id=task_id, force=force)
+        messages = self._request_messages(state, task_id=task_id)
+        tokens = self._messages_tokens(messages, tools)
+        if tokens > self.context_window_tokens:
+            # One last attempt to retain only the newest complete group.
+            before_start = state.get("active_start")
+            self._compact_state(state, tools, task_id=task_id, force=True)
+            messages = self._request_messages(state, task_id=task_id)
+            tokens = self._messages_tokens(messages, tools)
+            if tokens > self.context_window_tokens and before_start == state.get("active_start"):
+                raise ContextWindowExceeded(
+                    f"context_window_exceeded: need {tokens} tokens for system/tools/recent "
+                    f"messages, model window is {self.context_window_tokens}; original "
+                    "transcript remains stored and readable via session_history_get"
+                )
+            if tokens > self.context_window_tokens:
+                raise ContextWindowExceeded(
+                    f"context_window_exceeded: need {tokens} tokens for system/tools/recent "
+                    f"messages, model window is {self.context_window_tokens}; original "
+                    "transcript remains stored and readable via session_history_get"
+                )
+        return messages
+
+    def _normalise_tool_calls(self, raw_calls: Any) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        if not isinstance(raw_calls, list):
+            return out
+        for index, raw in enumerate(raw_calls):
+            if not isinstance(raw, Mapping):
+                continue
+            call = dict(raw)
+            fn = call.get("function") if isinstance(call.get("function"), Mapping) else {}
+            name = str(fn.get("name") or call.get("name") or "").strip()
+            arguments = fn.get("arguments") if "arguments" in fn else call.get("arguments")
+            if isinstance(arguments, (dict, list)):
+                arguments_text = json.dumps(arguments, ensure_ascii=False, default=str)
+            elif arguments is None:
+                arguments_text = "{}"
+            else:
+                arguments_text = str(arguments)
+            call_id = str(call.get("id") or f"call_{int(_now() * 1000)}_{index}")
+            out.append({
+                "id": call_id,
+                "type": "function",
+                "function": {"name": name, "arguments": arguments_text},
+            })
+        return out
+
+    def _parse_tool_args(self, arguments_text: str) -> tuple[dict[str, Any] | None, str]:
+        if not arguments_text or not arguments_text.strip():
+            return {}, ""
+        try:
+            parsed = json.loads(arguments_text)
+        except Exception as exc:  # noqa: BLE001
+            return None, f"invalid tool arguments JSON: {type(exc).__name__}: {exc}; raw={arguments_text[:1000]}"
+        if not isinstance(parsed, dict):
+            return None, f"tool arguments must be a JSON object, got {type(parsed).__name__}"
+        return parsed, ""
+
+    async def _check_resource_limit(self, task_id: str, state: dict[str, Any]) -> bool:
+        if self.token_limit <= 0:
+            return False
+        usage = state.get("usage") or {}
+        spent = int(usage.get("total_tokens") or usage.get("prompt_tokens", 0)
+                    + usage.get("completion_tokens", 0))
+        if spent < self.token_limit:
+            return False
+        await self._pause(
+            task_id, state, reason="token_limit_reached", kind="resource_limit",
+            error=f"resource limit reached: used {spent} tokens >= limit {self.token_limit}; "
+                  "AI paused for user/resource decision (verdicts were not changed)",
+        )
+        return True
+
+    async def run_turn(self, task_id: str, *, user_id: int = 0) -> dict[str, Any]:
+        task_id = str(task_id or "").strip()
+        if not task_id:
+            return {"ok": False, "status": "invalid_task"}
+        async with _task_lock(task_id):
+            state = _ensure_state_shape(self.store.load(task_id) or _new_state())
+            fresh_messages = 0
+            has_new_input = False
+            trigger = ""
+            if not state.get("initialized"):
+                briefing = await self._initial_briefing(task_id)
+                if isinstance(briefing, str):
+                    state["raw_messages"].append({
+                        "role": "user", "content": briefing, "_task_briefing": True,
+                    })
+                state["initialized"] = True
+                has_new_input = True
+                trigger = "start"
+                # Pre-existing human messages follow the briefing and are
+                # included before the first model call.
+                fresh_messages = await self._poll_user_messages(task_id, state)
+                if fresh_messages:
+                    trigger = "new_user_message"
+            else:
+                fresh_messages = await self._poll_user_messages(task_id, state)
+                has_new_input = bool(fresh_messages)
+                trigger = "new_user_message" if has_new_input else ""
+            if not has_new_input and state.get("status") in ("awaiting_user", "paused"):
+                return {
+                    "ok": True,
+                    "task_id": task_id,
+                    "status": state.get("status"),
+                    "reason": state.get("paused_reason") or "no_new_user_message",
+                    "called_model": False,
+                }
+            if state.get("status") == "paused" and not has_new_input:
+                return {
+                    "ok": True, "task_id": task_id, "status": "paused",
+                    "reason": state.get("paused_reason"), "called_model": False,
+                }
+            state["paused_reason"] = ""
+            state["paused_error"] = ""
+            state["status"] = "active"
+            state["turn_count"] = int(state.get("turn_count") or 0) + 1
+            state["rounds_this_turn"] = 0
+            state["updated_at"] = _now()
+            self.store.save(task_id, state)
+            turn_index = state["turn_count"]
+            catalog = build_tool_catalog()
+            await self._emit(task_id, "agent_turn_start", {
+                "turn": turn_index,
+                "catalog_count": len(catalog),
+                "catalog_sources": sorted({t.source for t in catalog}),
+                "message_count": len(state["raw_messages"]),
+                "trigger": trigger,
+            })
+            model_calls = 0
+            tool_calls_total = 0
+            context_retry_used = False
+            tool_rounds = 0
+            while True:
+                if await self._check_resource_limit(task_id, state):
+                    return {"ok": True, "task_id": task_id, "status": "paused",
+                            "reason": "token_limit_reached", "model_calls": model_calls,
+                            "tool_calls": tool_calls_total}
+                if tool_rounds >= self.max_tool_rounds:
+                    await self._pause(
+                        task_id, state, reason="tool_loop_limit", kind="resource_limit",
+                        error=f"AI session exceeded {self.max_tool_rounds} consecutive tool rounds; paused for user",
+                    )
+                    return {"ok": True, "task_id": task_id, "status": "paused",
+                            "reason": "tool_loop_limit", "model_calls": model_calls,
+                            "tool_calls": tool_calls_total}
+                # Human messages arriving during tool execution enter before the
+                # next model call in this same turn.
+                await self._poll_user_messages(task_id, state)
+                tools = native_tool_definitions()
+                try:
+                    messages = self._fit_or_raise(state, tools, task_id=task_id)
+                except ContextWindowExceeded as exc:
+                    await self._pause(task_id, state, reason="context_window_exceeded",
+                                      error=str(exc), kind="context_window")
+                    return {"ok": True, "task_id": task_id, "status": "paused",
+                            "reason": "context_window_exceeded", "error": str(exc),
+                            "model_calls": model_calls, "tool_calls": tool_calls_total}
+                self.store.save(task_id, state)
+                try:
+                    response = await self.llm.chat_with_tools(
+                        messages=messages,
+                        tools=tools,
+                        tool_choice="auto",
+                        preserve_context=True,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    message = f"{type(exc).__name__}: {exc}"
+                    lowered = message.lower()
+                    is_context_error = any(token in lowered for token in (
+                        "context length", "context_length", "context window", "maximum context",
+                        "too many tokens", "max_tokens", "context_window_exceeded",
+                    )) or getattr(getattr(exc, "response", None), "status_code", None) in (413,)
+                    if is_context_error and not context_retry_used:
+                        context_retry_used = True
+                        try:
+                            messages = self._fit_or_raise(
+                                state, tools, task_id=task_id, force=True)
+                            response = await self.llm.chat_with_tools(
+                                messages=messages, tools=tools, tool_choice="auto",
+                                preserve_context=True,
+                            )
+                        except Exception as retry_exc:  # noqa: BLE001
+                            await self._pause(
+                                task_id, state, reason="context_window_exceeded",
+                                error=f"{type(retry_exc).__name__}: {retry_exc}",
+                                kind="context_window",
+                            )
+                            return {"ok": True, "task_id": task_id, "status": "paused",
+                                    "reason": "context_window_exceeded",
+                                    "error": f"{type(retry_exc).__name__}: {retry_exc}",
+                                    "model_calls": model_calls, "tool_calls": tool_calls_total}
+                    else:
+                        await self._pause(
+                            task_id, state, reason="llm_error", error=message, kind="llm_error",
+                        )
+                        return {"ok": True, "task_id": task_id, "status": "paused",
+                                "reason": "llm_error", "error": message,
+                                "model_calls": model_calls, "tool_calls": tool_calls_total}
+                model_calls += 1
+                state["rounds_this_turn"] = int(state.get("rounds_this_turn") or 0) + 1
+                if not isinstance(response, Mapping):
+                    response = {"content": response}
+                content = response.get("content")
+                content_text = _content_text(content)
+                reasoning = response.get("reasoning_content")
+                reasoning_text = _content_text(reasoning)
+                raw_tool_calls = response.get("tool_calls") or []
+                tool_calls = self._normalise_tool_calls(raw_tool_calls)
+                usage = response.get("usage") if isinstance(response.get("usage"), Mapping) else {}
+                prompt_tokens = int(usage.get("prompt_tokens") or 0)
+                completion_tokens = int(usage.get("completion_tokens") or 0)
+                total_tokens = int(usage.get("total_tokens") or (prompt_tokens + completion_tokens))
+                agg = state["usage"]
+                agg["prompt_tokens"] = int(agg.get("prompt_tokens") or 0) + prompt_tokens
+                agg["completion_tokens"] = int(agg.get("completion_tokens") or 0) + completion_tokens
+                agg["total_tokens"] = int(agg.get("total_tokens") or 0) + total_tokens
+                agg["calls"] = int(agg.get("calls") or 0) + 1
+                await self._emit(task_id, "agent_model_response", {
+                    "turn": turn_index,
+                    "model_call": model_calls,
+                    "finish_reason": response.get("finish_reason"),
+                    "tool_names": [c["function"]["name"] for c in tool_calls],
+                    "has_text": bool(content_text),
+                    "has_reasoning": bool(reasoning_text),
+                    "usage": usage,
+                    "source": "model",
+                })
+                if reasoning_text:
+                    await self._emit(task_id, "thinking", {
+                        "text": reasoning_text, "turn": turn_index, "source": "model",
+                    })
+                if content_text:
+                    if tool_calls:
+                        await self._post_message(
+                            task_id, state, sender="assistant", content=content_text,
+                            kind="assistant_text",
+                            payload={"turn": turn_index, "with_tool_calls": True,
+                                     "tool_names": [c["function"]["name"] for c in tool_calls]},
+                        )
+                    else:
+                        await self._post_message(
+                            task_id, state, sender="assistant", content=content_text,
+                            kind="message", payload={"turn": turn_index},
+                        )
+                if tool_calls:
+                    raw_assistant: dict[str, Any] = {
+                        "role": "assistant",
+                        "content": content if content is not None else None,
+                        "tool_calls": tool_calls,
+                    }
+                    if reasoning_text:
+                        raw_assistant["_reasoning_content"] = reasoning_text
+                    state["raw_messages"].append(raw_assistant)
+                    self.store.save(task_id, state)
+                    handoff_to_user = False
+                    end_turn = False
+                    for call in tool_calls:
+                        tool_rounds += 1
+                        tool_calls_total += 1
+                        fn = call["function"]
+                        name = fn["name"]
+                        raw_arguments = fn["arguments"]
+                        args, arg_error = self._parse_tool_args(raw_arguments)
+                        await self._emit(task_id, "tool_call", {
+                            "tool_call_id": call["id"], "name": name,
+                            "arguments": args if args is not None else raw_arguments,
+                            "raw_arguments": raw_arguments, "origin": "model",
+                        })
+                        await self._post_message(
+                            task_id, state, sender="assistant", kind="tool_call",
+                            content=(json.dumps(args, ensure_ascii=False) if args is not None
+                                     else raw_arguments),
+                            tool_name=name, tool_call_id=call["id"],
+                            payload={"arguments": args if args is not None else raw_arguments,
+                                     "origin": "model"},
+                        )
+                        if arg_error:
+                            result: dict[str, Any] = {
+                                "ok": False, "error": "invalid_args", "reason": arg_error,
+                            }
+                        elif name == "end_turn":
+                            result = {"ok": True, "ended": True}
+                        else:
+                            with task_client_scope(self.client), session_store_scope(self.store):
+                                result = await execute_tool(
+                                    name, args or {}, user_id=user_id, task_id=task_id,
+                                )
+                        result = jsonable(result)
+                        result_text = json.dumps(result, ensure_ascii=False, default=str)
+                        await self._emit(task_id, "tool_result", {
+                            "tool_call_id": call["id"], "name": name,
+                            "result": result,
+                            "ok": not bool(result.get("error")) if isinstance(result, Mapping) else True,
+                        })
+                        await self._post_message(
+                            task_id, state, sender="tool", kind="tool_result",
+                            content=result_text, tool_name=name, tool_call_id=call["id"],
+                            payload=result if isinstance(result, Mapping) else {"result": result},
+                        )
+                        state["raw_messages"].append({
+                            "role": "tool", "tool_call_id": call["id"],
+                            "name": name, "content": result_text,
+                        })
+                        if name in ("say_to_user", "ask_user"):
+                            handoff_to_user = True
+                        if name == "end_turn":
+                            end_turn = True
+                    state["updated_at"] = _now()
+                    self.store.save(task_id, state)
+                    if handoff_to_user or end_turn:
+                        state["status"] = "awaiting_user"
+                        state["updated_at"] = _now()
+                        self.store.save(task_id, state)
+                        await self._emit(task_id, "turn_ended", {
+                            "turn": turn_index,
+                            "reason": "ai_to_user" if handoff_to_user else "explicit_end",
+                            "awaiting_user": True,
+                        })
+                        return {"ok": True, "task_id": task_id, "status": "awaiting_user",
+                                "reason": "ai_to_user" if handoff_to_user else "explicit_end",
+                                "model_calls": model_calls, "tool_calls": tool_calls_total}
+                    if await self._check_resource_limit(task_id, state):
+                        return {"ok": True, "task_id": task_id, "status": "paused",
+                                "reason": "token_limit_reached", "model_calls": model_calls,
+                                "tool_calls": tool_calls_total}
+                    continue
+                # No native tool call: the model's ordinary text ends this round.
+                state["raw_messages"].append({
+                    "role": "assistant", "content": content_text,
+                    **({"_reasoning_content": reasoning_text} if reasoning_text else {}),
+                })
+                state["status"] = "awaiting_user"
+                state["updated_at"] = _now()
+                self.store.save(task_id, state)
+                reason = "model_text" if content_text else "empty_model_response"
+                await self._emit(task_id, "turn_ended", {
+                    "turn": turn_index, "reason": reason, "awaiting_user": True,
+                    "has_text": bool(content_text),
+                })
+                return {"ok": True, "task_id": task_id, "status": "awaiting_user",
+                        "reason": reason, "model_calls": model_calls,
+                        "tool_calls": tool_calls_total}
+
+
+__all__ = [
+    "AgentSession",
+    "AgentSessionStore",
+    "ContextWindowExceeded",
+    "SYSTEM_PROMPT",
+    "estimate_tokens",
+    "get_session_store",
+    "load_session_raw_state",
+    "reset_session_store",
+]

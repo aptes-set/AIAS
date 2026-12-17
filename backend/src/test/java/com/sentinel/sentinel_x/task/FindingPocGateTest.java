@@ -1,6 +1,5 @@
 package com.sentinel.sentinel_x.task;
 
-import com.sentinel.sentinel_x.common.ContractException;
 import com.sentinel.sentinel_x.dto.TaskCreateRequest;
 import com.sentinel.sentinel_x.dto.TaskView;
 import com.sentinel.sentinel_x.testsupport.AiastestCleanup;
@@ -19,18 +18,18 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * P5-05 负向硬校验：{@code task_finding.status='confirmed'} 必须挂在 verified=1 的 PoC 上。
+ * AI-first 行为（取代旧 P5-05 {@code POC_REQUIRED} 硬门禁）：
+ * {@code task_finding.status='confirmed'} 按 AI 输出落库，缺 PoC、PoC 未复现或
+ * PoC 不属于本任务都不再以 409 拒绝或降级。真实落库与可选 poc_id 保留仍验证。
  *
- * <p>覆盖拒绝与放行两侧：</p>
+ * <p>覆盖：</p>
  * <ul>
- *   <li>无 poc_id → 409 POC_REQUIRED；</li>
- *   <li>PoC 存在但 verified=0 → 409 POC_REQUIRED；</li>
- *   <li>PoC 属于另一个任务 → 409 POC_REQUIRED；</li>
- *   <li>verified=1 且属于本任务 → 放行，并把 poc_id 落库。</li>
+ *   <li>无 poc_id → confirmed + ai_verdict=confirmed + verification_level=ai_confirmed；</li>
+ *   <li>PoC verified=0 → 仍 confirmed，poc_id 可空/可选落库；</li>
+ *   <li>PoC 属于另一个任务 → 不再因 proof gate 拒绝 AI confirmed；</li>
+ *   <li>verified=1 且属于本任务 → 放行并持久化 poc_id。</li>
  * </ul>
  */
 @SpringBootTest
@@ -90,48 +89,55 @@ class FindingPocGateTest {
     }
 
     @Test
-    void confirmedWithoutPocIsRejectedWithPocRequired() {
+    void confirmedWithoutPocIsPersistedAsAiConfirmed() {
         TaskView task = newTask("gate-no-poc-" + UUID.randomUUID());
         String evidenceId = evidence(task.getTaskId(), "无 PoC 的证据");
 
-        ContractException ex = assertThrows(ContractException.class, () -> taskTreeService.addFinding(
+        Map<String, Object> finding = taskTreeService.addFinding(
                 task.getTaskId(), null, "没有 PoC 的confirmed", "high", "confirmed",
-                List.of(evidenceId), null));
+                List.of(evidenceId), null);
 
-        assertEquals(409, ex.getStatus());
-        assertEquals(ContractException.POC_REQUIRED, ex.getCode());
-        assertTrue(ex.getMessage().contains("poc_id"), ex.getMessage());
-        assertEquals(0, taskTreeService.findings(task.getTaskId()).size(), "拒绝后不能留下 finding");
+        assertEquals("confirmed", finding.get("status"));
+        assertEquals("confirmed", finding.get("ai_verdict"));
+        assertEquals("ai_confirmed", finding.get("verification_level"));
+        assertEquals(1, taskTreeService.findings(task.getTaskId()).size(), "AI confirmed 必须真实入库");
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT status, ai_verdict, verification_level, poc_id FROM task_finding WHERE id = ?",
+                finding.get("id"));
+        assertEquals("confirmed", row.get("status"));
+        assertEquals("confirmed", row.get("ai_verdict"));
+        assertEquals("ai_confirmed", row.get("verification_level"));
     }
 
     @Test
-    void confirmedWithUnverifiedPocIsRejected() {
+    void confirmedWithUnverifiedPocIsStillAccepted() {
         TaskView task = newTask("gate-unverified-" + UUID.randomUUID());
         String evidenceId = evidence(task.getTaskId(), "未复现的证据");
         String pocId = poc(task.getTaskId(), 0);
 
-        ContractException ex = assertThrows(ContractException.class, () -> taskTreeService.addFinding(
+        Map<String, Object> finding = taskTreeService.addFinding(
                 task.getTaskId(), null, "PoC 未复现", "high", "confirmed",
-                List.of(evidenceId), pocId));
+                List.of(evidenceId), pocId);
 
-        assertEquals(409, ex.getStatus());
-        assertEquals(ContractException.POC_REQUIRED, ex.getCode());
-        assertTrue(ex.getMessage().contains("verified=0"), ex.getMessage());
+        assertEquals("confirmed", finding.get("status"));
+        assertEquals("confirmed", finding.get("ai_verdict"));
+        assertEquals("ai_confirmed", finding.get("verification_level"));
+        assertEquals(pocId, finding.get("poc_id"));
     }
 
     @Test
-    void confirmedWithForeignPocIsRejected() {
+    void confirmedWithForeignPocIsNotBlockedByProofGate() {
         TaskView mine = newTask("gate-mine-" + UUID.randomUUID());
         TaskView other = newTask("gate-other-" + UUID.randomUUID());
         String evidenceId = evidence(mine.getTaskId(), "跨任务 PoC 的证据");
         String foreignPocId = poc(other.getTaskId(), 1);
 
-        ContractException ex = assertThrows(ContractException.class, () -> taskTreeService.addFinding(
+        Map<String, Object> finding = taskTreeService.addFinding(
                 mine.getTaskId(), null, "拿别人的 PoC", "high", "confirmed",
-                List.of(evidenceId), foreignPocId));
+                List.of(evidenceId), foreignPocId);
 
-        assertEquals(409, ex.getStatus());
-        assertEquals(ContractException.POC_REQUIRED, ex.getCode());
+        assertEquals("confirmed", finding.get("status"));
+        assertEquals("ai_confirmed", finding.get("verification_level"));
     }
 
     @Test
@@ -145,6 +151,8 @@ class FindingPocGateTest {
                 List.of(evidenceId), pocId);
 
         assertEquals("confirmed", finding.get("status"));
+        assertEquals("confirmed", finding.get("ai_verdict"));
+        assertEquals("ai_confirmed", finding.get("verification_level"));
         assertEquals(pocId, finding.get("poc_id"));
 
         String storedPocId = jdbc.queryForObject(

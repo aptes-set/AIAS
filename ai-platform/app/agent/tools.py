@@ -924,6 +924,17 @@ if not any((item.get("function") or {}).get("name") == "authz_compare" for item 
 
 TOOL_NAMES = {t["function"]["name"] for t in ALL_TOOLS}
 
+# AI-native task/session facilities are registered by the kernel executor and
+# are first-class tools in the unified catalogue, so the canonical name set
+# must include them as well.
+TOOL_NAMES |= {
+    "tool_schema", "say_to_user", "ask_user", "end_turn",
+    "task_state_get", "task_transition", "evidence_query",
+    "asset_query", "asset_upsert", "exploration_get",
+    "exploration_update", "report_draft", "attack_matrix_get",
+    "session_history_get",
+}
+
 # 内核注册：executor._TOOL_SPECS 里没有这个工具，而 registry.ensure_builtins()
 # 只重放 executor 的规格，所以注册动作必须落在本模块（导入即注册，幂等）。
 from app.kernel.registry import register as _kernel_register

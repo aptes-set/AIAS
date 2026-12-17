@@ -9,7 +9,7 @@
       <div class="page-head__actions">
         <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
         <el-button type="primary" :icon="MagicStick" @click="$router.push('/ai-scan')">AI 扫描</el-button>
-        <el-button :icon="Plus" @click="openCreate">登记任务</el-button>
+        <el-button :icon="Plus" data-test="task-create-open" @click="openCreate">登记任务</el-button>
       </div>
     </header>
 
@@ -119,7 +119,7 @@
     <el-dialog
       v-model="createOpen"
       title="登记任务"
-      width="560px"
+      width="700px"
       :close-on-click-modal="false"
       @closed="resetForm"
     >
@@ -128,12 +128,16 @@
           <el-input v-model="form.target" placeholder="https://example.com 或 10.0.0.10" autofocus />
           <div class="field-help">只填写你有权测试的目标。</div>
         </el-form-item>
-        <el-form-item label="范围说明">
+        <TaskAuthorizationFields
+          :model-value="form"
+          @update:model-value="Object.assign(form, $event)"
+        />
+        <el-form-item label="测试意图 / 补充说明">
           <el-input
             v-model="form.hint"
             type="textarea"
             :rows="3"
-            placeholder="例如：只测试 /api，不碰支付接口"
+            placeholder="描述要验证什么；这里不替代上面的授权凭证与白名单"
           />
         </el-form-item>
         <el-form-item label="模式">
@@ -143,14 +147,11 @@
             <el-radio-button value="deep">深度</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="允许的主机（可选）">
-          <el-input v-model="form.allowHosts" placeholder="example.com, api.example.com" />
-        </el-form-item>
         <el-checkbox v-model="form.readOnly">只读验证，不执行写操作</el-checkbox>
       </el-form>
       <template #footer>
         <el-button @click="createOpen = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="submitCreate">登记任务</el-button>
+        <el-button type="primary" :loading="creating" data-test="task-create-submit" @click="submitCreate">登记任务</el-button>
       </template>
     </el-dialog>
   </section>
@@ -163,6 +164,13 @@ import { ArrowRight, List, MagicStick, Plus, Refresh, Search } from '@element-pl
 import { ElMessage } from 'element-plus'
 import { createTask, listTasks } from '@/api/tasks'
 import { isWaiting, normalizeTaskPage, relativeTime, stateKind, stateLabel } from '@/utils/taskState'
+import TaskAuthorizationFields from '@/components/TaskAuthorizationFields.vue'
+import {
+  authorizationValidationError,
+  buildAuthorizationPayload,
+  emptyAuthorizationForm,
+  splitHostList
+} from '@/utils/taskAuthorization'
 
 const SCROLL_KEY = 'aias:tasks:scroll'
 const SCROLL_FLAG = 'aias:tasks:restore-scroll'
@@ -184,8 +192,8 @@ const form = reactive({
   target: '',
   hint: '',
   mode: 'auto',
-  allowHosts: '',
-  readOnly: false
+  readOnly: false,
+  ...emptyAuthorizationForm()
 })
 
 function initialNumber(value, fallback) {
@@ -194,7 +202,25 @@ function initialNumber(value, fallback) {
 }
 
 const rules = {
-  target: [{ required: true, message: '请输入授权目标', trigger: 'blur' }]
+  target: [{ required: true, message: '请输入授权目标', trigger: 'blur' }],
+  authorizationRef: [{ required: true, message: '请填写授权凭证引用（授权书编号、SRC 工单号或众测项目 ID）', trigger: 'blur' }],
+  allowHosts: [{
+    validator: (_rule, value, callback) => {
+      if (!splitHostList(value).length) callback(new Error('请明确填写允许的目标白名单（域名或主机列表）'))
+      else callback()
+    },
+    trigger: 'blur'
+  }],
+  engagementId: [{
+    validator: (_rule, value, callback) => {
+      const raw = String(value ?? '').trim()
+      if (!raw) return callback()
+      const num = Number(raw)
+      if (!Number.isInteger(num) || num <= 0) callback(new Error('engagementId 必须是正整数或留空'))
+      else callback()
+    },
+    trigger: 'blur'
+  }]
 }
 
 const tabs = [
@@ -241,23 +267,28 @@ function resetForm() {
   form.target = ''
   form.hint = ''
   form.mode = 'auto'
-  form.allowHosts = ''
   form.readOnly = false
+  Object.assign(form, emptyAuthorizationForm())
 }
 
 async function submitCreate() {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
+  const authError = authorizationValidationError(form)
+  if (authError) {
+    ElMessage.warning(authError)
+    return
+  }
   creating.value = true
   try {
-    const scope = form.allowHosts.trim()
-      ? { allow_hosts: form.allowHosts.split(',').map((s) => s.trim()).filter(Boolean) }
-      : {}
+    const authorization = buildAuthorizationPayload(form)
     const res = await createTask({
       target: form.target.trim(),
       hint: form.hint.trim(),
       mode: form.mode,
-      scope,
+      authorizationRef: authorization.authorizationRef,
+      engagementId: authorization.engagementId,
+      scope: authorization.scope,
       readOnly: form.readOnly
     })
     createOpen.value = false

@@ -90,8 +90,9 @@ public class InternalTaskTreeController {
      * P1-2 + P5-05：AI 的 finding_create 落库入口（新表 task_finding）。
      * body: {title, severity, status(candidate|confirmed|rejected), hypothesis_id?, evidence_ids[], poc_id?}
      *
-     * <p>status=confirmed 时走 P5-05 硬门禁：poc_id 必须指向本任务 verified=1 的 PoC，
-     * 否则 HTTP 409 {@code POC_REQUIRED}（AI 没有旁路）。</p>
+     * <p>AI-first：按 AI 输出的 status/poc_id 保存。缺 poc_id、PoC 未复现或缺少
+     * verification_ref 都不再返回 POC_REQUIRED/VERIFICATION_REQUIRED，也不降级；
+     * verifier/PoC 只作为旁路字段记录，verification_level 区分 independent_verified 与 ai_confirmed。</p>
      */
     @PostMapping("/{taskId}/tree/finding")
     public Result<Map<String, Object>> finding(@PathVariable String taskId,
@@ -139,7 +140,7 @@ public class InternalTaskTreeController {
 
     /**
      * P1-3：tree_update 标记假设状态（open/verifying/dead/rejected）。
-     * verified 必须走 /tree/verify（带 evidence 门禁并产出 finding）。
+     * verified 走 /tree/verify（产出 finding；不因缺少 evidence/verifier 拒绝 AI confirmed）。
      */
     @PatchMapping("/{taskId}/tree/hypothesis/{hypothesisId}")
     public Result<Map<String, Object>> hypothesisStatus(@PathVariable String taskId,

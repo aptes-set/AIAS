@@ -41,6 +41,11 @@ def schema_map() -> dict[str, dict[str, Any]]:
                 continue
             params = fn.get("parameters") or {"type": "object", "additionalProperties": True}
             out[str(fn["name"])] = params
+    # AI-native task/session facilities are part of the same kernel catalogue.
+    from app.runtime.agent_builtin_tools import AGENT_BUILTIN_SCHEMAS
+
+    for name, params in AGENT_BUILTIN_SCHEMAS.items():
+        out.setdefault(name, params)
     return out
 
 

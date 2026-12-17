@@ -48,7 +48,9 @@ public final class AiastestCleanup {
             "task_claim",
             "task_experiment",
             "task_poc",
-            "task_context"
+            "task_context",
+            "task_message",
+            "task_finding_verification"
     );
 
     private AiastestCleanup() {

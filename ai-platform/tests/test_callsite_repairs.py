@@ -431,9 +431,12 @@ def test_skill_read_is_a_visible_read_only_tool_with_usage(tmp_path):
         assert service.usage_summary(limit=5)["total_calls"] == 1
 
         service.set_visibility("demo-skill", False)
-        assert "skill_read" not in {m["name"] for m in ToolRouter().manifests()}
+        # AI-first: the tool remains visible/callable; hiding a skill package
+        # returns a normal tool error to the AI instead of hiding the tool.
+        assert "skill_read" in {m["name"] for m in ToolRouter().manifests()}
         denied = asyncio.run(invoke_tool("skill_read", {"skill": "demo-skill"}))
-        assert denied.get("error") == "unknown tool: skill_read"
+        assert denied.get("ok") is False
+        assert denied.get("error") == "skill_hidden"
     finally:
         skill_mod.reset_service()
         skill_mod._SERVICE = old_service

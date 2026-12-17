@@ -308,26 +308,29 @@ def test_real_registry_schema_and_required_contracts():
     assert errors == []
     by_id = {c["id"]: c for c in registry["contracts"]}
 
-    for cid in ("goals-in-reasoner", "userintent-propagation",
-                "custom-mcp-skill-tool-plane"):
+    for cid in ("custom-mcp-skill-tool-plane", "asset-unification"):
         contract = by_id[cid]
         assert contract["status"] == "R1"
         assert contract["verification"] == "behavior"
         assert contract["behavior_tests"]
 
     assert by_id["task-assets-api-only"]["status"] == "API_ONLY"
-    assert by_id["task-assets-in-context"]["status"] == "R1"
-    assert by_id["runtime-asset-view"]["status"] == "R1"
-    assert by_id["exploration-provenance"]["status"] == "R1"
-    assert by_id["matrix"]["status"] == "R1"
-    assert by_id["asset-unification"]["status"] == "R1"
+    # AI-FIRST-2026-12-15 supersedes the old Reasoner/router/matrix/verifier
+    # confirmation control-plane claims.  They are retired, not silently kept
+    # as R1 to preserve an old 20/20 score.
+    for cid in ("goals-in-reasoner", "userintent-propagation",
+                "task-assets-in-context", "runtime-asset-view",
+                "exploration-provenance", "matrix", "verifier",
+                "verifier-evidence-producers", "verifier-server-proof-main-path",
+                "core-tools-runtime-owned"):
+        assert by_id[cid]["status"] == "RETIRED", cid
+        assert by_id[cid]["superseded_by"] == "AI-FIRST-2026-12-15", cid
     for cid in ("scheduler-reference-only", "intent-session-reference-only",
                 "intent-rollup-reference-only", "tree-feedback-reference-only"):
         assert by_id[cid]["status"] == "REFERENCE_ONLY"
     assert by_id["legacy-planner-retired"]["status"] == "RETIRED"
 
-    # Verifier is now wired into the finding_create confirmation path with behavior tests.
+    # The old automatic gate claim is superseded; AI verdict is authoritative.
     verifier = by_id["verifier"]
-    assert verifier["status"] == "R1"
-    assert verifier["verification"] == "behavior"
-    assert verifier["behavior_tests"]
+    assert verifier["status"] == "RETIRED"
+    assert verifier["superseded_by"] == "AI-FIRST-2026-12-15"

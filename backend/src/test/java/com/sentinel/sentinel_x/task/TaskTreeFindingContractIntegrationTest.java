@@ -6,6 +6,7 @@ import com.sentinel.sentinel_x.dto.TaskView;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -19,9 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * P1-2 / P1-3 验收：finding 只写 task_finding（UUID 不截断）+ 假设状态可显式改。
  *
- * <p>P1-2：AI 的 finding_create 之前走旧接口（Long taskId → 旧表 finding），
- * 现在走 {@code POST /api/internal/v1/tasks/{taskId}/tree/finding}，必须落到
- * task_finding，且 confirmed 必须有 evidence。</p>
+ * <p>P1-2：AI 的 finding_create 走 {@code POST /api/internal/v1/tasks/{taskId}/tree/finding}，
+ * 必须落到 task_finding。AI-first 合同下 confirmed 按 AI 输出保存：无 evidence 不拒绝，
+ * 但给出的 evidence 必须是本任务真实存在的数据（跨任务引用仍拒绝）。</p>
  *
  * <p>P1-3：tree_update 之前是 no-op，现在通过 PATCH 假设状态真正落库。</p>
  */
@@ -34,6 +35,9 @@ class TaskTreeFindingContractIntegrationTest {
 
     @Autowired
     private TaskTreeService taskTreeService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private TaskView newTask(String target) {
         TaskCreateRequest request = new TaskCreateRequest();
@@ -58,12 +62,22 @@ class TaskTreeFindingContractIntegrationTest {
     }
 
     @Test
-    void confirmedWithoutEvidenceIsRejected() {
+    void confirmedWithoutEvidenceIsAcceptedAsAiConfirmed() {
         TaskView task = newTask("https://finding-gate.example");
-        BusinessException ex = assertThrows(BusinessException.class, () -> taskTreeService.addFinding(
-                task.getTaskId(), null, "无证据的结论", "high", "confirmed", List.of()));
-        assertTrue(String.valueOf(ex.getMessage()).contains("evidence"), ex.getMessage());
-        assertEquals(0, taskTreeService.findings(task.getTaskId()).size());
+        Map<String, Object> finding = taskTreeService.addFinding(
+                task.getTaskId(), null, "无证据的结论", "critical", "confirmed", List.of());
+
+        assertEquals("confirmed", finding.get("status"));
+        assertEquals("confirmed", finding.get("ai_verdict"));
+        assertEquals("ai_confirmed", finding.get("verification_level"));
+        assertEquals(List.of(), finding.get("evidence_ids"));
+        assertEquals(1, taskTreeService.findings(task.getTaskId()).size());
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT status, ai_verdict, verification_level, evidence_ids FROM task_finding WHERE id = ?",
+                finding.get("id"));
+        assertEquals("confirmed", row.get("status"));
+        assertEquals("confirmed", row.get("ai_verdict"));
+        assertEquals("ai_confirmed", row.get("verification_level"));
     }
 
     @Test

@@ -187,7 +187,7 @@ def test_jwt_inspect_is_second_group_producer_and_verifies(monkeypatch):
     assert all(call["ok"] for call in (outcome.result or {}).get("calls", []))
 
 
-def test_flipping_target_response_downgrades_confirmed_to_candidate(monkeypatch):
+def test_flipping_target_response_records_refutation_but_does_not_downgrade_ai_confirmed(monkeypatch):
     task_id = "task-flip-proof"
     calls: list[int] = []
     monkeypatch.setattr(authz_tools, "_TRANSPORT", _bypass_handler(calls))
@@ -200,7 +200,9 @@ def test_flipping_target_response_downgrades_confirmed_to_candidate(monkeypatch)
     }, ctx))
     assert out["verdict"] == "bypass" and out.get("proof_id")
 
-    # 本地目标响应翻转：不再有允许/拒绝差异，重放必须判 refuted，不能兜底 confirmed。
+    # Target response flips. The optional verifier replay must detect refuted,
+    # but under AI-first its opinion is recorded on the side and never changes
+    # the AI's explicit confirmed status.
     monkeypatch.setattr(authz_tools, "_TRANSPORT", _identical_handler(calls))
     before = len(calls)
     seen = _backend(monkeypatch)
@@ -208,17 +210,19 @@ def test_flipping_target_response_downgrades_confirmed_to_candidate(monkeypatch)
         "title": "IDOR flip", "vulnType": "idor", "severity": "high",
         "status": "confirmed", "evidenceIds": ["ev-flip-1"],
         "verification_proof_id": out["proof_id"],
+        "run_verifier": True,
     }, ctx))
 
-    assert len(calls) > before, "验证器必须在只读 authz_compare 上重放"
+    assert len(calls) > before, "optional verifier replay must run when explicitly asked"
     assert result["ok"] is True
-    assert result["status"] == "candidate"
-    assert result["verification"]["verdict"] == "refuted"
-    assert result["verification_level"] == "candidate"
-    assert result["verification"]["negative"]
+    assert result["status"] == "confirmed"
+    assert result["ai_verdict"] == "confirmed"
+    assert result["optional_verifier"]["verdict"] == "refuted"
+    assert result["optional_verifier"]["negative"]
+    assert result["verification_level"] == "ai_confirmed"
     finding_posts = [item for item in seen if item["path"].endswith("/tree/finding")]
-    assert finding_posts and finding_posts[-1]["body"]["status"] == "candidate"
-    assert finding_posts[-1]["body"]["verification_level"] != "independent_verified"
+    assert finding_posts and finding_posts[-1]["body"]["status"] == "confirmed"
+    assert finding_posts[-1]["body"]["verification_level"] == "ai_confirmed"
     record = VerificationStore().list_for_task(task_id)[0]
     assert record["verdict"] == "refuted"
     assert record["status"] == "candidate"

@@ -22,6 +22,9 @@ public class TaskFindingRecord {
     private String pocId;
     /** 验证级别投影：independent_verified / critic_only / candidate。 */
     private String verificationLevel;
+    /** AI 自己给出的结论（confirmed/candidate/rejected），与 Verifier 意见分开保存。 */
+    private String aiVerdict;
+    /** 可选 Verifier 意见；只作旁路记录，不覆盖 status/ai_verdict。 */
     private String verificationVerdict;
     private String verificationEvidenceRef;
     private LocalDateTime createdAt;

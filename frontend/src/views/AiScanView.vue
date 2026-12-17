@@ -19,7 +19,11 @@
           <el-form-item label="目标" prop="target">
             <el-input v-model="form.target" placeholder="https://example.com" />
           </el-form-item>
-          <el-form-item label="提示（可选）">
+          <TaskAuthorizationFields
+            :model-value="form"
+            @update:model-value="Object.assign(form, $event)"
+          />
+          <el-form-item label="测试意图 / 提示（可选）">
             <el-input v-model="form.hint" type="textarea" :rows="2" placeholder="例如：只测试 /api，不碰支付" />
           </el-form-item>
           <el-button type="primary" class="scan-start" :loading="starting" @click="start">开始扫描</el-button>
@@ -104,10 +108,37 @@ import { Clock, MagicStick, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { createTask, getTaskEvents, listTasks, startLoginHandoff, stopTask } from '@/api/tasks'
 import { formatTime, isTerminal, normalizeTaskPage, parsePayload, stateKind, stateLabel } from '@/utils/taskState'
+import TaskAuthorizationFields from '@/components/TaskAuthorizationFields.vue'
+import {
+  authorizationValidationError,
+  buildAuthorizationPayload,
+  emptyAuthorizationForm,
+  splitHostList
+} from '@/utils/taskAuthorization'
 
 const formRef = ref(null)
-const form = reactive({ target: '', hint: '' })
-const rules = { target: [{ required: true, message: '请输入目标 URL', trigger: 'blur' }] }
+const form = reactive({ target: '', hint: '', ...emptyAuthorizationForm() })
+const rules = {
+  target: [{ required: true, message: '请输入目标 URL', trigger: 'blur' }],
+  authorizationRef: [{ required: true, message: '请填写授权凭证引用', trigger: 'blur' }],
+  allowHosts: [{
+    validator: (_rule, value, callback) => {
+      if (!splitHostList(value).length) callback(new Error('请明确填写允许的目标白名单'))
+      else callback()
+    },
+    trigger: 'blur'
+  }],
+  engagementId: [{
+    validator: (_rule, value, callback) => {
+      const raw = String(value ?? '').trim()
+      if (!raw) return callback()
+      const num = Number(raw)
+      if (!Number.isInteger(num) || num <= 0) callback(new Error('engagementId 必须是正整数或留空'))
+      else callback()
+    },
+    trigger: 'blur'
+  }]
+}
 const router = useRouter()
 const tasks = ref([])
 const selectedId = ref('')
@@ -143,9 +174,22 @@ async function load() {
 async function start() {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
+  const authError = authorizationValidationError(form)
+  if (authError) {
+    ElMessage.warning(authError)
+    return
+  }
   starting.value = true
   try {
-    const res = await createTask({ target: form.target.trim(), hint: form.hint.trim(), mode: 'auto' })
+    const authorization = buildAuthorizationPayload(form)
+    const res = await createTask({
+      target: form.target.trim(),
+      hint: form.hint.trim(),
+      mode: 'auto',
+      authorizationRef: authorization.authorizationRef,
+      engagementId: authorization.engagementId,
+      scope: authorization.scope
+    })
     ElMessage.success('扫描已创建')
     await load()
     if (res.data?.taskId) select({ taskId: res.data.taskId, target: form.target, mode: 'auto', state: 'planning' })
@@ -159,15 +203,25 @@ async function start() {
 async function startLoginOnly() {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
+  const authError = authorizationValidationError(form)
+  if (authError) {
+    ElMessage.warning(authError)
+    return
+  }
   starting.value = true
   let taskId = ''
   try {
     const target = form.target.trim()
     if (!target) throw new Error('请先填目标 URL（例如 https://id.example.edu.cn/login）')
+    const authorization = buildAuthorizationPayload(form)
     const res = await createTask({
       target,
       hint: '按 URL 探测登录页，人工填写账号/验证码；不执行扫描',
-      mode: 'login'
+      mode: 'login',
+      authorizationRef: authorization.authorizationRef,
+      engagementId: authorization.engagementId,
+      scope: authorization.scope,
+      readOnly: true
     })
     taskId = res.data?.taskId || ''
     if (!taskId) throw new Error('任务创建失败')

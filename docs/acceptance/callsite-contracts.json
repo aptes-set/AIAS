@@ -15,13 +15,22 @@
     {
       "id": "goals-in-reasoner",
       "title": "Task goals injected into Reasoner prompt (open goals only, bounded)",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/reasoner",
       "anchors": [
-        {"module": "app.runtime.reasoner", "symbol": "Reasoner.decide"},
-        {"module": "app.runtime.task_goals", "symbol": "TaskGoalStore.render_for_task"},
-        {"module": "app.runtime.task_goals", "symbol": "TaskGoalStore"}
+        {
+          "module": "app.runtime.reasoner",
+          "symbol": "Reasoner.decide"
+        },
+        {
+          "module": "app.runtime.task_goals",
+          "symbol": "TaskGoalStore.render_for_task"
+        },
+        {
+          "module": "app.runtime.task_goals",
+          "symbol": "TaskGoalStore"
+        }
       ],
       "must_path": [
         "app.runtime.reasoner.Reasoner.decide",
@@ -31,20 +40,30 @@
         "tests/test_callsite_repairs.py::test_task_goal_store_renders_open_goals_and_reloads",
         "tests/test_callsite_repairs.py::test_reasoner_injects_open_goals_only"
       ],
-      "rationale": "TaskGoalStore.render_for_task is called from Reasoner._from_provider; goals_inject_worker switch, open-only filtering, bounded truncation and mtime reload are proven by behavior tests. Static reachability alone cannot prove prompt content or the open-only rule.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] 旧 Reasoner 固定 JSON/prompt 注入链已退出默认路径；任务目标现由同一 AI 会话上下文直接可见，不再由本地 reasoner 选下一步。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     },
     {
       "id": "userintent-propagation",
       "title": "Task userIntent propagation through worker, service.step and step_many",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/worker",
       "anchors": [
-        {"module": "app.runtime.worker", "symbol": "RuntimeWorker"},
-        {"module": "app.runtime.service", "symbol": "ReasoningRuntime.step"},
-        {"module": "app.runtime.service", "symbol": "ReasoningRuntime.step_many"}
+        {
+          "module": "app.runtime.worker",
+          "symbol": "RuntimeWorker"
+        },
+        {
+          "module": "app.runtime.service",
+          "symbol": "ReasoningRuntime.step"
+        },
+        {
+          "module": "app.runtime.service",
+          "symbol": "ReasoningRuntime.step_many"
+        }
       ],
       "must_path": [
         "app.runtime.worker.RuntimeWorker",
@@ -54,29 +73,66 @@
         "tests/test_callsite_repairs.py::test_worker_uses_task_user_intent_over_default",
         "tests/test_callsite_repairs.py::test_worker_reads_legacy_scope_user_intent"
       ],
-      "rationale": "Worker must prefer the task's real userIntent over RUNTIME_USER_INTENT/default for both serial and fan-out paths, with legacy scope.user_intent as fallback. Task fields and dynamic plan values are not modeled by the static call graph; the parametrized worker tests are the evidence.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] 旧 worker→service.step/step_many、frontier/matrix 自动推进链已退出默认路径；默认仅 AgentSession 驱动。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     },
     {
       "id": "custom-mcp-skill-tool-plane",
-      "title": "Custom / MCP / skill dynamic tool sources share manifest, routing and execution",
+      "title": "Custom / MCP / skill dynamic tool sources share unified manifest, catalogue and execution",
       "status": "R1",
       "verification": "behavior",
       "owner": "aias-kernel/tools",
       "anchors": [
-        {"module": "app.kernel.invoke", "symbol": "invoke_tool"},
-        {"module": "app.runtime.tool_router", "symbol": "ToolRouter.manifests"},
-        {"module": "app.agent.manifest", "symbol": "manifest_for"},
-        {"module": "app.agent.manifest", "symbol": "all_manifests"},
-        {"module": "app.kernel.catalog", "symbol": "resolve_dynamic"},
-        {"module": "app.kernel.catalog", "symbol": "dynamic_manifests"},
-        {"module": "app.runtime.tool_sources", "symbol": "CustomToolSource"},
-        {"module": "app.runtime.tool_sources", "symbol": "McpToolSource"},
-        {"module": "app.runtime.tool_sources", "symbol": "SkillToolSource"},
-        {"module": "app.mcp.client", "symbol": "StdioMcpClient"},
-        {"module": "app.mcp.preflight", "symbol": "preflight_entry"},
-        {"module": "app.runtime.tool_sources", "symbol": "run_mcp_tool"}
+        {
+          "module": "app.kernel.invoke",
+          "symbol": "invoke_tool"
+        },
+        {
+          "module": "app.runtime.tool_router",
+          "symbol": "ToolRouter.manifests"
+        },
+        {
+          "module": "app.agent.manifest",
+          "symbol": "manifest_for"
+        },
+        {
+          "module": "app.agent.manifest",
+          "symbol": "all_manifests"
+        },
+        {
+          "module": "app.kernel.catalog",
+          "symbol": "resolve_dynamic"
+        },
+        {
+          "module": "app.kernel.catalog",
+          "symbol": "dynamic_manifests"
+        },
+        {
+          "module": "app.runtime.tool_sources",
+          "symbol": "CustomToolSource"
+        },
+        {
+          "module": "app.runtime.tool_sources",
+          "symbol": "McpToolSource"
+        },
+        {
+          "module": "app.runtime.tool_sources",
+          "symbol": "SkillToolSource"
+        },
+        {
+          "module": "app.mcp.client",
+          "symbol": "StdioMcpClient"
+        },
+        {
+          "module": "app.mcp.preflight",
+          "symbol": "preflight_entry"
+        },
+        {
+          "module": "app.runtime.tool_sources",
+          "symbol": "run_mcp_tool"
+        }
       ],
       "must_path": [
         "app.kernel.invoke.invoke_tool",
@@ -96,7 +152,7 @@
         "tests/test_mcp_stdio_e2e.py::test_slow_server_timeout_is_structured_error",
         "tests/test_mcp_stdio_e2e.py::test_missing_executable_preflight_is_diagnostic_and_cli_does_not_enable"
       ],
-      "rationale": "Custom, MCP (allowlist/cache/state gated) and skill (read-only skill_read loader) manifests and execution come from the same kernel catalog. MCP now has a local Python stdio fixture, real StdioMcpClient subprocess E2E through discover/cache/McpToolSource/ToolRouter/kernel/audit, executable preflight, deny/read-only/timeout coverage. Behavior tests exercise all three dynamic sources.",
+      "rationale": "Custom, MCP (allowlist/cache/state gated) and skill (read-only skill_read loader) manifests and execution come from the same kernel catalog. MCP now has a local Python stdio fixture, real StdioMcpClient subprocess E2E through discover/cache/McpToolSource/ToolRouter/kernel/audit, executable preflight, deny/read-only/timeout coverage. Behavior tests exercise all three dynamic sources. [AI-FIRST-2026-12-15] 默认路径由统一工具目录暴露全部动态源并经 kernel 执行；不再由 ToolRouter 排名/过滤。",
       "decision_date": "2026-12-15",
       "review_by": "2027-03-15"
     },
@@ -107,9 +163,18 @@
       "verification": "behavior",
       "owner": "aias-kernel/tools",
       "anchors": [
-        {"module": "app.kernel.invoke", "symbol": "invoke_tool"},
-        {"module": "app.runtime.tool_usage", "symbol": "tool_usage_record"},
-        {"module": "app.runtime.tool_usage", "symbol": "ToolUsageStore.record"}
+        {
+          "module": "app.kernel.invoke",
+          "symbol": "invoke_tool"
+        },
+        {
+          "module": "app.runtime.tool_usage",
+          "symbol": "tool_usage_record"
+        },
+        {
+          "module": "app.runtime.tool_usage",
+          "symbol": "ToolUsageStore.record"
+        }
       ],
       "must_path": [
         "app.kernel.invoke.invoke_tool",
@@ -130,8 +195,14 @@
       "verification": "static",
       "owner": "aias-runtime/api",
       "anchors": [
-        {"module": "app.runtime.task_assets", "symbol": "TaskAssetStore.attach"},
-        {"module": "app.runtime.task_assets", "symbol": "TaskAssetStore.detach"}
+        {
+          "module": "app.runtime.task_assets",
+          "symbol": "TaskAssetStore.attach"
+        },
+        {
+          "module": "app.runtime.task_assets",
+          "symbol": "TaskAssetStore.detach"
+        }
       ],
       "must_path": [
         "app.runtime.task_assets.TaskAssetStore.attach"
@@ -144,13 +215,22 @@
     {
       "id": "task-assets-in-context",
       "title": "Operator task-asset bindings are read into the Reasoner asset context",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/assets",
       "anchors": [
-        {"module": "app.runtime.task_assets", "symbol": "TaskAssetStore.list_bindings"},
-        {"module": "app.runtime.task_assets", "symbol": "get_task_asset_store"},
-        {"module": "app.runtime.asset_service", "symbol": "task_asset_digest"}
+        {
+          "module": "app.runtime.task_assets",
+          "symbol": "TaskAssetStore.list_bindings"
+        },
+        {
+          "module": "app.runtime.task_assets",
+          "symbol": "get_task_asset_store"
+        },
+        {
+          "module": "app.runtime.asset_service",
+          "symbol": "task_asset_digest"
+        }
       ],
       "must_path": [
         "app.runtime.asset_service.task_asset_digest"
@@ -158,19 +238,26 @@
       "behavior_tests": [
         "tests/test_callsite_repairs.py::test_task_asset_bindings_reach_decision_context"
       ],
-      "rationale": "TaskAssetStore.list_bindings is called by asset_service.task_asset_digest from ReasoningRuntime._build_context. Bound assets are resolved through the shared AssetGraph, marked as operator context (not authorization), and bounded in the digest. The attach/detach CRUD path remains API_ONLY separately.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] 旧 Reasoner prompt 预裁剪/资产上下文注入不再是默认大脑；AI 用 asset_query 按需读取。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     },
     {
       "id": "runtime-asset-view",
       "title": "AI asset tool and Reasoner prompt read the shared task-scoped runtime AssetGraph",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/assets",
       "anchors": [
-        {"module": "app.runtime.asset_service", "symbol": "get_task_asset_view"},
-        {"module": "app.runtime.asset_service", "symbol": "task_asset_digest"}
+        {
+          "module": "app.runtime.asset_service",
+          "symbol": "get_task_asset_view"
+        },
+        {
+          "module": "app.runtime.asset_service",
+          "symbol": "task_asset_digest"
+        }
       ],
       "must_path": [
         "app.runtime.asset_service.get_task_asset_view"
@@ -179,9 +266,10 @@
         "tests/test_task_asset_runtime_view.py::test_uuid_task_asset_from_upsert_and_enrich_is_visible",
         "tests/test_callsite_repairs.py::test_task_context_and_reasoner_payload_include_shared_asset_summary"
       ],
-      "rationale": "asset_graph_get and ReasoningRuntime._build_context now use the same task-scoped view of the process AssetGraph written by traffic/enrich/API/pivot; UUID tasks map through the TaskIdAlias-compatible key. This closes the AI read split. Persistent canonical storage across restarts/multiple processes remains tracked by the asset-unification pending contract.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] 旧 Reasoner prompt 投影不再是默认大脑；默认由 AI 通过 asset_query/asset_upsert 直读共享 AssetGraph。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     },
     {
       "id": "scheduler-reference-only",
@@ -190,8 +278,14 @@
       "verification": "static",
       "owner": "aias-runtime/legacy",
       "anchors": [
-        {"module": "reference.legacy.scheduler", "symbol": "ParallelScheduler"},
-        {"module": "reference.legacy.scheduler", "symbol": "SchedulerConfig"}
+        {
+          "module": "reference.legacy.scheduler",
+          "symbol": "ParallelScheduler"
+        },
+        {
+          "module": "reference.legacy.scheduler",
+          "symbol": "SchedulerConfig"
+        }
       ],
       "behavior_tests": [],
       "rationale": "The production worker schedules through its own tick/dispatch/intent_parallel path. ParallelScheduler was physically moved to ai-platform/reference/legacy/ with its tests; the gate validates the archived reference anchor but never counts it as runtime coverage.",
@@ -205,8 +299,14 @@
       "verification": "static",
       "owner": "aias-runtime/legacy",
       "anchors": [
-        {"module": "reference.legacy.intent_session", "symbol": "IntentSessionRegistry"},
-        {"module": "reference.legacy.intent_session", "symbol": "IntentSession"}
+        {
+          "module": "reference.legacy.intent_session",
+          "symbol": "IntentSessionRegistry"
+        },
+        {
+          "module": "reference.legacy.intent_session",
+          "symbol": "IntentSession"
+        }
       ],
       "behavior_tests": [],
       "rationale": "Intent session isolation is covered by relocated reference tests but physically lives outside app/ and is not wired into the worker runtime chain. Recorded as REFERENCE_ONLY rather than forced to R1.",
@@ -220,8 +320,14 @@
       "verification": "static",
       "owner": "aias-runtime/legacy",
       "anchors": [
-        {"module": "reference.legacy.intent_rollup", "symbol": "IntentRollup"},
-        {"module": "reference.legacy.intent_rollup", "symbol": "intent_token_rollup"}
+        {
+          "module": "reference.legacy.intent_rollup",
+          "symbol": "IntentRollup"
+        },
+        {
+          "module": "reference.legacy.intent_rollup",
+          "symbol": "intent_token_rollup"
+        }
       ],
       "behavior_tests": [],
       "rationale": "Worker token accounting is implemented in worker.py; IntentRollup was moved to reference/legacy and is test-reachable only. Do not count it as AI main-loop coverage.",
@@ -235,8 +341,14 @@
       "verification": "static",
       "owner": "aias-runtime/legacy",
       "anchors": [
-        {"module": "reference.legacy.tree_feedback", "symbol": "apply_verdict"},
-        {"module": "reference.legacy.tree_feedback", "symbol": "summarize"}
+        {
+          "module": "reference.legacy.tree_feedback",
+          "symbol": "apply_verdict"
+        },
+        {
+          "module": "reference.legacy.tree_feedback",
+          "symbol": "summarize"
+        }
       ],
       "behavior_tests": [],
       "rationale": "Only relocated reference tests call it; no production runtime contract. The module was physically moved to reference/legacy and remains REFERENCE_ONLY, never AI runtime coverage.",
@@ -250,8 +362,14 @@
       "verification": "static",
       "owner": "aias-runtime/legacy",
       "anchors": [
-        {"module": "reference.legacy.planner", "symbol": "run_agent"},
-        {"module": "reference.legacy.planner", "symbol": "run_agent_in_background"}
+        {
+          "module": "reference.legacy.planner",
+          "symbol": "run_agent"
+        },
+        {
+          "module": "reference.legacy.planner",
+          "symbol": "run_agent_in_background"
+        }
       ],
       "behavior_tests": [],
       "rationale": "The production planner is app.intent.planner; the legacy agent planner was physically moved to reference/legacy with its CORE_TOOL_NAMES decoupled into app.runtime.core_tools. It remains RETIRED and must not be treated as AI runtime coverage.",
@@ -265,11 +383,26 @@
       "verification": "behavior",
       "owner": "aias-runtime/assets",
       "anchors": [
-        {"module": "app.runtime.asset_ledger", "symbol": "AssetLedgerStore"},
-        {"module": "app.runtime.asset_ledger", "symbol": "get_asset_ledger_store"},
-        {"module": "app.runtime.asset_service", "symbol": "get_asset_graph"},
-        {"module": "app.runtime.asset_service", "symbol": "get_task_asset_view"},
-        {"module": "app.runtime.asset_service", "symbol": "sync_pivot_node"}
+        {
+          "module": "app.runtime.asset_ledger",
+          "symbol": "AssetLedgerStore"
+        },
+        {
+          "module": "app.runtime.asset_ledger",
+          "symbol": "get_asset_ledger_store"
+        },
+        {
+          "module": "app.runtime.asset_service",
+          "symbol": "get_asset_graph"
+        },
+        {
+          "module": "app.runtime.asset_service",
+          "symbol": "get_task_asset_view"
+        },
+        {
+          "module": "app.runtime.asset_service",
+          "symbol": "sync_pivot_node"
+        }
       ],
       "must_path": [
         "app.runtime.asset_service.get_task_asset_view"
@@ -288,14 +421,26 @@
     {
       "id": "exploration-provenance",
       "title": "ExplorationGraph asset/evidence/attempt/finding provenance wired into the real intent ids",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/exploration",
       "anchors": [
-        {"module": "app.runtime.exploration", "symbol": "ExplorationGraph.add_asset"},
-        {"module": "app.runtime.exploration", "symbol": "ExplorationGraph.add_attempt"},
-        {"module": "app.runtime.exploration", "symbol": "ExplorationGraph.add_evidence"},
-        {"module": "app.runtime.exploration", "symbol": "ExplorationGraph.add_finding"}
+        {
+          "module": "app.runtime.exploration",
+          "symbol": "ExplorationGraph.add_asset"
+        },
+        {
+          "module": "app.runtime.exploration",
+          "symbol": "ExplorationGraph.add_attempt"
+        },
+        {
+          "module": "app.runtime.exploration",
+          "symbol": "ExplorationGraph.add_evidence"
+        },
+        {
+          "module": "app.runtime.exploration",
+          "symbol": "ExplorationGraph.add_finding"
+        }
       ],
       "must_path": [
         "app.runtime.exploration.ExplorationGraph.add_evidence"
@@ -305,25 +450,50 @@
         "tests/test_exploration_lineage_runtime.py::test_step_verified_finding_creates_finding_linked_to_evidence_and_intent",
         "tests/test_callsite_repairs.py::test_exploration_lineage_gets_asset_anchor_when_asset_matches"
       ],
-      "rationale": "ReasoningRuntime.step reuses real frontier intent ids and writes intent-attempt-evidence-finding nodes with backend string evidence ids; matching task assets are added as ASSET nodes and anchored to the intent, so finding_lineage.complete is proven by behavior tests. Graph persistence across restarts remains tracked separately.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] 旧 ReasoningRuntime 自动 claim/写探索图不再是默认调度链；ExplorationGraph 为 AI 可选记忆工具。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     },
     {
       "id": "verifier",
       "title": "Independent verifier confirmation gate is wired into the production finding path",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/verifier",
       "anchors": [
-        {"module": "app.runtime.verifier", "symbol": "Verifier"},
-        {"module": "app.runtime.verifier", "symbol": "Verifier.verify"},
-        {"module": "app.runtime.verifier", "symbol": "Verifier.write_back"},
-        {"module": "app.runtime.verification_gate", "symbol": "verify_finding_claim"},
-        {"module": "app.runtime.verification_gate", "symbol": "KernelReadOnlyObserver"},
-        {"module": "app.runtime.verification_gate", "symbol": "build_verification_request"},
-        {"module": "app.runtime.verification_store", "symbol": "VerificationStore"},
-        {"module": "app.runtime.verification_store", "symbol": "VerificationStore.save"}
+        {
+          "module": "app.runtime.verifier",
+          "symbol": "Verifier"
+        },
+        {
+          "module": "app.runtime.verifier",
+          "symbol": "Verifier.verify"
+        },
+        {
+          "module": "app.runtime.verifier",
+          "symbol": "Verifier.write_back"
+        },
+        {
+          "module": "app.runtime.verification_gate",
+          "symbol": "verify_finding_claim"
+        },
+        {
+          "module": "app.runtime.verification_gate",
+          "symbol": "KernelReadOnlyObserver"
+        },
+        {
+          "module": "app.runtime.verification_gate",
+          "symbol": "build_verification_request"
+        },
+        {
+          "module": "app.runtime.verification_store",
+          "symbol": "VerificationStore"
+        },
+        {
+          "module": "app.runtime.verification_store",
+          "symbol": "VerificationStore.save"
+        }
       ],
       "must_path": [
         "app.runtime.verification_gate.verify_finding_claim",
@@ -343,25 +513,50 @@
         "tests/test_verifier_runtime.py::test_build_request_budget_equals_observation_count_and_rejects_over_limit",
         "tests/test_verifier_runtime.py::test_verification_store_upsert_is_atomic_and_keeps_created_at"
       ],
-      "rationale": "finding_create resolves a server-registered EvidenceProof (by proof id or evidence-id binding) and calls app.runtime.verification_gate.verify_finding_claim; caller-supplied evidence_group/verify/verdict/confidence are ignored, so the main path cannot self-certify. It runs Verifier.verify in a worker thread with KernelReadOnlyObserver (READ_ONLY_TOOLS through the real kernel policy), budget=len(observations), Verifier.write_back, local SQLite persistence, and a backend task_finding_verification POST before any confirmed finding POST. Only verdict=confirmed + read_only produces independent_verified; refuted/candidate/blocked and persistence failures downgrade to candidate. High/critical confirmed without a valid backend verification record is downgraded/rejected on the backend; low/medium unstructured confirmations stay critic_only, never independent_verified.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] Verifier 不再作为 finding_create 强制确认闸门；按 AI-FIRST 合同仅保留可选旁路意见。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     },
     {
       "id": "matrix",
       "title": "Attack matrix closed loop driven by the unified asset ledger and backend evidence",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/matrix",
       "anchors": [
-        {"module": "app.runtime.attack_matrix", "symbol": "MatrixLedger"},
-        {"module": "app.runtime.attack_matrix", "symbol": "MatrixLedger.mark_done"},
-        {"module": "app.runtime.attack_matrix", "symbol": "MatrixLedger.next_cell"},
-        {"module": "app.runtime.matrix_runtime", "symbol": "TaskMatrixRuntime.claim_next"},
-        {"module": "app.runtime.matrix_runtime", "symbol": "TaskMatrixRuntime.record_outcome"},
-        {"module": "app.runtime.matrix_runtime", "symbol": "TaskMatrixRuntime.resize_budget"},
-        {"module": "app.runtime.attack_matrix", "symbol": "MatrixLedger.resize"},
-        {"module": "app.runtime.matrix_runtime", "symbol": "MatrixLedgerStore"}
+        {
+          "module": "app.runtime.attack_matrix",
+          "symbol": "MatrixLedger"
+        },
+        {
+          "module": "app.runtime.attack_matrix",
+          "symbol": "MatrixLedger.mark_done"
+        },
+        {
+          "module": "app.runtime.attack_matrix",
+          "symbol": "MatrixLedger.next_cell"
+        },
+        {
+          "module": "app.runtime.matrix_runtime",
+          "symbol": "TaskMatrixRuntime.claim_next"
+        },
+        {
+          "module": "app.runtime.matrix_runtime",
+          "symbol": "TaskMatrixRuntime.record_outcome"
+        },
+        {
+          "module": "app.runtime.matrix_runtime",
+          "symbol": "TaskMatrixRuntime.resize_budget"
+        },
+        {
+          "module": "app.runtime.attack_matrix",
+          "symbol": "MatrixLedger.resize"
+        },
+        {
+          "module": "app.runtime.matrix_runtime",
+          "symbol": "MatrixLedgerStore"
+        }
       ],
       "must_path": [
         "app.runtime.matrix_runtime.TaskMatrixRuntime.claim_next"
@@ -374,22 +569,38 @@
         "tests/test_matrix_runtime.py::test_matrix_budget_resize_persists_after_restart",
         "tests/test_matrix_runtime.py::test_tool_verdict_not_vulnerable_abandons_matrix_cell_without_api"
       ],
-      "rationale": "TaskMatrixRuntime builds a persisted step-budget ledger from the shared task asset view; worker adds cell intents with asset anchors, service passes the cell assignment into the step prompt, and record_outcome marks done only with backend evidence ids. Tests cover restart persistence, no double-execution, no-evidence blocking, stale inflight TTL recovery/requeue, explicit-negative tool verdict to abandoned, explicit persisted budget resize, and prompt visibility. The ledger uses local SQLite for single-node deployment; multi-host shared storage is a deployment extension.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] 攻击矩阵自动闭环调度已退出默认路径；矩阵仅保留为可选只读 AI 工具/看板。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     },
     {
       "id": "verifier-evidence-producers",
       "title": "Conclusion tools emit server-generated EvidenceGroup + replayable proof plans",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/verifier",
       "anchors": [
-        {"module": "app.runtime.evidence_producers", "symbol": "build_authz_evidence_group"},
-        {"module": "app.runtime.evidence_producers", "symbol": "build_jwt_evidence_group"},
-        {"module": "app.runtime.evidence_proofs", "symbol": "EvidenceProofStore"},
-        {"module": "app.agent.authz_tools", "symbol": "authz_compare"},
-        {"module": "app.agent.authz_tools", "symbol": "jwt_inspect"}
+        {
+          "module": "app.runtime.evidence_producers",
+          "symbol": "build_authz_evidence_group"
+        },
+        {
+          "module": "app.runtime.evidence_producers",
+          "symbol": "build_jwt_evidence_group"
+        },
+        {
+          "module": "app.runtime.evidence_proofs",
+          "symbol": "EvidenceProofStore"
+        },
+        {
+          "module": "app.agent.authz_tools",
+          "symbol": "authz_compare"
+        },
+        {
+          "module": "app.agent.authz_tools",
+          "symbol": "jwt_inspect"
+        }
       ],
       "behavior_tests": [
         "tests/test_verifier_coverage.py::test_identities_authz_compare_emits_valid_group_and_verifies",
@@ -398,22 +609,38 @@
         "tests/test_verifier_coverage.py::test_flipping_target_response_downgrades_confirmed_to_candidate",
         "tests/test_verifier_runtime_e2e.py::test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically"
       ],
-      "rationale": "authz_compare (identities and sessions) and jwt_inspect now construct strict EvidenceGroup objects from real execution results, validate them through services.evidence_schema, and register replayable observations plus server-side proof args. The behavior tests invoke the real tools, validate the emitted group, replay through the real Verifier/kernel, and prove a flipped local target downgrades confirmed to candidate. reports/verifier-coverage.json is generated by scripts/generate_verifier_coverage.py from the producer registry plus passing behavior nodes; only these two tools are marked independent_verified.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] EvidenceProof/结论工具证明仅可作为可选旁路字段，不再驱动或否决确认。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     },
     {
       "id": "verifier-server-proof-main-path",
       "title": "Independent verification is automatic from server proof binding; caller-supplied verdicts are ignored",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/verifier",
       "anchors": [
-        {"module": "app.runtime.evidence_proofs", "symbol": "EvidenceProofStore"},
-        {"module": "app.runtime.evidence_proofs", "symbol": "get_evidence_proof_store"},
-        {"module": "app.runtime.verification_gate", "symbol": "KernelReadOnlyObserver"},
-        {"module": "app.runtime.verification_gate", "symbol": "verify_finding_claim"},
-        {"module": "app.runtime.verification_gate", "symbol": "verification_level_for_verdict"}
+        {
+          "module": "app.runtime.evidence_proofs",
+          "symbol": "EvidenceProofStore"
+        },
+        {
+          "module": "app.runtime.evidence_proofs",
+          "symbol": "get_evidence_proof_store"
+        },
+        {
+          "module": "app.runtime.verification_gate",
+          "symbol": "KernelReadOnlyObserver"
+        },
+        {
+          "module": "app.runtime.verification_gate",
+          "symbol": "verify_finding_claim"
+        },
+        {
+          "module": "app.runtime.verification_gate",
+          "symbol": "verification_level_for_verdict"
+        }
       ],
       "behavior_tests": [
         "tests/test_verifier_runtime.py::test_structured_confirmed_is_verified_persisted_and_sent_confirmed",
@@ -425,9 +652,10 @@
         "tests/test_verifier_runtime.py::test_high_confirmed_without_proof_is_downgraded_critic_only",
         "tests/test_verifier_runtime_e2e.py::test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically"
       ],
-      "rationale": "Runtime binds a tool's server-side EvidenceProof to the real backend evidence id. finding_create automatically resolves that proof (no verify=true/proof_id from the model) and runs the real Verifier; raw caller evidence_group/verdict/confidence are ignored. KernelReadOnlyObserver invokes only READ_ONLY_TOOLS through kernel policy, resolves private replay args by proof id, and treats error/blocked/pending/ok=false as non-facts. Only confirmed/read_only produces independent_verified; all failure paths downgrade to candidate.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] 不再自动运行 Verifier 或让 proof 决定 confirmed；AI verdict 原样保存。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     },
     {
       "id": "runtime-state-ops",
@@ -436,8 +664,14 @@
       "verification": "behavior",
       "owner": "aias-runtime/ops",
       "anchors": [
-        {"module": "app.runtime.state_ops", "symbol": "health_check"},
-        {"module": "app.runtime.state_ops", "symbol": "backup_state"}
+        {
+          "module": "app.runtime.state_ops",
+          "symbol": "health_check"
+        },
+        {
+          "module": "app.runtime.state_ops",
+          "symbol": "backup_state"
+        }
       ],
       "behavior_tests": [
         "tests/test_runtime_state_ops.py::test_health_reports_paths_integrity_schema_and_rows",
@@ -453,21 +687,29 @@
     {
       "id": "core-tools-runtime-owned",
       "title": "CORE_TOOL_NAMES is runtime-owned and retired legacy modules live outside app",
-      "status": "R1",
+      "status": "RETIRED",
       "verification": "behavior",
       "owner": "aias-runtime/legacy",
       "anchors": [
-        {"module": "app.runtime.executor", "symbol": "core_tool_names"},
-        {"module": "app.runtime.tool_router", "symbol": "ToolRouter"}
+        {
+          "module": "app.runtime.executor",
+          "symbol": "core_tool_names"
+        },
+        {
+          "module": "app.runtime.tool_router",
+          "symbol": "ToolRouter"
+        }
       ],
       "behavior_tests": [
         "tests/test_legacy_archive.py::test_retired_modules_absent_from_app_and_core_tools_runtime_owned",
         "tests/test_legacy_archive.py::test_app_source_has_no_imports_of_retired_or_reference_modules",
         "tests/test_legacy_archive.py::test_reference_archive_keeps_original_behaviour_symbols"
       ],
-      "rationale": "The runtime executor and router source CORE_TOOL_NAMES from app.runtime.core_tools. scheduler/intent_session/intent_rollup/tree_feedback and legacy planner were physically moved to reference/legacy with their tests, and both behavioral tests and an AST import scan prove production app/ has zero imports of them.",
+      "rationale": "[SUPERSEDED by AI-FIRST-2026-12-15] CORE_TOOL_NAMES 仅保留目录用途；旧 reasoner/tool_router 不再充当默认控制器。",
       "decision_date": "2026-12-15",
-      "review_by": "2027-03-15"
+      "review_by": "2027-03-15",
+      "superseded_by": "AI-FIRST-2026-12-15"
     }
-  ]
+  ],
+  "superseded_by": "AI-FIRST-2026-12-15"
 }

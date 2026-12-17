@@ -65,7 +65,7 @@ def _backend(monkeypatch):
     return seen
 
 
-def test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatically(monkeypatch):
+def test_ai_confirmed_finding_is_not_changed_by_optional_verifier(monkeypatch):
     monkeypatch.setattr(authz_tools, "_TRANSPORT", _authz_server())
     seen = _backend(monkeypatch)
     task_id = "task-runtime-auto"
@@ -98,16 +98,15 @@ def test_tool_result_proof_is_bound_to_evidence_and_finding_confirms_automatical
         }, user_intent="confirm the verified proof"))
     result = second["observation"]
     assert result["ok"] is True
-    assert result["data"]["status"] == "confirmed"
-    assert result["verification"]["verification_level"] == "independent_verified"
-    assert result["verification"]["verdict"] == "confirmed"
-    assert result["verification"]["budget_used"] == 2
+    data = result.get("data") if isinstance(result.get("data"), dict) else result
+    assert data["status"] == "confirmed"
+    summary_data = json.loads(result["summary"])
+    assert summary_data["verification_level"] == "ai_confirmed"
+    assert "optional_verifier" not in summary_data
 
     finding_posts = [item for item in seen if item["path"].endswith("/tree/finding")]
     verification_posts = [item for item in seen if item["path"].endswith("/tree/verification")]
-    assert len(finding_posts) == 1 and len(verification_posts) == 1
+    assert len(finding_posts) == 1 and len(verification_posts) == 0
     assert finding_posts[0]["body"]["status"] == "confirmed"
-    assert finding_posts[0]["body"]["verification_level"] == "independent_verified"
-    assert finding_posts[0]["body"]["verification_ref"].startswith("obs_")
-    assert verification_posts[0]["body"]["record"]["verdict"] == "confirmed"
-    assert verification_posts[0]["body"]["record"]["read_only"] is True
+    assert finding_posts[0]["body"]["verification_level"] == "ai_confirmed"
+    assert finding_posts[0]["body"]["verification_ref"] == ""

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinel.sentinel_x.common.BusinessException;
 import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.dto.TaskCreateRequest;
+import com.sentinel.sentinel_x.dto.TaskAuthorizationUpdateRequest;
 import com.sentinel.sentinel_x.dto.TaskEventPage;
 import com.sentinel.sentinel_x.dto.TaskEventView;
 import com.sentinel.sentinel_x.dto.TaskReportView;
@@ -53,6 +54,11 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_INTERVENTION_MESSAGE = 2000;
     private static final int MAX_DETAIL_LENGTH = 2000;
+    private static final List<String> AUTHORIZATION_SCOPE_KEYS = List.of(
+            "allow_hosts", "exclude_hosts", "authorizer", "authorizer_contact",
+            "authorization_url", "authorization_notes",
+            "authorization_window_start", "authorization_window_end"
+    );
 
     /** 时间线排序：时间优先，其次事件序号，最后按 kind/refId 保证稳定。 */
     private static final Comparator<Map<String, Object>> TIMELINE_ORDER = (a, b) -> {
@@ -198,6 +204,89 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         log.info("Task created taskId={} userId={} mode={} tenant={}",
                 task.getId(), userId, task.getMode(),
                 com.sentinel.sentinel_x.tenant.TenantContext.tenantOf(engagementId));
+        return view(task);
+    }
+
+    @Override
+    @Transactional
+    public TaskView updateAuthorization(Long userId, String taskId,
+                                        TaskAuthorizationUpdateRequest request) {
+        TaskRecord task = requireOwned(userId, taskId);
+        String authorizationRef = request == null || request.getAuthorizationRef() == null
+                ? "" : request.getAuthorizationRef().trim();
+        if (authorizationRef.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "authorizationRef 必填");
+        }
+        Long engagementId = task.getEngagementId();
+        if (request.getEngagementId() != null) {
+            if (request.getEngagementId() <= 0) {
+                engagementId = null;
+            } else {
+                Engagement engagement = engagementService.get(request.getEngagementId(), userId);
+                if ("closed".equals(engagement.getStatus())) {
+                    throw new BusinessException(ErrorCode.PARAM_ERROR, "交战已关闭，不能再挂任务");
+                }
+                if ("active".equals(engagement.getStatus())
+                        && !engagementService.isTargetAllowed(
+                        request.getEngagementId(), userId, task.getTargetUrl())) {
+                    throw new BusinessException(ErrorCode.NO_PERMISSION, "目标不在该交战的授权范围内");
+                }
+                engagementId = request.getEngagementId();
+            }
+        }
+
+        TaskScopeRecord scopeRecord = scopeMapper.selectById(taskId);
+        Map<String, Object> scopeMap = new LinkedHashMap<>();
+        if (scopeRecord == null) {
+            scopeRecord = new TaskScopeRecord();
+            scopeRecord.setTaskId(taskId);
+            scopeRecord.setReadOnly(0);
+            scopeRecord.setCreatedAt(LocalDateTime.now());
+        } else if (scopeRecord.getScope() != null) {
+            try {
+                scopeMap.putAll(JSON.readValue(scopeRecord.getScope(), Map.class));
+            } catch (Exception ignored) {
+                scopeMap.clear();
+            }
+        }
+        Map<String, Object> incoming = request.getScope() == null ? Map.of() : request.getScope();
+        for (String key : AUTHORIZATION_SCOPE_KEYS) {
+            if (!incoming.containsKey(key)) {
+                continue;
+            }
+            Object value = incoming.get(key);
+            boolean empty = value == null
+                    || (value instanceof String text && text.trim().isEmpty())
+                    || (value instanceof List<?> list && list.isEmpty())
+                    || (value instanceof Map<?, ?> map && map.isEmpty());
+            if (empty) {
+                scopeMap.remove(key);
+            } else {
+                scopeMap.put(key, value);
+            }
+        }
+        scopeMap.put("authorization_ref", authorizationRef);
+        scopeRecord.setScope(writeJson(scopeMap));
+        if (scopeMapper.selectById(taskId) == null) {
+            scopeMapper.insert(scopeRecord);
+        } else {
+            scopeMapper.updateById(scopeRecord);
+        }
+
+        task.setEngagementId(engagementId);
+        task.setUpdatedAt(LocalDateTime.now());
+        task.setVersion((task.getVersion() == null ? 0 : task.getVersion()) + 1);
+        taskMapper.updateById(task);
+
+        Map<String, Object> eventPayload = new LinkedHashMap<>();
+        eventPayload.put("authorization_ref", authorizationRef);
+        eventPayload.put("engagement_id", engagementId);
+        for (String key : AUTHORIZATION_SCOPE_KEYS) {
+            if (scopeMap.containsKey(key)) {
+                eventPayload.put(key, scopeMap.get(key));
+            }
+        }
+        appendEvent(taskId, "authorization_updated", eventPayload);
         return view(task);
     }
 

@@ -39,9 +39,8 @@ from .engine_control import (
     is_retryable_model_error,
 )
 from .intent_lease import INTENT_PREFIX, IntentLease
-from .reasoner import Reasoner
+from .agent_session import AgentSession
 from .runtime_settings import get_runtime_settings
-from .service import ReasoningRuntime
 from .task_llm import TaskLLMError
 from .task_orchestrator import TaskNotFound, get_task_orchestrator
 
@@ -284,7 +283,7 @@ def _is_llm_auth_error(exc: BaseException) -> bool:
 
 
 class RuntimeWorker:
-    def __init__(self, runtime: ReasoningRuntime | None = None, client: TaskRuntimeClient | None = None,
+    def __init__(self, runtime: Any | None = None, client: TaskRuntimeClient | None = None,
                  interval: float | None = None, max_steps: int | None = None,
                  redis: object | None = None,
                  engine_control: EngineControl | None = None,
@@ -296,7 +295,10 @@ class RuntimeWorker:
         self.task_orchestrator = task_orchestrator or get_task_orchestrator()
         if runtime is None:
             from app.llm import LLMClient
-            runtime = ReasoningRuntime(reasoner=Reasoner(LLMClient()), client=self.client)
+            # AI-native AgentSession is the only default driver. The legacy
+            # ReasoningRuntime/Reasoner/ToolRouter/matrix loop is never built
+            # here; historical tests may still inject it explicitly.
+            runtime = AgentSession(llm=LLMClient(), client=self.client)
         self.runtime = runtime
         self.interval = float(interval if interval is not None else os.getenv("RUNTIME_WORKER_INTERVAL", "2"))
         # 兼容旧变量：显式传 max_steps 或旧的 RUNTIME_WORKER_MAX_STEPS 仍被尊重，
@@ -371,8 +373,9 @@ class RuntimeWorker:
         }
 
     def budget_mode(self) -> str:
-        # 默认 continuous：目标没完成就一直跑；只有“token 耗尽 / 模型说没手段 / 用户停”才停
-        return os.getenv("RUNTIME_BUDGET_MODE", "continuous").strip().lower()
+        # Legacy explicit-runtime path only. The default AgentSession is never
+        # auto-woken by a budget/frontier/matrix loop.
+        return os.getenv("RUNTIME_BUDGET_MODE", "ask").strip().lower()
 
     @staticmethod
     def _remote_tokens(data: object) -> int | None:
@@ -1123,7 +1126,11 @@ class RuntimeWorker:
         # S8-07 接线（追加）：先把本 tick 的任务交给引擎层——墙钟到点的任务在这里
         # 收尾并从列表摘掉，其余任务按"优先级 + 租约 + 预算"的确定性顺序返回。
         # 开关 AIAS_ENGINE_TICK=0 时原样返回；引擎层出任何异常也原样返回（降级可见）。
-        tasks = await self._engine_tick(tasks)
+        if not isinstance(self.runtime, AgentSession):
+            # Explicit historical injection keeps the archived scheduler path;
+            # the default AI-native path never lets engine scheduling decide
+            # whether/how the model is called.
+            tasks = await self._engine_tick(tasks)
         # A1-02：把本 tick 的视图同步进任务编排器，并过滤用户暂停/排队/终态任务。
         # 编排器故障不阻塞旧路径（降级为原列表，行为与接线前一致）。
         try:
@@ -1210,6 +1217,9 @@ class RuntimeWorker:
             # Direct local-login tasks are human handoffs; never scan them.
             return
         if not task_id or task_id in self.active:
+            return
+        if isinstance(self.runtime, AgentSession):
+            await self._process_agent_session(task, task_id)
             return
         # A1-01 引擎屏障：暂停/删除中的任务不开始新的 step（ARTEX IsPaused/IsDeleting）。
         if not self.engine_control.can_run(task_id):
@@ -1372,6 +1382,74 @@ class RuntimeWorker:
                 pass
             # S6-01：本轮结束就放掉 intent 租约（异常/登录墙/验证码路径都会走到）
             await self._release_intent_lease(task_id)
+            self.active.discard(task_id)
+
+    async def _process_agent_session(self, task: dict, task_id: str) -> None:
+        """Run at most one on-demand AI turn; no frontier/matrix/budget planner."""
+        if task.get("mode") == "login":
+            return
+        if not task_id or task_id in self.active:
+            return
+        self.active.add(task_id)
+        if not self.engine_control.can_run(task_id):
+            self.active.discard(task_id)
+            return
+        if not self.task_orchestrator.is_runnable(task_id):
+            self.active.discard(task_id)
+            return
+        try:
+            llm = self._llm()
+            if llm is not None and hasattr(llm, "apply_runtime_llm_config"):
+                llm.apply_runtime_llm_config()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("runtime llm config refresh failed for %s: %s", task_id, exc)
+        self.engine_control.touch(task_id)
+        if not await self._claim(task_id):
+            self.active.discard(task_id)
+            return
+        try:
+            ai_config = await self._get_ai_config(task_id)
+            user_creds = self._user_credentials(ai_config)
+            if user_creds is None and not self._env_credentials_available():
+                await self._handoff_missing_credentials(task_id, ai_config)
+                return
+            with task_context(task_id, _engagement_of(task)):
+                with use_user_creds(user_creds):
+                    if str(task.get("state") or "") == "planning":
+                        try:
+                            await self.client.transition(
+                                task_id, "running", actor="runtime",
+                                reason="AI-native AgentSession started",
+                            )
+                        except Exception as transition_exc:  # noqa: BLE001
+                            logger.warning(
+                                "agent session planning->running transition failed %s: %s",
+                                task_id, transition_exc,
+                            )
+                    result = await self.runtime.run_turn(
+                        task_id, user_id=int(task.get("userId") or task.get("user_id") or 0))
+            logger.info(
+                "agent session task=%s status=%s reason=%s model_calls=%s tool_calls=%s",
+                task_id, result.get("status"), result.get("reason"),
+                result.get("model_calls"), result.get("tool_calls"),
+            )
+            # Expose the real runtime state in the event stream; never substitute
+            # a deterministic planner if the session paused.
+            if result.get("status") == "awaiting_user":
+                self.steps.pop(task_id, None)
+        except Exception as exc:  # noqa: BLE001 - surface real error, no rule fallback
+            logger.exception("agent session failed task=%s: %s", task_id, exc)
+            try:
+                await self.client.append_event(task_id, "runtime_paused", {
+                    "kind": "session_exception",
+                    "reason": "runtime_exception",
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "note": "AI session failed; runtime paused instead of substituting a rule planner.",
+                })
+            except Exception as append_exc:  # noqa: BLE001
+                logger.warning("runtime_paused event failed: %s", append_exc)
+        finally:
+            await self._release(task_id)
             self.active.discard(task_id)
 
     # ---------------------------------------------------------------- B2 意图级并行

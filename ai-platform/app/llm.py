@@ -1019,6 +1019,8 @@ class LLMClient:
         tools: list[dict] | None = None,
         tool_choice: str = "auto",
         intent_id: str | None = None,
+        *,
+        preserve_context: bool = True,
     ) -> dict:
         """
         支持 Function Calling 的对话（Agent 主循环用）。
@@ -1044,9 +1046,15 @@ class LLMClient:
         # 严格 BYOK：解析凭据（用户请求必须有用户的 key，内部调用走 env）
         api_key, base_url, model = self._resolve_credentials()
 
-        fitted_messages = _fit_messages(messages)
+        # AgentSession owns context management and only compacts near the model
+        # window. Silently dropping/truncating tool results here used to hide
+        # evidence from the AI before it ever got a chance to reason about it.
+        # Legacy callers may still opt into the old bounded fitting explicitly.
+        fitted_messages = (
+            _fit_messages(messages) if not preserve_context else list(messages or [])
+        )
         if len(fitted_messages) < len(messages or []):
-            logger.warning("LLM context trimmed messages=%s -> %s",
+            logger.warning("LLM context trimmed by legacy opt-in messages=%s -> %s",
                            len(messages or []), len(fitted_messages))
         payload = {
             "model": model,
@@ -1059,7 +1067,9 @@ class LLMClient:
 
         def _on_http_error(exc: httpx.HTTPStatusError, attempt: int) -> None:
             """400 时按既有策略激进裁剪 messages 再重试（与接线前一致）。"""
-            if exc.response.status_code == 400 and attempt + 1 < get_retry_policy().max_retries(self.retry):
+            if (not preserve_context
+                    and exc.response.status_code == 400
+                    and attempt + 1 < get_retry_policy().max_retries(self.retry)):
                 payload["messages"] = _fit_messages(messages, max_chars=90000)
                 logger.warning("LLM 400: retry with aggressive trim msgs=%s",
                                len(payload["messages"]))
@@ -1073,6 +1083,11 @@ class LLMClient:
         return {
             "content": msg.get("content"),
             "tool_calls": msg.get("tool_calls"),
+            "reasoning_content": (
+                msg.get("reasoning_content")
+                or msg.get("reasoning")
+                or msg.get("thinking")
+            ),
             "finish_reason": choice.get("finish_reason", "stop"),
             "usage": self.last_usage,
         }

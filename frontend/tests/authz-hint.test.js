@@ -21,6 +21,8 @@ const { api, streamState } = vi.hoisted(() => {
       // TaskDetailView
       getTask: fn(),
       getTaskEvents: fn(),
+      getTaskMessages: fn(),
+      sendTaskMessage: fn(),
       getTaskTimeline: fn(),
       getTaskTree: fn(),
       getTaskFrontier: fn(),

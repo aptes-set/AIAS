@@ -46,6 +46,16 @@ except OSError:
     pass
 os.environ["AIAS_EXPLORATION_DB"] = _exploration_test_path
 
+# AI-native session transcripts must also be isolated and never write data/.
+_agent_session_test_path = os.path.join(
+    _tempfile.gettempdir(), f"aias_agent_sessions_test_{os.getpid()}.sqlite3")
+try:
+    if os.path.exists(_agent_session_test_path):
+        os.unlink(_agent_session_test_path)
+except OSError:
+    pass
+os.environ["AIAS_AGENT_SESSION_DB"] = _agent_session_test_path
+
 # ---------------------------------------------------------------------------
 # 归档目录不进收集（2026-12-09 复审补）
 #
@@ -182,3 +192,16 @@ def _isolate_exploration_store(tmp_path, monkeypatch):
         yield
     finally:
         exploration_store.reset_exploration_store()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_agent_session_store(tmp_path, monkeypatch):
+    """Each test gets its own real SQLite session transcript."""
+    from app.runtime import agent_session
+
+    monkeypatch.setenv("AIAS_AGENT_SESSION_DB", str(tmp_path / "agent_sessions.sqlite3"))
+    agent_session.reset_session_store()
+    try:
+        yield
+    finally:
+        agent_session.reset_session_store()

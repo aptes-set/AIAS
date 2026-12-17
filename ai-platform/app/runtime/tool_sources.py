@@ -352,14 +352,15 @@ class SkillToolSource:
 
     def manifests(self) -> list[dict[str, Any]]:
         skills = self._skills()
-        return [_skill_manifest(skills)] if skills else []
+        # The skill loader is always part of the public tool catalogue, even
+        # when no skill package is currently installed; calling it then returns
+        # a normal skill_not_found/skill_hidden tool result for the AI.
+        return [_skill_manifest(skills)]
 
     def resolve(self, name: str) -> ResolvedTool | None:
         if name != SKILL_READ_TOOL:
             return None
         skills = self._skills()
-        if not skills:
-            return None
         manifest = _skill_manifest(skills)
 
         async def _handler(args: dict[str, Any], task_id: str = "") -> dict[str, Any]:

@@ -89,6 +89,15 @@ def search_manifests(query: str, limit: int = 40) -> list[dict[str, Any]]:
 
 
 def _input_schema(name: str) -> dict[str, Any]:
+    # Task/session facilities registered by the AI-native runtime keep their
+    # full schema here so both native tool definitions and tool_schema agree.
+    try:
+        from app.runtime.agent_builtin_tools import AGENT_BUILTIN_SCHEMAS
+
+        if name in AGENT_BUILTIN_SCHEMAS:
+            return AGENT_BUILTIN_SCHEMAS[name]
+    except Exception:  # noqa: BLE001 - optional during partial imports
+        pass
     from app.agent.tool_schemas import input_schema
 
     schema = input_schema(name)

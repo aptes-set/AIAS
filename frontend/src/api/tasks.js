@@ -16,6 +16,11 @@ export function createTask(payload) {
   return request.post(BASE, payload)
 }
 
+/** 补充/修改已有任务的授权凭证与授权范围（后端合并写 task_scope + engagementId）。 */
+export function updateTaskAuthorization(taskId, payload) {
+  return request.put(`${BASE}/${taskId}/authorization`, payload)
+}
+
 export function getTask(taskId) {
   return request.get(`${BASE}/${taskId}`)
 }
@@ -24,6 +29,19 @@ export function getTask(taskId) {
 
 export function getTaskEvents(taskId, since = 0) {
   return request.get(`${BASE}/${taskId}/events`, { params: { since } })
+}
+
+/**
+ * 任务对话消息（分页/增量轮询）。
+ * 契约：{ code, data: { items, nextSince, total } }；since 为最后已见消息 id，初始 0。
+ */
+export function getTaskMessages(taskId, since = 0, limit = 100) {
+  return request.get(`${BASE}/${taskId}/messages`, { params: { since, limit } })
+}
+
+/** 发送任务消息。响应：{ code, data: <message> }。 */
+export function sendTaskMessage(taskId, content) {
+  return request.post(`${BASE}/${taskId}/messages`, { content })
 }
 
 export function getTaskTimeline(taskId) {

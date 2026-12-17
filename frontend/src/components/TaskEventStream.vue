@@ -3,7 +3,7 @@
     <header class="event-stream__head">
       <div>
         <h3 class="section-title">事件流</h3>
-        <p class="section-sub">SSE 实时推送，断线后带 Last-Event-ID 续传，再失败时自动轮询。</p>
+        <p class="section-sub">SSE 实时推送；断线后带 Last-Event-ID 续传，重连失败时自动轮询，恢复后回到实时流。</p>
       </div>
       <div class="event-stream__meta">
         <span class="stream-chip" :class="`is-${state}`" data-test="stream-state">
@@ -29,16 +29,24 @@
     </div>
 
     <div v-else class="event-list" data-test="event-list">
-      <article v-for="event in events" :key="event.seq" class="event-card">
-        <details>
-          <summary class="event-card__head">
-            <span class="event-seq">#{{ event.seq }}</span>
-            <strong>{{ label(event.type) }}</strong>
-            <span class="event-type mono">{{ event.type }}</span>
-            <span class="small event-time">{{ time(event.createdAt) }}</span>
-          </summary>
-          <p class="event-summary">{{ summary(event) }}</p>
-          <pre v-if="payloadText(event)" class="event-payload">{{ payloadText(event) }}</pre>
+      <article v-for="row in rows" :key="row.key" class="event-card" data-test="event-card">
+        <div class="event-card__head">
+          <div class="event-card__title">
+            <span class="event-seq">#{{ row.seqText }}</span>
+            <strong>{{ row.label }}</strong>
+            <span class="event-type mono" data-test="event-type">{{ row.typeText }}</span>
+            <span v-if="row.showEventName" class="event-type mono">SSE {{ row.eventName }}</span>
+            <span v-if="row.idText" class="event-id mono" data-test="event-id">id {{ row.idText }}</span>
+          </div>
+          <span class="small event-time" data-test="event-time">{{ row.timeText }}</span>
+        </div>
+        <p class="event-summary" data-test="event-summary">{{ row.display.summary }}</p>
+        <ul v-if="row.display.refs.length" class="event-refs" data-test="event-refs">
+          <li v-for="ref in row.display.refs" :key="ref" class="event-ref mono">{{ ref }}</li>
+        </ul>
+        <details v-if="row.display.fullText" class="event-raw" data-test="event-raw">
+          <summary>原始载荷</summary>
+          <pre class="event-payload" data-test="event-payload">{{ row.display.fullText }}</pre>
         </details>
       </article>
     </div>
@@ -48,7 +56,7 @@
 <script setup>
 import { computed } from 'vue'
 import { Clock } from '@element-plus/icons-vue'
-import { eventLabel, formatTime, parsePayload } from '@/utils/taskState'
+import { describeTaskEvent, eventLabel, formatTime } from '@/utils/taskState'
 
 const props = defineProps({
   events: { type: Array, default: () => [] },
@@ -69,36 +77,27 @@ const STATE_TEXT = {
 
 const stateText = computed(() => STATE_TEXT[props.state] || props.state)
 
-function label(type) {
-  return eventLabel(type)
-}
-
-function time(value) {
-  return formatTime(value)
-}
-
-function payloadOf(event) {
-  return parsePayload(event?.payload)
-}
-
-function summary(event) {
-  const payload = payloadOf(event)
-  if (payload?.message) return payload.message
-  if (payload?.text) return payload.text
-  if (payload?.to) return `${payload.from || '—'} → ${payload.to}${payload.reason ? ` · ${payload.reason}` : ''}`
-  const json = JSON.stringify(payload)
-  return json === '{}' ? '（无载荷）' : json.slice(0, 180)
-}
-
-function payloadText(event) {
-  const payload = payloadOf(event)
-  if (!payload || !Object.keys(payload).length) return ''
-  try {
-    return JSON.stringify(payload, null, 2)
-  } catch {
-    return String(payload)
-  }
-}
+const rows = computed(() => {
+  const list = Array.isArray(props.events) ? props.events : []
+  return list.map((event, index) => {
+    const type = event?.type || event?.event || ''
+    const eventName = event?.event || ''
+    const hasSeq = event?.seq !== null && event?.seq !== undefined && event?.seq !== ''
+    const hasId = event?.id !== null && event?.id !== undefined && event?.id !== ''
+    const display = describeTaskEvent(event || {})
+    return {
+      key: `${hasSeq ? event.seq : (hasId ? event.id : index)}-${type || 'event'}-${index}`,
+      seqText: hasSeq ? String(event.seq) : '序号缺失',
+      label: eventLabel(type),
+      typeText: type || '类型缺失',
+      eventName,
+      showEventName: Boolean(eventName && eventName !== type),
+      idText: hasId ? String(event.id) : '',
+      timeText: formatTime(event?.createdAt),
+      display
+    }
+  })
+})
 </script>
 
 <style scoped>
@@ -175,36 +174,35 @@ function payloadText(event) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 560px;
+  max-height: 720px;
   overflow-y: auto;
   padding-right: 4px;
 }
 
 .event-card {
+  /* flex-column scroll lists shrink children by default; without this every
+     card collapses to its 2px border when there are enough events. */
+  flex: 0 0 auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   overflow: hidden;
 }
 
-.event-card details > summary {
-  list-style: none;
-  cursor: pointer;
-}
-
-.event-card details > summary::-webkit-details-marker {
-  display: none;
-}
-
 .event-card__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 10px 12px 8px;
 }
 
-.event-card__head:hover {
-  background: var(--fill);
+.event-card__title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .event-seq {
@@ -213,41 +211,85 @@ function payloadText(event) {
   font-size: 10px;
 }
 
-.event-card__head strong {
+.event-card__title strong {
   font-size: 12.5px;
   font-weight: 550;
 }
 
-.event-type {
+.event-type,
+.event-id {
   color: var(--text-3);
   font-size: 10px;
+  overflow-wrap: anywhere;
 }
 
 .event-time {
-  margin-left: auto;
   flex: none;
+  margin-left: auto;
+  color: var(--text-3);
 }
 
 .event-summary {
   margin: 0;
+  padding: 0 12px 12px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.event-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
   padding: 0 12px 10px;
+  list-style: none;
+}
+
+.event-ref {
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
   color: var(--text-2);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.event-raw {
+  border-top: 1px solid var(--line);
+}
+
+.event-raw > summary {
+  padding: 8px 12px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+  user-select: none;
 }
 
 .event-payload {
-  max-height: 260px;
+  max-height: 360px;
   margin: 0;
   padding: 12px;
   overflow: auto;
   border-top: 1px solid var(--line);
   background: var(--surface);
   color: var(--text-2);
-  font-size: 11px;
-  line-height: 1.6;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .event-skeleton {

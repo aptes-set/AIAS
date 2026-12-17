@@ -3,6 +3,7 @@ package com.sentinel.sentinel_x.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.dto.TaskCreateRequest;
+import com.sentinel.sentinel_x.dto.TaskAuthorizationUpdateRequest;
 import com.sentinel.sentinel_x.dto.TaskEventPage;
 import com.sentinel.sentinel_x.dto.TaskEventView;
 import com.sentinel.sentinel_x.dto.TaskInterventionRequest;
@@ -14,6 +15,7 @@ import com.sentinel.sentinel_x.task.TaskRuntimeService;
 import com.sentinel.sentinel_x.task.TaskState;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -35,8 +37,16 @@ import java.util.Map;
 public class TaskRuntimeController {
 
     private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
-    private static final long STREAM_MAX_MILLIS = 60_000L;
-    private static final long STREAM_POLL_MILLIS = 500L;
+    private static final MediaType SSE_UTF8 = MediaType.parseMediaType("text/event-stream;charset=UTF-8");
+    private static final byte[] SSE_HEARTBEAT = ": heartbeat\n\n".getBytes(StandardCharsets.UTF_8);
+
+    /** 单条 SSE 连接的最长寿命；到期后客户端按 Last-Event-ID/since 重连续传。 */
+    @Value("${aias.task.stream.max-millis:60000}")
+    private long streamMaxMillis = 60_000L;
+    @Value("${aias.task.stream.poll-millis:500}")
+    private long streamPollMillis = 500L;
+    @Value("${aias.task.stream.heartbeat-millis:10000}")
+    private long streamHeartbeatMillis = 10_000L;
 
     private final TaskRuntimeService taskRuntimeService;
     private final UserAccountService userAccountService;
@@ -44,6 +54,13 @@ public class TaskRuntimeController {
     @PostMapping
     public Result<TaskView> create(@Valid @RequestBody TaskCreateRequest request) {
         return Result.success(taskRuntimeService.create(uid(), request));
+    }
+
+    @PutMapping("/{taskId}/authorization")
+    public Result<TaskView> updateAuthorization(
+            @PathVariable String taskId,
+            @RequestBody TaskAuthorizationUpdateRequest request) {
+        return Result.success(taskRuntimeService.updateAuthorization(uid(), taskId, request));
     }
 
     /**
@@ -86,34 +103,64 @@ public class TaskRuntimeController {
     }
 
     /**
-     * Minimal SSE bridge over the durable task_event table. It is intentionally
-     * bounded (60s) so a disconnected client cannot hold a servlet thread forever.
+     * Durable task_event SSE bridge.
+     *
+     * <p>事件游标语义（由 TaskRuntimeServiceImpl.events 的 seq &gt;= since 定义）：query 参数
+     * {@code since} 是下一条起始 seq；{@code Last-Event-ID} 是浏览器最后已收 seq，因此
+     * 后端 cursor=lastEventId+1。两者同时存在取较大者，断线重连不重不漏。空闲时每约
+     * 10s 写注释心跳并立即 flush；终态写出 done 帧后终止。连接寿命有界（默认 60s），
+     * 到期由客户端带游标重连，避免断开客户端永久占用 servlet 线程。</p>
      */
     @GetMapping(value = "/{taskId}/events/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<StreamingResponseBody> stream(@PathVariable String taskId,
                                                         @RequestParam(defaultValue = "0") long since,
-                                                        @RequestHeader(value = "Last-Event-ID", required = false) Long lastEventId) {
+                                                        @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId) {
         Long userId = uid();
         // Fail fast if the task is not owned by this user.
         taskRuntimeService.get(userId, taskId);
+        final long initialCursor = resolveStreamCursor(since, lastEventId);
 
         StreamingResponseBody body = output -> {
-            long cursor = Math.max(0, lastEventId == null ? since : lastEventId + 1);
-            long deadline = System.currentTimeMillis() + STREAM_MAX_MILLIS;
-            while (System.currentTimeMillis() < deadline) {
+            long cursor = initialCursor;
+            long now = System.currentTimeMillis();
+            long deadline = now + Math.max(1L, streamMaxMillis);
+            long heartbeatMillis = Math.max(1L, streamHeartbeatMillis);
+            long pollMillis = Math.max(1L, streamPollMillis);
+            long nextHeartbeatAt = now + heartbeatMillis;
+            // 立即写一条注释并 flush：让代理/浏览器尽快建立流，也验证连接可写。
+            output.write(SSE_HEARTBEAT);
+            output.flush();
+            while (true) {
+                long loopStartedAt = System.currentTimeMillis();
+                if (loopStartedAt >= deadline) {
+                    return;
+                }
                 TaskEventPage page = taskRuntimeService.events(userId, taskId, cursor);
                 for (var event : page.getEvents()) {
                     writeEvent(output, event);
                 }
                 cursor = page.getNextSince();
                 if (TaskState.from(page.getState()).terminal()) {
-                    output.write(("data: {\"type\":\"done\",\"state\":\""
-                            + page.getState() + "\"}\n\n").getBytes(StandardCharsets.UTF_8));
+                    java.util.Map<String, Object> done = new java.util.LinkedHashMap<>();
+                    done.put("type", "done");
+                    done.put("state", page.getState());
+                    output.write(("data: " + JSON.writeValueAsString(done) + "\n\n")
+                            .getBytes(StandardCharsets.UTF_8));
                     output.flush();
                     return;
                 }
+                now = System.currentTimeMillis();
+                if (!page.getEvents().isEmpty()) {
+                    nextHeartbeatAt = now + heartbeatMillis;
+                } else if (now >= nextHeartbeatAt) {
+                    output.write(SSE_HEARTBEAT);
+                    output.flush();
+                    nextHeartbeatAt = now + heartbeatMillis;
+                }
+                long sleepMillis = Math.min(pollMillis,
+                        Math.max(1L, Math.min(deadline - now, nextHeartbeatAt - now)));
                 try {
-                    Thread.sleep(STREAM_POLL_MILLIS);
+                    Thread.sleep(sleepMillis);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;
@@ -122,7 +169,7 @@ public class TaskRuntimeController {
         };
 
         return ResponseEntity.ok()
-                .contentType(MediaType.TEXT_EVENT_STREAM)
+                .contentType(SSE_UTF8)
                 .header("Cache-Control", "no-cache, no-transform")
                 .header("X-Accel-Buffering", "no")
                 .body(body);
@@ -147,12 +194,38 @@ public class TaskRuntimeController {
         java.util.Map<String, Object> wire = new java.util.LinkedHashMap<>();
         wire.put("seq", event.getSeq());
         wire.put("type", event.getType());
+        // payload 保持持久化的 JSON 字符串；Jackson 在 JSON 字符串内部转义换行/CR/引号，
+        // 因此单行 data 始终是一帧，多行 payload 不会破坏 SSE 边界。
         wire.put("payload", event.getPayload());
         wire.put("createdAt", event.getCreatedAt() == null ? null : event.getCreatedAt().toString());
         String json = JSON.writeValueAsString(wire);
-        output.write(("id: " + event.getSeq() + "\nevent: " + event.getType() + "\ndata: " + json + "\n\n")
-                .getBytes(StandardCharsets.UTF_8));
+        String eventType = event.getType() == null ? "message"
+                : event.getType().replace('\r', ' ').replace('\n', ' ');
+        String frame = "id: " + event.getSeq()
+                + "\nevent: " + eventType
+                + "\ndata: " + json + "\n\n";
+        output.write(frame.getBytes(StandardCharsets.UTF_8));
         output.flush();
+    }
+
+    /**
+     * since=下一条起始 seq（inclusive lower bound）；Last-Event-ID=最后已收 seq，
+     * 因此换算为 lastEventId+1。两者都给出时取两者中更靠后的游标，避免轮询已推进
+     * 而 SSE 重连头较旧时重复回放。非法/负值头被忽略，不使整条流失败。
+     */
+    static long resolveStreamCursor(long since, String lastEventId) {
+        long cursor = Math.max(0L, since);
+        if (lastEventId != null && !lastEventId.isBlank()) {
+            try {
+                long last = Long.parseLong(lastEventId.trim());
+                if (last >= 0L && last < Long.MAX_VALUE) {
+                    cursor = Math.max(cursor, last + 1L);
+                }
+            } catch (NumberFormatException ignored) {
+                // 容忍非数字头（代理/客户端异常），退回 since。
+            }
+        }
+        return cursor;
     }
 
     private Long uid() {

@@ -2,7 +2,9 @@ package com.sentinel.sentinel_x.task;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sentinel.sentinel_x.common.ContractException;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.sentinel.sentinel_x.controller.InternalTaskTreeController;
 import com.sentinel.sentinel_x.entity.TaskEvidenceRecord;
 import com.sentinel.sentinel_x.entity.TaskFindingRecord;
@@ -15,6 +17,7 @@ import com.sentinel.sentinel_x.mapper.TaskRecordMapper;
 import com.sentinel.sentinel_x.mapper.TaskTreeRecordMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,13 +36,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Backend enforcement tests for the verification gate.
+ * AI-first backend verification tests (supersedes the old V40 rejection/downgrade gate).
  *
- * These are service/controller tests (standalone MockMvc, no Flyway/MySQL needed):
- * the real TaskTreeService + real TaskVerificationService enforce the gate; only
- * persistence mappers and the JdbcTemplate boundary are mocked. The full MySQL
- * Flyway integration path remains exercised separately by the project's existing
- * integration suite.
+ * Verifier/EvidenceProof is an optional post-hoc record: it never changes the AI's
+ * requested status and never rejects finding_create. Only a genuine independent replay
+ * may project independent_verified; otherwise confirmed is recorded as ai_confirmed.
+ * Real TaskTreeService + real TaskVerificationService run here; only persistence
+ * mappers/JdbcTemplate are mocked. Full MySQL/Flyway coverage is in
+ * TaskVerificationIntegrationTest.
  */
 class TaskVerificationGateTest {
 
@@ -57,6 +61,12 @@ class TaskVerificationGateTest {
 
     @BeforeEach
     void setUp() {
+        // saveWithExpectedVersion uses a MyBatis-Plus LambdaUpdateWrapper; pure unit tests
+        // have no MyBatis context, so initialize the entity's lambda column cache once.
+        if (TableInfoHelper.getTableInfo(TaskTreeRecord.class) == null) {
+            TableInfoHelper.initTableInfo(
+                    new MapperBuilderAssistant(new MybatisConfiguration(), ""), TaskTreeRecord.class);
+        }
         TaskRecordMapper taskMapper = mock(TaskRecordMapper.class);
         treeMapper = mock(TaskTreeRecordMapper.class);
         TaskAttemptRecordMapper attemptMapper = mock(TaskAttemptRecordMapper.class);
@@ -114,19 +124,22 @@ class TaskVerificationGateTest {
     }
 
     @Test
-    void findingEndpointDowngradesHighConfirmedWithoutVerificationRefToCriticOnly() throws Exception {
+    void findingEndpointKeepsHighConfirmedWithoutVerificationRefAsAiConfirmed() throws Exception {
         mvc.perform(post("/api/internal/v1/tasks/" + TASK_ID + "/tree/finding")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(findingBody("confirmed", "high", ""))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.status").value("candidate"))
-                .andExpect(jsonPath("$.data.verification_level").value("critic_only"));
+                .andExpect(jsonPath("$.data.status").value("confirmed"))
+                .andExpect(jsonPath("$.data.ai_verdict").value("confirmed"))
+                .andExpect(jsonPath("$.data.verification_level").value("ai_confirmed"));
 
         TaskFindingRecord saved = captureFinding();
-        assertEquals("candidate", saved.getStatus());
-        assertEquals("critic_only", saved.getVerificationLevel());
+        assertEquals("confirmed", saved.getStatus());
+        assertEquals("confirmed", saved.getAiVerdict());
+        assertEquals("ai_confirmed", saved.getVerificationLevel());
         assertNotEquals("independent_verified", saved.getVerificationLevel());
+        // PoC gate is bypassed too: no assertion should run for AI-first confirmed findings.
         verify(pocService, never()).assertConfirmedAllowed(anyString(), anyString());
     }
 
@@ -141,6 +154,7 @@ class TaskVerificationGateTest {
                                 findingBody("confirmed", "high", "obs_0123456789abcdef"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("confirmed"))
+                .andExpect(jsonPath("$.data.ai_verdict").value("confirmed"))
                 .andExpect(jsonPath("$.data.verification_level").value("independent_verified"))
                 .andExpect(jsonPath("$.data.verification_verdict").value("confirmed"))
                 .andExpect(jsonPath("$.data.verification_evidence_ref")
@@ -148,18 +162,20 @@ class TaskVerificationGateTest {
 
         TaskFindingRecord saved = captureFinding();
         assertEquals("confirmed", saved.getStatus());
+        assertEquals("confirmed", saved.getAiVerdict());
         assertEquals("independent_verified", saved.getVerificationLevel());
         assertEquals("obs_0123456789abcdef", saved.getVerificationEvidenceRef());
     }
 
     @Test
-    void lowRiskConfirmedWithoutRecordStaysConfirmedButNeverClaimsIndependentVerified() throws Exception {
+    void lowRiskConfirmedWithoutRecordStaysConfirmedAsAiConfirmed() throws Exception {
         mvc.perform(post("/api/internal/v1/tasks/" + TASK_ID + "/tree/finding")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(findingBody("confirmed", "low", ""))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("confirmed"))
-                .andExpect(jsonPath("$.data.verification_level").value("critic_only"));
+                .andExpect(jsonPath("$.data.ai_verdict").value("confirmed"))
+                .andExpect(jsonPath("$.data.verification_level").value("ai_confirmed"));
     }
 
     @Test
@@ -171,16 +187,30 @@ class TaskVerificationGateTest {
 
         Map<String, Object> forged = verificationService.save(
                 TASK_ID, Map.of("record", verificationRecord(true, false)));
-        assertEquals("candidate", forged.get("verification_level"),
+        assertEquals("confirmed", forged.get("status"), "Verifier record must not rewrite AI status");
+        assertEquals("confirmed", forged.get("ai_verdict"));
+        assertEquals("confirmed", forged.get("verdict"), "Verifier verdict stays separate");
+        assertEquals("ai_confirmed", forged.get("verification_level"),
                 "confirmed verdict without baseline+payload successful calls must not be verified");
 
         Map<String, Object> notReadOnly = verificationService.save(
                 TASK_ID, Map.of("record", verificationRecord(false, true)));
-        assertEquals("candidate", notReadOnly.get("verification_level"));
+        assertEquals("confirmed", notReadOnly.get("status"));
+        assertEquals("ai_confirmed", notReadOnly.get("verification_level"));
+
+        Map<String, Object> refutedRecord = verificationRecord(true, true);
+        refutedRecord.put("verdict", "refuted");
+        Map<String, Object> refuted = verificationService.save(
+                TASK_ID, Map.of("record", refutedRecord));
+        assertEquals("confirmed", refuted.get("status"), "AI status is preserved");
+        assertEquals("confirmed", refuted.get("ai_verdict"));
+        assertEquals("refuted", refuted.get("verdict"), "Verifier verdict is preserved verbatim");
+        assertEquals("ai_confirmed", refuted.get("verification_level"),
+                "refuted verifier verdict can never become independent_verified");
     }
 
     @Test
-    void verifyEndpointRejectsHighConfirmedWithoutVerificationRecord() throws Exception {
+    void verifyEndpointAcceptsHighConfirmedWithoutVerificationRecord() throws Exception {
         TaskTreeRecord tree = new TaskTreeRecord();
         tree.setTaskId(TASK_ID);
         tree.setTree("""
@@ -191,12 +221,18 @@ class TaskVerificationGateTest {
         tree.setVersion(1);
         tree.setUpdatedAt(java.time.LocalDateTime.now());
         when(treeMapper.selectById(TASK_ID)).thenReturn(tree);
-        ContractException ex = assertThrows(ContractException.class, () ->
-                taskTreeService.verifyHypothesis(
-                        TASK_ID, "h1", List.of(EVIDENCE_ID), "IDOR", "high", ""));
-        assertEquals(409, ex.getStatus());
-        assertEquals(ContractException.VERIFICATION_REQUIRED, ex.getCode());
-        assertTrue(ex.getMessage().contains("独立验证"), ex.getMessage());
+        when(treeMapper.update(nullable(TaskTreeRecord.class), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        Map<String, Object> finding = taskTreeService.verifyHypothesis(
+                TASK_ID, "h1", List.of(EVIDENCE_ID), "IDOR", "high", "");
+        assertEquals("confirmed", finding.get("status"));
+        assertEquals("confirmed", finding.get("ai_verdict"));
+        assertEquals("ai_confirmed", finding.get("verification_level"));
+        assertNotEquals("independent_verified", finding.get("verification_level"));
+        TaskFindingRecord saved = captureFinding();
+        assertEquals("confirmed", saved.getStatus());
+        assertEquals("confirmed", saved.getAiVerdict());
+        assertEquals("ai_confirmed", saved.getVerificationLevel());
     }
 
     @Test
@@ -206,6 +242,8 @@ class TaskVerificationGateTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(body)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("confirmed"))
+                .andExpect(jsonPath("$.data.ai_verdict").value("confirmed"))
                 .andExpect(jsonPath("$.data.verification_level").value("independent_verified"))
                 .andExpect(jsonPath("$.data.verdict").value("confirmed"))
                 .andExpect(jsonPath("$.data.evidence_ref").value("obs_0123456789abcdef"));
@@ -216,9 +254,63 @@ class TaskVerificationGateTest {
                 any(Object[].class))).thenReturn(List.of(listed));
         mvc.perform(get("/api/internal/v1/tasks/" + TASK_ID + "/tree/verifications"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].ai_verdict").value("confirmed"))
                 .andExpect(jsonPath("$.data[0].verification_level").value("independent_verified"))
                 .andExpect(jsonPath("$.data[0].verdict").value("confirmed"))
                 .andExpect(jsonPath("$.data[0].evidence_ref").value("obs_0123456789abcdef"));
+    }
+
+    @Test
+    void resolveGateNeverRewritesAiRequestedStatus() {
+        Map<String, Object> noProof = verificationService.resolveGate(
+                TASK_ID, "", "confirmed", "critical", true);
+        assertEquals("confirmed", noProof.get("status"));
+        assertEquals("confirmed", noProof.get("ai_verdict"));
+        assertEquals("ai_confirmed", noProof.get("verification_level"));
+        assertNotEquals("independent_verified", noProof.get("verification_level"));
+
+        when(jdbc.queryForObject(contains("task_finding_verification"), eq(Integer.class),
+                eq(TASK_ID), eq("obs_ref"))).thenReturn(1);
+        Map<String, Object> independent = verificationService.resolveGate(
+                TASK_ID, "obs_ref", "confirmed", "critical", true);
+        assertEquals("confirmed", independent.get("status"));
+        assertEquals("independent_verified", independent.get("verification_level"));
+        assertEquals("confirmed", independent.get("verification_verdict"));
+        assertEquals("obs_ref", independent.get("verification_evidence_ref"));
+
+        Map<String, Object> candidate = verificationService.resolveGate(
+                TASK_ID, "obs_ref", "candidate", "high", true);
+        assertEquals("candidate", candidate.get("status"), "candidate stays candidate");
+        assertEquals("critic_only", candidate.get("verification_level"));
+
+        Map<String, Object> rejected = verificationService.resolveGate(
+                TASK_ID, "", "rejected", "high", false);
+        assertEquals("rejected", rejected.get("status"));
+        assertEquals("candidate", rejected.get("verification_level"));
+    }
+
+    @Test
+    void aiVerdictAndRequestedStatusTakePrecedenceOverVerdictRecord() {
+        Map<String, Object> record = verificationRecord(true, true);
+        record.put("status", "candidate");
+        record.put("ai_verdict", "confirmed");
+        record.put("verdict", "confirmed");
+        Map<String, Object> saved = verificationService.save(TASK_ID, Map.of("record", record));
+        assertEquals("confirmed", saved.get("status"));
+        assertEquals("confirmed", saved.get("ai_verdict"));
+        assertEquals("confirmed", saved.get("verdict"), "verifier verdict must not be overwritten");
+        assertEquals("independent_verified", saved.get("verification_level"));
+
+        Map<String, Object> requestedOnly = verificationRecord(true, false);
+        requestedOnly.remove("status");
+        requestedOnly.put("requested_status", "confirmed");
+        requestedOnly.put("verdict", "blocked");
+        Map<String, Object> savedRequested = verificationService.save(
+                TASK_ID, Map.of("record", requestedOnly));
+        assertEquals("confirmed", savedRequested.get("status"));
+        assertEquals("confirmed", savedRequested.get("ai_verdict"));
+        assertEquals("blocked", savedRequested.get("verdict"));
+        assertEquals("ai_confirmed", savedRequested.get("verification_level"));
     }
 
     private TaskFindingRecord captureFinding() {

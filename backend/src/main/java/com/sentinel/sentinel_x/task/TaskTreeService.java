@@ -5,7 +5,6 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinel.sentinel_x.common.BusinessException;
-import com.sentinel.sentinel_x.common.ContractException;
 import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.entity.TaskAttemptRecord;
 import com.sentinel.sentinel_x.entity.TaskEvidenceRecord;
@@ -43,7 +42,7 @@ public class TaskTreeService {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int NO_EVIDENCE_ROUNDS = 3;
-    /** P1-2：finding 允许的状态（confirmed 必须带 evidence）。 */
+    /** AI-first：finding 允许的状态；confirmed 不要求 evidence/verifier/PoC 前置证明。 */
     private static final List<String> FINDING_STATUSES =
             List.of("candidate", "confirmed", "rejected");
     /** P1-3：树里允许显式改的假设状态；verified 只能走 verifyHypothesis。
@@ -57,9 +56,9 @@ public class TaskTreeService {
     private final TaskAttemptRecordMapper attemptMapper;
     private final TaskEvidenceRecordMapper evidenceMapper;
     private final TaskFindingRecordMapper findingMapper;
-    /** P5-05：confirmed finding 必须挂在 verified=1 的 PoC 上。 */
+    /** 历史依赖保留用于兼容旧构造签名；AI-first 下 PoC 不再阻断 confirmed。 */
     private final TaskPocService pocService;
-    /** 独立验证事实表：high/critical confirmed 的 backend 侧硬门禁。 */
+    /** 独立验证事实表：只提供旁路投影（independent_verified / ai_confirmed / critic_only）。 */
     private final TaskVerificationService verificationService;
 
     @Transactional
@@ -305,66 +304,50 @@ public class TaskTreeService {
     public Map<String, Object> verifyHypothesis(String taskId, String hypothesisId,
                                                  List<String> evidenceIds, String title,
                                                  String severity) {
-        return verifyHypothesis(taskId, hypothesisId, evidenceIds, title, severity, "", false);
+        return verifyHypothesisInternal(taskId, hypothesisId, evidenceIds, title, severity, "");
     }
 
     /**
-     * 内部 HTTP 确认入口用的强制校验重载：high/critical 没有有效独立验证时
-     * 直接 409 VERIFICATION_REQUIRED，不写 confirmed finding。
+     * 内部 HTTP 确认入口：保留 verificationRef 用于附带 Verifier 旁路投影。
+     * AI-first 下无独立验证记录也按 AI 结论写 confirmed（verification_level=ai_confirmed），
+     * 不抛 VERIFICATION_REQUIRED、不改写状态。
      */
     @Transactional
     public Map<String, Object> verifyHypothesis(String taskId, String hypothesisId,
                                                  List<String> evidenceIds, String title,
                                                  String severity, String verificationRef) {
-        return verifyHypothesis(taskId, hypothesisId, evidenceIds, title, severity,
-                verificationRef, true);
+        return verifyHypothesisInternal(taskId, hypothesisId, evidenceIds, title, severity,
+                verificationRef);
     }
 
-    private Map<String, Object> verifyHypothesis(String taskId, String hypothesisId,
-                                                  List<String> evidenceIds, String title,
-                                                  String severity, String verificationRef,
-                                                  boolean verificationGate) {
-        if (evidenceIds == null || evidenceIds.isEmpty()) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR, "verified finding 必须有 evidence");
-        }
-        // Gate: every evidence id must exist in this task.
-        for (String evidenceId : evidenceIds) {
-            TaskEvidenceRecord evidence = evidenceMapper.selectById(evidenceId);
-            if (evidence == null || !taskId.equals(evidence.getTaskId())) {
-                throw new BusinessException(ErrorCode.PARAM_ERROR, "evidence 不存在或不属于当前任务");
-            }
-        }
+    private Map<String, Object> verifyHypothesisInternal(String taskId, String hypothesisId,
+                                                          List<String> evidenceIds, String title,
+                                                          String severity, String verificationRef) {
+        requireTask(taskId);
+        // 真实数据完整性：给出的 evidence 必须属于当前任务；不要求 confirmed 必须有 evidence。
+        List<String> ids = requireOwnedEvidence(taskId, evidenceIds);
         Map<String, Object> tree = get(taskId);
         Map<String, Object> hypothesis = findHypothesis(tree, hypothesisId);
         if (hypothesis == null) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "假设不存在");
         }
         String safeSeverity = severity == null || severity.isBlank() ? "medium" : severity.trim().toLowerCase();
-        String verificationLevel = "critic_only";
-        String verificationVerdict = "";
-        String verificationEvidenceRef = "";
-        if (verificationGate) {
-            boolean valid = verificationService.hasValidIndependent(taskId, verificationRef);
-            if (("high".equals(safeSeverity) || "critical".equals(safeSeverity)) && !valid) {
-                throw ContractException.verificationRequired(taskId,
-                        "hypothesis confirmation requires task_finding_verification record");
-            }
-            Map<String, Object> gate = verificationService.resolveGate(
-                    taskId, verificationRef, "confirmed", safeSeverity, true);
-            verificationLevel = String.valueOf(gate.get("verification_level"));
-            verificationVerdict = String.valueOf(gate.get("verification_verdict"));
-            verificationEvidenceRef = String.valueOf(gate.get("verification_evidence_ref"));
-        }
+        // Verifier 只做事后旁路：不改变 status=confirmed，独立验证有效才标 independent_verified。
+        Map<String, Object> gate = verificationService.resolveGate(
+                taskId, verificationRef, "confirmed", safeSeverity, !ids.isEmpty());
+        String verificationLevel = String.valueOf(gate.getOrDefault("verification_level", "ai_confirmed"));
+        String verificationVerdict = String.valueOf(gate.getOrDefault("verification_verdict", ""));
+        String verificationEvidenceRef = String.valueOf(gate.getOrDefault("verification_evidence_ref", ""));
         hypothesis.put("status", "verified");
         @SuppressWarnings("unchecked")
-        List<String> ids = (List<String>) hypothesis.computeIfAbsent("evidence_ids", k -> new ArrayList<>());
-        for (String id : evidenceIds) {
-            if (!ids.contains(id)) ids.add(id);
+        List<String> idsInTree = (List<String>) hypothesis.computeIfAbsent("evidence_ids", k -> new ArrayList<>());
+        for (String id : ids) {
+            if (!idsInTree.contains(id)) idsInTree.add(id);
         }
         for (Map<String, Object> edge : edges(tree)) {
             if (hypothesisId.equals(String.valueOf(edge.get("to")))) {
                 edge.put("status", "confirmed");
-                edge.put("evidence_ids", new ArrayList<>(evidenceIds));
+                edge.put("evidence_ids", new ArrayList<>(ids));
                 edge.put("confidence", hypothesis.get("confidence"));
             }
         }
@@ -379,7 +362,8 @@ public class TaskTreeService {
             finding.setTitle(title == null ? String.valueOf(hypothesis.get("claim")) : title);
             finding.setSeverity(safeSeverity);
             finding.setStatus("confirmed");
-            finding.setEvidenceIds(write(evidenceIds));
+            finding.setEvidenceIds(write(ids));
+            finding.setAiVerdict("confirmed");
             finding.setVerificationLevel(verificationLevel);
             finding.setVerificationVerdict(verificationVerdict);
             finding.setVerificationEvidenceRef(verificationEvidenceRef);
@@ -389,7 +373,8 @@ public class TaskTreeService {
             finding.setStatus("confirmed");
             finding.setTitle(title == null ? finding.getTitle() : title);
             finding.setSeverity(safeSeverity);
-            finding.setEvidenceIds(write(evidenceIds));
+            finding.setEvidenceIds(write(ids));
+            finding.setAiVerdict("confirmed");
             finding.setVerificationLevel(verificationLevel);
             finding.setVerificationVerdict(verificationVerdict);
             finding.setVerificationEvidenceRef(verificationEvidenceRef);
@@ -401,36 +386,32 @@ public class TaskTreeService {
     }
 
     /**
-     * P4 兼容入口：只有 evidence 门禁（{@code confirmed} 必须有 evidence）。
-     *
-     * <p>保留它是为了不改变 P1-2 已验收的行为与既有测试；P5-05 的 PoC 硬门禁在
-     * {@link #addFinding(String, String, String, String, String, List, String)}，
-     * HTTP 入口（internal {@code /tree/finding}）一律走那一个。</p>
+     * P4 兼容入口：按 AI 给出的 status 原样保存；给出的 evidence 必须是本任务真实证据，
+     * 但不以 evidence 数量作为 confirmed 的否决条件。
      */
     @Transactional
     public Map<String, Object> addFinding(String taskId, String hypothesisId, String title,
                                           String severity, String status,
                                           List<String> evidenceIds) {
         return addFindingInternal(taskId, hypothesisId, title, severity, status,
-                evidenceIds, null, false, "", false);
+                evidenceIds, null, "");
     }
 
     /**
-     * P5-05 入口：{@code status=confirmed} 时，{@code poc_id} 必须指向本任务
-     * verified=1 的 PoC，否则 409 {@code POC_REQUIRED}。
+     * 兼容入口：pocId 只作为可选附加字段落库；AI-first 下 PoC 状态不阻断/降级 confirmed。
      */
     @Transactional
     public Map<String, Object> addFinding(String taskId, String hypothesisId, String title,
                                           String severity, String status,
                                           List<String> evidenceIds, String pocId) {
         return addFindingInternal(taskId, hypothesisId, title, severity, status,
-                evidenceIds, pocId, true, "", false);
+                evidenceIds, pocId, "");
     }
 
     /**
-     * 内部 finding 创建入口的验证门：high/critical confirmed 没有有效
-     * verification_ref 时默认降级 candidate；低/中风险保留 confirmed 但只标
-     * critic_only，绝不伪造 independent_verified。
+     * 内部 finding 创建入口：保存 AI 请求的 status/ai_verdict；verification_ref 只用于
+     * 查找可选 Verifier 记录并投影 verification_level（有效独立验证 -> independent_verified，
+     * 否则 confirmed -> ai_confirmed）。绝不因缺少 proof/verifier/PoC 拒写或降级。
      */
     @Transactional
     public Map<String, Object> addFindingEnforced(String taskId, String hypothesisId, String title,
@@ -438,14 +419,13 @@ public class TaskTreeService {
                                                   List<String> evidenceIds, String pocId,
                                                   String verificationRef) {
         return addFindingInternal(taskId, hypothesisId, title, severity, status,
-                evidenceIds, pocId, true, verificationRef, true);
+                evidenceIds, pocId, verificationRef);
     }
 
     private Map<String, Object> addFindingInternal(String taskId, String hypothesisId, String title,
                                                    String severity, String status,
                                                    List<String> evidenceIds, String pocId,
-                                                   boolean pocGate, String verificationRef,
-                                                   boolean verificationGate) {
+                                                   String verificationRef) {
         requireTask(taskId);
         String normalizedStatus = status == null || status.isBlank()
                 ? "candidate" : status.trim().toLowerCase();
@@ -454,29 +434,17 @@ public class TaskTreeService {
                     "status 只允许 " + FINDING_STATUSES);
         }
         List<String> ids = requireOwnedEvidence(taskId, evidenceIds);
-        if ("confirmed".equals(normalizedStatus) && ids.isEmpty()) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR,
-                    "confirmed finding 必须有 evidence（无证据不确认）");
-        }
         String safeTitle = title == null || title.isBlank() ? "(untitled)" : title.trim();
         String safeHypothesis = hypothesisId == null || hypothesisId.isBlank() ? null : hypothesisId.trim();
         String safeSeverity = severity == null || severity.isBlank() ? "medium" : severity.trim().toLowerCase();
+        // AI 的结论是唯一真相源：effectiveStatus 永远等于 normalizedStatus。
         String effectiveStatus = normalizedStatus;
-        String verificationLevel = ids.isEmpty() ? "candidate" : "critic_only";
-        String verificationVerdict = "";
-        String verificationEvidenceRef = "";
-        if (verificationGate) {
-            Map<String, Object> gate = verificationService.resolveGate(
-                    taskId, verificationRef, normalizedStatus, safeSeverity, !ids.isEmpty());
-            effectiveStatus = String.valueOf(gate.get("status"));
-            verificationLevel = String.valueOf(gate.get("verification_level"));
-            verificationVerdict = String.valueOf(gate.get("verification_verdict"));
-            verificationEvidenceRef = String.valueOf(gate.get("verification_evidence_ref"));
-        }
-        if (pocGate && "confirmed".equals(effectiveStatus)) {
-            // P5-05：无 PoC / PoC verified=0 / PoC 属于其它任务 → 409 POC_REQUIRED
-            pocService.assertConfirmedAllowed(taskId, pocId);
-        }
+        Map<String, Object> gate = verificationService.resolveGate(
+                taskId, verificationRef, normalizedStatus, safeSeverity, !ids.isEmpty());
+        String verificationLevel = String.valueOf(gate.getOrDefault("verification_level",
+                ids.isEmpty() ? "candidate" : "critic_only"));
+        String verificationVerdict = String.valueOf(gate.getOrDefault("verification_verdict", ""));
+        String verificationEvidenceRef = String.valueOf(gate.getOrDefault("verification_evidence_ref", ""));
 
         QueryWrapper<TaskFindingRecord> query = new QueryWrapper<>();
         query.eq("task_id", taskId);
@@ -496,6 +464,7 @@ public class TaskTreeService {
             finding.setTitle(safeTitle);
             finding.setSeverity(safeSeverity);
             finding.setStatus(effectiveStatus);
+            finding.setAiVerdict(effectiveStatus);
             finding.setEvidenceIds(write(ids));
             finding.setPocId(safePocId);
             finding.setVerificationLevel(verificationLevel);
@@ -507,6 +476,7 @@ public class TaskTreeService {
             finding.setTitle(safeTitle);
             finding.setSeverity(safeSeverity);
             finding.setStatus(effectiveStatus);
+            finding.setAiVerdict(effectiveStatus);
             finding.setEvidenceIds(write(mergeIds(finding.getEvidenceIds(), ids)));
             finding.setVerificationLevel(verificationLevel);
             finding.setVerificationVerdict(verificationVerdict);
@@ -522,8 +492,9 @@ public class TaskTreeService {
     /**
      * P1-3：tree_update 里“标记假设 dead/rejected/open”的真实落库入口。
      *
-     * <p>只允许把假设标成 open / verifying / dead / rejected；verified 必须走
-     * {@link #verifyHypothesis}（它带 evidence 门禁并产出 finding），避免绕过门禁。</p>
+     * <p>只允许把假设标成 open / verifying / dead / rejected；verified 走
+     * {@link #verifyHypothesis}（它产出 confirmed finding；证据按给出的有效 ids 落库，
+     * 但不以 evidence/verifier/PoC 否决 AI 结论）。</p>
      */
     @Transactional
     public Map<String, Object> updateHypothesisStatus(String taskId, String hypothesisId,
@@ -853,21 +824,30 @@ public class TaskTreeService {
         view.put("status", record.getStatus());
         view.put("evidence_ids", readValue(record.getEvidenceIds(), List.of()));
         view.put("poc_id", record.getPocId());
+        String aiVerdict = record.getAiVerdict();
+        if (aiVerdict == null || aiVerdict.isBlank()) {
+            aiVerdict = record.getStatus() == null ? "" : record.getStatus();
+        }
+        view.put("ai_verdict", aiVerdict);
         String level = record.getVerificationLevel();
         if (level == null || level.isBlank()) {
             Object evidence = readValue(record.getEvidenceIds(), List.of());
             boolean hasEvidence = evidence instanceof List<?> list && !list.isEmpty();
-            level = hasEvidence ? "critic_only" : "candidate";
+            level = "confirmed".equals(record.getStatus()) ? "ai_confirmed"
+                    : (hasEvidence ? "critic_only" : "candidate");
         }
         view.put("verification_level", level);
-        view.put("verification_verdict", record.getVerificationVerdict() == null
-                ? "" : record.getVerificationVerdict());
+        String verifierVerdict = record.getVerificationVerdict() == null
+                ? "" : record.getVerificationVerdict();
+        view.put("verification_verdict", verifierVerdict);
+        view.put("verifier_verdict", verifierVerdict);
         view.put("verification_evidence_ref", record.getVerificationEvidenceRef() == null
                 ? "" : record.getVerificationEvidenceRef());
         Map<String, Object> verification = new LinkedHashMap<>();
         verification.put("level", level);
-        verification.put("verdict", record.getVerificationVerdict() == null
-                ? "" : record.getVerificationVerdict());
+        verification.put("ai_verdict", aiVerdict);
+        verification.put("verdict", verifierVerdict);
+        verification.put("verifier_verdict", verifierVerdict);
         verification.put("evidence_ref", record.getVerificationEvidenceRef() == null
                 ? "" : record.getVerificationEvidenceRef());
         view.put("verification", verification);

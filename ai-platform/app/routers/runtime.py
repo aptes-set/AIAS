@@ -37,7 +37,7 @@ from app.runtime.prompt_registry import (
     PromptValidationError,
     get_prompt_registry,
 )
-from app.runtime.reasoner import Reasoner
+from app.runtime.agent_session import AgentSession
 from app.runtime.runtime_settings import (
     RuntimeSettingsError,
     get_runtime_settings,
@@ -45,7 +45,6 @@ from app.runtime.runtime_settings import (
 )
 from app.runtime import (graph_registry, rerun, task_assets, task_constraints,
                          task_control, task_goals, task_llm, task_views)
-from app.runtime.service import ReasoningRuntime
 from app.runtime.state_ops import backup_state, health_check
 from app.providers.pool_control import (
     PoolControlError,
@@ -60,7 +59,6 @@ from app.runtime.task_orchestrator import (
     get_task_orchestrator,
     is_terminal_status,
 )
-from app.runtime.tool_router import ToolRouter
 
 router = APIRouter(prefix="/api/v1/runtime", tags=["runtime"])
 
@@ -133,12 +131,9 @@ class LoginHandoffAnswerRequest(BaseModel):
 
 
 
-def _runtime() -> ReasoningRuntime:
-    return ReasoningRuntime(
-        reasoner=Reasoner(LLMClient()),
-        router=ToolRouter(),
-        client=TaskRuntimeClient(),
-    )
+def _runtime() -> AgentSession:
+    """Default runtime API drives the same AI-native session as the worker."""
+    return AgentSession(llm=LLMClient(), client=TaskRuntimeClient())
 
 
 @router.get("/health")
@@ -153,15 +148,9 @@ async def health() -> dict[str, Any]:
 @router.post("/tasks/{task_id}/step")
 async def step(task_id: str, request: RuntimeStepRequest) -> dict[str, Any]:
     try:
-        result = await _runtime().step(
-            task_id,
-            tool_name=request.tool_name,
-            tool_args=request.tool_args,
-            user_intent=request.user_intent,
-            budget=request.budget,
-            read_only=request.read_only,
-            max_risk=request.max_risk,
-        )
+        # One model-driven turn; old tool_name/args form fields are accepted
+        # only for wire compatibility and cannot route around the AI session.
+        result = await _runtime().run_turn(task_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

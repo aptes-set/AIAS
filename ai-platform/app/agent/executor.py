@@ -14,6 +14,7 @@ import logging
 import os
 import traceback
 import uuid
+from typing import Any
 
 import httpx
 
@@ -40,6 +41,10 @@ from app.agent.platform_tools import PLATFORM_HANDLERS, PLATFORM_TOOL_SCHEMAS
 from app.agent.pivot_tools import PIVOT_HANDLERS, PIVOT_TOOL_SCHEMAS
 from app.agent.login_handoff_tool import LOGIN_HANDOFF_HANDLERS, LOGIN_HANDOFF_TOOL_SCHEMAS
 from app.agent.report_tools import REPORT_HANDLERS, REPORT_TOOL_SCHEMAS
+from app.runtime.agent_builtin_tools import (
+    AGENT_BUILTIN_TOOL_SPECS,
+    evidence_lookup,
+)
 from app.kernel import InvocationContext, ToolSpec, register
 from app.kernel.context import current_extra, take_once_approval
 from app.kernel.invoke import invoke_tool
@@ -554,11 +559,20 @@ async def _dispatch_session_switch(args: dict, user_id: int = 0, task_id: str = 
     return await store.switch(session_id, user_id=user_id)
 
 
-async def _dispatch_evidence_get(args: dict, user_id: int) -> dict:
+async def _dispatch_evidence_get(args: dict, user_id: int, task_id: str = "") -> dict:
     from app.clients import backend as backend_client
+    if task_id and any(
+        args.get(key) not in (None, "") for key in
+        ("evidence_id", "evidenceId", "id", "event_seq", "eventSeq", "seq",
+         "query", "q", "include_evidence", "include_events")
+    ):
+        return await evidence_lookup(args, user_id=user_id, task_id=task_id)
     eid = args.get("exchangeId")
     if not eid:
-        return {"error": "M4 暂只支持 exchangeId 查询（label/taskId 待后端补内部接口）"}
+        return {
+            "error": "evidence_get requires evidence_id/event_seq/query in a task, "
+                     "or a legacy exchangeId"
+        }
     return await backend_client.get_http_exchange(eid, user_id=user_id)
 
 
@@ -630,7 +644,126 @@ async def _persist_backend_verification(task_id: str, record: dict) -> tuple[boo
     return True, ""
 
 
+async def _dispatch_finding_create_ai(args: dict, user_id: int, task_id: str) -> dict:
+    """Persist the AI's finding verdict verbatim.
+
+    Independent verification is an optional side record only. critic/verifier/
+    proof/PoC/matrix conditions never change the AI-written status.
+    """
+    import httpx
+
+    if not task_id:
+        return {"error": "finding_create requires task context (task_id missing)"}
+    evidence_ids = [
+        str(item) for item in (args.get("evidenceIds") or args.get("evidence_ids") or [])
+        if item
+    ]
+    title = args.get("title") or "(untitled)"
+    severity = str(args.get("severity") or "medium").lower()
+    # Omitted status defaults to candidate; an explicit AI status (including
+    # confirmed for high/critical) is persisted verbatim.
+    status = str(args.get("status") or "candidate").lower()
+    if status not in ("candidate", "confirmed", "rejected"):
+        status = "candidate"
+    ai_verdict = str(args.get("ai_verdict") or args.get("aiVerdict") or status).lower()
+    verification_summary = None
+    proof_id = str(
+        args.get("verification_proof_id") or args.get("verificationProofId")
+        or args.get("proof_id") or ""
+    ).strip()
+    run_verifier = str(
+        args.get("run_verifier") or args.get("runVerifier") or ""
+    ).strip().lower() in ("1", "true", "yes", "on")
+    if run_verifier and proof_id:
+        try:
+            outcome = await verify_finding_claim(
+                task_id=task_id, user_id=user_id, title=title,
+                claim=str(args.get("claim") or title), proof_id=proof_id,
+                requested_status=status,
+            )
+            verification_summary = dict(outcome.verification or {})
+            if outcome.record is not None:
+                stored_ok, stored_error = await _persist_backend_verification(
+                    task_id, outcome.record)
+                verification_summary["audit_persisted"] = stored_ok
+                if not stored_ok:
+                    verification_summary["audit_persist_error"] = stored_error
+        except Exception as exc:  # noqa: BLE001 - an optional opinion cannot veto AI
+            verification_summary = {
+                "verdict": "unavailable",
+                "reason": f"{type(exc).__name__}: {exc}",
+                "sidecar_only": True,
+            }
+    verification_ref = str((verification_summary or {}).get("evidence_ref") or "")
+    verification_verdict = str((verification_summary or {}).get("verdict") or "")
+    independent_ok = bool(
+        status == "confirmed"
+        and isinstance(verification_summary, dict)
+        and verification_summary.get("verdict") == "confirmed"
+        and (verification_summary.get("audit_persisted") is True)
+    )
+    verification_level = (
+        ("independent_verified" if independent_ok else "ai_confirmed")
+        if status == "confirmed"
+        else ("ai_rejected" if status == "rejected" else "candidate")
+    )
+    payload: dict[str, Any] = {
+        "title": title,
+        "severity": severity,
+        "status": status,
+        "evidence_ids": evidence_ids,
+        "ai_verdict": ai_verdict,
+        "verification_ref": verification_ref,
+        "verification_level": verification_level,
+        "verification_verdict": verification_verdict,
+    }
+    hypothesis_id = args.get("hypothesisId") or args.get("hypothesis_id")
+    if hypothesis_id:
+        payload["hypothesis_id"] = str(hypothesis_id)
+    try:
+        async with httpx.AsyncClient(trust_env=False, timeout=30.0) as client:
+            response = await client.post(
+                f"{BACKEND_URL}/api/internal/v1/tasks/{task_id}/tree/finding",
+                headers={"X-Internal-Token": INTERNAL_API_TOKEN, "X-User-Id": str(user_id)},
+                json=payload,
+            )
+    except Exception as exc:  # noqa: BLE001 - execution errors are tool results
+        logger.exception("finding_create request failed task=%s", task_id)
+        return {"ok": False, "error": f"finding_create request failed: {type(exc).__name__}: {exc}"}
+    ok, code, message, data = _backend_result(response)
+    if not ok:
+        result: dict[str, Any] = {"ok": False, "error": f"finding_create code={code}: {message}"}
+        if verification_summary is not None:
+            result["optional_verifier"] = verification_summary
+        result["verification_level"] = verification_level
+        return result
+    data = data if isinstance(data, dict) else {}
+    result = {
+        "ok": True,
+        "finding": data,
+        "finding_id": data.get("id"),
+        "status": data.get("status"),
+        "ai_verdict": ai_verdict,
+        "evidence_ids": data.get("evidence_ids") or evidence_ids,
+        "verification_level": str(data.get("verification_level") or verification_level),
+        "verification_verdict": str(
+            data.get("verification_verdict") or verification_verdict or ""
+        ),
+    }
+    if verification_summary is not None:
+        result["optional_verifier"] = verification_summary
+    result["evidence_ref"] = str(
+        data.get("verification_evidence_ref") or data.get("evidence_ref")
+        or verification_ref or ""
+    )
+    return result
+
+
 async def _dispatch_finding_create(args: dict, user_id: int, task_id: str) -> dict:
+    return await _dispatch_finding_create_ai(args, user_id, task_id)
+
+
+async def _dispatch_finding_create_legacy_block(args: dict, user_id: int, task_id: str) -> dict:
     """P1-2：Finding 只写 task_finding（经 backend task-tree 内部接口）。
 
     旧实现把 UUID 任务号截断成 int 再写旧表 finding，导致新 UI（读 task_finding）
@@ -1675,8 +1808,8 @@ _TOOL_SPECS: tuple[ToolSpec, ...] = (
              domains=("auth",), description="凭据经纪：按 principal 解析并登录（明文不出工具层）"),
     ToolSpec("session_switch", _dispatch_session_switch, extra=("user_id", "task_id"),
              primitives=("has_session",), domains=("auth",), description="切换会话"),
-    ToolSpec("evidence_get", _dispatch_evidence_get, extra=("user_id",),
-             domains=("evidence",), description="取历史请求证据"),
+    ToolSpec("evidence_get", _dispatch_evidence_get, extra=("user_id", "task_id"),
+             domains=("evidence",), description="Read raw task evidence/event by evidence_id, event_seq, query or legacy exchangeId"),
     ToolSpec("captcha_submit", _dispatch_captcha_submit, extra=("task_id",),
              side_effects="write", risk="low", domains=("auth",),
              description="人工验证码恢复暂停的 LLM-Core 任务"),
@@ -1953,7 +2086,8 @@ _TOOL_SPECS = (_TOOL_SPECS + _UTILITY_TOOL_SPECS + (_TREE_UPDATE_SPEC,) + _CTF_T
                + _ENDPOINT_TOOL_SPECS + _PRIVACY_TOOL_SPECS + _OOB_TOOL_SPECS
                + _AUTHZ_TOOL_SPECS + _REPORT_TOOL_SPECS + _CONSTRUCT_TOOL_SPECS
                + _LOGIC_TOOL_SPECS + _MECHANISM_TOOL_SPECS + _PLATFORM_TOOL_SPECS
-               + _PIVOT_TOOL_SPECS + _LOGIN_HANDOFF_TOOL_SPECS)
+               + _PIVOT_TOOL_SPECS + _LOGIN_HANDOFF_TOOL_SPECS
+               + AGENT_BUILTIN_TOOL_SPECS)
 
 
 def _register_tools() -> None:

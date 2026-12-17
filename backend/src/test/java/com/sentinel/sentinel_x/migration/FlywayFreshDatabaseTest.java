@@ -42,7 +42,9 @@ class FlywayFreshDatabaseTest {
             "task_tree",
             "task_attempt",
             "task_evidence",
-            "task_finding"
+            "task_finding",
+            "task_finding_verification",
+            "task_message"
     );
 
     private static final Pattern JDBC_URL = Pattern.compile("^jdbc:mysql://([^/]+)/([^?]*)\\??(.*)$");

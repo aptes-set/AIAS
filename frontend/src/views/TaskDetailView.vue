@@ -1,5 +1,5 @@
 <template>
-  <section v-if="task" class="task-detail">
+  <section v-if="task" class="task-detail" :class="{ 'has-chat-window': chatOpen }">
     <header class="page-head">
       <div class="page-head__main">
         <button type="button" class="back-link" @click="router.push('/tasks')">
@@ -18,6 +18,9 @@
         </div>
       </div>
       <div class="page-head__actions">
+        <el-button class="task-chat-toggle" data-test="chat-toggle" @click="chatOpen = !chatOpen">
+          {{ chatOpen ? '收起对话' : '与 AI 对话' }}
+        </el-button>
         <el-button :icon="Refresh" :loading="loading" @click="loadAll">刷新</el-button>
         <el-button v-if="task.state === 'stopped'" type="primary" :loading="resuming" @click="resumeStopped">
           恢复任务
@@ -119,7 +122,7 @@
             </el-table-column>
             <el-table-column label="证据引用" min-width="180">
               <template #default="{ row }">
-                <span class="mono">{{ row.verification_evidence_ref || '—' }}</span>
+                <span class="mono">{{ row.verification_evidence_ref || '暂无引用' }}</span>
               </template>
             </el-table-column>
           </el-table>
@@ -129,7 +132,7 @@
           <div class="overview-grid" data-test="task-facts">
             <div class="overview-fact">
               <span class="overview-fact__label">目标</span>
-              <span class="overview-fact__value">{{ task.target || '—' }}</span>
+              <span class="overview-fact__value">{{ task.target || '目标字段缺失' }}</span>
             </div>
             <div class="overview-fact">
               <span class="overview-fact__label">状态</span>
@@ -193,14 +196,17 @@
             <p class="empty-state__text">任务开始执行后，推理和动作会按时间显示在这里。</p>
           </div>
           <div v-else class="timeline">
-            <div v-for="event in recentEvents" :key="event.seq" class="timeline__item">
-              <span class="timeline__dot" :class="`is-${eventTone(event.type)}`"></span>
+            <div v-for="row in recentEvents" :key="row.key" class="timeline__item" data-test="recent-event">
+              <span class="timeline__dot" :class="`is-${row.tone}`"></span>
               <div class="timeline__body">
                 <div class="row-between">
-                  <strong>{{ eventLabel(event.type) }}</strong>
-                  <span class="small">{{ formatTime(event.createdAt) }}</span>
+                  <strong>{{ row.label }}</strong>
+                  <span class="small">{{ row.timeText }}</span>
                 </div>
-                <p class="small">{{ eventSummary(event) }}</p>
+                <p class="small recent-summary" data-test="recent-summary">{{ row.display.summary }}</p>
+                <div v-if="row.display.refs.length" class="recent-refs" data-test="recent-refs">
+                  <span v-for="ref in row.display.refs" :key="ref" class="mono">{{ ref }}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -328,12 +334,36 @@
         <p class="scope-text mono">{{ scopeText }}</p>
 
         <hr class="divider" />
+        <div class="row-between">
+          <h3 class="subhead">授权信息</h3>
+          <el-button size="small" data-test="auth-edit-open" @click="openAuthorizationEdit">补充/修改</el-button>
+        </div>
+        <dl class="fact-list authorization-summary" data-test="authorization-summary">
+          <div><dt>授权凭证</dt><dd data-test="auth-ref-value">{{ task.authorizationRef || '未填写' }}</dd></div>
+          <div><dt>授权工单</dt><dd data-test="auth-engagement-value">{{ task.engagementId ?? '未关联' }}</dd></div>
+          <div><dt>授权方</dt><dd>{{ authScope.authorizer || '未填写' }}</dd></div>
+          <div><dt>白名单</dt><dd data-test="auth-allow-value">{{ authAllowHostsText || '未填写' }}</dd></div>
+          <div v-if="authScope.exclude_hosts?.length"><dt>排除项</dt><dd>{{ authScope.exclude_hosts.join(', ') }}</dd></div>
+          <div v-if="authScope.authorizer_contact"><dt>联系人</dt><dd>{{ authScope.authorizer_contact }}</dd></div>
+          <div v-if="authWindowText"><dt>授权时间窗</dt><dd>{{ authWindowText }}</dd></div>
+          <div v-if="authScope.authorization_url"><dt>项目规则</dt><dd class="mono auth-url">{{ authScope.authorization_url }}</dd></div>
+          <div v-if="authScope.authorization_notes"><dt>补充规则</dt><dd>{{ authScope.authorization_notes }}</dd></div>
+        </dl>
+        <p v-if="!authorizationComplete" class="small auth-warning" data-test="authorization-missing">
+          授权凭证或允许目标白名单尚未填写完整，AI 可能会在对话里向你询问。
+        </p>
+
+        <hr class="divider" />
         <div class="side-actions">
           <el-button @click="copyId">复制任务 ID</el-button>
           <el-button @click="router.push('/tasks')">返回任务列表</el-button>
         </div>
       </aside>
     </div>
+
+    <aside v-if="chatOpen" class="task-chat-window" data-test="task-chat-window" aria-label="与 AI 对话窗口">
+      <TaskConversation :task-id="taskId" :live-events="events" @close="chatOpen = false" />
+    </aside>
 
     <EvidenceDrawer
       :open="evidenceDrawerOpen"
@@ -343,6 +373,28 @@
       :nodes="evidenceNodes"
       @close="evidenceDrawerOpen = false"
     />
+
+    <el-dialog
+      v-model="authDialogOpen"
+      title="补充/修改授权信息"
+      width="700px"
+      :close-on-click-modal="false"
+      data-test="authorization-dialog"
+    >
+      <el-form :model="authForm" label-position="top">
+        <TaskAuthorizationFields
+          :model-value="authForm"
+          @update:model-value="Object.assign(authForm, $event)"
+        />
+        <el-checkbox v-model="authNotifyAi" data-test="auth-notify-ai">
+          保存后通知当前 AI 会话继续（向任务对话发送一条用户消息）
+        </el-checkbox>
+      </el-form>
+      <template #footer>
+        <el-button @click="authDialogOpen = false">取消</el-button>
+        <el-button type="primary" :loading="authSaving" data-test="auth-save" @click="saveAuthorization">保存授权信息</el-button>
+      </template>
+    </el-dialog>
   </section>
 
   <section v-else-if="loading" class="surface surface-pad">
@@ -363,7 +415,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Clock, Collection, Compass, Refresh, Warning } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -378,10 +430,13 @@ import {
   getTaskTimeline,
   getTaskTree,
   resumeTask,
+  sendTaskMessage,
   sendTaskIntervention,
-  stopTask
+  stopTask,
+  updateTaskAuthorization
 } from '@/api/tasks'
 import {
+  describeTaskEvent,
   eventLabel,
   eventTone,
   formatTime,
@@ -399,10 +454,18 @@ import TaskTree from '@/components/TaskTree.vue'
 import DecisionBoard from '@/components/DecisionBoard.vue'
 import AttackChainView from '@/components/AttackChainView.vue'
 import AuthPanel from '@/components/AuthPanel.vue'
+import TaskConversation from '@/components/TaskConversation.vue'
 import TaskEventStream from '@/components/TaskEventStream.vue'
 import TaskTimeline from '@/components/TaskTimeline.vue'
 import TaskReportPanel from '@/components/TaskReportPanel.vue'
 import EvidenceDrawer from '@/components/EvidenceDrawer.vue'
+import TaskAuthorizationFields from '@/components/TaskAuthorizationFields.vue'
+import {
+  authorizationFormFromTask,
+  buildAuthorizationPayload,
+  emptyAuthorizationForm,
+  hasAuthorizationInfo
+} from '@/utils/taskAuthorization'
 
 const AUTH_STATES = ['waiting_login', 'waiting_captcha', 'waiting_credential', 'blocked_biometric']
 
@@ -438,6 +501,11 @@ const resuming = ref(false)
 const intervening = ref(false)
 const error = ref('')
 const tab = ref('overview')
+const chatOpen = ref(true)
+const authDialogOpen = ref(false)
+const authSaving = ref(false)
+const authNotifyAi = ref(true)
+const authForm = reactive(emptyAuthorizationForm())
 const interventionMessage = ref('')
 const evidenceDrawerOpen = ref(false)
 const evidenceNode = ref(null)
@@ -445,6 +513,7 @@ const evidenceNode = ref(null)
 let stream = null
 let pollTimer = null
 let refreshTimer = null
+let streamRecoveryTimer = null
 let sseFailures = 0
 
 const tabs = [
@@ -501,24 +570,54 @@ const handoffInfo = computed(() => {
  * （提示条，不弹窗；「不再提示」的持久化在 AuthPanel 里读 localStorage）。
  */
 const authzHint = computed(() => extractAuthzHint(events.value))
-const treeVersion = computed(() => task.value?.treeVersion ?? task.value?.tree_version ?? '—')
-const reportKind = computed(() => task.value?.reportKind ?? task.value?.report_kind ?? '—')
+const treeVersion = computed(() => task.value?.treeVersion ?? task.value?.tree_version ?? '字段缺失')
+const reportKind = computed(() => task.value?.reportKind ?? task.value?.report_kind ?? '字段缺失')
 const findingCount = computed(() => {
   const value = task.value?.findingCount ?? task.value?.finding_count
   return Number.isFinite(Number(value)) ? Number(value) : 0
 })
 const scopeText = computed(() => {
   const scope = task.value?.scope
-  if (!scope || (typeof scope === 'object' && !Object.keys(scope).length)) return '—'
+  if (!scope || (typeof scope === 'object' && !Object.keys(scope).length)) return '范围字段缺失'
   if (Array.isArray(scope.allow_hosts) && scope.allow_hosts.length) return scope.allow_hosts.join(', ')
   if (typeof scope === 'string') return scope
   try {
     return JSON.stringify(scope)
   } catch {
-    return '—'
+    return '范围字段缺失'
   }
 })
-const recentEvents = computed(() => events.value.slice(-8).reverse())
+const authScope = computed(() => {
+  const scope = task.value?.scope
+  return scope && typeof scope === 'object' && !Array.isArray(scope) ? scope : {}
+})
+const authAllowHostsText = computed(() => {
+  const hosts = authScope.value.allow_hosts
+  return Array.isArray(hosts) ? hosts.join(', ') : String(hosts || '')
+})
+const authWindowText = computed(() => {
+  const start = authScope.value.authorization_window_start
+  const end = authScope.value.authorization_window_end
+  if (!start && !end) return ''
+  return `${formatTime(start)} ~ ${formatTime(end)}`
+})
+const authorizationComplete = computed(() => hasAuthorizationInfo(task.value || {}))
+const recentEvents = computed(() =>
+  events.value
+    .slice(-8)
+    .reverse()
+    .map((event, index) => {
+      const hasSeq = event?.seq !== null && event?.seq !== undefined && event?.seq !== ''
+      const hasId = event?.id !== null && event?.id !== undefined && event?.id !== ''
+      return {
+        key: `${hasSeq ? event.seq : (hasId ? event.id : index)}-${index}`,
+        label: eventLabel(event?.type || event?.event),
+        tone: eventTone(event?.type),
+        timeText: formatTime(event?.createdAt),
+        display: describeTaskEvent(event || {})
+      }
+    })
+)
 const nextHypotheses = computed(() =>
   (treeGraph.value?.nodes || []).filter((node) => ['pending', 'running'].includes(node.status))
 )
@@ -542,12 +641,6 @@ function shortId(id) {
   return String(id || '').slice(0, 10)
 }
 
-function eventSummary(event) {
-  const payload = parsePayload(event.payload)
-  if (payload?.to) return `${payload.from || '—'} → ${payload.to}${payload.reason ? ` · ${payload.reason}` : ''}`
-  return payload?.message || payload?.text || JSON.stringify(payload).slice(0, 140)
-}
-
 function mergeEvents(incoming) {
   const list = (incoming || []).filter((item) => item && item.seq != null)
   if (!list.length) return
@@ -555,7 +648,13 @@ function mergeEvents(incoming) {
   for (const item of list) map.set(item.seq, { ...map.get(item.seq), ...item })
   events.value = [...map.values()].sort((a, b) => Number(a.seq) - Number(b.seq))
   const last = events.value[events.value.length - 1]
-  if (last?.seq != null) eventsCursor.value = Math.max(eventsCursor.value, Number(last.seq) + 1)
+  if (last?.seq != null) {
+    const nextCursor = Math.max(eventsCursor.value, Number(last.seq) + 1)
+    if (nextCursor > eventsCursor.value) {
+      eventsCursor.value = nextCursor
+      if (stream && typeof stream.advanceTo === 'function') stream.advanceTo(nextCursor)
+    }
+  }
 }
 
 async function loadTask() {
@@ -637,7 +736,7 @@ async function loadFrontier() {
 
 function frontierScore(item) {
   const score = Number(item?.score)
-  return Number.isFinite(score) ? score.toFixed(3) : '—'
+  return Number.isFinite(score) ? score.toFixed(3) : '字段缺失'
 }
 
 function frontierReason(item) {
@@ -646,7 +745,7 @@ function frontierReason(item) {
   if (item?.dimension) bits.push(item.dimension)
   if (item?.status) bits.push(item.status)
   if (item?.evidence_ids?.length) bits.push(`${item.evidence_ids.length} 条证据`)
-  return bits.join(' · ') || '—'
+  return bits.join(' · ') || '暂无说明'
 }
 
 async function loadAttack() {
@@ -760,9 +859,32 @@ function connectStream() {
       sseFailures += 1
       streamState.value = 'retrying'
       if (sseFailures >= 2) startPolling()
+    },
+    onClose(info) {
+      if (info?.reason !== 'retry-limit') return
+      // 流自身重试额度用尽后不放弃：页面继续轮询兜底，并定时重新建流恢复 SSE。
+      stopStream()
+      streamState.value = 'polling'
+      if (!pollTimer) startPolling()
+      scheduleStreamRecovery()
     }
   })
   stream.start()
+}
+
+function clearStreamRecovery() {
+  if (streamRecoveryTimer) {
+    window.clearTimeout(streamRecoveryTimer)
+    streamRecoveryTimer = null
+  }
+}
+
+function scheduleStreamRecovery() {
+  if (streamRecoveryTimer) return
+  streamRecoveryTimer = window.setTimeout(() => {
+    streamRecoveryTimer = null
+    if (!stream && task.value && !isTerminal(task.value.state)) connectStream()
+  }, 3000)
 }
 
 function stopStream() {
@@ -770,20 +892,25 @@ function stopStream() {
     stream.stop()
     stream = null
   }
+  clearStreamRecovery()
+}
+
+async function pollEventsOnce() {
+  const data = await loadEvents(eventsCursor.value)
+  if (data?.state && task.value) task.value = { ...task.value, state: data.state }
+  if (isTerminal(task.value?.state)) {
+    stopPolling()
+    stopStream()
+    streamState.value = 'done'
+  }
 }
 
 function startPolling() {
   if (pollTimer) return
   streamState.value = 'polling'
-  pollTimer = window.setInterval(async () => {
-    const data = await loadEvents(eventsCursor.value)
-    if (data?.state && task.value) task.value = { ...task.value, state: data.state }
-    if (isTerminal(task.value?.state)) {
-      stopPolling()
-      stopStream()
-      streamState.value = 'done'
-    }
-  }, 3000)
+  // 进入兜底时立刻拉一次，不等第一个 3s 周期，避免断线后出现空窗。
+  pollEventsOnce()
+  pollTimer = window.setInterval(pollEventsOnce, 3000)
 }
 
 function stopPolling() {
@@ -896,6 +1023,66 @@ async function copyId() {
     ElMessage.success('已复制')
   } catch {
     ElMessage.warning('复制失败，请手动选择')
+  }
+}
+
+function openAuthorizationEdit() {
+  Object.assign(authForm, emptyAuthorizationForm(), authorizationFormFromTask(task.value || {}))
+  authNotifyAi.value = true
+  authDialogOpen.value = true
+}
+
+async function saveAuthorization() {
+  if (!String(authForm.authorizationRef || '').trim()) {
+    ElMessage.warning('请填写授权凭证引用（授权书编号、SRC 工单号或众测项目 ID）')
+    return
+  }
+  const payload = buildAuthorizationPayload(authForm)
+  if (!payload.scope.allow_hosts?.length) {
+    ElMessage.warning('请明确填写允许的目标白名单（域名或主机列表）')
+    return
+  }
+  const rawEngagement = String(authForm.engagementId ?? '').trim()
+  if (rawEngagement && (!Number.isInteger(Number(rawEngagement)) || Number(rawEngagement) <= 0)) {
+    ElMessage.warning('授权工单 ID 必须是正整数或留空')
+    return
+  }
+  authSaving.value = true
+  try {
+    const res = await updateTaskAuthorization(taskId.value, payload)
+    if (res.data) task.value = res.data
+    let notified = false
+    if (authNotifyAi.value) {
+      const hosts = payload.scope.allow_hosts.join(', ')
+      const message = [
+        '我已在任务授权信息中补充/更新授权材料，请重新核对当前授权范围并按授权要求继续。',
+        `authorizationRef: ${payload.authorizationRef}`,
+        payload.engagementId ? `engagementId: ${payload.engagementId}` : '',
+        `允许目标白名单: ${hosts}`,
+        payload.scope.exclude_hosts?.length ? `明确排除: ${payload.scope.exclude_hosts.join(', ')}` : '',
+        payload.scope.authorizer ? `授权方: ${payload.scope.authorizer}` : '',
+        payload.scope.authorizer_contact ? `授权方联系人: ${payload.scope.authorizer_contact}` : '',
+        payload.scope.authorization_url ? `授权/项目规则链接: ${payload.scope.authorization_url}` : '',
+        payload.scope.authorization_notes ? `授权范围补充说明/项目规则: ${payload.scope.authorization_notes}` : '',
+        payload.scope.authorization_window_start || payload.scope.authorization_window_end
+          ? `授权时间窗: ${payload.scope.authorization_window_start || '未填'} ~ ${payload.scope.authorization_window_end || '未填'}`
+          : '',
+        '请用 task_state_get 查看最新任务记录，并按这个授权范围继续。'
+      ].filter(Boolean).join('\n')
+      try {
+        await sendTaskMessage(taskId.value, message)
+        notified = true
+      } catch {
+        ElMessage.warning('授权信息已保存，但通知 AI 对话失败，请手动在对话框中发送一条消息')
+      }
+    }
+    authDialogOpen.value = false
+    ElMessage.success(notified ? '授权信息已保存并已通知 AI 会话' : '授权信息已保存')
+    await loadAll()
+  } catch (e) {
+    ElMessage.error(e?.message || '保存授权信息失败')
+  } finally {
+    authSaving.value = false
   }
 }
 
@@ -1189,6 +1376,26 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.recent-summary {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.recent-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
 .frontier {
   margin-bottom: 16px;
   padding: 14px;
@@ -1399,6 +1606,62 @@ onBeforeUnmount(() => {
   .detail-tab {
     padding: 9px 9px 11px;
     font-size: 12px;
+  }
+}
+.authorization-summary dd {
+  overflow-wrap: anywhere;
+}
+
+.auth-url {
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.auth-warning {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--orange) 34%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--orange) 6%, var(--surface));
+  color: var(--orange);
+  line-height: 1.5;
+}
+
+.task-chat-toggle {
+  border-color: color-mix(in srgb, var(--blue) 30%, var(--line));
+}
+
+/* Independent chat window: stays open while the left side shows task
+   reasoning/tool events, so dialogue never mixes into the execution trace. */
+.task-chat-window {
+  position: fixed;
+  top: 86px;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1800;
+  display: flex;
+  width: 390px;
+  max-width: calc(100vw - 32px);
+  min-height: 0;
+}
+
+.task-chat-window > * {
+  flex: 1;
+  min-height: 0;
+}
+
+@media (min-width: 1360px) {
+  .task-detail.has-chat-window {
+    padding-right: 408px;
+  }
+}
+
+@media (max-width: 800px) {
+  .task-chat-window {
+    top: 74px;
+    right: 10px;
+    bottom: 10px;
+    width: min(390px, calc(100vw - 20px));
   }
 }
 </style>

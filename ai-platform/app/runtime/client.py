@@ -3,11 +3,30 @@ from __future__ import annotations
 
 import logging
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+_CURRENT_TASK_CLIENT: ContextVar[Any | None] = ContextVar(
+    "aias_current_task_client", default=None)
+
+
+def current_task_client() -> Any | None:
+    return _CURRENT_TASK_CLIENT.get()
+
+
+@contextmanager
+def task_client_scope(client: Any):
+    """Bind the AgentSession's task-runtime transport for facility tools."""
+    token = _CURRENT_TASK_CLIENT.set(client)
+    try:
+        yield client
+    finally:
+        _CURRENT_TASK_CLIENT.reset(token)
 
 
 class RuntimeClientError(RuntimeError):
@@ -134,6 +153,47 @@ class TaskRuntimeClient:
 
     async def get_events(self, task_id: str, since: int = 0) -> dict[str, Any]:
         return await self._request("GET", f"/{task_id}/events", params={"since": since})
+
+    async def get_messages(self, task_id: str, since: int = 0, limit: int = 100) -> dict[str, Any]:
+        """Task conversation cursor: returns rows with id > since.
+
+        ``nextSince`` is the last returned message id (unchanged on an empty
+        page), so feeding it back never skips or duplicates a message.
+        """
+        return await self._request(
+            "GET", f"/{task_id}/messages",
+            params={"since": int(since or 0), "limit": int(limit or 100)},
+        )
+
+    async def post_message(
+        self,
+        task_id: str,
+        *,
+        sender: str = "assistant",
+        content: str,
+        kind: str = "message",
+        tool_name: str | None = None,
+        tool_call_id: str | None = None,
+        payload: Any = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "sender": sender,
+            "role": sender,
+            "content": str(content),
+            "kind": kind,
+        }
+        if tool_name:
+            body["tool_name"] = tool_name
+            body["toolName"] = tool_name
+        if tool_call_id:
+            body["tool_call_id"] = tool_call_id
+            body["toolCallId"] = tool_call_id
+        if payload is not None:
+            body["payload"] = payload
+        return await self._request("POST", f"/{task_id}/messages", json=body)
+
+    async def get_report(self, task_id: str) -> dict[str, Any]:
+        return await self._request("GET", f"/{task_id}/report")
 
     async def get_context(self, task_id: str) -> dict[str, Any]:
         """P4.5：读任务运行时状态（预算计数 + 上下文投影）。"""

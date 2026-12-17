@@ -1,6 +1,7 @@
 package com.sentinel.sentinel_x.task;
 
 import com.sentinel.sentinel_x.dto.TaskCreateRequest;
+import com.sentinel.sentinel_x.dto.TaskAuthorizationUpdateRequest;
 import com.sentinel.sentinel_x.dto.TaskEventPage;
 import com.sentinel.sentinel_x.dto.TaskEventView;
 import com.sentinel.sentinel_x.dto.TaskReportView;
@@ -16,6 +17,10 @@ import java.util.Map;
 public interface TaskRuntimeService {
 
     TaskView create(Long userId, TaskCreateRequest request);
+
+    /** Supplement/replace authorization metadata on an owned task. */
+    TaskView updateAuthorization(Long userId, String taskId,
+                                 TaskAuthorizationUpdateRequest request);
 
     List<TaskView> list(Long userId);
 

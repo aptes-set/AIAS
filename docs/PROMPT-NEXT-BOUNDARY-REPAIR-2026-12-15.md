@@ -1,5 +1,7 @@
 # 新窗口提示词：关闭 CALL-SITE 剩余边界（直接复制以下全文）
 
+> **已作废（AI 行为相关）：** 本文件关于 Verifier 强制确认、树/矩阵自动调度、固定路由/推理约束的要求，已被 [AI-First 改造提示词](PROMPT-AI-FIRST-2026-12-15.md) 取代。本文件只保留为历史记录，不再发给新窗口执行。
+
 ```text
 你是接手 D:\projects\AIAS 的修复工程师。工作目录是 D:\projects\AIAS（Windows / PowerShell）。不要问是否要开始，直接实现、测试、留证。
 

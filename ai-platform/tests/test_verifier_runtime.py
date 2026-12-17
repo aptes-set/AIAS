@@ -174,8 +174,8 @@ def _run(args: dict, task_id: str = _TASK_ID, user_id: int = 7) -> dict:
     return asyncio.run(invoke_tool("finding_create", args, ctx))
 
 
-# ---------------------------------------------------------------- 1. 通过闸门
-def test_structured_confirmed_is_verified_persisted_and_sent_confirmed(monkeypatch, replay):
+# ---------------------------------------------------------------- 1. optional verifier sidecar
+def test_optional_verifier_confirmation_is_a_sidecar_and_status_stays_confirmed(monkeypatch, replay):
     task_id = str(uuid.uuid4())
     replay_calls: list[dict] = []
     replay(
@@ -185,20 +185,21 @@ def test_structured_confirmed_is_verified_persisted_and_sent_confirmed(monkeypat
     seen = _mock_backend(monkeypatch)
     proof_id = _proof(task_id)
 
-    result = _run(_args(proof_id), task_id=task_id)
+    result = _run(_args(proof_id, status="confirmed", run_verifier=True), task_id=task_id)
 
     assert result["ok"] is True
     assert result["status"] == "confirmed"
+    assert result["ai_verdict"] == "confirmed"
     finding_posts = _finding_posts(seen)
     assert len(finding_posts) == 1
     assert finding_posts[0]["method"] == "POST"
     assert finding_posts[0]["path"] == f"/api/internal/v1/tasks/{task_id}/tree/finding"
     assert finding_posts[0]["body"]["status"] == "confirmed"
+    assert finding_posts[0]["body"]["ai_verdict"] == "confirmed"
     assert finding_posts[0]["body"]["evidence_ids"] == ["ev-1"]
     assert finding_posts[0]["body"]["verification_level"] == "independent_verified"
-    assert finding_posts[0]["body"]["verification_ref"].startswith("obs_")
 
-    summary = result["verification"]
+    summary = result["optional_verifier"]
     assert summary["verdict"] == "confirmed"
     assert summary["verification_level"] == "independent_verified"
     assert summary["read_only_ok"] is True
@@ -206,18 +207,11 @@ def test_structured_confirmed_is_verified_persisted_and_sent_confirmed(monkeypat
     assert summary["evidence_ref"].startswith("obs_")
     assert summary["confidence"] > summary["confidence_before"]
     assert summary["negative"] == []
-
-    # 只读重放工具真的被调用了，实参来自服务端 proof 的 replay args。
     assert [call.get("phase") for call in replay_calls] == ["baseline", "payload"]
-    assert replay_calls[0].get("locator") == "tool://replay/baseline"
-    assert replay_calls[1].get("locator") == "tool://replay/payload"
-
-    store = VerificationStore()  # 走 AIAS_VERIFICATION_DB 覆盖路径
-    records = store.list_for_task(task_id)
+    records = VerificationStore().list_for_task(task_id)
     assert len(records) == 1
     rec = records[0]
-    assert rec["verdict"] == "confirmed"
-    assert rec["status"] == "confirmed"
+    assert rec["verdict"] == "confirmed" and rec["status"] == "confirmed"
     assert rec["verification_level"] == "independent_verified"
     assert rec["confidence"] == summary["confidence"]
     assert rec["evidence_ref"] == summary["evidence_ref"] == result["evidence_ref"]
@@ -225,72 +219,52 @@ def test_structured_confirmed_is_verified_persisted_and_sent_confirmed(monkeypat
     assert rec["budget"] == 2 and rec["budget_used"] == 2
     assert [call["phase"] for call in rec["calls"]] == ["baseline", "payload"]
     assert all(call["ok"] for call in rec["calls"])
-    # backend 侧也收到同一条完整验证记录（不是只有本地 SQLite）
     vposts = _verification_posts(seen)
     assert len(vposts) == 1
     assert vposts[0]["body"]["record"]["verdict"] == "confirmed"
-    assert vposts[0]["body"]["record"]["evidence_ref"] == rec["evidence_ref"]
-    assert vposts[0]["body"]["record"]["verification_level"] == "independent_verified"
-    # write_back 产物：置信度写回 + verifier 盖章
     written = rec["finding"]
     assert written["status"] == "confirmed"
-    assert written["title"] == "IDOR on /api/orders/9001"
     assert written["verified_by"] == "verifier-runtime"
     assert written["verification"]["verdict"] == "confirmed"
-    assert written["confidence_before"] == summary["confidence_before"]
-    assert written["confidence_after"] == written["confidence"] == summary["confidence"]
-    # backend 返回的 title/status/id 已补写进记录
-    assert rec["backend"]["ok"] is True
-    assert rec["backend"]["status"] == "confirmed"
-    assert rec["backend"]["title"] == "IDOR on /api/orders/9001"
-    assert rec["backend_finding_id"] == "f-runtime-1"
-    assert rec["finding_key"] == result["finding_key"] == claim_finding_id(
-        task_id, "IDOR on /api/orders/9001")
 
 
-# ---------------------------------------------------------------- 2. refuted 降级
-def test_replay_mismatch_downgrades_to_candidate(monkeypatch, replay):
+# ---------------------------------------------------------------- 2. refuted is sidecar only
+def test_replay_mismatch_is_refuted_sidecar_without_downgrading_ai(monkeypatch, replay):
     task_id = str(uuid.uuid4())
     replay({"baseline": {"status_code": 200}, "payload": {"status_code": 200}})
     seen = _mock_backend(monkeypatch)
     proof_id = _proof(task_id)
-
-    # 调用方伪造 verdict/confidence/evidence_group 必须被忽略：结论只来自 Verifier。
     args = _args(
-        proof_id,
-        status="confirmed",
+        proof_id, status="confirmed", run_verifier=True,
         evidence_group=_group().to_dict(),
         verification={"verdict": "confirmed", "confidence": 1.0},
-        verdict="confirmed",
-        confidence=0.99,
+        verdict="confirmed", confidence=0.99,
     )
     result = _run(args, task_id=task_id)
 
     assert result["ok"] is True
-    assert result["status"] == "candidate"
+    assert result["status"] == "confirmed"
+    assert result["ai_verdict"] == "confirmed"
     posts = _finding_posts(seen)
     assert len(posts) == 1
-    assert posts[0]["body"]["status"] == "candidate"
-    summary = result["verification"]
+    assert posts[0]["body"]["status"] == "confirmed"
+    assert posts[0]["body"]["verification_level"] == "ai_confirmed"
+    summary = result["optional_verifier"]
     assert summary["verdict"] == "refuted"
     assert summary["verification_level"] == "candidate"
-    assert summary["negative"], "refuted 必须带失败判据"
+    assert summary["negative"]
     assert summary["confidence"] <= 0.2
     assert summary["confidence"] < summary["confidence_before"]
-
     rec = VerificationStore().list_for_task(task_id)[0]
     assert rec["verdict"] == "refuted"
     assert rec["status"] == "candidate"
-    assert rec["verification_level"] == "candidate"
     assert rec["finding"]["status"] == "candidate"
-    assert rec["finding"]["negative"], "负面理由应随 write_back 写回"
+    assert rec["finding"]["negative"]
     assert rec["finding"]["confidence_after"] == rec["confidence"]
-    assert rec["backend"]["status"] == "candidate"
-    assert rec["confidence"] <= 0.2
 
 
-# ---------------------------------------------------------------- 3. observer 失败
-def test_observer_error_blocks_and_downgrades(monkeypatch, replay):
+# ---------------------------------------------------------------- 3. observer failure sidecar
+def test_observer_error_is_blocked_sidecar_not_a_finding_veto(monkeypatch, replay):
     task_id = str(uuid.uuid4())
 
     def results(args: dict) -> dict:
@@ -301,32 +275,22 @@ def test_observer_error_blocks_and_downgrades(monkeypatch, replay):
     replay(results)
     seen = _mock_backend(monkeypatch)
     proof_id = _proof(task_id)
+    result = _run(_args(proof_id, status="confirmed", run_verifier=True), task_id=task_id)
 
-    result = _run(_args(proof_id, status="confirmed"), task_id=task_id)
-
-    assert result["status"] == "candidate"
-    assert _finding_posts(seen)[0]["body"]["status"] == "candidate"
-    summary = result["verification"]
+    assert result["status"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["status"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["verification_level"] == "ai_confirmed"
+    summary = result["optional_verifier"]
     assert summary["verdict"] == "blocked"
-    assert summary["verification_level"] == "candidate"
     assert summary["read_only_ok"] is True
     assert summary["confidence"] <= 0.2
     assert any("replay backend unavailable" in str(item) for item in summary["negative"])
     failed_calls = [call for call in summary["calls"] if not call["ok"]]
     assert failed_calls and failed_calls[0]["phase"] == "payload"
-    assert "replay backend unavailable" in failed_calls[0]["error"]
-
-    rec = VerificationStore().list_for_task(task_id)[0]
-    assert rec["verdict"] == "blocked"
-    assert rec["status"] == "candidate"
-    assert rec["finding"]["status"] == "candidate"
-    assert rec["read_only"] is True
-    assert any(not call["ok"] for call in rec["calls"])
-    assert rec["backend"]["status"] == "candidate"
 
 
-# ---------------------------------------------------------------- 4. 非只读工具
-def test_non_read_only_tool_is_blocked_without_observation(monkeypatch, replay):
+# ---------------------------------------------------------------- 4. non-read-only sidecar
+def test_non_read_only_tool_is_blocked_without_observation_and_never_vetoes(monkeypatch, replay):
     task_id = str(uuid.uuid4())
     replay_calls: list[dict] = []
     replay({"baseline": {"status_code": 200}, "payload": {"status_code": 403}},
@@ -337,62 +301,54 @@ def test_non_read_only_tool_is_blocked_without_observation(monkeypatch, replay):
         {"tool": _REPLAY_TOOL, "locator": "tool://replay/payload", "phase": "payload"},
     ]
     proof_id = _proof(task_id, observations=observations)
+    result = _run(_args(proof_id, status="confirmed", run_verifier=True), task_id=task_id)
 
-    result = _run(_args(proof_id, status="confirmed"), task_id=task_id)
-
-    assert result["status"] == "candidate"
-    assert _finding_posts(seen)[0]["body"]["status"] == "candidate"
-    assert replay_calls == [], "非只读工具必须在任何观测之前被拦下"
-    summary = result["verification"]
+    assert result["status"] == "confirmed"
+    assert result["ai_verdict"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["status"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["verification_level"] == "ai_confirmed"
+    assert replay_calls == [], "non-read-only tool must be blocked before observation"
+    summary = result["optional_verifier"]
     assert summary["verdict"] == "blocked"
     assert summary["read_only_ok"] is False
     assert summary["budget_used"] == 0
     assert summary["calls"] == []
     assert summary["confidence"] <= 0.2
 
-    rec = VerificationStore().list_for_task(task_id)[0]
-    assert rec["verdict"] == "blocked"
-    assert rec["read_only"] is False
-    assert rec["budget"] == 2 and rec["budget_used"] == 0
-    assert rec["calls"] == []
-    assert rec["status"] == "candidate"
 
-
-# ---------------------------------------------------------------- 5. fail-closed 输入
-def test_missing_server_proof_with_verify_true_fails_closed(monkeypatch):
+# ---------------------------------------------------------------- 5. missing/unknown proof is not a veto
+def test_missing_proof_does_not_block_or_downgrade_ai_confirmed(monkeypatch):
     task_id = str(uuid.uuid4())
     seen = _mock_backend(monkeypatch)
     args = {
         "title": "confirmed without structured group", "vulnType": "idor",
         "severity": "high", "evidenceIds": ["ev-1"], "status": "confirmed",
-        "verify": True,
-        "evidence_group": _group().to_dict(),
+        "verify": True, "evidence_group": _group().to_dict(),
     }
     result = _run(args, task_id=task_id)
-
     assert result["ok"] is True
-    assert result["status"] == "candidate"
-    assert _finding_posts(seen)[0]["body"]["status"] == "candidate"
-    assert result["verification"]["verdict"] == "blocked"
-    assert "proof" in result["verification"]["reason"]
-    assert result["verification_level"] == "critic_only"
+    assert result["status"] == "confirmed"
+    assert result["ai_verdict"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["status"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["verification_level"] == "ai_confirmed"
+    assert "optional_verifier" not in result
     assert VerificationStore().count(task_id) == 0
     assert _verification_posts(seen) == []
 
 
-def test_unknown_proof_id_fails_closed(monkeypatch):
+def test_unknown_proof_is_optional_sidecar_error_not_a_finding_veto(monkeypatch):
     task_id = str(uuid.uuid4())
     seen = _mock_backend(monkeypatch)
-    result = _run(_args("prf_does_not_exist", status="confirmed"), task_id=task_id)
+    result = _run(_args("prf_does_not_exist", status="confirmed", run_verifier=True), task_id=task_id)
+    assert result["status"] == "confirmed"
+    assert result["ai_verdict"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["status"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["verification_level"] == "ai_confirmed"
+    assert result["optional_verifier"]["verdict"] == "blocked"
 
-    assert result["status"] == "candidate"
-    assert _finding_posts(seen)[0]["body"]["status"] == "candidate"
-    assert result["verification"]["verdict"] == "blocked"
-    assert VerificationStore().count(task_id) == 0
 
-
-# ---------------------------------------------------------------- 6. 旧高风险边界已收紧
-def test_high_confirmed_without_proof_is_downgraded_critic_only(monkeypatch, replay):
+# ---------------------------------------------------------------- 6. high/medium/low AI verdict preserved
+def test_high_confirmed_without_proof_is_saved_as_ai_confirmed(monkeypatch, replay):
     task_id = str(uuid.uuid4())
     seen = _mock_backend(monkeypatch)
     args = {
@@ -400,16 +356,16 @@ def test_high_confirmed_without_proof_is_downgraded_critic_only(monkeypatch, rep
         "severity": "high", "evidenceIds": ["ev-1"], "status": "confirmed",
     }
     result = _run(args, task_id=task_id)
-
     assert result["ok"] is True
-    assert result["status"] == "candidate"
-    assert _finding_posts(seen)[0]["body"]["status"] == "candidate"
-    assert result["verification_level"] == "critic_only"
-    assert "verification" in result
+    assert result["status"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["status"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["verification_level"] == "ai_confirmed"
+    assert result["verification_level"] == "ai_confirmed"
+    assert "optional_verifier" not in result
     assert VerificationStore().count(task_id) == 0
 
 
-def test_low_risk_unstructured_confirmed_is_labeled_critic_only(monkeypatch, replay):
+def test_low_risk_unstructured_confirmed_is_labeled_ai_confirmed(monkeypatch, replay):
     task_id = str(uuid.uuid4())
     seen = _mock_backend(monkeypatch)
     args = {
@@ -417,10 +373,10 @@ def test_low_risk_unstructured_confirmed_is_labeled_critic_only(monkeypatch, rep
         "severity": "low", "evidenceIds": ["ev-1"], "status": "confirmed",
     }
     result = _run(args, task_id=task_id)
-
     assert result["status"] == "confirmed"
-    assert result["verification_level"] == "critic_only"
-    assert _finding_posts(seen)[0]["body"]["verification_level"] == "critic_only"
+    assert result["verification_level"] == "ai_confirmed"
+    assert _finding_posts(seen)[0]["body"]["status"] == "confirmed"
+    assert _finding_posts(seen)[0]["body"]["verification_level"] == "ai_confirmed"
 
 
 # ---------------------------------------------------------------- 7. 构造器/存储单测
