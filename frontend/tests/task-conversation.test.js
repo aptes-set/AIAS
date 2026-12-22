@@ -461,4 +461,35 @@ describe('TaskConversation 任务对话', () => {
     expect(cards.filter((card) => card.text().includes('证据已返回'))).toHaveLength(1)
     wrapper.unmount()
   })
+
+  it('caps the in-chat tool progress strip to the latest four calls so messages remain visible', async () => {
+    getTaskMessages.mockResolvedValue(page([], 0, 0))
+    const liveEvents = []
+    for (let i = 1; i <= 9; i += 1) {
+      liveEvents.push(
+        { seq: i * 2, type: 'tool_call', payload: { tool_call_id: `c-${i}`, name: `tool_${i}` } },
+        {
+          seq: i * 2 + 1,
+          type: 'tool_result',
+          payload: {
+            tool_call_id: `c-${i}`,
+            name: `tool_${i}`,
+            ok: i !== 9,
+            result: { evidence_id: `ev-${i}`, error: i === 9 ? '目标不可达' : undefined }
+          }
+        }
+      )
+    }
+    const wrapper = mountConversation({ liveEvents })
+    await settle()
+
+    const rows = wrapper.findAll('[data-test="tool-progress-row"]')
+    expect(rows).toHaveLength(4)
+    expect(rows.map((row) => row.find('[data-test="tool-progress-name"]').text())).toEqual([
+      'tool_6', 'tool_7', 'tool_8', 'tool_9'
+    ])
+    expect(wrapper.find('[data-test="tool-progress-count"]').text()).toContain('4 / 9')
+    expect(rows[3].text()).toContain('目标不可达')
+    wrapper.unmount()
+  })
 })

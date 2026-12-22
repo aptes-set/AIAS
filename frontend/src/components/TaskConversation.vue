@@ -30,10 +30,15 @@
     <div v-if="toolRows.length" class="tool-progress" data-test="tool-progress" aria-label="工具进度">
       <div class="tool-progress__head">
         <span class="small">工具进度</span>
+        <span
+          v-if="hiddenToolCount > 0"
+          class="small tool-progress__count"
+          data-test="tool-progress-count"
+        >仅显示最近 {{ visibleToolRows.length }} / {{ toolRows.length }} 步</span>
         <span class="tool-progress__bar" :class="{ 'is-active': hasRunningTool }" aria-hidden="true"><i></i></span>
       </div>
       <div
-        v-for="row in toolRows"
+        v-for="row in visibleToolRows"
         :key="row.key"
         class="tool-progress__row"
         :class="`is-${row.state}`"
@@ -656,6 +661,10 @@ const toolRows = computed(() =>
     stateText: TOOL_STATE_TEXT[entry.state] || TOOL_STATE_TEXT.unknown
   }))
 )
+// 聊天窗优先留给真正的人机对话。完整工具轨迹在事件/调查页，聊天里只保留最近几步。
+const MAX_VISIBLE_TOOL_ROWS = 4
+const visibleToolRows = computed(() => toolRows.value.slice(-MAX_VISIBLE_TOOL_ROWS))
+const hiddenToolCount = computed(() => Math.max(0, toolRows.value.length - visibleToolRows.value.length))
 const hasRunningTool = computed(() => toolCalls.value.some((entry) => entry.state === 'running'))
 
 const totalDisplay = computed(() => rows.value.length)
@@ -872,10 +881,19 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
+}
+
+.tool-progress__count {
+  flex: none;
+  white-space: nowrap;
+  font-size: 10.5px;
 }
 
 .tool-progress__head {
