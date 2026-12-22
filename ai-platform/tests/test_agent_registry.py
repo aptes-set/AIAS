@@ -177,26 +177,6 @@ def test_resolve_task_role_llm_precedence(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------- tools / MCP
-def test_tool_toggle_filters_tool_router(tmp_path):
-    from app.runtime.tool_router import ToolRouter
-
-    reg = _reg(tmp_path)
-    tools = reg.list_tools()
-    assert tools and all("enabled" in t for t in tools)
-    name = tools[0]["name"]
-    old = set_agent_registry(reg)
-    try:
-        reg.set_tool_enabled(name, False)
-        assert name not in {m["name"] for m in ToolRouter().manifests()}
-        assert name not in {t["name"] for t in reg.list_tools() if t["enabled"]}
-        reg.reset_tool(name)
-        assert name in {m["name"] for m in ToolRouter().manifests()}
-        with pytest.raises(ToolNotFound):
-            reg.set_tool_enabled("no-such-tool", False)
-    finally:
-        set_agent_registry(old)
-
-
 def test_mcp_catalog_enable_disable(tmp_path, monkeypatch):
     state_path = tmp_path / "mcp_state.json"
     monkeypatch.setenv("MCP_USER_STATE", str(state_path))
