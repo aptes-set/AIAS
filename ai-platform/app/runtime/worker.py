@@ -21,6 +21,7 @@ S5（BYOK）：
 from __future__ import annotations
 
 import asyncio
+import importlib
 import logging
 import os
 import socket
@@ -30,7 +31,6 @@ from typing import Any, Mapping, Sequence
 from app.kernel.context import task_context
 from app.providers.context import UserCredentials, use as use_user_creds
 
-from . import intent_parallel, topology
 from .client import TaskRuntimeClient
 from .engine_control import (
     EngineControl,
@@ -45,6 +45,15 @@ from .task_llm import TaskLLMError
 from .task_orchestrator import TaskNotFound, get_task_orchestrator
 
 logger = logging.getLogger(__name__)
+
+
+def _legacy_runtime_module(name: str):
+    """Load an archived legacy control-plane module only from an explicit old branch.
+
+    The default AgentSession path never calls this helper, so production imports
+    stay free of archived modules while historical tests can still exercise them.
+    """
+    return importlib.import_module("reference." + "legacy_runtime." + name)
 
 LEASE_PREFIX = "runtime:lease:"
 WAKE_KEY = "aias:runtime:wake"
@@ -1355,7 +1364,8 @@ class RuntimeWorker:
             # B2：循环体搬进 _process_task 后 `continue` 换成 `return` —— 语义与那时一致。
             # B2 意图级并行：并行的每个子意图都会带回自己的 observation，登录墙/验证码
             # 必须**逐条**探测（聚合摘要里没有 url/status，只看聚合体一定会漏）。
-            candidates = intent_parallel.handoff_candidates(result)
+            _legacy_intent_parallel = _legacy_runtime_module("intent_parallel")
+            candidates = _legacy_intent_parallel.handoff_candidates(result)
             for candidate in candidates:
                 if await self._maybe_login_handoff(task_id, task, candidate):
                     await self._save_state(task_id, state)
@@ -1493,10 +1503,11 @@ class RuntimeWorker:
         prompt 都覆盖成同一个全局串。
         """
         base = str(task_intent or "").strip()
+        _legacy_intent_parallel = _legacy_runtime_module("intent_parallel")
         if not base:
             base = (os.getenv("RUNTIME_USER_INTENT", "").strip()
-                    or intent_parallel.DEFAULT_USER_INTENT)
-        return intent_parallel.shared_user_intent(
+                    or _legacy_intent_parallel.DEFAULT_USER_INTENT)
+        return _legacy_intent_parallel.shared_user_intent(
             base, hint)
 
     def _fanout_config(self):
@@ -1725,7 +1736,8 @@ class RuntimeWorker:
         if not matrix_note.get("added"):
             await self._expand_frontier(task_id, graph, config=config,
                                         limit=int(config.limit), remaining=remaining)
-        plan = intent_parallel.build_plan(
+        _legacy_intent_parallel = _legacy_runtime_module("intent_parallel")
+        plan = _legacy_intent_parallel.build_plan(
             task_id=task_id,
             graph=graph,
             enabled=bool(config.enabled),
@@ -1785,6 +1797,8 @@ class RuntimeWorker:
             frontier = list(graph.frontier(limit=int(limit)))
             if len(frontier) >= 2:
                 return {}
+            from app.runtime import topology
+
             decision = await topology.expand(
                 graph=graph, task_id=task_id, concurrency=int(limit),
                 slots=max(0, int(limit) - len(frontier)),

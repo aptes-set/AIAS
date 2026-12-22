@@ -4,10 +4,11 @@
 
 vite v8.3.5 building client environment for production...
 transforming...
-✓ 1742 modules transformed.
+✓ 1744 modules transformed.
 rendering chunks...
 computing gzip size...
 dist/index.html                                      0.81 kB │ gzip:   0.41 kB
+dist/static/AiasDragonMark-CVpU5nNo.css              0.59 kB │ gzip:   0.29 kB
 dist/static/taskAuthorization-C5wnu8mY.css           0.60 kB │ gzip:   0.30 kB
 dist/static/SettingsView-4E3C5o1u.css                0.63 kB │ gzip:   0.31 kB
 dist/static/NotFound-CyGt_3Tq.css                    0.64 kB │ gzip:   0.34 kB
@@ -16,7 +17,6 @@ dist/static/user-DH8WfGm5.css                        0.72 kB │ gzip:   0.38 kB
 dist/static/AccountView-Ea3hnylw.css                 1.01 kB │ gzip:   0.42 kB
 dist/static/AccessView-CHfIJ57n.css                  1.02 kB │ gzip:   0.43 kB
 dist/static/ScanTasksView-nZZmb-68.css               1.10 kB │ gzip:   0.49 kB
-dist/static/LoginView-Pp1YtckS.css                   1.34 kB │ gzip:   0.49 kB
 dist/static/OverviewView-BQ8UeRRC.css                1.70 kB │ gzip:   0.63 kB
 dist/static/AssetsView-3Qyj7baQ.css                  1.80 kB │ gzip:   0.69 kB
 dist/static/FindingsView-v86tv3SM.css                1.86 kB │ gzip:   0.67 kB
@@ -28,44 +28,46 @@ dist/static/TaskReportPanel-PMV5umyO.css             2.38 kB │ gzip:   0.70 kB
 dist/static/ScanDetailView-NyOBKwRS.css              2.45 kB │ gzip:   0.79 kB
 dist/static/MonitorView-BCO2RI45.css                 2.52 kB │ gzip:   0.73 kB
 dist/static/TasksView-CcaPlqUJ.css                   2.93 kB │ gzip:   0.88 kB
-dist/static/WelcomeView-B4CSBnuF.css                 3.91 kB │ gzip:   1.01 kB
 dist/static/ReportsView-Cm97NcQV.css                 4.51 kB │ gzip:   1.18 kB
+dist/static/WelcomeView-CguJ6_UU.css                14.68 kB │ gzip:   2.99 kB
+dist/static/LoginView-R7bkpmYy.css                  17.75 kB │ gzip:   3.80 kB
 dist/static/TaskDetailView-D8Tebl0_.css             36.56 kB │ gzip:   5.82 kB
 dist/static/index-CA7kuFNx.css                     380.78 kB │ gzip:  52.73 kB
 dist/static/rolldown-runtime-XKyaHtl9.js             0.72 kB │ gzip:   0.42 kB
-dist/static/NotFound-jNxvahWu.js                     0.76 kB │ gzip:   0.56 kB
-dist/static/vuln-bQy8h5pP.js                         0.80 kB │ gzip:   0.46 kB
-dist/static/tasks-CnDwJR9G.js                        1.95 kB │ gzip:   0.65 kB
-dist/static/scan-ClLYn2OO.js                         2.14 kB │ gzip:   1.02 kB
-dist/static/SettingsView-CIodGkL6.js                 2.65 kB │ gzip:   1.32 kB
-dist/static/AccessView-DJw7lQNQ.js                   3.02 kB │ gzip:   1.50 kB
-dist/static/LoginView-DWF-Gz1i.js                    3.51 kB │ gzip:   1.68 kB
-dist/static/AccountView-BeMzULQf.js                  3.77 kB │ gzip:   1.71 kB
-dist/static/WelcomeView-CMWap0uv.js                  4.05 kB │ gzip:   1.77 kB
-dist/static/TaskReportPanel-D0TNHBpq.js              4.43 kB │ gzip:   2.09 kB
-dist/static/FindingsView-k3U1YgwF.js                 5.41 kB │ gzip:   2.49 kB
-dist/static/ScanTasksView-D3V_p18s.js                5.67 kB │ gzip:   2.64 kB
-dist/static/taskAuthorization-BXlvBCND.js            6.58 kB │ gzip:   2.19 kB
+dist/static/NotFound-Bewe4H6N.js                     0.76 kB │ gzip:   0.55 kB
+dist/static/vuln-x5BRUMG_.js                         0.80 kB │ gzip:   0.46 kB
+dist/static/tasks-Xw0K6ZIy.js                        1.95 kB │ gzip:   0.64 kB
+dist/static/scan-BIUjQWmG.js                         2.14 kB │ gzip:   1.02 kB
+dist/static/SettingsView-T7yQ8ayb.js                 2.65 kB │ gzip:   1.31 kB
+dist/static/AiasDragonMark-DysmOYXi.js               2.71 kB │ gzip:   1.41 kB
+dist/static/AccessView-DIDBC3Lm.js                   3.01 kB │ gzip:   1.50 kB
+dist/static/AccountView-zIgWjsAa.js                  3.77 kB │ gzip:   1.70 kB
+dist/static/TaskReportPanel-CiMy3nkU.js              4.43 kB │ gzip:   2.09 kB
+dist/static/FindingsView-BGVFw2_G.js                 5.41 kB │ gzip:   2.48 kB
+dist/static/ScanTasksView-D4tUdB-S.js                5.67 kB │ gzip:   2.64 kB
+dist/static/WelcomeView-mfaoLZ3C.js                  6.08 kB │ gzip:   2.46 kB
+dist/static/taskAuthorization-BCPMqSd9.js            6.58 kB │ gzip:   2.18 kB
 dist/static/taskState-BAS7ihM7.js                    6.88 kB │ gzip:   2.86 kB
-dist/static/ScanNewView-Bo-TEVft.js                  7.02 kB │ gzip:   3.04 kB
-dist/static/AiSettingsView-HLkSUPJy.js               8.00 kB │ gzip:   3.31 kB
-dist/static/OverviewView-x5RG5XKu.js                 8.07 kB │ gzip:   2.83 kB
-dist/static/AssetsView-AN7lLPsw.js                   8.41 kB │ gzip:   3.43 kB
-dist/static/LogsView-DiyO9NL6.js                     8.45 kB │ gzip:   3.38 kB
-dist/static/AiScanView-BbR7zT_P.js                   9.09 kB │ gzip:   3.69 kB
-dist/static/TasksView-CmgkA1Lt.js                    9.75 kB │ gzip:   4.19 kB
-dist/static/MonitorView-BCYPEUCn.js                 10.10 kB │ gzip:   3.94 kB
-dist/static/VulnsView-C1GNvI2E.js                   10.34 kB │ gzip:   3.84 kB
-dist/static/ScanDetailView-C4edPR3s.js              20.87 kB │ gzip:   6.59 kB
-dist/static/ReportsView-D9d2Svmr.js                 22.63 kB │ gzip:   7.50 kB
+dist/static/ScanNewView-Ddkg8XED.js                  7.02 kB │ gzip:   3.04 kB
+dist/static/AiSettingsView-Dxclem6O.js               7.99 kB │ gzip:   3.30 kB
+dist/static/OverviewView-D1-zJjpn.js                 8.06 kB │ gzip:   2.82 kB
+dist/static/AssetsView-COAGHtoe.js                   8.40 kB │ gzip:   3.42 kB
+dist/static/LogsView-D_QsXGCz.js                     8.45 kB │ gzip:   3.37 kB
+dist/static/LoginView-BlUL9d6T.js                    8.61 kB │ gzip:   3.45 kB
+dist/static/AiScanView-BQiKCzhG.js                   9.09 kB │ gzip:   3.69 kB
+dist/static/TasksView-CL9fFl0e.js                    9.75 kB │ gzip:   4.19 kB
+dist/static/MonitorView-DYeXj7kx.js                 10.10 kB │ gzip:   3.94 kB
+dist/static/VulnsView-C7eHPY6X.js                   10.33 kB │ gzip:   3.83 kB
+dist/static/ScanDetailView-CvraT2t3.js              20.86 kB │ gzip:   6.58 kB
+dist/static/ReportsView-CDiFGpgU.js                 22.63 kB │ gzip:   7.50 kB
 dist/static/purify.es-Dqk5qvad.js                   29.02 kB │ gzip:  11.45 kB
 dist/static/marked.esm-CbkDfXxR.js                  35.34 kB │ gzip:  10.93 kB
-dist/static/_plugin-vue_export-helper-AyV952rI.js   64.78 kB │ gzip:  25.43 kB
-dist/static/TaskDetailView-dTvwSGbk.js             112.41 kB │ gzip:  34.65 kB
-dist/static/user-BajjKjJn.js                       200.30 kB │ gzip:  71.23 kB
-dist/static/index-DLY3YzKw.js                      837.23 kB │ gzip: 263.59 kB
+dist/static/_plugin-vue_export-helper-s1bc5n26.js   64.89 kB │ gzip:  25.47 kB
+dist/static/TaskDetailView-D_FDoOQQ.js             112.43 kB │ gzip:  34.60 kB
+dist/static/user-Cjp88_gS.js                       200.43 kB │ gzip:  71.33 kB
+dist/static/index-CQGML691.js                      837.23 kB │ gzip: 263.62 kB
 
-✓ built in 625ms
+✓ built in 615ms
 
 [plugin builtin:vite-reporter]
 (!) Some chunks are larger than 500 kB after minification. Consider:

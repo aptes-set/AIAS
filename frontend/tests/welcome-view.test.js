@@ -140,4 +140,28 @@ describe('WelcomeView 功能页', () => {
     expect(wrapper.text()).toContain('运行中')
     wrapper.unmount()
   })
+
+  it('shows the AIAS greeting, task entry and report CTA with the dragon brand mark', async () => {
+    tokenMock.mockReturnValue('')
+    const wrapper = mountWelcome()
+    await flushPromises()
+
+    const entry = wrapper.find('[data-test="welcome-entry"]')
+    expect(entry.exists()).toBe(true)
+    expect(entry.text()).toContain('欢迎使用')
+    expect(entry.text()).toContain('AIAS')
+    expect(entry.text()).toContain('任务入口')
+    expect(entry.text()).toContain('开始扫描')
+    expect(entry.text()).toContain('全部任务')
+    expect(entry.text()).toContain('报告')
+    expect(wrapper.find('[data-test="welcome-recent"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="welcome-need-login"]').exists()).toBe(true)
+
+    const marks = wrapper.findAll('[data-test="dragon-mark"]')
+    expect(marks.length).toBeGreaterThanOrEqual(1)
+    expect(marks[0].element.tagName.toLowerCase()).toBe('svg')
+    expect(wrapper.html()).not.toMatch(/TODO/i)
+    expect(wrapper.html()).not.toMatch(/lorem/i)
+    wrapper.unmount()
+  })
 })
