@@ -172,8 +172,4 @@ public class TaskP5Controller {
         return "1".equals(text) || "true".equals(text) || "yes".equals(text);
     }
 
-    @SuppressWarnings("unused")
-    private Map<String, Object> empty() {
-        return new LinkedHashMap<>();
-    }
 }

@@ -5,7 +5,8 @@ import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.common.Result;
 import com.sentinel.sentinel_x.task.TaskTreeService;
 import com.sentinel.sentinel_x.task.TaskVerificationService;
-import lombok.RequiredArgsConstructor;
+import com.sentinel.sentinel_x.task.RuntimeLedgerService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -13,15 +14,36 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/internal/v1/tasks")
-@RequiredArgsConstructor
 public class InternalTaskTreeController {
 
     private final TaskTreeService taskTreeService;
     private final TaskVerificationService taskVerificationService;
+    private final RuntimeLedgerService runtimeLedgerService;
+
+    /** Compatibility constructor for controller unit tests that predate the ledger endpoint. */
+    public InternalTaskTreeController(TaskTreeService taskTreeService,
+                                      TaskVerificationService taskVerificationService) {
+        this(taskTreeService, taskVerificationService, null);
+    }
+
+    @Autowired
+    public InternalTaskTreeController(TaskTreeService taskTreeService,
+                                      TaskVerificationService taskVerificationService,
+                                      RuntimeLedgerService runtimeLedgerService) {
+        this.taskTreeService = taskTreeService;
+        this.taskVerificationService = taskVerificationService;
+        this.runtimeLedgerService = runtimeLedgerService;
+    }
 
     @GetMapping("/{taskId}/tree")
     public Result<Map<String, Object>> tree(@PathVariable String taskId) {
         return Result.success(taskTreeService.getOrCreate(taskId));
+    }
+
+    /** Internal runtime evidence query: same canonical ledger as investigation UI. */
+    @GetMapping("/{taskId}/evidence")
+    public Result<List<java.util.Map<String, Object>>> evidence(@PathVariable String taskId) {
+        return Result.success(runtimeLedgerService.evidence(taskId));
     }
 
     @GetMapping("/{taskId}/frontier")

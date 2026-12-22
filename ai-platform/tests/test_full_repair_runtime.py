@@ -16,6 +16,7 @@ class FakeClient:
         self.agents = {}
         self.transitions = []
         self.posted = 0
+        self.completed = []
 
     async def heartbeat(self, task_id, worker_id="runtime"):
         return {"taskId": task_id, "state": "running", "stopRequested": False}
@@ -48,6 +49,10 @@ class FakeClient:
 
     async def get_task(self, task_id):
         return {"taskId": task_id, "state": "running", "target": "http://lab.local/"}
+
+    async def complete(self, task_id, reason=""):
+        self.completed.append((task_id, reason))
+        return {"taskId": task_id, "state": "done"}
 
 
 class StreamingLLM:
@@ -129,4 +134,39 @@ def test_three_subagents_run_in_parallel_with_independent_evidence():
         obs_agents = [body["agent_id"] for _, body in client.observations]
         assert sorted(obs_agents) == sorted(ids)
         assert all(client.agents[i]["status"] == "done" for i in ids)
+    asyncio.run(run())
+
+
+def test_unreachable_target_trips_circuit_and_completes(monkeypatch):
+    import app.runtime.agent_session as session_module
+
+    class TimeoutLLM:
+        def __init__(self):
+            self.calls = 0
+
+        async def chat_with_tools(self, messages, tools=None, tool_choice="auto", preserve_context=True):
+            self.calls += 1
+            return {"content": None, "tool_calls": [{
+                "id": f"call-{self.calls}", "type": "function",
+                "function": {"name": "http_request", "arguments": json.dumps({"url": "http://10.0.0.9:8088/"})},
+            }], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
+
+    async def fake_execute_tool(name, args, user_id=0, task_id="", **kwargs):
+        return {"ok": False, "error": "timeout: timed out"}
+
+    monkeypatch.setattr(session_module, "execute_tool", fake_execute_tool)
+
+    async def run():
+        tid = _task_id("circuit")
+        reset_session_store()
+        client = FakeClient()
+        llm = TimeoutLLM()
+        session = AgentSession(llm=llm, client=client)
+        result = await session.run_turn(tid)
+        assert result["status"] == "done"
+        assert llm.calls == 2
+        assert len(client.completed) == 1
+        types = [e[0] for e in client.events]
+        assert "circuit_breaker_open" in types
+        assert any(m.get("kind") == "progress" and "熔断" in m.get("content", "") for m in client.messages)
     asyncio.run(run())

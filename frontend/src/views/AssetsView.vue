@@ -51,12 +51,14 @@
           </template>
         </el-table-column>
         <el-table-column prop="assetType" label="类型" width="100" />
-        <el-table-column prop="groupName" label="分组" width="140" />
+        <el-table-column prop="groupId" label="分组" width="140">
+          <template #default="{ row }">{{ groupText(row) }}</template>
+        </el-table-column>
         <el-table-column prop="owner" label="负责人" width="120" />
         <el-table-column prop="status" label="状态" width="90">
           <template #default="{ row }">
-            <span class="status" :class="row.status === 1 ? 'status--done' : 'status--stopped'">
-              <i class="status__dot"></i>{{ row.status === 1 ? '启用' : '停用' }}
+            <span class="status" :class="statusKind(row.status)">
+              <i class="status__dot"></i>{{ statusText(row.status) }}
             </span>
           </template>
         </el-table-column>
@@ -104,11 +106,42 @@
         <el-button type="primary" :loading="creating" @click="submit">新增</el-button>
       </template>
     </el-dialog>
+
+    <div
+      v-if="detailRow"
+      class="asset-drawer"
+      data-test="asset-detail"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="asset-detail-title"
+      @click.self="closeDetail"
+    >
+      <aside class="asset-drawer__panel">
+        <header class="asset-drawer__head">
+          <div>
+            <p class="page-kicker">资产详情</p>
+            <h2 id="asset-detail-title" class="section-title">{{ detailTitle }}</h2>
+          </div>
+          <el-button text data-test="asset-detail-close" @click="closeDetail">关闭</el-button>
+        </header>
+        <dl class="asset-detail-list">
+          <div
+            v-for="field in detailFields"
+            :key="field.key"
+            class="asset-detail-list__row"
+            :data-test="`asset-detail-${field.key}`"
+          >
+            <dt>{{ field.label }}</dt>
+            <dd>{{ field.value }}</dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
   </section>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ArrowRight, Box, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
@@ -124,6 +157,7 @@ const loaded = ref(false)
 const error = ref('')
 const createOpen = ref(false)
 const creating = ref(false)
+const detailRow = ref(null)
 const formRef = ref(null)
 const form = reactive({ assetName: '', target: '', assetType: 'DOMAIN', owner: '' })
 const rules = {
@@ -183,8 +217,79 @@ async function submit() {
 }
 
 function openDetail(row) {
-  ElMessage.info(`${row.assetName || row.target || '资产'}详情接口暂未接入`)
+  detailRow.value = row || null
 }
+
+function closeDetail() {
+  detailRow.value = null
+}
+
+function groupText(row) {
+  if (row?.groupName) return row.groupName
+  return row?.groupId ?? '—'
+}
+
+function statusText(value) {
+  if (value === 1 || value === '1') return '启用'
+  if (value === 0 || value === '0') return '停用'
+  if (value === null || value === undefined || value === '') return '—'
+  return String(value)
+}
+
+function statusKind(value) {
+  if (value === 1 || value === '1') return 'status--done'
+  if (value === 0 || value === '0') return 'status--stopped'
+  return 'status--stopped'
+}
+
+/** 详情只展示列表行里真实返回的字段；没有的字段不补值，额外字段按原键名展示。 */
+const DETAIL_FIELDS = [
+  { key: 'id', label: '资产 ID' },
+  { key: 'assetName', label: '资产名称' },
+  { key: 'target', label: '目标地址' },
+  { key: 'assetType', label: '类型' },
+  { key: 'groupId', label: '分组 ID' },
+  { key: 'groupName', label: '分组名称' },
+  { key: 'owner', label: '负责人' },
+  { key: 'status', label: '状态' },
+  { key: 'companyId', label: '归属公司 ID' },
+  { key: 'companySource', label: '归属来源' },
+  { key: 'userId', label: '所属用户 ID' },
+  { key: 'deleted', label: '删除标记' },
+  { key: 'createTime', label: '创建时间' },
+  { key: 'updateTime', label: '更新时间' }
+]
+
+function formatValue(key, value) {
+  if (key === 'status') return statusText(value)
+  if (value === null || value === undefined || value === '') return '—'
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return String(value)
+    }
+  }
+  return String(value)
+}
+
+const detailTitle = computed(() => detailRow.value?.assetName || detailRow.value?.target || '资产详情')
+const detailFields = computed(() => {
+  const row = detailRow.value
+  if (!row || typeof row !== 'object') return []
+  const seen = new Set()
+  const fields = []
+  for (const item of DETAIL_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(row, item.key)) continue
+    seen.add(item.key)
+    fields.push({ key: item.key, label: item.label, value: formatValue(item.key, row[item.key]) })
+  }
+  for (const [key, value] of Object.entries(row)) {
+    if (seen.has(key)) continue
+    fields.push({ key, label: key, value: formatValue(key, value) })
+  }
+  return fields
+})
 
 onMounted(load)
 </script>
@@ -230,4 +335,52 @@ onMounted(load)
 .skeleton-row { height: 50px; border-radius: 8px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }
 :deep(.el-table__row) { cursor: pointer; }
+.asset-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.32);
+}
+.asset-drawer__panel {
+  width: min(460px, 100%);
+  height: 100%;
+  overflow: auto;
+  padding: 22px 24px;
+  background: var(--surface, #fff);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.12);
+}
+.asset-drawer__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.asset-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+}
+.asset-detail-list__row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.asset-detail-list__row dt {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.asset-detail-list__row dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
 </style>

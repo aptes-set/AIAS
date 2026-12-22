@@ -33,23 +33,13 @@ const { api, streamState } = vi.hoisted(() => {
       // AuthPanel
       getTaskAuthAdapters: fn(),
       createTaskAuthChallenge: fn(),
-      refreshTaskAuthCaptcha: fn(),
-      sendTaskAuthCode: fn(),
-      submitTaskAuth: fn(),
       openTaskBrowser: fn(),
       startLoginHandoff: fn(),
       showLoginHandoffScreen: fn(),
       closeLoginHandoffScreen: fn(),
-      fetchLoginHandoffScreenCookies: fn(),
       grabLoginHandoffCaptcha: fn(),
-      refreshLoginHandoff: fn(),
       finishLoginHandoff: fn(),
-      answerLoginHandoff: fn(),
-      fetchLocalLoginCaptcha: fn(),
-      submitLocalLogin: fn(),
-      openBrowserHandoff: fn(),
-      browserHandoffStatus: fn(),
-      closeBrowserHandoff: fn()
+      answerLoginHandoff: fn()
     },
     streamState: { options: [] }
   }

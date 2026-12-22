@@ -53,7 +53,8 @@ public class QueueStatsService {
 
         // 任务状态分布
         Map<String, Object> taskStats = new LinkedHashMap<>();
-        for (String status : new String[]{"PENDING", "RUNNING", "SUCCESS", "FAILED", "STOPPED"}) {
+        // Real scan_task states are WAITING/RUNNING/FINISHED/FAILED/STOPPED.
+        for (String status : new String[]{"WAITING", "RUNNING", "FINISHED", "FAILED", "STOPPED"}) {
             try {
                 Long count = scanTaskMapper.selectCount(
                         new QueryWrapper<ScanTask>().eq("status", status));

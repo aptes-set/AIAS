@@ -83,10 +83,6 @@ export function stopScanTask(id) {
   return request.post(`${BASE}/${id}/stop`)
 }
 
-export function deleteScanTask(id) {
-  return request.delete(`${BASE}/${id}`)
-}
-
 /* ---------------- 爬虫结果（web_crawler 完成后由后端落库） ---------------- */
 
 /**

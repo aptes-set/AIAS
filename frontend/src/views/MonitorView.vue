@@ -85,8 +85,14 @@
       </div>
 
       <div class="status-chips">
-        <span v-for="(value, key) in taskStats" :key="key" class="chip">
-          {{ statusLabel(key) }}<b>{{ numberOr(value) }}</b>
+        <span
+          v-for="row in taskStatRows"
+          :key="row.key"
+          class="chip"
+          data-test="task-stat"
+          :data-status="row.key"
+        >
+          {{ row.label }}<b>{{ numberOr(row.value) }}</b>
         </span>
       </div>
 
@@ -229,9 +235,52 @@ function heartbeatLabel(timestamp) {
   return `${formatTime(iso)} · ${relativeTime(iso)}`
 }
 
-function statusLabel(status) {
-  return { PENDING: '等待', RUNNING: '运行', SUCCESS: '完成', FAILED: '失败', STOPPED: '停止' }[status] || status
+/**
+ * 扫描任务实际状态是 WAITING/RUNNING/FINISHED/FAILED/STOPPED；
+ * 旧监控接口按 PENDING/SUCCESS 聚合，两套 key 都识别，避免「等待/完成」两列读不到值。
+ */
+const TASK_STATUS_DEFS = [
+  { label: '等待', keys: ['WAITING', 'PENDING'] },
+  { label: '运行', keys: ['RUNNING'] },
+  { label: '完成', keys: ['FINISHED', 'SUCCESS'] },
+  { label: '失败', keys: ['FAILED'] },
+  { label: '停止', keys: ['STOPPED'] }
+]
+
+const STATUS_LABELS = {
+  WAITING: '等待',
+  PENDING: '等待',
+  RUNNING: '运行',
+  FINISHED: '完成',
+  SUCCESS: '完成',
+  FAILED: '失败',
+  STOPPED: '停止'
 }
+
+function statusLabel(status) {
+  const key = String(status || '').toUpperCase()
+  return STATUS_LABELS[key] || status
+}
+
+const taskStatRows = computed(() => {
+  const stats = taskStats.value
+  if (!stats || typeof stats !== 'object') return []
+  const rows = []
+  const consumed = new Set()
+  for (const def of TASK_STATUS_DEFS) {
+    const present = def.keys.filter((key) => Object.prototype.hasOwnProperty.call(stats, key))
+    if (!present.length) continue
+    // 两套 key 同时存在时优先取有真实计数的那个；都无计数则保留第一个可见 key。
+    const key = present.find((item) => Number(stats[item]) > 0) || present[0]
+    present.forEach((item) => consumed.add(item))
+    rows.push({ key, label: def.label, value: stats[key] })
+  }
+  for (const [key, value] of Object.entries(stats)) {
+    if (consumed.has(key)) continue
+    rows.push({ key, label: statusLabel(key), value })
+  }
+  return rows
+})
 
 async function load(silent = false) {
   if (!silent) loading.value = true

@@ -4,7 +4,7 @@
       <router-link class="app-brand" to="/">
         <span class="app-brand__mark" aria-hidden="true">A</span>
         <span class="app-brand__name">AIAS</span>
-        <span class="app-brand__sub">8.0</span>
+        <span class="app-brand__sub">{{ appVersion }}</span>
       </router-link>
 
       <nav class="app-nav">
@@ -52,7 +52,7 @@
           <el-icon><Setting /></el-icon>
           <span>设置</span>
         </router-link>
-        <div style="padding: 10px 10px 0">AIAS 8.0 · local</div>
+        <div style="padding: 10px 10px 0" data-test="app-shell-version">AIAS {{ appVersion }}</div>
       </div>
     </aside>
 
@@ -140,12 +140,14 @@ import {
   Tickets,
   Warning
 } from '@element-plus/icons-vue'
+import pkg from '../../package.json'
 import { useUserStore } from '@/store/user'
 import { applyTheme, getPreferredTheme } from '@/utils/theme'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const appVersion = pkg?.version || '未知'
 
 const nav = [
   { path: '/', label: '概览', icon: Grid },

@@ -1,4 +1,6 @@
-# AIAS 升级收尾报告（2026-12-15）
+# AIAS 升级收尾报告（2026-12-15，历史资料）
+
+> **已归档口径（2026-12-22）**：本报告是旧版本收尾快照，不代表当前实现；当前验收以 `scripts/full_repair_acceptance.py` 和 `reports/full-repair-2026-12-17/gate.json` 为准。
 
 > **口径修正（2026-12-15）**：本报告中的「100.0%」「64 970 / 64 970」「26/26 满分」及门禁全过，均指**静态实现 + 单元测试覆盖**口径，**不是 AI 主循环运行时覆盖率**。独立 CALL-SITE 审计已确认多项能力仅测试/API 可达：见 [CALL-SITE 审计](AUDIT-CALLSITE-2026-12-15.md) 与 [修复路线](REPAIR-PLAN-CALLSITE-2026-12-15.md)。新增 `CALLSITE` 门禁按 [契约登记表](acceptance/callsite-contracts.json) 核验静态可达性与行为测试，`PENDING_IMPLEMENTATION` 契约未接线前门禁为 FAIL（运行方法见 [CALLSITE 门禁说明](acceptance/CALLSITE-GATE.md)）。
 

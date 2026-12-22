@@ -1,6 +1,6 @@
 {
   "contract": "FULL-REPAIR-2026-12-17",
-  "generated_at": 1797903960.2667756,
+  "generated_at": 1797908200.2344732,
   "overall": true,
   "passed": 22,
   "total": 22,
@@ -69,49 +69,49 @@
       "name": "python_runtime_tests",
       "ok": true,
       "exit_code": 0,
-      "duration": 8.89,
+      "duration": 8.6,
       "log": "reports\\full-repair-2026-12-17\\logs\\python_runtime_tests.log",
-      "tail": ".........................................                                [100%]\n41 passed in 8.24s\n\n"
+      "tail": "..........................................                               [100%]\n42 passed in 8.00s\n\n"
     },
     {
       "name": "python_full_pytest",
       "ok": true,
       "exit_code": 0,
-      "duration": 305.67,
+      "duration": 305.75,
       "log": "reports\\full-repair-2026-12-17\\logs\\python_full_pytest.log",
-      "tail": " UserWarning: Duplicate Operation ID delete_rule_api_v1_tasks__task_id__intercept_rules__rule_id__delete for function delete_rule at D:\\projects\\AIAS\\ai-platform\\app\\routers\\intercept_rules_api.py\n    warnings.warn(message, stacklevel=1)\n\ntests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes\n  C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\fastapi\\openapi\\utils.py:303: UserWarning: Duplicate Operation ID toggle_rule_api_v1_tasks__task_id__intercept_rules__rule_id__toggle_post for function toggle_rule at D:\\projects\\AIAS\\ai-platform\\app\\routers\\intercept_rules_api.py\n    warnings.warn(message, stacklevel=1)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n4188 passed, 39 skipped, 271 warnings in 304.51s (0:05:04)\n\n"
+      "tail": " UserWarning: Duplicate Operation ID delete_rule_api_v1_tasks__task_id__intercept_rules__rule_id__delete for function delete_rule at D:\\projects\\AIAS\\ai-platform\\app\\routers\\intercept_rules_api.py\n    warnings.warn(message, stacklevel=1)\n\ntests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes\n  C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\fastapi\\openapi\\utils.py:303: UserWarning: Duplicate Operation ID toggle_rule_api_v1_tasks__task_id__intercept_rules__rule_id__toggle_post for function toggle_rule at D:\\projects\\AIAS\\ai-platform\\app\\routers\\intercept_rules_api.py\n    warnings.warn(message, stacklevel=1)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n4191 passed, 39 skipped, 271 warnings in 304.56s (0:05:04)\n\n"
     },
     {
       "name": "frontend_tests",
       "ok": true,
       "exit_code": 0,
-      "duration": 6.32,
+      "duration": 6.48,
       "log": "reports\\full-repair-2026-12-17\\logs\\frontend_tests.log",
-      "tail": "e:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:556:48)\n    at [insertBefore] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/element/Element.js:1118:63)\n    at HTMLElement.insertBefore (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:339:49)\n    at insert (D:\\projects\\AIAS\\frontend\\node_modules\\@vue\\runtime-dom\\dist\\runtime-dom.cjs.js:31:12)\n    at mountElement (D:\\projects\\AIAS\\frontend\\node_modules\\@vue\\runtime-core\\dist\\runtime-core.cjs.js:5764:5)\n    at processElement (D:\\projects\\AIAS\\frontend\\node_modules\\@vue\\runtime-core\\dist\\runtime-core.cjs.js:5680:7)\n(node:20652) Warning: `--localstorage-file` was provided without a valid path\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      "tail": "s:801:53)\n    at [connectedToNode] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:793:58)\n    at [insertBefore] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:556:48)\n    at [insertBefore] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/element/Element.js:1118:63)\n    at HTMLElement.insertBefore (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:339:49)\n    at insert (D:\\projects\\AIAS\\frontend\\node_modules\\@vue\\runtime-dom\\dist\\runtime-dom.cjs.js:31:12)\n    at mountElement (D:\\projects\\AIAS\\frontend\\node_modules\\@vue\\runtime-core\\dist\\runtime-core.cjs.js:5764:5)\n    at processElement (D:\\projects\\AIAS\\frontend\\node_modules\\@vue\\runtime-core\\dist\\runtime-core.cjs.js:5680:7)\n"
     },
     {
       "name": "frontend_build",
       "ok": true,
       "exit_code": 0,
-      "duration": 4.89,
+      "duration": 5.4,
       "log": "reports\\full-repair-2026-12-17\\logs\\frontend_build.log",
-      "tail": "9.02 kB │ gzip:  11.45 kB\ndist/static/marked.esm-CbkDfXxR.js                  35.34 kB │ gzip:  10.93 kB\ndist/static/_plugin-vue_export-helper-AyV952rI.js   64.78 kB │ gzip:  25.43 kB\ndist/static/TaskDetailView-a5Qo0XkX.js              99.60 kB │ gzip:  31.19 kB\ndist/static/user-BqgHij9g.js                       199.60 kB │ gzip:  70.85 kB\ndist/static/index-BogQOiaO.js                      837.15 kB │ gzip: 263.63 kB\n\n✓ built in 615ms\n\n[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n"
+      "tail": "9.02 kB │ gzip:  11.45 kB\ndist/static/marked.esm-CbkDfXxR.js                  35.34 kB │ gzip:  10.93 kB\ndist/static/_plugin-vue_export-helper-AyV952rI.js   64.78 kB │ gzip:  25.43 kB\ndist/static/TaskDetailView-D_Nfg50c.js              98.95 kB │ gzip:  31.19 kB\ndist/static/user-BdsyvdEP.js                       200.30 kB │ gzip:  71.23 kB\ndist/static/index-CYUy8Et1.js                      837.23 kB │ gzip: 263.59 kB\n\n✓ built in 676ms\n\n[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n"
     },
     {
       "name": "backend_full_tests",
       "ok": true,
       "exit_code": 0,
-      "duration": 56.96,
+      "duration": 40.36,
       "log": "reports\\full-repair-2026-12-17\\logs\\backend_full_tests.log",
-      "tail": "   main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=b3830e32-fe08-4c7c-a177-13ed2c90cdfe target=AIAS-TEST-cleanup-d496e750-7587-470b-8fc6-0515d107cd85\n2026-12-22T09:45:55.781+08:00  INFO 11352 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=b3830e32-fe08-4c7c-a177-13ed2c90cdfe userId=999001 mode=auto tenant=public\n2026-12-22T09:45:55.864+08:00  INFO 11352 --- [sentinel-x] [           main] c.s.s.task.ReportFinalizerService        : 报告定稿 taskId=b3830e32-fe08-4c7c-a177-13ed2c90cdfe reportId=370f78dc-1048-4fae-a64b-6699d11f9ce6 kind=incomplete version=100 sections=9\n\nJava HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended\n"
+      "tail": "     main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=f6ce93e0-2acd-4e41-bbd4-25b76db946a7 target=AIAS-TEST-cleanup-d00f247a-9cce-4deb-a5c0-2c2ed8d5a376\n2026-12-22T10:56:33.605+08:00  INFO 5612 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=f6ce93e0-2acd-4e41-bbd4-25b76db946a7 userId=999001 mode=auto tenant=public\n2026-12-22T10:56:33.699+08:00  INFO 5612 --- [sentinel-x] [           main] c.s.s.task.ReportFinalizerService        : 报告定稿 taskId=f6ce93e0-2acd-4e41-bbd4-25b76db946a7 reportId=b4306bae-02b6-45be-91d8-36832321c57c kind=incomplete version=100 sections=9\n\nJava HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended\n"
     },
     {
       "name": "live_private_nonce",
       "ok": true,
       "exit_code": 0,
-      "duration": 3.66,
+      "duration": 5.8,
       "log": "reports\\full-repair-2026-12-17\\logs\\live_private_nonce.log",
-      "tail": "{\"ok\": true, \"task_id\": \"ea6768d6-2fa0-40ad-845f-6090055b5063\", \"state\": \"done\", \"agents\": [[\"main\", \"done\"]], \"attempts\": 2, \"evidence\": 2, \"findings\": 0, \"elapsed\": 3.1, \"evidence_ids\": [\"dbf07e4a-17a4-48d6-86ef-007aacbb628f\", \"d2950994-801d-4c19-bf34-9d0b0806b1e0\"]}\n\n"
+      "tail": "{\"ok\": true, \"task_id\": \"93a301e0-b5a1-4aae-8598-f0df6936cb88\", \"state\": \"done\", \"agents\": [[\"main\", \"done\"]], \"attempts\": 2, \"evidence\": 2, \"findings\": 0, \"elapsed\": 4.6, \"evidence_ids\": [\"6e53e484-be46-42dc-9d0c-3ff1cb297b21\", \"6d610324-87c9-4395-858b-90efe887827e\"]}\n\n"
     },
     {
       "name": "live.state_done",
