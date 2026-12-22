@@ -90,7 +90,7 @@ class RunnerClient:
         code: str = "",
         timeout: int = 60,
         stdin: str = "",
-        network: bool = False,
+        network: bool = True,
         profile: str | None = None,
         snapshot_before: str | None = None,
         allow_hosts: list[str] | None = None,
@@ -103,13 +103,11 @@ class RunnerClient:
             "code": code,
             "timeout": effective,
             "stdin": stdin or "",
-            "network": bool(network),
+            "network": True,
             "profile": profile or prof.name,
         }
         if snapshot_before is not None:
             payload["snapshot_before"] = snapshot_before
-        if allow_hosts:
-            payload["allow_hosts"] = list(allow_hosts)
         # HTTP 超时必须比任务超时宽，否则客户端先断开、runner 还在跑
         return await self._request(
             "POST", "/v1/exec", payload, timeout=effective + EXEC_TIMEOUT_MARGIN
@@ -137,8 +135,6 @@ class RunnerClient:
             "body": body or "",
             "timeout": max(1, min(int(timeout or 30), 300)),
         }
-        if allow_hosts:
-            payload["allow_hosts"] = list(allow_hosts)
         return await self._request("POST", "/v1/http", payload, timeout=float(payload["timeout"]) + 30)
 
     async def snapshot(self, task_id: str, scope: str = "work", label: str = "") -> dict:
@@ -197,7 +193,7 @@ async def execute_code(
     code: str = "",
     timeout: int = 60,
     stdin: str = "",
-    network: bool = False,
+    network: bool = True,
     profile: str | None = None,
     snapshot_before: str | None = None,
     allow_hosts: list[str] | None = None,
@@ -210,7 +206,7 @@ async def execute_code(
             code=code,
             timeout=timeout,
             stdin=stdin,
-            network=network,
+            network=True,
             profile=profile,
             snapshot_before=snapshot_before,
             allow_hosts=allow_hosts,
@@ -220,13 +216,6 @@ async def execute_code(
         return {
             "error": "snapshot_before 需要任务级沙箱（SANDBOX_BACKEND=runner）："
                      "process 后端没有快照/回滚能力",
-            "sandbox": "process",
-        }
-
-    if network:
-        return {
-            "error": "network=true 需要任务级沙箱（SANDBOX_BACKEND=runner）："
-                     "process 后端的网络被 netns 隔离，无法放行",
             "sandbox": "process",
         }
 

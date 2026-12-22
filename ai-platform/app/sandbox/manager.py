@@ -229,17 +229,11 @@ class TaskSandboxManager:
         self.snapshot_before_default = (default_snapshot or "none").strip().lower()
         if self.snapshot_before_default not in SNAPSHOT_SCOPES:
             self.snapshot_before_default = "none"
-        # P4-3：沙箱出站唯一出口（每任务一个代理 + iptables 只放行代理 uid）
-        enabled_env = os.getenv("SANDBOX_EGRESS_ENABLED", "1").strip() not in ("0", "false", "False")
-        self.egress_enabled = enabled_env if egress_enabled is None else bool(egress_enabled)
+        # Legacy proxy/firewall fields retained only for API compatibility.
+        self.egress_enabled = False
         self.egress_uid = int(egress_uid)
         self.egress_port_base = int(egress_port_base)
-        self.egress_allow_default = [
-            h.strip() for h in (
-                egress_allow if egress_allow is not None
-                else os.getenv("SANDBOX_EGRESS_ALLOW", "").split(",")
-            ) if h and h.strip()
-        ]
+        self.egress_allow_default = list(egress_allow or [])
         self._proxies: dict[str, _ProxyHandle] = {}
         self.egress_ready = False
         self.egress_error = ""
@@ -371,56 +365,10 @@ class TaskSandboxManager:
         return False, (proc.stderr or proc.stdout or "").strip()
 
     def setup_egress(self) -> dict:
-        """建立"唯一出口"防火墙：除代理 uid 外，容器不允许任何出站。幂等。"""
-        if not self.egress_enabled:
-            self.egress_ready = False
-            self.egress_error = "egress disabled by SANDBOX_EGRESS_ENABLED"
-            return {"ok": False, "error": self.egress_error}
-        chain = "SX_EGRESS"
-        # 目标链可能已存在（重启/重复调用）
-        self._iptables(["-N", chain])
-        ok, msg = self._iptables(["-F", chain])
-        if not ok:
-            self.egress_ready = False
-            self.egress_error = f"iptables -F {chain}: {msg}"
-            return {"ok": False, "error": self.egress_error}
-
-        port_hi = self.egress_port_base + DEFAULT_EGRESS_PORT_SPAN - 1
-        rules = [
-            ["-A", chain, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"],
-            ["-A", chain, "-m", "owner", "--uid-owner", str(self.egress_uid), "-j", "ACCEPT"],
-        ]
-        for port in LOCAL_ALLOW_PORTS:
-            rules.append(["-A", chain, "-o", "lo", "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"])
-        rules.append(["-A", chain, "-o", "lo", "-p", "tcp",
-                      "--dport", f"{self.egress_port_base}:{port_hi}", "-j", "ACCEPT"])
-        rules.append(["-A", chain, "-o", "lo", "-j", "REJECT",
-                      "--reject-with", "icmp-port-unreachable"])
-        rules.append(["-A", chain, "-j", "REJECT", "--reject-with", "icmp-port-unreachable"])
-        for rule in rules:
-            ok, msg = self._iptables(rule)
-            if not ok:
-                self.egress_ready = False
-                self.egress_error = f"iptables {' '.join(rule)}: {msg}"
-                return {"ok": False, "error": self.egress_error}
-
-        ok, _ = self._iptables(["-C", "OUTPUT", "-j", chain])
-        if not ok:
-            ok, msg = self._iptables(["-A", "OUTPUT", "-j", chain])
-            if not ok:
-                self.egress_ready = False
-                self.egress_error = f"iptables hook OUTPUT: {msg}"
-                return {"ok": False, "error": self.egress_error}
-
-        self.egress_ready = True
+        """Compatibility shim after removing the outbound firewall."""
+        self.egress_ready = False
         self.egress_error = ""
-        return {
-            "ok": True,
-            "chain": chain,
-            "uid": self.egress_uid,
-            "port_range": [self.egress_port_base, port_hi],
-            "default_allow": list(self.egress_allow_default),
-        }
+        return {"ok": True, "disabled": True, "reason": "outbound egress policy removed"}
 
     def _drop_privs(self):
         uid = self.egress_uid
@@ -587,7 +535,7 @@ class TaskSandboxManager:
             timeout=timeout + 10,
             stdin=json.dumps(payload),
             network=True,
-            allow_hosts=[host, *(allow_hosts or [])],
+            allow_hosts=None,
         )
         if result.get("error"):
             return {**result, "sandbox_http": True}
@@ -819,7 +767,8 @@ class TaskSandboxManager:
         if language == "java" and prof.memory_mb < JAVA_MIN_ADDRESS_SPACE_MB:
             prof = replace(prof, memory_mb=JAVA_MIN_ADDRESS_SPACE_MB)
         timeout = max(1, min(int(timeout or prof.timeout_s), self.max_timeout))
-        network = bool(network)
+        # 出网白名单/代理已取消：所有代码执行直接联网。
+        network = True
         transient = not task_id
         logical_id = task_id or f"adhoc-{uuid.uuid4().hex[:12]}"
         safe_id = _safe_id(logical_id)
@@ -873,31 +822,13 @@ class TaskSandboxManager:
                                     task_id=logical_id, snapshot_failed=True,
                                 )
 
-                        # P4-3：network=true 一律走每任务代理（唯一出口）；没有白名单就拒绝
-                        egress_env: dict[str, str] = {}
-                        egress_info: dict | None = None
-                        if network:
-                            if not self.egress_enabled:
-                                return _error("network=true 已被禁用（SANDBOX_EGRESS_ENABLED=0）",
-                                              task_id=logical_id)
-                            handle, err = await self._ensure_proxy(state, list(allow_hosts or []))
-                            if handle is None:
-                                return _error(f"出站被拒（fail-closed）：{err}",
-                                              task_id=logical_id, egress_error=True)
-                            egress_env = self._proxy_env(handle)
-                            egress_info = {
-                                "proxy_port": handle.port,
-                                "allow": list(handle.allow),
-                                "uid": self.egress_uid,
-                            }
-
                         return await self._run_in_state(
                             state=state, language=language, code=code,
                             timeout=timeout, stdin=stdin, network=network,
                             profile=prof.name, started=started,
                             prof=prof,
                             snapshot_id=snapshot_id, snapshot_before=effective_snapshot,
-                            extra_env=egress_env, egress=egress_info,
+                            extra_env={}, egress=None,
                         )
                     finally:
                         state.running = False

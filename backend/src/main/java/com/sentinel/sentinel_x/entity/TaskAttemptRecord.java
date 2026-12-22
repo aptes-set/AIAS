@@ -20,6 +20,9 @@ public class TaskAttemptRecord {
     private String argsHash;
     private String resultHash;
     private String duplicateOf;
+    private String agentId;
+    private String target;
+    private String errorText;
     private String evidenceIds;
     private LocalDateTime createdAt;
 }

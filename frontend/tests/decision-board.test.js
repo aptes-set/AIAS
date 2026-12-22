@@ -59,12 +59,12 @@ describe('DecisionBoard', () => {
     expect(wrapper.text()).toContain('nginx')
     expect(wrapper.text()).toContain('验证登录边界')
     expect(wrapper.text()).toContain('http_request')
-    expect(wrapper.findAll('.frontier-row')).toHaveLength(1)
+    expect(wrapper.findAll('.board-node--candidate')).toHaveLength(1)
   })
 
   it('emits the selected hypothesis', async () => {
     const wrapper = mountBoard({ tree })
-    await wrapper.find('.frontier-row').trigger('click')
+    await wrapper.find('.board-node--candidate').trigger('click')
     expect(wrapper.emitted('select')?.[0]?.[0].id).toBe('h1')
   })
 
@@ -136,5 +136,21 @@ describe('DecisionBoard', () => {
 
     expect(wrapper.find('[data-test="dead-body"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('已排除路径')
+  })
+
+  it('shows — instead of 0% or fabricated evidence counts when fields are missing', () => {
+    const wrapper = mountBoard({
+      tree: {
+        hypotheses: [
+          { id: 'no-score', claim: '缺置信度的假设', status: 'open' }
+        ]
+      }
+    })
+    const text = wrapper.find('[data-test="column-candidate"]').text()
+    expect(text).toContain('缺置信度的假设')
+    expect(text).toContain('— 条证据')
+    expect(text).toContain('置信度 —')
+    expect(text).not.toContain('0%')
+    wrapper.unmount()
   })
 })

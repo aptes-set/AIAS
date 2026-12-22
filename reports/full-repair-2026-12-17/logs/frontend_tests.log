@@ -1,0 +1,356 @@
+
+> sentinel-x-frontend@9.0.0 test
+> vitest run --reporter=dot
+
+
+ RUN  v4.1.12 D:/projects/AIAS/frontend
+
+····················································································································································
+
+ Test Files  31 passed (31)
+      Tests  148 passed (148)
+   Start at  09:44:48
+   Duration  5.72s (transform 17.17s, setup 0ms, import 84.54s, tests 13.00s, environment 29.93s)
+
+
+(node:30620) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/attack-chain.test.js > AttackChainView > renders three chain layers and edge evidence
+[Vue warn]: Failed to resolve component: el-icon
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <EvidenceDrawer open=false node=null task-id=""  ... > 
+  at <AttackChainView chain= {
+  candidate: [
+    {
+      id: 'c1',
+      claim: 'candidate claim',
+      dimension: 'auth',
+      evidence_ids: []
+    }
+  ],
+  confirmed: [
+    {
+      id: 'v1',
+      claim: 'confirmed claim',
+      dimension: 'authz',
+      evidence_ids: [Array]
+    }
+  ],
+  dead: [
+    {
+      id: 'd1',
+      claim: 'dead claim',
+      dimension: 'web',
+      evidence_ids: []
+    }
+  ],
+  edges: [
+    {
+      from: 'v1',
+      to: 'v1',
+      status: 'confirmed',
+      evidence_ids: [Array]
+    }
+  ]
+} ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: el-button
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <EvidenceDrawer open=false node=null task-id=""  ... > 
+  at <AttackChainView chain= {
+  candidate: [
+    {
+      id: 'c1',
+      claim: 'candidate claim',
+      dimension: 'auth',
+      evidence_ids: []
+    }
+  ],
+  confirmed: [
+    {
+      id: 'v1',
+      claim: 'confirmed claim',
+      dimension: 'authz',
+      evidence_ids: [Array]
+    }
+  ],
+  dead: [
+    {
+      id: 'd1',
+      claim: 'dead claim',
+      dimension: 'web',
+      evidence_ids: []
+    }
+  ],
+  edges: [
+    {
+      from: 'v1',
+      to: 'v1',
+      status: 'confirmed',
+      evidence_ids: [Array]
+    }
+  ]
+} ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+
+stderr | tests/attack-chain.test.js > AttackChainView > emits a node selection
+[Vue warn]: Failed to resolve component: el-icon
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <EvidenceDrawer open=false node=null task-id=""  ... > 
+  at <AttackChainView chain= {
+  candidate: [
+    {
+      id: 'c1',
+      claim: 'candidate claim',
+      dimension: 'auth',
+      evidence_ids: []
+    }
+  ],
+  confirmed: [
+    {
+      id: 'v1',
+      claim: 'confirmed claim',
+      dimension: 'authz',
+      evidence_ids: [Array]
+    }
+  ],
+  dead: [
+    {
+      id: 'd1',
+      claim: 'dead claim',
+      dimension: 'web',
+      evidence_ids: []
+    }
+  ],
+  edges: [
+    {
+      from: 'v1',
+      to: 'v1',
+      status: 'confirmed',
+      evidence_ids: [Array]
+    }
+  ]
+} ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: el-button
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <EvidenceDrawer open=false node=null task-id=""  ... > 
+  at <AttackChainView chain= {
+  candidate: [
+    {
+      id: 'c1',
+      claim: 'candidate claim',
+      dimension: 'auth',
+      evidence_ids: []
+    }
+  ],
+  confirmed: [
+    {
+      id: 'v1',
+      claim: 'confirmed claim',
+      dimension: 'authz',
+      evidence_ids: [Array]
+    }
+  ],
+  dead: [
+    {
+      id: 'd1',
+      claim: 'dead claim',
+      dimension: 'web',
+      evidence_ids: []
+    }
+  ],
+  edges: [
+    {
+      from: 'v1',
+      to: 'v1',
+      status: 'confirmed',
+      evidence_ids: [Array]
+    }
+  ]
+} ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+
+stderr | tests/attack-chain.test.js > AttackChainView > emits a node selection
+[Vue warn]: Failed to resolve component: el-icon
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <EvidenceDrawer open=true node= {
+  id: 'c1',
+  claim: 'candidate claim',
+  dimension: 'auth',
+  evidence_ids: []
+} task-id=""  ... > 
+  at <AttackChainView chain= {
+  candidate: [
+    {
+      id: 'c1',
+      claim: 'candidate claim',
+      dimension: 'auth',
+      evidence_ids: []
+    }
+  ],
+  confirmed: [
+    {
+      id: 'v1',
+      claim: 'confirmed claim',
+      dimension: 'authz',
+      evidence_ids: [Array]
+    }
+  ],
+  dead: [
+    {
+      id: 'd1',
+      claim: 'dead claim',
+      dimension: 'web',
+      evidence_ids: []
+    }
+  ],
+  edges: [
+    {
+      from: 'v1',
+      to: 'v1',
+      status: 'confirmed',
+      evidence_ids: [Array]
+    }
+  ]
+} ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: el-button
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <EvidenceDrawer open=true node= {
+  id: 'c1',
+  claim: 'candidate claim',
+  dimension: 'auth',
+  evidence_ids: []
+} task-id=""  ... > 
+  at <AttackChainView chain= {
+  candidate: [
+    {
+      id: 'c1',
+      claim: 'candidate claim',
+      dimension: 'auth',
+      evidence_ids: []
+    }
+  ],
+  confirmed: [
+    {
+      id: 'v1',
+      claim: 'confirmed claim',
+      dimension: 'authz',
+      evidence_ids: [Array]
+    }
+  ],
+  dead: [
+    {
+      id: 'd1',
+      claim: 'dead claim',
+      dimension: 'web',
+      evidence_ids: []
+    }
+  ],
+  edges: [
+    {
+      from: 'v1',
+      to: 'v1',
+      status: 'confirmed',
+      evidence_ids: [Array]
+    }
+  ]
+} ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+
+stderr | tests/attack-chain.test.js > AttackChainView > does not turn a missing confidence score into 0%
+[Vue warn]: Failed to resolve component: el-icon
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <EvidenceDrawer open=false node=null task-id=""  ... > 
+  at <AttackChainView chain= {
+  candidate: [
+    {
+      id: 'c1',
+      claim: 'candidate claim',
+      dimension: 'auth',
+      evidence_ids: []
+    }
+  ],
+  confirmed: [
+    {
+      id: 'v1',
+      claim: 'confirmed claim',
+      dimension: 'authz',
+      evidence_ids: [Array]
+    }
+  ],
+  dead: [
+    {
+      id: 'd1',
+      claim: 'dead claim',
+      dimension: 'web',
+      evidence_ids: []
+    }
+  ],
+  edges: [
+    {
+      from: 'v1',
+      to: 'v1',
+      status: 'confirmed',
+      evidence_ids: [Array]
+    }
+  ]
+} ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: el-button
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <EvidenceDrawer open=false node=null task-id=""  ... > 
+  at <AttackChainView chain= {
+  candidate: [
+    {
+      id: 'c1',
+      claim: 'candidate claim',
+      dimension: 'auth',
+      evidence_ids: []
+    }
+  ],
+  confirmed: [
+    {
+      id: 'v1',
+      claim: 'confirmed claim',
+      dimension: 'authz',
+      evidence_ids: [Array]
+    }
+  ],
+  dead: [
+    {
+      id: 'd1',
+      claim: 'dead claim',
+      dimension: 'web',
+      evidence_ids: []
+    }
+  ],
+  edges: [
+    {
+      from: 'v1',
+      to: 'v1',
+      status: 'confirmed',
+      evidence_ids: [Array]
+    }
+  ]
+} ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+
+(node:9644) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:28540) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)
+DOMException [NotSupportedError]: Failed to load iframe page "https://novnc.example/session/1". Iframe page loading is disabled.
+    at #loadPage (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/html-iframe-element/HTMLIFrameElement.js:334:27)
+    at [connectedToDocument] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/html-iframe-element/HTMLIFrameElement.js:230:23)
+    at [connectedToNode] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:801:53)
+    at [connectedToNode] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:793:58)
+    at [insertBefore] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:556:48)
+    at [insertBefore] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/element/Element.js:1118:63)
+    at HTMLElement.insertBefore (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:339:49)
+    at insert (D:\projects\AIAS\frontend\node_modules\@vue\runtime-dom\dist\runtime-dom.cjs.js:31:12)
+    at mountElement (D:\projects\AIAS\frontend\node_modules\@vue\runtime-core\dist\runtime-core.cjs.js:5764:5)
+    at processElement (D:\projects\AIAS\frontend\node_modules\@vue\runtime-core\dist\runtime-core.cjs.js:5680:7)
+(node:20652) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)

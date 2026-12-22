@@ -47,6 +47,7 @@ from .task_orchestrator import TaskNotFound, get_task_orchestrator
 logger = logging.getLogger(__name__)
 
 LEASE_PREFIX = "runtime:lease:"
+WAKE_KEY = "aias:runtime:wake"
 
 
 def _engagement_of(task: dict) -> int | None:
@@ -329,6 +330,8 @@ class RuntimeWorker:
         self._daily_paused: set[tuple[str, str]] = set()
         self.steps: dict[str, int] = {}
         self.active: set[str] = set()
+        self._agent_jobs: set[asyncio.Task] = set()
+        self._scheduled_agent_tasks: set[str] = set()
         self.task: asyncio.Task | None = None
         self.worker_id = os.getenv("RUNTIME_WORKER_ID") or f"{socket.gethostname()}:{os.getpid()}"
         self.lease_seconds = int(os.getenv("RUNTIME_WORKER_LEASE_SECONDS", "30"))
@@ -1137,6 +1140,24 @@ class RuntimeWorker:
             tasks = list(self.task_orchestrator.filter_runnable(tasks))
         except Exception as exc:  # noqa: BLE001
             logger.warning("task orchestrator filter failed, keep tasks: %s", exc)
+        if isinstance(self.runtime, AgentSession):
+            # Native AI sessions are long-lived turns.  Schedule each task as
+            # its own supervised coroutine instead of awaiting a batch: one
+            # slow model/tool call cannot hold the tick or other tasks.
+            for task in tasks:
+                task_id = str(task.get("taskId") or task.get("task_id") or "")
+                if not task_id or task_id in self.active or task_id in self._scheduled_agent_tasks:
+                    continue
+                self._scheduled_agent_tasks.add(task_id)
+                job = asyncio.create_task(self._process_task(task))
+                self._agent_jobs.add(job)
+
+                def _done(_job, tid=task_id):
+                    self._scheduled_agent_tasks.discard(tid)
+                    self._agent_jobs.discard(_job)
+
+                job.add_done_callback(_done)
+            return
         await self._run_tasks_concurrently(tasks)
 
     def _task_concurrency(self) -> int:
@@ -1999,7 +2020,22 @@ class RuntimeWorker:
                 await self.tick()
             except Exception:
                 logger.exception("runtime worker tick failed")
+            await self._wait_next_wake()
+
+    async def _wait_next_wake(self) -> None:
+        """Block on the Redis wake list (instant message wake) with poll fallback."""
+        if not isinstance(self.runtime, AgentSession):
             await asyncio.sleep(self.interval)
+            return
+        try:
+            client = await self._redis_client()
+            blpop = getattr(client, "blpop", None) if client is not None else None
+            if callable(blpop):
+                await blpop(WAKE_KEY, timeout=max(1, int(self.interval)))
+                return
+        except Exception as exc:  # noqa: BLE001 - polling remains the safety net
+            logger.debug("runtime wake wait fallback: %s", exc)
+        await asyncio.sleep(self.interval)
 
     def start(self) -> None:
         if self.task is None or self.task.done():

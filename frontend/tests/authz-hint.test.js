@@ -24,10 +24,7 @@ const { api, streamState } = vi.hoisted(() => {
       getTaskMessages: fn(),
       sendTaskMessage: fn(),
       getTaskTimeline: fn(),
-      getTaskTree: fn(),
-      getTaskFrontier: fn(),
-      getTaskAttackChain: fn(),
-      getTaskEvidence: fn(),
+      getTaskInvestigation: fn(),
       getTaskReport: fn(),
       getTaskEvidenceItem: fn(),
       sendTaskIntervention: fn(),
@@ -171,10 +168,10 @@ beforeEach(() => {
     data: { events: [AUTH_STEP_EVENT], nextSince: 3, total: 1, state: 'waiting_login' }
   })
   api.getTaskTimeline.mockResolvedValue({ code: 200, data: [] })
-  api.getTaskTree.mockResolvedValue({ code: 200, data: { hypotheses: [], edges: [] } })
-  api.getTaskFrontier.mockResolvedValue({ code: 200, data: [] })
-  api.getTaskAttackChain.mockResolvedValue({ code: 200, data: { candidate: [], confirmed: [], dead: [], edges: [] } })
-  api.getTaskEvidence.mockResolvedValue({ code: 200, data: [] })
+  api.getTaskInvestigation.mockResolvedValue({
+    code: 200,
+    data: { task: { ...TASK }, agents: [], attempts: [], evidence: [], hypotheses: [], findings: [] }
+  })
   api.getTaskReport.mockResolvedValue({ code: 200, data: null })
   api.showLoginHandoffScreen.mockResolvedValue({ code: 200, data: { ok: true, label: 'primary' } })
   api.closeLoginHandoffScreen.mockResolvedValue({ code: 200, data: { ok: true, closed: true } })

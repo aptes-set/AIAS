@@ -56,8 +56,8 @@ public class TaskRuntimeReaperTask {
         LocalDateTime threshold = now.minusMinutes(Math.max(staleMinutes, 1));
         QueryWrapper<TaskRecord> query = new QueryWrapper<>();
         query.in("state", ACTIVE_STATES)
-                .lt("updated_at", threshold)
-                .orderByAsc("updated_at")
+                .apply("COALESCE(heartbeat_at, updated_at) < {0}", threshold)
+                .orderByAsc("heartbeat_at")
                 .last("LIMIT " + BATCH);
         List<TaskRecord> stale = taskMapper.selectList(query);
         int reaped = 0;

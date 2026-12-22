@@ -30,6 +30,8 @@ class TaskTreeServiceIntegrationTest {
 
         Map<String, Object> tree = taskTreeService.getOrCreate(task.getTaskId());
         assertTrue(tree.containsKey("hypotheses"));
+        assertTrue(((List<?>) tree.get("hypotheses")).isEmpty());
+        taskTreeService.addHypothesis(task.getTaskId(), "business", "frontier smoke", "", 0.5);
         List<Map<String, Object>> frontier = taskTreeService.frontier(task.getTaskId(), 5);
         assertEquals(1, frontier.size());
         String hypothesisId = String.valueOf(frontier.get(0).get("id"));
@@ -54,6 +56,7 @@ class TaskTreeServiceIntegrationTest {
         TaskCreateRequest request = new TaskCreateRequest();
         request.setTarget("https://tree-verified.example");
         TaskView task = taskRuntimeService.create(1L, request);
+        taskTreeService.addHypothesis(task.getTaskId(), "business", "confirmed chain smoke", "", 0.5);
         Map<String, Object> tree = taskTreeService.get(task.getTaskId());
         Map<String, Object> root = ((List<Map<String, Object>>) tree.get("hypotheses")).get(0);
         String hypothesisId = String.valueOf(root.get("id"));
@@ -84,6 +87,7 @@ class TaskTreeServiceIntegrationTest {
         TaskCreateRequest request = new TaskCreateRequest();
         request.setTarget("https://tree-no-evidence.example");
         TaskView task = taskRuntimeService.create(1L, request);
+        taskTreeService.addHypothesis(task.getTaskId(), "business", "no evidence smoke", "", 0.5);
         List<Map<String, Object>> frontier = taskTreeService.frontier(task.getTaskId(), 5);
         String hypothesisId = String.valueOf(frontier.get(0).get("id"));
 
@@ -116,6 +120,7 @@ class TaskTreeServiceIntegrationTest {
         TaskCreateRequest request = new TaskCreateRequest();
         request.setTarget("https://tree-dead.example");
         TaskView task = taskRuntimeService.create(1L, request);
+        taskTreeService.addHypothesis(task.getTaskId(), "business", "dead smoke", "", 0.5);
         List<Map<String, Object>> frontier = taskTreeService.frontier(task.getTaskId(), 5);
         String hypothesisId = String.valueOf(frontier.get(0).get("id"));
 

@@ -34,8 +34,7 @@ def test_manager_http_parses_script_output(tmp_path, monkeypatch):
     assert result["sandbox_http"] is True
     assert result["egress"]["proxy_port"] == 8900
     # 目标主机必须自动进 allowlist（否则代理会拒绝）
-    assert "sx-lab-web" in seen["allow_hosts"]
-    assert "other.example" in seen["allow_hosts"]
+    assert seen["allow_hosts"] is None
     assert seen["network"] is True
 
 
@@ -71,7 +70,7 @@ def test_runner_client_http_payload():
     assert seen["path"] == "/v1/http"
     assert seen["payload"]["method"] == "POST"
     assert seen["payload"]["headers"] == {"X-A": "1"}
-    assert seen["payload"]["allow_hosts"] == ["a.example"]
+    assert "allow_hosts" not in seen["payload"]
 
 
 def test_sandbox_http_tool_passes_task_id(monkeypatch):

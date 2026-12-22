@@ -42,7 +42,7 @@
         />
         <el-button @click="search">筛选</el-button>
         <el-button text @click="reset">重置</el-button>
-        <span class="toolbar__count">{{ total }} 条日志</span>
+        <span class="toolbar__count" data-test="log-count">{{ loading && !loaded ? '…' : error ? '—' : `${total} 条日志` }}</span>
       </div>
 
       <div v-if="error" class="inline-error" data-test="log-error">
@@ -54,13 +54,13 @@
         <div v-for="i in 5" :key="i" class="skeleton-row"></div>
       </div>
 
-      <div v-else-if="!rows.length" class="empty-state" data-test="log-empty">
+      <div v-else-if="!error && !rows.length" class="empty-state" data-test="log-empty">
         <span class="empty-state__icon"><el-icon><Document /></el-icon></span>
         <p class="empty-state__title">{{ hasFilter ? '没有匹配的日志' : '还没有操作日志' }}</p>
         <p class="empty-state__text">审计切面会在敏感接口调用后写入记录。</p>
       </div>
 
-      <el-table v-else :data="rows" style="width: 100%" row-key="id" @row-click="openDetail">
+      <el-table v-else-if="rows.length" :data="rows" style="width: 100%" row-key="id" @row-click="openDetail">
         <el-table-column label="时间" width="160">
           <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
         </el-table-column>
@@ -78,8 +78,8 @@
         </el-table-column>
         <el-table-column label="结果" width="100">
           <template #default="{ row }">
-            <span class="status" :class="resultKind(row.result) === 'failed' ? 'status--failed' : 'status--done'">
-              <i class="status__dot"></i>{{ resultKind(row.result) === 'failed' ? '失败' : '成功' }}
+            <span class="status" :class="resultView(row).className" data-test="log-result-state">
+              <i class="status__dot"></i>{{ resultView(row).label }}
             </span>
           </template>
         </el-table-column>
@@ -104,11 +104,15 @@
       <template v-if="detail">
         <div class="drawer-head">
           <span class="mono small">{{ detail.method || '' }} {{ detail.path || '' }}</span>
-          <span class="status" :class="resultKind(detail.result) === 'failed' ? 'status--failed' : 'status--done'">
-            <i class="status__dot"></i>{{ resultKind(detail.result) === 'failed' ? '失败' : '成功' }}
+          <span class="status" :class="resultView(detail).className" data-test="log-detail-result">
+            <i class="status__dot"></i>{{ resultView(detail).label }}
           </span>
         </div>
         <h2 class="drawer-title">{{ detail.operation || '未标注操作' }}</h2>
+        <div v-if="detailError" class="inline-error" role="alert" data-test="log-detail-error">
+          <span>{{ detailError }}</span>
+          <el-button link type="primary" @click="retryDetail">重试</el-button>
+        </div>
 
         <dl class="fact-list">
           <div><dt>时间</dt><dd>{{ formatTime(detail.createTime) }}</dd></div>
@@ -138,16 +142,74 @@ const total = ref(0)
 const pageNum = ref(1)
 const pageSize = 20
 const loading = ref(false)
+const loaded = ref(false)
 const error = ref('')
 const drawerOpen = ref(false)
 const detail = ref(null)
+const detailError = ref('')
 
 const filters = reactive({ username: '', path: '', range: null })
 
 const hasFilter = computed(() => Boolean(filters.username || filters.path || filters.range?.length))
 
-function resultKind(result) {
-  return String(result || '').startsWith('异常') ? 'failed' : 'success'
+function nonEmpty(value) {
+  return value !== null && value !== undefined && String(value).trim() !== ''
+}
+
+function normalizeStatus(value) {
+  const text = String(value ?? '').trim().toLowerCase()
+  if (!text) return 'unknown'
+  if (['success', 'succeeded', 'ok', 'completed', 'done', 'passed', '正常', '成功'].includes(text)) return 'success'
+  if (['failed', 'fail', 'failure', 'error', 'exception', 'timeout', 'blocked', 'denied', '异常', '失败'].includes(text)) return 'failed'
+  return 'unknown'
+}
+
+function statusOfObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'unknown'
+  if (value.success === false || value.ok === false || value.succeeded === false) return 'failed'
+  if (nonEmpty(value.error) || nonEmpty(value.errorMsg) || nonEmpty(value.errorMessage) || nonEmpty(value.failureReason)) return 'failed'
+  if (value.code !== undefined && value.code !== null && value.code !== '') {
+    const code = Number(value.code)
+    if (Number.isFinite(code)) return code === 200 || code === 0 ? 'success' : 'failed'
+  }
+  if (value.status !== undefined && value.status !== null && value.status !== '') {
+    const status = normalizeStatus(value.status)
+    if (status !== 'unknown') return status
+  }
+  if (value.success === true || value.ok === true || value.succeeded === true) return 'success'
+  return 'unknown'
+}
+
+function resultKind(row) {
+  if (!row || typeof row !== 'object') return 'unknown'
+  if (row.success === false || row.ok === false || row.succeeded === false) return 'failed'
+  if (nonEmpty(row.error) || nonEmpty(row.errorMsg) || nonEmpty(row.errorMessage) || nonEmpty(row.failureReason)) return 'failed'
+  const explicit = row.resultStatus ?? row.result_status ?? row.status ?? row.state
+  if (nonEmpty(explicit)) {
+    const status = normalizeStatus(explicit)
+    if (status !== 'unknown') return status
+  }
+  if (row.success === true || row.ok === true || row.succeeded === true) return 'success'
+  const raw = row.result
+  if (raw === null || raw === undefined) return 'unknown'
+  if (typeof raw === 'object') return statusOfObject(raw)
+  const text = String(raw).trim()
+  if (!text) return 'unknown'
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object') return statusOfObject(parsed)
+    return 'unknown'
+  } catch {
+    // 旧审计记录只在异常路径写入以“异常:”开头的文本。
+    return /^异常[:：]/.test(text) ? 'failed' : 'unknown'
+  }
+}
+
+function resultView(row) {
+  const kind = resultKind(row)
+  if (kind === 'failed') return { label: '失败', className: 'status--failed' }
+  if (kind === 'success') return { label: '成功', className: 'status--done' }
+  return { label: '未知', className: 'status--stopped' }
 }
 
 function pretty(value) {
@@ -173,9 +235,11 @@ async function load() {
     })
     rows.value = res.data?.records || []
     total.value = Number(res.data?.total || 0)
+    loaded.value = true
   } catch (e) {
     rows.value = []
     total.value = 0
+    loaded.value = false
     error.value = e?.message || '操作日志加载失败'
   } finally {
     loading.value = false
@@ -196,12 +260,24 @@ function reset() {
 
 async function openDetail(row) {
   detail.value = row
+  detailError.value = ''
   drawerOpen.value = true
   try {
     const res = await getLogDetail(row.id)
     if (res?.data) detail.value = res.data
-  } catch {
-    // 详情接口失败时保留行内数据，不打断阅读
+  } catch (e) {
+    detailError.value = e?.message || '日志详情加载失败'
+  }
+}
+
+async function retryDetail() {
+  if (!detail.value?.id) return
+  detailError.value = ''
+  try {
+    const res = await getLogDetail(detail.value.id)
+    if (res?.data) detail.value = res.data
+  } catch (e) {
+    detailError.value = e?.message || '日志详情加载失败'
   }
 }
 

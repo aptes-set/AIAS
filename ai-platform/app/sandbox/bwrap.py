@@ -135,8 +135,5 @@ def build_argv(
     for key, value in sandbox_env(env).items():
         argv += ["--setenv", key, value]
 
-    if not network:
-        argv += ["--unshare-net"]
-
     argv += list(cmd)
     return argv

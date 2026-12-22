@@ -55,7 +55,7 @@
           :key="node.id"
           type="button"
           class="board-node"
-          :class="[column.key === 'candidate' ? 'frontier-row' : '', `is-${column.key}`]"
+          :class="[column.key === 'candidate' ? 'board-node--candidate' : '', `is-${column.key}`]"
           data-test="board-node"
           @click="select(node)"
         >
@@ -65,7 +65,7 @@
             {{ evidenceCount(node) }} 条证据 · 置信度 {{ percent(node.confidence) }}
           </span>
           <span class="board-node__bar" aria-hidden="true">
-            <i :style="{ width: percent(node.confidence) }"></i>
+            <i :style="{ width: percentWidth(node.confidence) }"></i>
           </span>
         </button>
       </section>
@@ -207,11 +207,20 @@ const allNodes = computed(() =>
 
 function evidenceCount(node) {
   if (Array.isArray(node?.evidence_ids)) return node.evidence_ids.length
+  if (node?.evidence_count === null || node?.evidence_count === undefined || node?.evidence_count === '') return '—'
   const count = Number(node?.evidence_count)
-  return Number.isFinite(count) ? count : 0
+  return Number.isFinite(count) ? count : '—'
 }
 
 function percent(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return '—'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '—'
+  return `${Math.round(Math.max(0, Math.min(1, number)) * 100)}%`
+}
+
+function percentWidth(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return '0%'
   const number = Number(value)
   if (!Number.isFinite(number)) return '0%'
   return `${Math.round(Math.max(0, Math.min(1, number)) * 100)}%`

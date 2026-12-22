@@ -122,10 +122,6 @@ def _manager_from_env() -> TaskSandboxManager:
         max_timeout=int(os.getenv("SANDBOX_MAX_TIMEOUT", str(MAX_TIMEOUT))),
         snapshot_keep=int(os.getenv("SANDBOX_SNAPSHOT_KEEP", "5")),
         snapshot_before=os.getenv("SANDBOX_SNAPSHOT_BEFORE", "none"),
-        egress_enabled=os.getenv("SANDBOX_EGRESS_ENABLED", "1") not in ("0", "false", "False"),
-        egress_uid=int(os.getenv("SANDBOX_EGRESS_UID", "1500")),
-        egress_port_base=int(os.getenv("SANDBOX_EGRESS_PORT_BASE", "8900")),
-        egress_allow=[h for h in os.getenv("SANDBOX_EGRESS_ALLOW", "").split(",") if h.strip()],
     )
 
 

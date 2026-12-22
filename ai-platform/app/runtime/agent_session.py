@@ -357,6 +357,75 @@ class AgentSession:
                 int(env_rounds) if env_rounds and env_rounds.isdigit() else 128
             )
         )
+        self.worker_id = os.getenv("RUNTIME_WORKER_ID") or f"aias-ai:{os.getpid()}"
+        self._task_views: dict[str, dict[str, Any]] = {}
+        self._subagent_managers: dict[str, Any] = {}
+
+    async def _manager_for(self, task_id: str, user_id: int):
+        manager = self._subagent_managers.get(task_id)
+        if manager is None:
+            from app.runtime.subagents import SubagentManager
+
+            manager = SubagentManager(
+                task_id=task_id, user_id=user_id, llm=self.llm,
+                client=self.client, store=self.store)
+            self._subagent_managers[task_id] = manager
+            await manager.recovery_sweep()
+        return manager
+
+    async def _heartbeat_once(self, task_id: str) -> dict[str, Any] | None:
+        """Refresh backend heartbeat at a real execution boundary and cache task state."""
+        fn = getattr(self.client, "heartbeat", None)
+        if not callable(fn):
+            return None
+        try:
+            view = await fn(task_id, worker_id=self.worker_id)
+        except Exception as exc:  # noqa: BLE001 - a heartbeat failure is logged, not a planner
+            logger.warning("agent heartbeat failed %s: %s", task_id, exc)
+            return None
+        if isinstance(view, Mapping):
+            self._task_views[task_id] = dict(view)
+            return dict(view)
+        return None
+
+    async def _heartbeat_loop(self, task_id: str) -> None:
+        while True:
+            await self._heartbeat_once(task_id)
+            await asyncio.sleep(5.0)
+
+    def _stop_requested(self, task_id: str) -> bool:
+        view = self._task_views.get(task_id) or {}
+        return bool(view.get("stopRequested")) or str(view.get("state") or "") in (
+            "stopped", "done", "failed", "finalizing",
+        )
+
+    async def _mark_waiting(self, task_id: str, reason: str) -> None:
+        """Project local awaiting/paused state onto the authoritative task record."""
+        transition = getattr(self.client, "transition", None)
+        if not callable(transition):
+            return
+        try:
+            view = self._task_views.get(task_id) or {}
+            state = str(view.get("state") or "")
+            if state == "running":
+                await transition(task_id, "waiting_user", actor="runtime", reason=reason)
+                await self._heartbeat_once(task_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("agent waiting projection failed %s: %s", task_id, exc)
+
+    async def _ensure_running(self, task_id: str) -> None:
+        view = await self._heartbeat_once(task_id)
+        if not view:
+            return
+        state = str(view.get("state") or "")
+        if state == "waiting_user":
+            transition = getattr(self.client, "transition", None)
+            if callable(transition):
+                try:
+                    await transition(task_id, "running", actor="runtime",
+                                     reason="new user input")
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("agent running projection failed %s: %s", task_id, exc)
 
     async def _emit(self, task_id: str, event_type: str, payload: Any) -> None:
         try:
@@ -400,6 +469,36 @@ class AgentSession:
             })
         return view
 
+    async def _record_observation(
+        self, task_id: str, *, agent_id: str, tool_call_id: str, tool_name: str,
+        args: Any, result: Any,
+    ) -> dict[str, Any] | None:
+        """Persist every tool outcome (success, error, invalid args) in the ledger."""
+        recorder = getattr(self.client, "record_observation", None)
+        if not callable(recorder):
+            return None
+        result_map = result if isinstance(result, Mapping) else {"value": result}
+        ok = not (result_map.get("error") or result_map.get("blocked") or result_map.get("ok") is False)
+        arg_map = args if isinstance(args, Mapping) else {}
+        target = (arg_map.get("url") or arg_map.get("target") or arg_map.get("host")
+                  or arg_map.get("domain") or "")
+        error = result_map.get("error") or result_map.get("reason") or ""
+        try:
+            return await recorder(task_id, {
+                "agent_id": agent_id,
+                "tool_call_id": tool_call_id,
+                "tool_name": tool_name,
+                "target": str(target)[:512],
+                "ok": bool(ok),
+                "args": arg_map,
+                "result": result_map,
+                "error": str(error) if error else None,
+                "summary": (f"{tool_name}: " + ("ok" if ok else str(error) or "failed"))[:500],
+            })
+        except Exception as exc:  # noqa: BLE001 - ledger failure must be visible but not crash the turn
+            logger.warning("agent observation record failed %s/%s: %s", task_id, tool_name, exc)
+            return None
+
     async def _pause(
         self,
         task_id: str,
@@ -414,6 +513,7 @@ class AgentSession:
         state["paused_error"] = error
         state["updated_at"] = _now()
         self.store.save(task_id, state)
+        await self._mark_waiting(task_id, reason)
         await self._emit(task_id, "runtime_paused", {
             "kind": kind, "reason": reason, "error": error,
             "note": "AI session paused on a real technical error; no local rule planner was substituted.",
@@ -662,6 +762,20 @@ class AgentSession:
         task_id = str(task_id or "").strip()
         if not task_id:
             return {"ok": False, "status": "invalid_task"}
+        heartbeat = asyncio.create_task(self._heartbeat_loop(task_id))
+        try:
+            return await self._run_turn_impl(task_id, user_id=user_id)
+        finally:
+            heartbeat.cancel()
+            try:
+                await heartbeat
+            except asyncio.CancelledError:
+                pass
+
+    async def _run_turn_impl(self, task_id: str, *, user_id: int = 0) -> dict[str, Any]:
+        task_id = str(task_id or "").strip()
+        if not task_id:
+            return {"ok": False, "status": "invalid_task"}
         async with _task_lock(task_id):
             state = _ensure_state_shape(self.store.load(task_id) or _new_state())
             fresh_messages = 0
@@ -698,6 +812,14 @@ class AgentSession:
                     "ok": True, "task_id": task_id, "status": "paused",
                     "reason": state.get("paused_reason"), "called_model": False,
                 }
+            await self._ensure_running(task_id)
+            await self._heartbeat_once(task_id)
+            if self._stop_requested(task_id):
+                state["status"] = "stopped"
+                state["updated_at"] = _now()
+                self.store.save(task_id, state)
+                return {"ok": True, "task_id": task_id, "status": "stopped",
+                        "reason": "stop_requested", "called_model": False}
             state["paused_reason"] = ""
             state["paused_error"] = ""
             state["status"] = "active"
@@ -706,6 +828,19 @@ class AgentSession:
             state["updated_at"] = _now()
             self.store.save(task_id, state)
             turn_index = state["turn_count"]
+            upsert_agent = getattr(self.client, "upsert_agent", None)
+            if callable(upsert_agent):
+                try:
+                    await upsert_agent(task_id, {
+                        "id": "main", "parent_agent_id": None, "name": "main",
+                        "role": "supervisor", "status": "running",
+                        "brief": str(state.get("raw_messages", [{}])[0].get("content", ""))[:2000],
+                    })
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("agent upsert main failed %s: %s", task_id, exc)
+                    await self._emit(task_id, "agent_upsert_failed", {
+                        "error": f"{type(exc).__name__}: {exc}", "agent_id": "main"})
+            subagent_manager = await self._manager_for(task_id, user_id)
             catalog = build_tool_catalog()
             await self._emit(task_id, "agent_turn_start", {
                 "turn": turn_index,
@@ -719,6 +854,18 @@ class AgentSession:
             context_retry_used = False
             tool_rounds = 0
             while True:
+                await self._heartbeat_once(task_id)
+                if self._stop_requested(task_id):
+                    state["status"] = "stopped"
+                    state["updated_at"] = _now()
+                    self.store.save(task_id, state)
+                    await self._emit(task_id, "turn_ended", {
+                        "turn": turn_index, "reason": "stop_requested",
+                        "awaiting_user": False,
+                    })
+                    return {"ok": True, "task_id": task_id, "status": "stopped",
+                            "reason": "stop_requested", "model_calls": model_calls,
+                            "tool_calls": tool_calls_total}
                 if await self._check_resource_limit(task_id, state):
                     return {"ok": True, "task_id": task_id, "status": "paused",
                             "reason": "token_limit_reached", "model_calls": model_calls,
@@ -744,13 +891,27 @@ class AgentSession:
                             "reason": "context_window_exceeded", "error": str(exc),
                             "model_calls": model_calls, "tool_calls": tool_calls_total}
                 self.store.save(task_id, state)
-                try:
-                    response = await self.llm.chat_with_tools(
-                        messages=messages,
-                        tools=tools,
-                        tool_choice="auto",
+
+                async def _on_delta(kind: str, text_delta: str) -> None:
+                    if kind == "content" and text_delta:
+                        await self._emit(task_id, "assistant_delta", {
+                            "turn": turn_index, "model_call": model_calls + 1,
+                            "delta": text_delta,
+                        })
+
+                async def _call_model(active_messages: list[dict[str, Any]]) -> Any:
+                    stream_fn = getattr(self.llm, "chat_with_tools_stream", None)
+                    if callable(stream_fn):
+                        return await stream_fn(
+                            messages=active_messages, tools=tools, tool_choice="auto",
+                            preserve_context=True, on_delta=_on_delta)
+                    return await self.llm.chat_with_tools(
+                        messages=active_messages, tools=tools, tool_choice="auto",
                         preserve_context=True,
                     )
+
+                try:
+                    response = await _call_model(messages)
                 except Exception as exc:  # noqa: BLE001
                     message = f"{type(exc).__name__}: {exc}"
                     lowered = message.lower()
@@ -763,10 +924,7 @@ class AgentSession:
                         try:
                             messages = self._fit_or_raise(
                                 state, tools, task_id=task_id, force=True)
-                            response = await self.llm.chat_with_tools(
-                                messages=messages, tools=tools, tool_choice="auto",
-                                preserve_context=True,
-                            )
+                            response = await _call_model(messages)
                         except Exception as retry_exc:  # noqa: BLE001
                             await self._pause(
                                 task_id, state, reason="context_window_exceeded",
@@ -842,7 +1000,13 @@ class AgentSession:
                     self.store.save(task_id, state)
                     handoff_to_user = False
                     end_turn = False
+                    finish_requested = False
+                    stopped_during_tools = False
                     for call in tool_calls:
+                        await self._heartbeat_once(task_id)
+                        if self._stop_requested(task_id):
+                            stopped_during_tools = True
+                            break
                         tool_rounds += 1
                         tool_calls_total += 1
                         fn = call["function"]
@@ -869,11 +1033,19 @@ class AgentSession:
                         elif name == "end_turn":
                             result = {"ok": True, "ended": True}
                         else:
-                            with task_client_scope(self.client), session_store_scope(self.store):
+                            from app.runtime.subagents import subagent_manager_scope
+
+                            with task_client_scope(self.client), session_store_scope(self.store), subagent_manager_scope(subagent_manager):
                                 result = await execute_tool(
                                     name, args or {}, user_id=user_id, task_id=task_id,
                                 )
                         result = jsonable(result)
+                        observation = await self._record_observation(
+                            task_id, agent_id="main", tool_call_id=call["id"],
+                            tool_name=name, args=args or {}, result=result,
+                        )
+                        if observation and isinstance(result, dict) and observation.get("evidence_id"):
+                            result["evidence_id"] = observation["evidence_id"]
                         result_text = json.dumps(result, ensure_ascii=False, default=str)
                         await self._emit(task_id, "tool_result", {
                             "tool_call_id": call["id"], "name": name,
@@ -893,12 +1065,59 @@ class AgentSession:
                             handoff_to_user = True
                         if name == "end_turn":
                             end_turn = True
+                        if name == "finish_task":
+                            finish_requested = True
+                            end_turn = True
                     state["updated_at"] = _now()
                     self.store.save(task_id, state)
+                    if stopped_during_tools:
+                        state["status"] = "stopped"
+                        state["updated_at"] = _now()
+                        self.store.save(task_id, state)
+                        await self._emit(task_id, "turn_ended", {
+                            "turn": turn_index, "reason": "stop_requested",
+                            "awaiting_user": False,
+                        })
+                        return {"ok": True, "task_id": task_id, "status": "stopped",
+                                "reason": "stop_requested", "model_calls": model_calls,
+                                "tool_calls": tool_calls_total}
+                    if finish_requested:
+                        await subagent_manager.cancel_all()
+                        state["status"] = "done"
+                        state["updated_at"] = _now()
+                        self.store.save(task_id, state)
+                        upsert_done = getattr(self.client, "upsert_agent", None)
+                        if callable(upsert_done):
+                            try:
+                                await upsert_done(task_id, {
+                                    "id": "main", "parent_agent_id": None, "name": "main",
+                                    "role": "supervisor", "status": "done",
+                                    "brief": "", "result": {"agent_id": "main", "status": "done",
+                                                             "summary": str(result.get("summary") or "task finished") if isinstance(result, Mapping) else "task finished"},
+                                })
+                            except Exception as exc:  # noqa: BLE001
+                                logger.warning("agent upsert main done failed %s: %s", task_id, exc)
+                        await self._emit(task_id, "turn_ended", {
+                            "turn": turn_index, "reason": "task_finished",
+                            "awaiting_user": False,
+                        })
+                        return {"ok": True, "task_id": task_id, "status": "done",
+                                "reason": "task_finished", "model_calls": model_calls,
+                                "tool_calls": tool_calls_total}
                     if handoff_to_user or end_turn:
                         state["status"] = "awaiting_user"
                         state["updated_at"] = _now()
                         self.store.save(task_id, state)
+                        await self._mark_waiting(
+                            task_id, "ai_to_user" if handoff_to_user else "explicit_end")
+                        upsert_wait = getattr(self.client, "upsert_agent", None)
+                        if callable(upsert_wait):
+                            try:
+                                await upsert_wait(task_id, {
+                                    "id": "main", "parent_agent_id": None, "name": "main",
+                                    "role": "supervisor", "status": "waiting_user", "brief": ""})
+                            except Exception:  # noqa: BLE001
+                                pass
                         await self._emit(task_id, "turn_ended", {
                             "turn": turn_index,
                             "reason": "ai_to_user" if handoff_to_user else "explicit_end",
@@ -920,6 +1139,15 @@ class AgentSession:
                 state["status"] = "awaiting_user"
                 state["updated_at"] = _now()
                 self.store.save(task_id, state)
+                await self._mark_waiting(task_id, "model_text")
+                upsert_wait = getattr(self.client, "upsert_agent", None)
+                if callable(upsert_wait):
+                    try:
+                        await upsert_wait(task_id, {
+                            "id": "main", "parent_agent_id": None, "name": "main",
+                            "role": "supervisor", "status": "waiting_user", "brief": ""})
+                    except Exception:  # noqa: BLE001
+                        pass
                 reason = "model_text" if content_text else "empty_model_response"
                 await self._emit(task_id, "turn_ended", {
                     "turn": turn_index, "reason": reason, "awaiting_user": True,

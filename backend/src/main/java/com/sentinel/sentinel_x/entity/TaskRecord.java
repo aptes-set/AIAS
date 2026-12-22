@@ -30,6 +30,8 @@ public class TaskRecord {
     private String finalizeReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private LocalDateTime heartbeatAt;
+    private String workerId;
     private LocalDateTime startedAt;
     private LocalDateTime finishedAt;
     private Integer version;

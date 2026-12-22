@@ -8,13 +8,13 @@ from app.bench.runner import run_suite
 
 
 async def run_container_real_lab():
-    old = os.environ.get("ALLOW_INTERNAL_TARGETS")
-    os.environ["ALLOW_INTERNAL_TARGETS"] = "1"
+    old = None
+    pass
     try:
         with _Server() as srv:
             return await run_suite("P5-Container-Real", cloud_cases(srv.base), timeout_s=30)
     finally:
         if old is None:
-            os.environ.pop("ALLOW_INTERNAL_TARGETS", None)
+            pass
         else:
-            os.environ["ALLOW_INTERNAL_TARGETS"] = old
+            pass

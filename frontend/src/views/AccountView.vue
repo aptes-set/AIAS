@@ -21,7 +21,7 @@
         <div v-if="loading" class="skeleton-list" data-test="account-loading">
           <div v-for="i in 3" :key="i" class="skeleton-row"></div>
         </div>
-        <dl v-else class="fact-list">
+        <dl v-else-if="!error" class="fact-list">
           <div><dt>用户名</dt><dd>{{ profile.username || userStore.username || '—' }}</dd></div>
           <div><dt>状态</dt><dd>{{ profile.status === 1 ? '启用' : '—' }}</dd></div>
           <div><dt>最后登录</dt><dd>{{ formatTime(profile.lastLoginTime) }}</dd></div>

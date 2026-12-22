@@ -97,8 +97,8 @@ async def run_ctf_real_lab():
     from app.agent.executor import execute_tool
     from app.ctf.workflow import CTFWorkflow
 
-    old = os.environ.get("ALLOW_INTERNAL_TARGETS")
-    os.environ["ALLOW_INTERNAL_TARGETS"] = "1"
+    old = None
+    pass
     try:
         with _Server() as srv:
             async def _run(flag=FLAG):
@@ -144,9 +144,9 @@ async def run_ctf_real_lab():
             return await run_suite("P5-CTF-Real", cases, timeout_s=30)
     finally:
         if old is None:
-            os.environ.pop("ALLOW_INTERNAL_TARGETS", None)
+            pass
         else:
-            os.environ["ALLOW_INTERNAL_TARGETS"] = old
+            pass
 
 
 async def _noop():

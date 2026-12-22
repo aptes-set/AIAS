@@ -23,4 +23,11 @@ describe('AttackChainView', () => {
     await wrapper.find('.chain-node').trigger('click')
     expect(wrapper.emitted('select')?.[0]?.[0].id).toBe('c1')
   })
+
+  it('does not turn a missing confidence score into 0%', () => {
+    const wrapper = mount(AttackChainView, { props: { chain } })
+    const candidate = wrapper.find('[data-test="chain-column-candidate"]').text()
+    expect(candidate).toContain('置信度 —')
+    expect(candidate).not.toContain('0%')
+  })
 })

@@ -227,6 +227,7 @@ class TaskRuntimeP2ContractIntegrationTest {
 
         String taskId = created.getTaskId();
         taskTreeService.getOrCreate(taskId);
+        taskTreeService.addHypothesis(taskId, "business", "contract hypothesis", "", 0.5);
         List<Map<String, Object>> frontier = taskTreeService.frontier(taskId, 5);
         String hypothesisId = String.valueOf(frontier.get(0).get("id"));
         Map<String, Object> evidence = taskTreeService.addEvidence(

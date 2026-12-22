@@ -5,7 +5,7 @@
     -v <foundry>:/foundry:ro debian:bookworm-slim \
     sh -c "cp /foundry/anvil /tmp/anvil && chmod +x /tmp/anvil && /tmp/anvil --host 0.0.0.0"
 运行：
-  ALLOW_INTERNAL_TARGETS=1 WEB3_RPC_URL=http://sx-anvil:8545 python -m ...
+  WEB3_RPC_URL=http://sx-anvil:8545 python -m ...
 """
 from __future__ import annotations
 

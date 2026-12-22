@@ -1,19 +1,20 @@
-/**
- * B1-5.4 / 欢迎页（/welcome）：新增四段内容必须真的在页面上，且不出现占位文案。
- *
- * 断言口径（A1-13 ~ A1-16）：
- *   - 流程 4 步（授权 → 建任务 → 推理与证据 → 出报告），每步一句"用户看到什么"；
- *   - 能力清单 6–8 项真实能力名，每项带一句边界说明；
- *   - 边界与授权声明：仅授权目标 / 不做真实内网隧道 / 报告未完成标 incomplete；
- *   - 部署与访问：一台内网机器 / 同内网浏览器访问 / 不对公网开放 / BYOK；
- *   - 页脚版本号来自 package.json，页面里不出现 TODO / lorem / 示例文案。
- */
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import WelcomeView from '@/views/WelcomeView.vue'
 import pkg from '../package.json'
 
-const CAPABILITIES = ['SQL 注入', 'XSS', 'SSRF', '越权 / IDOR', '业务逻辑', '源码审计', '占位符链', 'flag 探测']
+const { listTasksMock, tokenMock } = vi.hoisted(() => ({
+  listTasksMock: vi.fn(),
+  tokenMock: vi.fn()
+}))
+
+vi.mock('@/api/tasks', () => ({
+  listTasks: (...args) => listTasksMock(...args)
+}))
+
+vi.mock('@/utils/auth', () => ({
+  getAccessToken: (...args) => tokenMock(...args)
+}))
 
 function mountWelcome() {
   return mount(WelcomeView, {
@@ -25,62 +26,118 @@ function mountWelcome() {
   })
 }
 
-describe('WelcomeView 内容充实（B1-5.4）', () => {
-  it('四段内容 section 都在：流程 / 能力 / 边界与授权 / 部署与访问（A1-13 ~ A1-15）', () => {
+beforeEach(() => {
+  listTasksMock.mockReset()
+  tokenMock.mockReset()
+})
+
+describe('WelcomeView 功能页', () => {
+  it('shows real task entries and recent tasks from the API without promotional copy', async () => {
+    tokenMock.mockReturnValue('token')
+    listTasksMock.mockResolvedValue({
+      code: 200,
+      data: {
+        items: [
+          {
+            taskId: 'task-001',
+            target: 'https://target.test',
+            state: 'done',
+            mode: 'auto',
+            updatedAt: '2026-12-17T10:00:00'
+          }
+        ],
+        total: 1,
+        page: 1,
+        size: 5
+      }
+    })
+
     const wrapper = mountWelcome()
+    await flushPromises()
 
-    for (const selector of ['#flow', '#capabilities', '#boundaries', '#deploy']) {
-      expect(wrapper.find(selector).exists()).toBe(true)
+    expect(listTasksMock).toHaveBeenCalledWith({ page: 1, size: 5 })
+    const entry = wrapper.find('[data-test="welcome-entry"]')
+    expect(entry.text()).toContain('开始扫描')
+    expect(entry.text()).toContain('全部任务')
+    const list = wrapper.find('[data-test="welcome-list"]')
+    expect(list.exists()).toBe(true)
+    expect(list.text()).toContain('https://target.test')
+    expect(list.text()).toContain('已完成')
+
+    const text = wrapper.text()
+    for (const slogan of [
+      '把安全工作整理成可以复现的任务',
+      '概览不是指标墙',
+      '只回答三个问题',
+      '不把思考过程伪装成最终结论',
+      '报告不是总结，是证据的排版',
+      '按真人方式处理',
+      '石墨层级，不使用纯黑霓虹'
+    ]) {
+      expect(text).not.toContain(slogan)
     }
-
-    // 流程 4 步，每步都有一句"你看到：…"
-    const steps = wrapper.find('#flow').findAll('li')
-    expect(steps).toHaveLength(4)
-    for (const step of steps) {
-      expect(step.text()).toContain('你看到')
-    }
-    expect(wrapper.find('#flow').text()).toContain('授权')
-    expect(wrapper.find('#flow').text()).toContain('出报告')
-
-    // 能力清单：6–8 项，真实能力名 + 每项一句边界说明
-    const cards = wrapper.find('#capabilities').findAll('.welcome-card')
-    expect(cards.length).toBeGreaterThanOrEqual(6)
-    expect(cards.length).toBeLessThanOrEqual(8)
-    const capabilityText = wrapper.find('#capabilities').text()
-    for (const name of CAPABILITIES) {
-      expect(capabilityText).toContain(name)
-    }
-    for (const card of cards) {
-      expect(card.find('p').text().length).toBeGreaterThan(8)
-    }
-
-    // 边界与授权 / 部署与访问的硬句子
-    const boundaries = wrapper.find('#boundaries').text()
-    expect(boundaries).toContain('只对授权目标动作')
-    expect(boundaries).toContain('不做真实内网隧道')
-    expect(boundaries).toContain('incomplete')
-
-    const deploy = wrapper.find('#deploy').text()
-    expect(deploy).toContain('一台内网机器')
-    expect(deploy).toContain('同内网浏览器访问')
-    expect(deploy).toContain('不对公网开放')
-    expect(deploy).toContain('BYOK')
-
-    wrapper.unmount()
-  })
-
-  it('页脚版本号取自 package.json，且页面无占位文案（A1-16）', () => {
-    const wrapper = mountWelcome()
+    expect(wrapper.find('#flow').exists()).toBe(false)
+    expect(wrapper.find('#capabilities').exists()).toBe(false)
+    expect(wrapper.find('#boundaries').exists()).toBe(false)
+    expect(wrapper.find('#deploy').exists()).toBe(false)
 
     const version = wrapper.find('[data-test="welcome-version"]')
     expect(version.exists()).toBe(true)
     expect(version.text()).toContain(pkg.version)
+    expect(wrapper.html()).not.toMatch(/TODO/i)
+    expect(wrapper.html()).not.toMatch(/lorem/i)
+    wrapper.unmount()
+  })
 
-    const html = wrapper.html()
-    expect(html).not.toMatch(/TODO/i)
-    expect(html).not.toMatch(/lorem/i)
-    expect(html).not.toContain('示例文案')
+  it('asks for login instead of calling the task API without a session', async () => {
+    tokenMock.mockReturnValue('')
+    const wrapper = mountWelcome()
+    await flushPromises()
 
+    expect(listTasksMock).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="welcome-need-login"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="welcome-list"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="welcome-error"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows real empty state after a successful empty response', async () => {
+    tokenMock.mockReturnValue('token')
+    listTasksMock.mockResolvedValue({ code: 200, data: { items: [], total: 0, page: 1, size: 5 } })
+    const wrapper = mountWelcome()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="welcome-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="welcome-empty"]').text()).toContain('还没有任务')
+    expect(wrapper.find('[data-test="welcome-error"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows an explicit error and retries instead of pretending there are no tasks', async () => {
+    tokenMock.mockReturnValue('token')
+    listTasksMock.mockRejectedValueOnce(new Error('任务服务不可用'))
+    const wrapper = mountWelcome()
+    await flushPromises()
+
+    const error = wrapper.find('[data-test="welcome-error"]')
+    expect(error.exists()).toBe(true)
+    expect(error.text()).toContain('任务服务不可用')
+    expect(wrapper.find('[data-test="welcome-empty"]').exists()).toBe(false)
+
+    listTasksMock.mockResolvedValueOnce({
+      code: 200,
+      data: {
+        items: [{ taskId: 'task-002', target: 'https://retry.test', state: 'running', mode: 'auto' }],
+        total: 1,
+        page: 1,
+        size: 5
+      }
+    })
+    await wrapper.find('[data-test="welcome-error"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="welcome-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('https://retry.test')
+    expect(wrapper.text()).toContain('运行中')
     wrapper.unmount()
   })
 })

@@ -58,8 +58,8 @@ def _case(id_, desc, fn):
 async def run_social_real_lab():
     from app.agent.executor import execute_tool
 
-    old = os.environ.get("ALLOW_INTERNAL_TARGETS")
-    os.environ["ALLOW_INTERNAL_TARGETS"] = "1"
+    old = None
+    pass
     try:
         with _Server() as srv:
             async def body():
@@ -95,6 +95,6 @@ async def run_social_real_lab():
             return await run_suite("P5-Social-Real", cases, timeout_s=20)
     finally:
         if old is None:
-            os.environ.pop("ALLOW_INTERNAL_TARGETS", None)
+            pass
         else:
-            os.environ["ALLOW_INTERNAL_TARGETS"] = old
+            pass

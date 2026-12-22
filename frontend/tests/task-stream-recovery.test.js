@@ -9,13 +9,9 @@ const { api } = vi.hoisted(() => {
       getTask: fn(),
       getTaskEvents: fn(),
       getTaskTimeline: fn(),
-      getTaskTree: fn(),
-      getTaskFrontier: fn(),
-      getTaskAttackChain: fn(),
-      getTaskEvidence: fn(),
+      getTaskInvestigation: fn(),
       getTaskReport: fn(),
       getTaskEvidenceItem: fn(),
-      getTaskFindings: fn(),
       getTaskMessages: fn(),
       sendTaskMessage: fn(),
       sendTaskIntervention: fn(),
@@ -109,15 +105,11 @@ describe('TaskDetailView 真实 SSE：断线 → 轮询兜底 → 恢复流并�
       return { code: 200, data: { events: [], nextSince: Number(since), total: 0, state: currentState } }
     })
     api.getTaskTimeline.mockResolvedValue({ code: 200, data: [] })
-    api.getTaskTree.mockResolvedValue({ code: 200, data: { hypotheses: [], edges: [] } })
-    api.getTaskFrontier.mockResolvedValue({ code: 200, data: [] })
-    api.getTaskAttackChain.mockResolvedValue({
+    api.getTaskInvestigation.mockResolvedValue({
       code: 200,
-      data: { candidate: [], confirmed: [], dead: [], edges: [] }
+      data: { task: { ...TASK }, agents: [], attempts: [], evidence: [], hypotheses: [], findings: [] }
     })
-    api.getTaskEvidence.mockResolvedValue({ code: 200, data: [] })
     api.getTaskReport.mockResolvedValue({ code: 200, data: null })
-    api.getTaskFindings.mockResolvedValue({ code: 200, data: [] })
     api.getTaskMessages.mockResolvedValue({ code: 200, data: { items: [], nextSince: 0, total: 0 } })
     api.sendTaskMessage.mockResolvedValue({ code: 200, data: null })
     api.sendTaskIntervention.mockResolvedValue({ code: 200, data: {} })

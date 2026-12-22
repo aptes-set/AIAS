@@ -6,7 +6,7 @@
           <el-icon><ArrowLeft /></el-icon> 设置
         </button>
         <h1 class="page-title">AI 设置</h1>
-        <p class="page-sub">用自己的 Key 调模型（BYOK）。Key 只走后端加密存储，前端永远只显示掩码。</p>
+        <p class="page-sub">配置模型 Provider、Base URL、模型与 API Key。</p>
       </div>
       <div class="page-head__actions">
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
@@ -25,12 +25,16 @@
         <div v-if="loading" class="skeleton-list">
           <div v-for="i in 3" :key="i" class="skeleton-row"></div>
         </div>
+        <div v-else-if="error" class="inline-error" role="alert" data-test="ai-error">
+          <span>{{ error }}</span>
+          <el-button link type="primary" @click="load">重试</el-button>
+        </div>
         <div v-else-if="!configs.length" class="empty-state" data-test="ai-empty">
           <span class="empty-state__icon"><el-icon><Key /></el-icon></span>
           <p class="empty-state__title">还没有 AI 配置</p>
           <p class="empty-state__text">在右侧选择 provider，填入 Key 和模型后保存。</p>
         </div>
-        <ul v-else class="config-list">
+        <ul v-else-if="configs.length" class="config-list">
           <li v-for="config in configs" :key="config.id" class="config-row" data-test="ai-config-row">
             <div class="config-main">
               <span class="config-provider">{{ providerLabel(config.provider) }}</span>
@@ -115,6 +119,7 @@ import {
 
 const configs = ref([])
 const loading = ref(false)
+const error = ref('')
 const saving = ref(false)
 const editingId = ref(null)
 const testResult = ref('')
@@ -147,12 +152,13 @@ function maskKey() {
 
 async function load() {
   loading.value = true
+  error.value = ''
   try {
     const res = await listAiConfigs()
     configs.value = Array.isArray(res?.data) ? res.data : []
   } catch (e) {
     configs.value = []
-    ElMessage.error(e?.message || 'AI 配置加载失败')
+    error.value = e?.message || 'AI 配置加载失败'
   } finally {
     loading.value = false
   }
@@ -223,8 +229,7 @@ async function testConnection() {
     const res = await listAiModels({ silent: true })
     const models = Array.isArray(res?.data) ? res.data : []
     testOk.value = true
-    testResult.value =
-      `连通正常：AI 网关已响应，可选模型 ${models.length} 个。真实 provider 的有效性由后端在任务执行时校验。`
+    testResult.value = `连通正常：AI 网关已响应，可选模型 ${models.length} 个。`
   } catch (e) {
     testOk.value = false
     testResult.value = `连通失败：${e?.message || 'AI 网关不可达'}。配置已保存，可稍后重试。`
@@ -310,6 +315,20 @@ onMounted(async () => {
   border-color: rgba(178, 80, 0, 0.24);
   background: rgba(178, 80, 0, 0.06);
   color: var(--orange);
+}
+
+.inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(215, 0, 21, 0.18);
+  border-radius: 8px;
+  background: rgba(215, 0, 21, 0.05);
+  color: var(--red);
+  font-size: 12.5px;
 }
 .skeleton-list { display: flex; flex-direction: column; gap: 10px; }
 .skeleton-row { height: 52px; border-radius: 8px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }

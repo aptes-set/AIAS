@@ -66,6 +66,7 @@ class AiastestCleanupTest {
     /** 让任务在 9 张任务域表里都留下数据（树/attempt/evidence/finding/report/transition/scope/event）。 */
     private void fillTaskDomain(String taskId) {
         taskTreeService.getOrCreate(taskId);
+        taskTreeService.addHypothesis(taskId, "business", "cleanup fixture", "", 0.5);
         List<Map<String, Object>> frontier = taskTreeService.frontier(taskId, 5);
         String hypothesisId = String.valueOf(frontier.get(0).get("id"));
         taskTreeService.recordAttempt(taskId, hypothesisId, "http_request",

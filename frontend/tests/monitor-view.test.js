@@ -103,7 +103,44 @@ describe('MonitorView 运行状态', () => {
     const error = wrapper.find('[data-test="monitor-error"]')
     expect(error.exists()).toBe(true)
     expect(error.text()).toContain('监控不可用')
+    expect(wrapper.find('[data-test="stat-online"]').text()).toBe('—')
+    expect(wrapper.find('[data-test="stat-queue"]').text()).toBe('—')
+    expect(wrapper.find('[data-test="engine-empty"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="failed-empty"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('当前没有在线引擎')
+    expect(wrapper.text()).not.toContain('没有失败任务')
 
+    wrapper.unmount()
+  })
+
+  it('derives engine online state from heartbeat instead of a hardcoded online badge', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    api.overview.mockResolvedValue({
+      code: 200,
+      data: {
+        engine: { onlineCount: 2, avgCpuPercent: 10, avgMemoryPercent: 20, activeTasks: 1, totalCapacity: 4 },
+        queue: { taskQueueDepth: 0, resultQueueDepth: 0, deadLetterQueueDepth: 0 }
+      }
+    })
+    api.engines.mockResolvedValue({
+      code: 200,
+      data: [
+        { engineId: 'fresh-engine', timestamp: now, cpuPercent: 1, memoryPercent: 2, activeTasks: 0, maxWorkers: 2 },
+        { engineId: 'stale-engine', timestamp: now - 120, cpuPercent: 1, memoryPercent: 2, activeTasks: 0, maxWorkers: 2 },
+        { engineId: 'unknown-engine', cpuPercent: 1, memoryPercent: 2, activeTasks: 0, maxWorkers: 2 }
+      ]
+    })
+    api.queue.mockResolvedValue({
+      code: 200,
+      data: { queues: [], taskStats: {}, recentFailed: [] }
+    })
+
+    const wrapper = mountMonitor()
+    await flushPromises()
+
+    const statuses = wrapper.findAll('[data-test="engine-status"]').map((node) => node.text())
+    expect(statuses).toEqual(['在线', '离线', '未知'])
+    expect(statuses.filter((text) => text === '在线')).toHaveLength(1)
     wrapper.unmount()
   })
 })

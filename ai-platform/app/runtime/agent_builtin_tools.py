@@ -89,6 +89,80 @@ async def end_turn(args: dict, user_id: int = 0, task_id: str = "") -> dict:
     return {"ok": True, "ended": True, "reason": _text(args.get("reason")) or "ai ended turn"}
 
 
+async def finish_task(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    """Finish the current task and finalize its report from stored evidence."""
+    if not task_id:
+        return {"ok": False, "error": "task_id_required"}
+    reason = _text(args.get("reason") or args.get("summary")) or "task completed by AI"
+    try:
+        if _text(args.get("summary") or args.get("message")):
+            await _client().post_message(
+                task_id, sender="assistant",
+                content=_text(args.get("summary") or args.get("message")),
+                kind="message", payload={"source": "finish_task"},
+            )
+        completer = getattr(_client(), "complete", None)
+        task = await (completer(task_id, reason) if callable(completer) else _client().finalize(task_id, reason))
+        return {"ok": True, "finished": True, "task": task}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"finish_task_failed: {type(exc).__name__}: {exc}"}
+
+
+def _subagent_manager():
+    from app.runtime.subagents import current_subagent_manager
+
+    return current_subagent_manager()
+
+
+async def spawn_agent(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    manager = _subagent_manager()
+    if manager is None:
+        return {"ok": False, "error": "subagent_runtime_unavailable"}
+    budget = args.get("budget") if isinstance(args.get("budget"), dict) else {}
+    return await manager.spawn(
+        brief=_text(args.get("brief") or args.get("task") or args.get("prompt")),
+        name=_text(args.get("name")) or None,
+        role=_text(args.get("role")) or "worker",
+        budget=budget,
+    )
+
+
+async def wait_agent(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    manager = _subagent_manager()
+    if manager is None:
+        return {"ok": False, "error": "subagent_runtime_unavailable"}
+    ids = args.get("ids") if isinstance(args.get("ids"), list) else None
+    if ids is None and args.get("agent_id"):
+        ids = [_text(args.get("agent_id"))]
+    try:
+        timeout = float(args.get("timeout")) if args.get("timeout") is not None else None
+    except (TypeError, ValueError):
+        timeout = None
+    mode = _text(args.get("mode")) or "all"
+    return await manager.wait(ids, mode=mode, timeout=timeout)
+
+
+async def send_agent_message(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    manager = _subagent_manager()
+    if manager is None:
+        return {"ok": False, "error": "subagent_runtime_unavailable"}
+    return await manager.send(_text(args.get("agent_id")), _text(args.get("message")))
+
+
+async def cancel_agent(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    manager = _subagent_manager()
+    if manager is None:
+        return {"ok": False, "error": "subagent_runtime_unavailable"}
+    return await manager.cancel(_text(args.get("agent_id")))
+
+
+async def list_agents(args: dict, user_id: int = 0, task_id: str = "") -> dict:
+    manager = _subagent_manager()
+    if manager is None:
+        return {"ok": False, "error": "subagent_runtime_unavailable"}
+    return manager.list()
+
+
 async def task_state_get(args: dict, user_id: int = 0, task_id: str = "") -> dict:
     if not task_id:
         return {"ok": False, "error": "task_id_required"}
@@ -513,6 +587,46 @@ AGENT_BUILTIN_SCHEMAS: dict[str, dict[str, Any]] = {
         "type": "object",
         "properties": {"reason": {"type": "string"}},
     },
+    "finish_task": {
+        "type": "object",
+        "properties": {
+            "reason": {"type": "string"},
+            "summary": {"type": "string"},
+        },
+    },
+    "spawn_agent": {
+        "type": "object",
+        "properties": {
+            "brief": {"type": "string", "description": "Self-contained task for the sub-agent"},
+            "name": {"type": "string"},
+            "role": {"type": "string"},
+            "budget": {
+                "type": "object",
+                "properties": {"max_rounds": {"type": "integer"}, "tokens": {"type": "integer"}},
+            },
+        },
+        "required": ["brief"],
+    },
+    "wait_agent": {
+        "type": "object",
+        "properties": {
+            "ids": {"type": "array", "items": {"type": "string"}},
+            "agent_id": {"type": "string"},
+            "mode": {"type": "string", "enum": ["all", "any"]},
+            "timeout": {"type": "number"},
+        },
+    },
+    "send_agent_message": {
+        "type": "object",
+        "properties": {"agent_id": {"type": "string"}, "message": {"type": "string"}},
+        "required": ["agent_id", "message"],
+    },
+    "cancel_agent": {
+        "type": "object",
+        "properties": {"agent_id": {"type": "string"}},
+        "required": ["agent_id"],
+    },
+    "list_agents": {"type": "object", "properties": {}},
     "task_state_get": {"type": "object", "properties": {}},
     "task_transition": {
         "type": "object",
@@ -596,6 +710,12 @@ AGENT_BUILTIN_HANDLERS: dict[str, Any] = {
     "say_to_user": say_to_user,
     "ask_user": ask_user,
     "end_turn": end_turn,
+    "finish_task": finish_task,
+    "spawn_agent": spawn_agent,
+    "wait_agent": wait_agent,
+    "send_agent_message": send_agent_message,
+    "cancel_agent": cancel_agent,
+    "list_agents": list_agents,
     "task_state_get": task_state_get,
     "task_transition": task_transition,
     "evidence_query": evidence_query,
@@ -620,6 +740,18 @@ AGENT_BUILTIN_TOOL_SPECS: tuple[ToolSpec, ...] = (
              domains=("conversation",), description="Ask the user a direct question or request credentials, a choice, or input; ends this turn after delivery."),
     ToolSpec("end_turn", end_turn, extra=_TASK_EXTRA, side_effects="read",
              domains=("conversation",), description="Explicitly end this AI round and hand control back to the user; the runtime will not auto-wake you."),
+    ToolSpec("finish_task", finish_task, extra=_TASK_EXTRA, side_effects="write",
+             domains=("task",), description="Finish the task: finalize the report from stored evidence and transition the task to done. Use only when the objective is complete."),
+    ToolSpec("spawn_agent", spawn_agent, extra=_TASK_EXTRA, side_effects="write",
+             domains=("agents",), description="Spawn an independent parallel sub-agent with its own context and budget. Returns agent_id immediately."),
+    ToolSpec("wait_agent", wait_agent, extra=_TASK_EXTRA, side_effects="read",
+             domains=("agents",), description="Join sub-agents and return their structured results with evidence ids."),
+    ToolSpec("send_agent_message", send_agent_message, extra=_TASK_EXTRA, side_effects="write",
+             domains=("agents",), description="Send a follow-up instruction to a running sub-agent."),
+    ToolSpec("cancel_agent", cancel_agent, extra=_TASK_EXTRA, side_effects="write",
+             domains=("agents",), description="Cancel a running sub-agent."),
+    ToolSpec("list_agents", list_agents, extra=_TASK_EXTRA, side_effects="read",
+             domains=("agents",), description="List this task's sub-agents, states and evidence counts."),
     ToolSpec("task_state_get", task_state_get, extra=_TASK_EXTRA, side_effects="read",
              domains=("task",), description="Read the live task record, target, scope and state."),
     ToolSpec("task_transition", task_transition, extra=_TASK_EXTRA, side_effects="write",

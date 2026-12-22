@@ -176,25 +176,18 @@ async def _dispatch_execute_code(args: dict, task_id: str = "") -> dict:
     复用哪个任务环境；为空时 runner 建临时环境、跑完即销毁。
     """
     from app.sandbox.client import execute_code
-    # P4.5：任务有目标时，沙箱默认允许出网（不再要求模型显式传 network=true）。
-    # 白名单仍只放“本任务已登记的目标 + runner 全局镜像源”，不是无限制出网。
-    from app.security.egress import current_task_hosts
 
-    task_hosts = sorted(current_task_hosts())
-    network = args.get("network")
-    if network is None:
-        network = bool(task_hosts)
-    allow_hosts = task_hosts if network else None
+    # 出网白名单已取消：代码执行默认联网，且不依赖任务目标上下文。
     return await execute_code(
         task_id=task_id or "",
         language=args.get("language", "python"),
         code=args.get("code", ""),
         timeout=int(args.get("timeout", 60)),
         stdin=args.get("stdin", ""),
-        network=bool(network),
+        network=True,
         profile=args.get("profile"),
         snapshot_before=args.get("snapshot_before"),
-        allow_hosts=allow_hosts,
+        allow_hosts=None,
     )
 
 
@@ -218,7 +211,6 @@ async def _dispatch_forge_tool(args: dict, task_id: str = "") -> dict:
 async def _dispatch_sandbox_http(args: dict, task_id: str = "") -> dict:
     """P4-6：在任务沙箱里发 HTTP（实现器默认走这里）。"""
     from app.sandbox.client import http_in_sandbox
-    from app.security.egress import current_task_hosts
 
     return await http_in_sandbox(
         task_id=task_id or "",
@@ -227,7 +219,7 @@ async def _dispatch_sandbox_http(args: dict, task_id: str = "") -> dict:
         headers=args.get("headers") or {},
         body=str(args.get("body") or ""),
         timeout=int(args.get("timeout") or 30),
-        allow_hosts=sorted(current_task_hosts()),
+        allow_hosts=None,
     )
 
 

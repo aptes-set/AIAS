@@ -4,7 +4,7 @@
       <div class="conversation-head__title">
         <h3 class="section-title">与 AI 对话</h3>
         <p class="section-sub">
-          只显示你和 AI 的直接对话；推理、工具调用和原始结果在任务事件里查看。每 3 秒自动同步。
+          显示你与 AI 的直接对话；工具执行进度显示在下方进度区，原始事件在任务面板查看。每 3 秒自动同步。
         </p>
       </div>
       <div class="conversation-head__meta">
@@ -27,30 +27,55 @@
       <el-button link type="primary" data-test="conversation-retry" @click="retry">重试</el-button>
     </div>
 
+    <div v-if="toolRows.length" class="tool-progress" data-test="tool-progress" aria-label="工具进度">
+      <div class="tool-progress__head">
+        <span class="small">工具进度</span>
+        <span class="tool-progress__bar" :class="{ 'is-active': hasRunningTool }" aria-hidden="true"><i></i></span>
+      </div>
+      <div
+        v-for="row in toolRows"
+        :key="row.key"
+        class="tool-progress__row"
+        :class="`is-${row.state}`"
+        data-test="tool-progress-row"
+        :data-state="row.state"
+        :data-evidence-id="row.evidenceId"
+      >
+        <span class="tool-progress__dot" aria-hidden="true"></span>
+        <span class="tool-progress__name mono" data-test="tool-progress-name">{{ row.tool }}</span>
+        <span class="tool-progress__state" data-test="tool-progress-state">{{ row.stateText }}</span>
+        <span v-if="row.evidenceId" class="tool-progress__evidence mono" data-test="tool-progress-evidence">
+          evidence {{ row.evidenceId }}
+        </span>
+        <span v-if="row.errorText" class="tool-progress__error" data-test="tool-progress-error">{{ row.errorText }}</span>
+      </div>
+    </div>
+
     <div v-if="loading && !messages.length" class="conversation-skeleton" data-test="conversation-loading">
       <div v-for="i in 3" :key="i" class="skeleton-row"></div>
     </div>
 
-    <div v-else-if="!rows.length && !error" class="empty-state conversation-empty" data-test="conversation-empty">
+    <div v-else-if="!displayRows.length && !error" class="empty-state conversation-empty" data-test="conversation-empty">
       <span class="empty-state__icon"><el-icon><ChatDotRound /></el-icon></span>
       <p class="empty-state__title">还没有直接对话</p>
-      <p class="empty-state__text">在下方给当前任务发消息；AI 的回复和主动提问会出现在这个独立窗口里，工具轨迹不会混进来。</p>
+      <p class="empty-state__text">在下方给当前任务发消息；AI 的回复和主动提问会出现在这里。</p>
     </div>
 
     <div v-else class="message-list" data-test="message-list">
       <article
-        v-for="row in rows"
+        v-for="row in displayRows"
         :key="row.key"
         class="message-card message-bubble"
         :class="[`is-${row.senderKey}`, `is-kind-${row.kindKey}`]"
-        data-test="message-card"
+        :data-test="row.streaming ? 'streaming-message' : 'message-card'"
+        :data-streaming="row.streaming ? 'true' : undefined"
       >
         <header class="message-card__head">
           <strong data-test="message-sender">{{ row.senderLabel }}</strong>
           <span v-if="row.showKind" class="message-kind" data-test="message-kind">{{ row.kindText }}</span>
           <span class="small message-time" data-test="message-time">{{ row.timeText }}</span>
         </header>
-        <p class="message-content" data-test="message-content">{{ row.contentText }}</p>
+        <p class="message-content" data-test="message-content">{{ row.contentText }}<span v-if="row.streaming" class="stream-cursor" aria-hidden="true">▍</span></p>
       </article>
     </div>
 
@@ -130,6 +155,8 @@ const KIND_LABELS = {
 }
 
 const messages = ref([])
+const toolCalls = ref([])
+const streamEntries = ref([])
 const draft = ref('')
 const loading = ref(true)
 const fetching = ref(false)
@@ -142,6 +169,7 @@ let cursor = 0 // 最后已见消息 id，初始 0；不 +1
 let pollTimer = null
 let mounted = false
 let orderCounter = 0
+const processedEvents = new Set()
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -330,9 +358,11 @@ function mergeMessages(incoming, fallbackTaskId = props.taskId) {
   }
 
   let changed = false
+  const normalizedList = []
   for (const raw of list) {
     const normalized = normalizeMessage(raw, { taskId: fallbackTaskId })
     if (!normalized) continue
+    normalizedList.push(normalized)
     const existing = (normalized.id !== undefined && byId.get(String(normalized.id))) ||
       (normalized._fingerprint && byFingerprint.get(normalized._fingerprint))
     if (existing) {
@@ -350,7 +380,204 @@ function mergeMessages(incoming, fallbackTaskId = props.taskId) {
     changed = true
   }
 
-  if (changed) messages.value = working.sort(compareMessages)
+  if (changed) {
+    messages.value = working.sort(compareMessages)
+    dropFinalizedStreams(normalizedList)
+  }
+}
+
+function eventKey(event, index) {
+  const type = String(event?.type || event?.event || '')
+  const seq = event?.seq
+  if (seq !== null && seq !== undefined && seq !== '') return `seq:${seq}:${type}`
+  const id = event?.id
+  if (id !== null && id !== undefined && id !== '') return `id:${id}:${type}`
+  return `index:${index}:${type}`
+}
+
+function eventPayload(event) {
+  const decoded = decodeJsonString(event?.payload)
+  if (isPlainObject(decoded)) return decoded
+  if (decoded === undefined || decoded === null || decoded === '') {
+    if (!isPlainObject(event)) return decoded
+    const extras = {}
+    const ignored = new Set(['seq', 'type', 'event', 'id', 'createdAt', 'created_at', 'payload', 'dataId'])
+    for (const [key, value] of Object.entries(event)) {
+      if (!ignored.has(key) && value !== undefined) extras[key] = value
+    }
+    return Object.keys(extras).length ? extras : decoded
+  }
+  return decoded
+}
+
+function firstValue(source, keys) {
+  if (!isPlainObject(source)) return undefined
+  for (const key of keys) {
+    const value = source[key]
+    if (value !== null && value !== undefined && value !== '') return value
+  }
+  return undefined
+}
+
+function recordAssistantDelta(event) {
+  const payload = eventPayload(event)
+  if (!isPlainObject(payload)) return
+  const delta = payload.delta ?? payload.text ?? payload.content
+  if (typeof delta !== 'string' || !delta) return
+  const turn = payload.turn ?? payload.turn_id ?? ''
+  const modelCall = payload.model_call ?? payload.modelCall ?? ''
+  const key = `stream:${String(turn)}:${String(modelCall)}`
+  const existing = streamEntries.value.find((entry) => entry.key === key)
+  if (existing) {
+    existing.text += delta
+    return
+  }
+  streamEntries.value.push({
+    key,
+    turn,
+    modelCall,
+    text: delta,
+    order: (orderCounter += 1)
+  })
+}
+
+function recordToolCall(event, index) {
+  const payload = eventPayload(event)
+  if (!isPlainObject(payload)) return
+  const name = firstValue(payload, ['name', 'tool_name', 'toolName', 'tool'])
+  const callId = firstValue(payload, ['tool_call_id', 'toolCallId', 'call_id', 'id'])
+  const key = callId ? `call:${String(callId)}` : `call:event:${String(event?.seq ?? index)}`
+  const existing = toolCalls.value.find((entry) => entry.key === key)
+  if (existing) {
+    if (name) existing.tool = String(name)
+    existing.state = 'running'
+    existing.errorText = ''
+    return
+  }
+  toolCalls.value.push({
+    key,
+    callId: callId ? String(callId) : '',
+    tool: name ? String(name) : '未知工具',
+    state: 'running',
+    evidenceId: '',
+    errorText: ''
+  })
+}
+
+function toolStatusOf(source) {
+  if (!isPlainObject(source)) return ''
+  const status = firstValue(source, ['status', 'state', 'outcome', 'result_status'])
+  if (status !== undefined) {
+    const normalized = String(status).trim().toLowerCase()
+    if (['ok', 'success', 'succeeded', 'done', 'completed', 'passed'].includes(normalized)) return 'ok'
+    if (['error', 'failed', 'failure', 'timeout', 'blocked', 'denied', 'invalid', 'cancelled', 'canceled'].includes(normalized)) return 'error'
+  }
+  const http = firstValue(source, ['http_status', 'status_code', 'httpStatus', 'statusCode'])
+  if (http !== undefined) {
+    const code = Number(http)
+    if (Number.isFinite(code)) return code >= 400 ? 'error' : 'ok'
+  }
+  return ''
+}
+
+function recordToolResult(event, index, forceError = false) {
+  const payload = eventPayload(event)
+  if (!isPlainObject(payload)) return
+  const callId = firstValue(payload, ['tool_call_id', 'toolCallId', 'call_id', 'id'])
+  const name = firstValue(payload, ['name', 'tool_name', 'toolName', 'tool'])
+  let result = payload.result ?? payload.output ?? payload.observation ?? payload.value
+  if (typeof result === 'string') {
+    const decoded = decodeJsonString(result)
+    if (decoded !== result) result = decoded
+  }
+  const key = callId ? `call:${String(callId)}` : `call:event:${String(event?.seq ?? index)}`
+  let entry = toolCalls.value.find((item) => item.key === key)
+  if (!entry) {
+    entry = {
+      key,
+      callId: callId ? String(callId) : '',
+      tool: name ? String(name) : '未知工具',
+      state: 'running',
+      evidenceId: '',
+      errorText: ''
+    }
+    toolCalls.value.push(entry)
+  } else if (name) {
+    entry.tool = String(name)
+  }
+
+  let state = 'unknown'
+  if (forceError || payload.ok === false || payload.success === false) state = 'error'
+  const embeddedError = firstValue(payload, ['error', 'error_msg', 'errorMsg', 'error_message', 'reason'])
+    ?? (isPlainObject(result) ? firstValue(result, ['error', 'error_msg', 'errorMsg', 'error_message', 'reason']) : undefined)
+  if (embeddedError) state = 'error'
+  if (state !== 'error') {
+    const outer = toolStatusOf(payload)
+    const inner = toolStatusOf(result)
+    if (outer === 'error' || inner === 'error') state = 'error'
+    else if (outer === 'ok' || inner === 'ok' || payload.ok === true || payload.success === true) state = 'ok'
+  }
+  entry.state = state
+
+  const evidence = firstValue(payload, ['evidence_id', 'evidenceId'])
+    ?? (isPlainObject(result) ? firstValue(result, ['evidence_id', 'evidenceId']) : undefined)
+    ?? (isPlainObject(result?.evidence) ? firstValue(result.evidence, ['id', 'evidence_id']) : undefined)
+  if (evidence !== undefined) entry.evidenceId = String(evidence)
+
+  if (state === 'error') {
+    const rawError = embeddedError ?? firstValue(payload, ['message']) ?? (isPlainObject(result) ? firstValue(result, ['message']) : undefined)
+    entry.errorText = rawError ? truncate(String(rawError), 160) : '工具返回失败'
+  } else {
+    entry.errorText = ''
+  }
+}
+
+function truncate(text, max = 160) {
+  const value = String(text || '').trim()
+  if (value.length <= max) return value
+  return `${value.slice(0, max)}…`
+}
+
+function turnOfMessage(message) {
+  const payload = decodeJsonString(message?.payload)
+  if (isPlainObject(payload)) return payload.turn ?? payload.turn_id
+  return undefined
+}
+
+function canFinalizeStream(message) {
+  const sender = String(message?.sender || '').toLowerCase()
+  const kind = String(message?.kind || '').toLowerCase()
+  if (!['assistant', 'ai'].includes(sender)) return false
+  if (['tool_call', 'tool_result', 'tool', 'thinking', 'reasoning', 'thinking_delta', 'action', 'observation', 'evidence', 'error', 'progress'].includes(kind)) return false
+  return Boolean(String(message?.content || '').trim())
+}
+
+function dropFinalizedStreams(candidates) {
+  if (!streamEntries.value.length) return
+  const finals = (Array.isArray(candidates) ? candidates : []).filter(canFinalizeStream)
+  if (!finals.length) return
+  const comparable = (text) => String(text || '').replace(/[\s，。,.!?！？：:；;、"'"'（）()]/g, '')
+  const remaining = streamEntries.value.filter((entry) => {
+    const streamText = String(entry.text || '').trim()
+    if (!streamText) return false
+    const streamComparable = comparable(streamText)
+    return !finals.some((message) => {
+      const finalText = String(message.content || '').trim()
+      if (!finalText) return false
+      if (finalText === streamText || finalText.startsWith(streamText)) return true
+      const finalComparable = comparable(finalText)
+      if (streamComparable && finalComparable && (finalComparable === streamComparable || finalComparable.startsWith(streamComparable))) return true
+      const turn = turnOfMessage(message)
+      return entry.turn !== '' && entry.turn !== null && entry.turn !== undefined && turn !== undefined && String(turn) === String(entry.turn)
+    })
+  })
+  if (remaining.length !== streamEntries.value.length) streamEntries.value = remaining
+}
+
+function resetEventProjection() {
+  processedEvents.clear()
+  toolCalls.value = []
+  streamEntries.value = []
 }
 
 const NON_DIALOG_KINDS = new Set([
@@ -396,6 +623,40 @@ const rows = computed(() =>
     }
   })
 )
+
+const streamingRows = computed(() =>
+  streamEntries.value
+    .filter((entry) => String(entry.text || '').length > 0)
+    .map((entry) => ({
+      key: `streaming:${entry.key}`,
+      msg: entry,
+      senderKey: 'assistant',
+      senderLabel: SENDER_LABELS.assistant,
+      kindKey: 'message',
+      kindText: KIND_LABELS.message,
+      showKind: false,
+      timeText: '生成中…',
+      contentText: entry.text,
+      streaming: true
+    }))
+)
+
+const displayRows = computed(() => [...rows.value, ...streamingRows.value])
+
+const TOOL_STATE_TEXT = {
+  running: '进行中',
+  ok: '返回ok',
+  error: '错误',
+  unknown: '返回（状态未知）'
+}
+
+const toolRows = computed(() =>
+  toolCalls.value.map((entry) => ({
+    ...entry,
+    stateText: TOOL_STATE_TEXT[entry.state] || TOOL_STATE_TEXT.unknown
+  }))
+)
+const hasRunningTool = computed(() => toolCalls.value.some((entry) => entry.state === 'running'))
 
 const totalDisplay = computed(() => rows.value.length)
 
@@ -499,7 +760,25 @@ watch(
   (events) => {
     if (!Array.isArray(events) || !events.length) return
     const liveMessages = []
-    for (const event of events) {
+    for (let index = 0; index < events.length; index += 1) {
+      const event = events[index]
+      if (!isPlainObject(event)) continue
+      const key = eventKey(event, index)
+      if (processedEvents.has(key)) continue
+      processedEvents.add(key)
+      const type = String(event.type || event.event || '')
+      if (type === 'assistant_delta') {
+        recordAssistantDelta(event)
+        continue
+      }
+      if (type === 'tool_call') {
+        recordToolCall(event, index)
+        continue
+      }
+      if (type === 'tool_result' || type === 'tool_error' || type === 'tool_output') {
+        recordToolResult(event, index, type === 'tool_error')
+        continue
+      }
       const message = messageFromLiveEvent(event)
       if (message) liveMessages.push(message)
     }
@@ -517,6 +796,7 @@ watch(
   (next, prev) => {
     if (!next || next === prev) return
     messages.value = []
+    resetEventProjection()
     cursor = 0
     total.value = 0
     error.value = ''
@@ -585,6 +865,99 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   flex: none;
+}
+
+.tool-progress {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.tool-progress__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+
+.tool-progress__bar {
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fill);
+}
+
+.tool-progress__bar i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.tool-progress__bar.is-active i {
+  background: var(--blue);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.tool-progress__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+.tool-progress__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.tool-progress__row.is-running .tool-progress__dot { background: var(--blue); }
+.tool-progress__row.is-ok .tool-progress__dot { background: var(--green); }
+.tool-progress__row.is-error .tool-progress__dot { background: var(--red); }
+
+.tool-progress__name {
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tool-progress__state {
+  color: var(--text-2);
+}
+
+.tool-progress__row.is-error .tool-progress__state {
+  color: var(--red);
+}
+
+.tool-progress__evidence {
+  color: var(--text-2);
+  font-size: 10.5px;
+  word-break: break-all;
+}
+
+.tool-progress__error {
+  flex-basis: 100%;
+  color: var(--red);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.stream-cursor {
+  margin-left: 2px;
+  color: var(--text-3);
+  animation: pulse 1.1s ease-in-out infinite;
 }
 
 .conversation-skeleton {

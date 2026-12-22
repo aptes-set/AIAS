@@ -1,0 +1,406 @@
+{
+  "ok": false,
+  "task_id": "93064792-fa3b-48aa-85aa-e83d248adda0",
+  "target": "http://host.docker.internal:18999/nonce/live-smoke-1",
+  "started_at": 1797903025.3717775,
+  "state_timeline": [
+    {
+      "t": 1797903025.385931,
+      "state": "planning",
+      "heartbeatAt": null
+    },
+    {
+      "t": 1797903026.9027085,
+      "state": "running",
+      "heartbeatAt": "2026-12-22T09:30:26.456"
+    },
+    {
+      "t": 1797903029.939427,
+      "state": "waiting_user",
+      "heartbeatAt": "2026-12-22T09:30:28.537"
+    }
+  ],
+  "final": {
+    "task": {
+      "authorizationRef": null,
+      "createdAt": "2026-12-22T09:30:25.336",
+      "engagementId": null,
+      "finalizeReason": null,
+      "findingCount": "0",
+      "finishedAt": null,
+      "heartbeatAt": "2026-12-22T09:30:28.537",
+      "mode": "auto",
+      "reportId": null,
+      "reportKind": null,
+      "scope": {
+        "user_intent": "用 http_request 对目标 URL 发一次 GET，把响应正文（含 nonce）用 say_to_user 简短告诉用户，然后调用 finish_task 结束任务。不要做其他探测。"
+      },
+      "startedAt": "2026-12-22T09:30:26.071",
+      "state": "waiting_user",
+      "stopRequested": false,
+      "target": "http://host.docker.internal:18999/nonce/live-smoke-1",
+      "taskId": "93064792-fa3b-48aa-85aa-e83d248adda0",
+      "treeVersion": null,
+      "updatedAt": "2026-12-22T09:30:28.52",
+      "userIntent": "用 http_request 对目标 URL 发一次 GET，把响应正文（含 nonce）用 say_to_user 简短告诉用户，然后调用 finish_task 结束任务。不要做其他探测。",
+      "version": 3,
+      "workerId": "aias-ai:1"
+    },
+    "agents": [
+      {
+        "id": "main",
+        "task_id": "93064792-fa3b-48aa-85aa-e83d248adda0",
+        "parent_agent_id": "main",
+        "name": "main",
+        "role": "supervisor",
+        "brief": "[任务开始]\n任务 ID：93064792-fa3b-48aa-85aa-e83d248adda0\n下面是任务后端记录（完整原文，未裁剪）：\n{\"authorizationRef\": null, \"createdAt\": \"2026-12-22T09:30:25.336\", \"engagementId\": null, \"finalizeReason\": null, \"findingCount\": \"0\", \"finishedAt\": null, \"heartbeatAt\": null, \"mode\": \"auto\", \"reportId\": null, \"reportKind\": null, \"scope\": {\"user_intent\": \"用 http_request 对目标 URL 发一次 GET，把响应正文（含 nonce）用 say_to_user 简短告诉用户，然后调用 finish_task 结束任务。不要做其他探测。\"}, \"startedAt\": \"2026-12-22T09:30:26.071\", \"state\": \"running\", \"stopRequested\": false, \"target\": \"http://host.docker.internal:18999/nonce/live-smoke-1\", \"taskId\": \"93064792-fa3b-48aa-85aa-e83d248adda0\", \"treeVersion\": null, \"updatedAt\": \"2026-12-22T09:30:26.071\", \"userIntent\": \"用 http_request 对目标 URL 发一次 GET，把响应正文（含 nonce）用 say_to_user 简短告诉用户，然后调用 finish_task 结束任务。不要做其他探测。\", \"version\": 2, \"workerId\": null}",
+        "status": "interrupted",
+        "result": {
+          "status": "interrupted",
+          "summary": "worker restarted",
+          "agent_id": "main"
+        },
+        "usage": null,
+        "created_at": "2026-12-22T09:30:26.201",
+        "updated_at": "2026-12-22T09:30:26.247",
+        "finished_at": "2026-12-22T09:30:26.247"
+      }
+    ],
+    "attempts": [
+      {
+        "id": "fd0ef7d5-42b6-4198-9fde-04305b41e3e3",
+        "task_id": "93064792-fa3b-48aa-85aa-e83d248adda0",
+        "tool": "http_request",
+        "status": "success",
+        "agent_id": "main",
+        "target": "http://host.docker.internal:18999/nonce/live-smoke-1",
+        "error": null,
+        "evidence_ids": [
+          "bbc15638-100f-4292-871c-7be38b7a25f5"
+        ],
+        "content_sha256": "d6555a539369d94404a6f54e669cf7bfe10b7fbe3f50e760471215bfa3b70a15",
+        "created_at": "2026-12-22T01:30:27.562Z"
+      },
+      {
+        "id": "6dc9c150-11d3-4f14-81a1-0365f94c9826",
+        "task_id": "93064792-fa3b-48aa-85aa-e83d248adda0",
+        "tool": "say_to_user",
+        "status": "success",
+        "agent_id": "main",
+        "target": "",
+        "error": null,
+        "evidence_ids": [
+          "b02c2ab7-05fe-4245-a51d-a6348ec030e0"
+        ],
+        "content_sha256": "e819f456da49c0669e6c3354858a129ec9492b80c9d0949cec9d1e58b50cf19c",
+        "created_at": "2026-12-22T01:30:28.439Z"
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "bbc15638-100f-4292-871c-7be38b7a25f5",
+        "task_id": "93064792-fa3b-48aa-85aa-e83d248adda0",
+        "type": "tool_result",
+        "source": "http_request",
+        "summary": "http_request: ok",
+        "payload": {
+          "ok": true,
+          "args": {
+            "url": "http://host.docker.internal:18999/nonce/live-smoke-1",
+            "method": "GET"
+          },
+          "result": {
+            "url": "http://host.docker.internal:18999/nonce/live-smoke-1",
+            "body": "live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038",
+            "error": null,
+            "status": 200,
+            "headers": {
+              "date": "Tue, 22 Dec 2026 01:30:27 GMT",
+              "server": "BaseHTTP/0.6 Python/3.10.10",
+              "connection": "close",
+              "content-type": "text/plain; charset=utf-8",
+              "content-length": "52"
+            },
+            "tls_info": null,
+            "body_hash": "sha256:add5e561898047b4d5bd53fff3454a0013a02fc6492ce9d44a560afb5ae6d2f6",
+            "final_url": "http://host.docker.internal:18999/nonce/live-smoke-1",
+            "elapsed_ms": 9,
+            "exchange_id": null,
+            "set_cookies": [],
+            "body_preview": "live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038",
+            "redirect_chain": [
+              "http://host.docker.internal:18999/nonce/live-smoke-1"
+            ]
+          },
+          "target": "http://host.docker.internal:18999/nonce/live-smoke-1",
+          "agent_id": "main",
+          "tool_name": "http_request",
+          "tool_call_id": "call_00_jNzDlYV7JYZLTtSaI72y1242"
+        },
+        "agent_id": "main",
+        "tool_call_id": "call_00_jNzDlYV7JYZLTtSaI72y1242",
+        "content_sha256": "d6555a539369d94404a6f54e669cf7bfe10b7fbe3f50e760471215bfa3b70a15",
+        "created_at": "2026-12-22T01:30:27.562Z"
+      },
+      {
+        "evidence_id": "b02c2ab7-05fe-4245-a51d-a6348ec030e0",
+        "task_id": "93064792-fa3b-48aa-85aa-e83d248adda0",
+        "type": "tool_result",
+        "source": "say_to_user",
+        "summary": "say_to_user: ok",
+        "payload": {
+          "ok": true,
+          "args": {
+            "message": "GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038"
+          },
+          "result": {
+            "ok": true,
+            "message": {
+              "id": "896",
+              "kind": "message",
+              "sender": "assistant",
+              "taskId": "93064792-fa3b-48aa-85aa-e83d248adda0",
+              "agentId": null,
+              "content": "GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038",
+              "payload": {
+                "kind": "message",
+                "source": "say_to_user"
+              },
+              "toolName": null,
+              "createdAt": "2026-12-22T09:30:28.416",
+              "toolCallId": null
+            },
+            "delivered": true
+          },
+          "target": "",
+          "agent_id": "main",
+          "tool_name": "say_to_user",
+          "tool_call_id": "call_00_eO5x20zGy96MaUFzzfbM0848"
+        },
+        "agent_id": "main",
+        "tool_call_id": "call_00_eO5x20zGy96MaUFzzfbM0848",
+        "content_sha256": "e819f456da49c0669e6c3354858a129ec9492b80c9d0949cec9d1e58b50cf19c",
+        "created_at": "2026-12-22T01:30:28.439Z"
+      }
+    ],
+    "hypotheses": [],
+    "findings": []
+  },
+  "messages": [
+    {
+      "agentId": null,
+      "content": "{\"method\": \"GET\", \"url\": \"http://host.docker.internal:18999/nonce/live-smoke-1\"}",
+      "createdAt": "2026-12-22T09:30:27.453",
+      "id": "893",
+      "kind": "tool_call",
+      "payload": {
+        "origin": "model",
+        "arguments": {
+          "url": "http://host.docker.internal:18999/nonce/live-smoke-1",
+          "method": "GET"
+        }
+      },
+      "sender": "assistant",
+      "taskId": "93064792-fa3b-48aa-85aa-e83d248adda0",
+      "toolCallId": "call_00_jNzDlYV7JYZLTtSaI72y1242",
+      "toolName": "http_request"
+    },
+    {
+      "agentId": null,
+      "content": "{\"exchange_id\": null, \"url\": \"http://host.docker.internal:18999/nonce/live-smoke-1\", \"final_url\": \"http://host.docker.internal:18999/nonce/live-smoke-1\", \"status\": 200, \"headers\": {\"server\": \"BaseHTTP/0.6 Python/3.10.10\", \"date\": \"Tue, 22 Dec 2026 01:30:27 GMT\", \"content-type\": \"text/plain; charset=utf-8\", \"content-length\": \"52\", \"connection\": \"close\"}, \"body\": \"live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"body_preview\": \"live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"body_hash\": \"sha256:add5e561898047b4d5bd53fff3454a0013a02fc6492ce9d44a560afb5ae6d2f6\", \"elapsed_ms\": 9, \"redirect_chain\": [\"http://host.docker.internal:18999/nonce/live-smoke-1\"], \"tls_info\": null, \"set_cookies\": [], \"error\": null, \"evidence_id\": \"bbc15638-100f-4292-871c-7be38b7a25f5\"}",
+      "createdAt": "2026-12-22T09:30:27.595",
+      "id": "894",
+      "kind": "tool_result",
+      "payload": {
+        "url": "http://host.docker.internal:18999/nonce/live-smoke-1",
+        "body": "live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038",
+        "error": null,
+        "status": 200,
+        "headers": {
+          "date": "Tue, 22 Dec 2026 01:30:27 GMT",
+          "server": "BaseHTTP/0.6 Python/3.10.10",
+          "connection": "close",
+          "content-type": "text/plain; charset=utf-8",
+          "content-length": "52"
+        },
+        "tls_info": null,
+        "body_hash": "sha256:add5e561898047b4d5bd53fff3454a0013a02fc6492ce9d44a560afb5ae6d2f6",
+        "final_url": "http://host.docker.internal:18999/nonce/live-smoke-1",
+        "elapsed_ms": 9,
+        "evidence_id": "bbc15638-100f-4292-871c-7be38b7a25f5",
+        "exchange_id": null,
+        "set_cookies": [],
+        "body_preview": "live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038",
+        "redirect_chain": [
+          "http://host.docker.internal:18999/nonce/live-smoke-1"
+        ]
+      },
+      "sender": "tool",
+      "taskId": "93064792-fa3b-48aa-85aa-e83d248adda0",
+      "toolCallId": "call_00_jNzDlYV7JYZLTtSaI72y1242",
+      "toolName": "http_request"
+    },
+    {
+      "agentId": null,
+      "content": "{\"message\": \"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\"}",
+      "createdAt": "2026-12-22T09:30:28.4",
+      "id": "895",
+      "kind": "tool_call",
+      "payload": {
+        "origin": "model",
+        "arguments": {
+          "message": "GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038"
+        }
+      },
+      "sender": "assistant",
+      "taskId": "93064792-fa3b-48aa-85aa-e83d248adda0",
+      "toolCallId": "call_00_eO5x20zGy96MaUFzzfbM0848",
+      "toolName": "say_to_user"
+    },
+    {
+      "agentId": null,
+      "content": "GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038",
+      "createdAt": "2026-12-22T09:30:28.416",
+      "id": "896",
+      "kind": "message",
+      "payload": {
+        "kind": "message",
+        "source": "say_to_user"
+      },
+      "sender": "assistant",
+      "taskId": "93064792-fa3b-48aa-85aa-e83d248adda0",
+      "toolCallId": null,
+      "toolName": null
+    },
+    {
+      "agentId": null,
+      "content": "{\"ok\": true, \"delivered\": true, \"message\": {\"agentId\": null, \"content\": \"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"createdAt\": \"2026-12-22T09:30:28.416\", \"id\": \"896\", \"kind\": \"message\", \"payload\": {\"source\": \"say_to_user\", \"kind\": \"message\"}, \"sender\": \"assistant\", \"taskId\": \"93064792-fa3b-48aa-85aa-e83d248adda0\", \"toolCallId\": null, \"toolName\": null}, \"evidence_id\": \"b02c2ab7-05fe-4245-a51d-a6348ec030e0\"}",
+      "createdAt": "2026-12-22T09:30:28.472",
+      "id": "897",
+      "kind": "tool_result",
+      "payload": {
+        "ok": true,
+        "message": {
+          "id": "896",
+          "kind": "message",
+          "sender": "assistant",
+          "taskId": "93064792-fa3b-48aa-85aa-e83d248adda0",
+          "agentId": null,
+          "content": "GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038",
+          "payload": {
+            "kind": "message",
+            "source": "say_to_user"
+          },
+          "toolName": null,
+          "createdAt": "2026-12-22T09:30:28.416",
+          "toolCallId": null
+        },
+        "delivered": true,
+        "evidence_id": "b02c2ab7-05fe-4245-a51d-a6348ec030e0"
+      },
+      "sender": "tool",
+      "taskId": "93064792-fa3b-48aa-85aa-e83d248adda0",
+      "toolCallId": "call_00_eO5x20zGy96MaUFzzfbM0848",
+      "toolName": "say_to_user"
+    }
+  ],
+  "events": [
+    {
+      "createdAt": "2026-12-22T09:30:25.354",
+      "payload": "{\"to\": \"planning\", \"from\": \"created\", \"actor\": \"admin\", \"reason\": \"task accepted\"}",
+      "seq": "1",
+      "type": "state_changed"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:26.074",
+      "payload": "{\"to\": \"running\", \"from\": \"planning\", \"actor\": \"runtime\", \"reason\": \"AI-native AgentSession started\"}",
+      "seq": "2",
+      "type": "state_changed"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:26.34",
+      "payload": "{\"turn\": 1, \"trigger\": \"start\", \"catalog_count\": 145, \"message_count\": 1, \"catalog_sources\": [\"builtin\", \"skill\"]}",
+      "seq": "3",
+      "type": "agent_turn_start"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:27.391",
+      "payload": "{\"turn\": 1, \"usage\": {\"prompt_tokens\": 19644, \"completion_tokens\": 69}, \"source\": \"model\", \"has_text\": false, \"model_call\": 1, \"tool_names\": [\"http_request\"], \"finish_reason\": \"tool_calls\", \"has_reasoning\": false}",
+      "seq": "4",
+      "type": "agent_model_response"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:27.434",
+      "payload": "{\"name\": \"http_request\", \"origin\": \"model\", \"arguments\": {\"url\": \"http://host.docker.internal:18999/nonce/live-smoke-1\", \"method\": \"GET\"}, \"tool_call_id\": \"call_00_jNzDlYV7JYZLTtSaI72y1242\", \"raw_arguments\": \"{\\\"method\\\": \\\"GET\\\", \\\"url\\\": \\\"http://host.docker.internal:18999/nonce/live-smoke-1\\\"}\"}",
+      "seq": "5",
+      "type": "tool_call"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:27.459",
+      "payload": "{\"id\": 893, \"kind\": \"tool_call\", \"sender\": \"assistant\", \"taskId\": \"93064792-fa3b-48aa-85aa-e83d248adda0\", \"agentId\": null, \"content\": \"{\\\"method\\\": \\\"GET\\\", \\\"url\\\": \\\"http://host.docker.internal:18999/nonce/live-smoke-1\\\"}\", \"payload\": {\"origin\": \"model\", \"arguments\": {\"url\": \"http://host.docker.internal:18999/nonce/live-smoke-1\", \"method\": \"GET\"}}, \"toolName\": \"http_request\", \"createdAt\": \"2026-12-22T09:30:27.453\", \"toolCallId\": \"call_00_jNzDlYV7JYZLTtSaI72y1242\"}",
+      "seq": "6",
+      "type": "message"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:27.58",
+      "payload": "{\"ok\": true, \"name\": \"http_request\", \"result\": {\"url\": \"http://host.docker.internal:18999/nonce/live-smoke-1\", \"body\": \"live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"error\": null, \"status\": 200, \"headers\": {\"date\": \"Tue, 22 Dec 2026 01:30:27 GMT\", \"server\": \"BaseHTTP/0.6 Python/3.10.10\", \"connection\": \"close\", \"content-type\": \"text/plain; charset=utf-8\", \"content-length\": \"52\"}, \"tls_info\": null, \"body_hash\": \"sha256:add5e561898047b4d5bd53fff3454a0013a02fc6492ce9d44a560afb5ae6d2f6\", \"final_url\": \"http://host.docker.internal:18999/nonce/live-smoke-1\", \"elapsed_ms\": 9, \"evidence_id\": \"bbc15638-100f-4292-871c-7be38b7a25f5\", \"exchange_id\": null, \"set_cookies\": [], \"body_preview\": \"live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"redirect_chain\": [\"http://host.docker.internal:18999/nonce/live-smoke-1\"]}, \"tool_call_id\": \"call_00_jNzDlYV7JYZLTtSaI72y1242\"}",
+      "seq": "7",
+      "type": "tool_result"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:27.597",
+      "payload": "{\"id\": 894, \"kind\": \"tool_result\", \"sender\": \"tool\", \"taskId\": \"93064792-fa3b-48aa-85aa-e83d248adda0\", \"agentId\": null, \"content\": \"{\\\"exchange_id\\\": null, \\\"url\\\": \\\"http://host.docker.internal:18999/nonce/live-smoke-1\\\", \\\"final_url\\\": \\\"http://host.docker.internal:18999/nonce/live-smoke-1\\\", \\\"status\\\": 200, \\\"headers\\\": {\\\"server\\\": \\\"BaseHTTP/0.6 Python/3.10.10\\\", \\\"date\\\": \\\"Tue, 22 Dec 2026 01:30:27 GMT\\\", \\\"content-type\\\": \\\"text/plain; charset=utf-8\\\", \\\"content-length\\\": \\\"52\\\", \\\"connection\\\": \\\"close\\\"}, \\\"body\\\": \\\"live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\\\", \\\"body_preview\\\": \\\"live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\\\", \\\"body_hash\\\": \\\"sha256:add5e561898047b4d5bd53fff3454a0013a02fc6492ce9d44a560afb5ae6d2f6\\\", \\\"elapsed_ms\\\": 9, \\\"redirect_chain\\\": [\\\"http://host.docker.internal:18999/nonce/live-smoke-1\\\"], \\\"tls_info\\\": null, \\\"set_cookies\\\": [], \\\"error\\\": null, \\\"evidence_id\\\": \\\"bbc15638-100f-4292-871c-7be38b7a25f5\\\"}\", \"payload\": {\"url\": \"http://host.docker.internal:18999/nonce/live-smoke-1\", \"body\": \"live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"error\": null, \"status\": 200, \"headers\": {\"date\": \"Tue, 22 Dec 2026 01:30:27 GMT\", \"server\": \"BaseHTTP/0.6 Python/3.10.10\", \"connection\": \"close\", \"content-type\": \"text/plain; charset=utf-8\", \"content-length\": \"52\"}, \"tls_info\": null, \"body_hash\": \"sha256:add5e561898047b4d5bd53fff3454a0013a02fc6492ce9d44a560afb5ae6d2f6\", \"final_url\": \"http://host.docker.internal:18999/nonce/live-smoke-1\", \"elapsed_ms\": 9, \"evidence_id\": \"bbc15638-100f-4292-871c-7be38b7a25f5\", \"exchange_id\": null, \"set_cookies\": [], \"body_preview\": \"live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"redirect_chain\": [\"http://host.docker.internal:18999/nonce/live-smoke-1\"]}, \"toolName\": \"http_request\", \"createdAt\": \"2026-12-22T09:30:27.595\", \"toolCallId\": \"call_00_jNzDlYV7JYZLTtSaI72y1242\"}",
+      "seq": "8",
+      "type": "message"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:28.352",
+      "payload": "{\"turn\": 1, \"usage\": {\"prompt_tokens\": 20039, \"completion_tokens\": 88}, \"source\": \"model\", \"has_text\": false, \"model_call\": 2, \"tool_names\": [\"say_to_user\"], \"finish_reason\": \"tool_calls\", \"has_reasoning\": false}",
+      "seq": "9",
+      "type": "agent_model_response"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:28.385",
+      "payload": "{\"name\": \"say_to_user\", \"origin\": \"model\", \"arguments\": {\"message\": \"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\"}, \"tool_call_id\": \"call_00_eO5x20zGy96MaUFzzfbM0848\", \"raw_arguments\": \"{\\\"message\\\": \\\"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\\\"}\"}",
+      "seq": "10",
+      "type": "tool_call"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:28.402",
+      "payload": "{\"id\": 895, \"kind\": \"tool_call\", \"sender\": \"assistant\", \"taskId\": \"93064792-fa3b-48aa-85aa-e83d248adda0\", \"agentId\": null, \"content\": \"{\\\"message\\\": \\\"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\\\"}\", \"payload\": {\"origin\": \"model\", \"arguments\": {\"message\": \"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\"}}, \"toolName\": \"say_to_user\", \"createdAt\": \"2026-12-22T09:30:28.400\", \"toolCallId\": \"call_00_eO5x20zGy96MaUFzzfbM0848\"}",
+      "seq": "11",
+      "type": "message"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:28.419",
+      "payload": "{\"id\": 896, \"kind\": \"message\", \"sender\": \"assistant\", \"taskId\": \"93064792-fa3b-48aa-85aa-e83d248adda0\", \"agentId\": null, \"content\": \"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"payload\": {\"kind\": \"message\", \"source\": \"say_to_user\"}, \"toolName\": null, \"createdAt\": \"2026-12-22T09:30:28.416\", \"toolCallId\": null}",
+      "seq": "12",
+      "type": "message"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:28.455",
+      "payload": "{\"ok\": true, \"name\": \"say_to_user\", \"result\": {\"ok\": true, \"message\": {\"id\": \"896\", \"kind\": \"message\", \"sender\": \"assistant\", \"taskId\": \"93064792-fa3b-48aa-85aa-e83d248adda0\", \"agentId\": null, \"content\": \"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"payload\": {\"kind\": \"message\", \"source\": \"say_to_user\"}, \"toolName\": null, \"createdAt\": \"2026-12-22T09:30:28.416\", \"toolCallId\": null}, \"delivered\": true, \"evidence_id\": \"b02c2ab7-05fe-4245-a51d-a6348ec030e0\"}, \"tool_call_id\": \"call_00_eO5x20zGy96MaUFzzfbM0848\"}",
+      "seq": "13",
+      "type": "tool_result"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:28.474",
+      "payload": "{\"id\": 897, \"kind\": \"tool_result\", \"sender\": \"tool\", \"taskId\": \"93064792-fa3b-48aa-85aa-e83d248adda0\", \"agentId\": null, \"content\": \"{\\\"ok\\\": true, \\\"delivered\\\": true, \\\"message\\\": {\\\"agentId\\\": null, \\\"content\\\": \\\"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\\\", \\\"createdAt\\\": \\\"2026-12-22T09:30:28.416\\\", \\\"id\\\": \\\"896\\\", \\\"kind\\\": \\\"message\\\", \\\"payload\\\": {\\\"source\\\": \\\"say_to_user\\\", \\\"kind\\\": \\\"message\\\"}, \\\"sender\\\": \\\"assistant\\\", \\\"taskId\\\": \\\"93064792-fa3b-48aa-85aa-e83d248adda0\\\", \\\"toolCallId\\\": null, \\\"toolName\\\": null}, \\\"evidence_id\\\": \\\"b02c2ab7-05fe-4245-a51d-a6348ec030e0\\\"}\", \"payload\": {\"ok\": true, \"message\": {\"id\": \"896\", \"kind\": \"message\", \"sender\": \"assistant\", \"taskId\": \"93064792-fa3b-48aa-85aa-e83d248adda0\", \"agentId\": null, \"content\": \"GET http://host.docker.internal:18999/nonce/live-smoke-1 返回 200，正文：live-smoke-1:noncefeeb94f47a7844f0:1797903027.541038\", \"payload\": {\"kind\": \"message\", \"source\": \"say_to_user\"}, \"toolName\": null, \"createdAt\": \"2026-12-22T09:30:28.416\", \"toolCallId\": null}, \"delivered\": true, \"evidence_id\": \"b02c2ab7-05fe-4245-a51d-a6348ec030e0\"}, \"toolName\": \"say_to_user\", \"createdAt\": \"2026-12-22T09:30:28.472\", \"toolCallId\": \"call_00_eO5x20zGy96MaUFzzfbM0848\"}",
+      "seq": "14",
+      "type": "message"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:28.522",
+      "payload": "{\"to\": \"waiting_user\", \"from\": \"running\", \"actor\": \"runtime\", \"reason\": \"ai_to_user\"}",
+      "seq": "15",
+      "type": "state_changed"
+    },
+    {
+      "createdAt": "2026-12-22T09:30:28.553",
+      "payload": "{\"turn\": 1, \"reason\": \"ai_to_user\", \"awaiting_user\": true}",
+      "seq": "16",
+      "type": "turn_ended"
+    }
+  ],
+  "finished_at": 1797903206.0899026
+}

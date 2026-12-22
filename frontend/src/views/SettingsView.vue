@@ -11,7 +11,7 @@
     <div class="settings-layout">
       <section class="surface surface-pad">
         <h2 class="section-title">外观</h2>
-        <p class="section-sub">默认跟随系统。暗色使用石墨层级，不使用纯黑霓虹。</p>
+        <p class="section-sub">选择浅色、深色或跟随系统。</p>
         <el-radio-group v-model="themeChoice" class="theme-choices" @change="changeTheme">
           <el-radio-button value="light">浅色</el-radio-button>
           <el-radio-button value="dark">深色</el-radio-button>
@@ -34,7 +34,7 @@
 
       <section class="surface surface-pad">
         <h2 class="section-title">任务运行时</h2>
-        <p class="section-sub">AIAS 8.0 使用 backend TaskRuntime 作为唯一状态源。</p>
+        <p class="section-sub">任务状态、事件和报告接口。</p>
         <dl class="fact-list">
           <div><dt>API</dt><dd class="mono">/api/v1/tasks</dd></div>
           <div><dt>事件</dt><dd class="mono">/api/v1/tasks/:id/events</dd></div>
@@ -46,7 +46,7 @@
         <h2 class="section-title">关于</h2>
         <dl class="fact-list">
           <div><dt>版本</dt><dd>AIAS 8.0</dd></div>
-          <div><dt>界面</dt><dd>Apple-inspired · light-first</dd></div>
+          <div><dt>界面</dt><dd>Web 控制台</dd></div>
           <div><dt>运行模式</dt><dd>本地 / Docker</dd></div>
         </dl>
       </section>

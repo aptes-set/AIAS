@@ -2,7 +2,7 @@
   <div class="authorization-fields" data-test="authorization-fields">
     <div class="authorization-fields__intro">
       <strong>授权信息</strong>
-      <span>这些字段会随任务传给 AI，作为授权凭证与范围依据；请填写真实、可核验的信息。</span>
+      <span>这些字段随任务保存，作为授权凭证与范围依据。</span>
     </div>
 
     <el-form-item label="授权凭证引用" prop="authorizationRef" data-test="auth-ref-item">
@@ -35,7 +35,7 @@
         data-test="auth-allow-hosts-input"
         @update:model-value="set('allowHosts', $event)"
       />
-      <div class="field-help">只列授权范围内的主机；AI 不会把范围描述自行扩大成未列出的子域名。</div>
+      <div class="field-help">列出本次任务授权覆盖的域名或主机。</div>
     </el-form-item>
 
     <el-form-item label="明确排除的主机/路径（可选）">

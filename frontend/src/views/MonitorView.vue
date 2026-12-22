@@ -15,31 +15,36 @@
     <div class="stat-grid">
       <article class="surface surface-pad stat">
         <p class="stat__label">在线引擎</p>
-        <p class="stat__value">{{ summary.onlineCount ?? 0 }}</p>
-        <p class="stat__sub">活跃任务 {{ summary.activeTasks ?? 0 }} / 容量 {{ summary.totalCapacity ?? 0 }}</p>
+        <p class="stat__value" data-test="stat-online">{{ statNumber(summary.onlineCount) }}</p>
+        <p class="stat__sub">活跃任务 {{ statNumber(summary.activeTasks) }} / 容量 {{ statNumber(summary.totalCapacity) }}</p>
       </article>
       <article class="surface surface-pad stat">
         <p class="stat__label">平均 CPU</p>
-        <p class="stat__value">{{ percent(summary.avgCpuPercent) }}</p>
-        <el-progress :percentage="bar(summary.avgCpuPercent)" :stroke-width="5" :show-text="false" />
+        <p class="stat__value" data-test="stat-cpu">{{ error ? '—' : percent(summary.avgCpuPercent) }}</p>
+        <el-progress v-if="!error && hasNumber(summary.avgCpuPercent)" :percentage="bar(summary.avgCpuPercent)" :stroke-width="5" :show-text="false" />
       </article>
       <article class="surface surface-pad stat">
         <p class="stat__label">平均内存</p>
-        <p class="stat__value">{{ percent(summary.avgMemoryPercent) }}</p>
-        <el-progress :percentage="bar(summary.avgMemoryPercent)" :stroke-width="5" :show-text="false" />
+        <p class="stat__value" data-test="stat-memory">{{ error ? '—' : percent(summary.avgMemoryPercent) }}</p>
+        <el-progress v-if="!error && hasNumber(summary.avgMemoryPercent)" :percentage="bar(summary.avgMemoryPercent)" :stroke-width="5" :show-text="false" />
       </article>
       <article class="surface surface-pad stat">
         <p class="stat__label">任务队列</p>
-        <p class="stat__value">{{ numberOr(queueDepth.taskQueueDepth) }}</p>
-        <p class="stat__sub">结果队列 {{ numberOr(queueDepth.resultQueueDepth) }} · 死信 {{ numberOr(queueDepth.deadLetterQueueDepth) }}</p>
+        <p class="stat__value" data-test="stat-queue">{{ statNumber(queueDepth.taskQueueDepth) }}</p>
+        <p class="stat__sub">结果队列 {{ statNumber(queueDepth.resultQueueDepth) }} · 死信 {{ statNumber(queueDepth.deadLetterQueueDepth) }}</p>
       </article>
     </div>
 
-    <div v-if="error" class="inline-error" data-test="monitor-error">
+    <div v-if="error" class="inline-error" role="alert" data-test="monitor-error">
       <span>{{ error }}</span>
       <el-button link type="primary" @click="load()">重试</el-button>
     </div>
 
+    <div v-if="loading && !loaded" class="skeleton-list" data-test="monitor-loading">
+      <div v-for="i in 3" :key="i" class="skeleton-row"></div>
+    </div>
+
+    <template v-else-if="loaded">
     <section class="surface surface-pad">
       <div class="section-head">
         <div>
@@ -48,19 +53,18 @@
         </div>
       </div>
 
-      <div v-if="loading && !engines.length" class="skeleton-list">
-        <div v-for="i in 3" :key="i" class="skeleton-row"></div>
-      </div>
-      <div v-else-if="!engines.length" class="empty-state" data-test="engine-empty">
+      <div v-if="!error && !engines.length" class="empty-state" data-test="engine-empty">
         <span class="empty-state__icon"><el-icon><Cpu /></el-icon></span>
         <p class="empty-state__title">当前没有在线引擎</p>
         <p class="empty-state__text">启动扫描引擎后，心跳会写入 Redis 并出现在这里。</p>
       </div>
-      <div v-else class="engine-grid">
+      <div v-else-if="engines.length" class="engine-grid">
         <article v-for="engine in engines" :key="engine.engineId" class="engine-card" data-test="engine-card">
           <div class="engine-card__head">
             <span class="engine-card__id mono">{{ shortId(engine.engineId) }}</span>
-            <span class="status status--done"><i class="status__dot"></i>在线</span>
+            <span class="status" :class="`status--${engineStatus(engine).kind}`" data-test="engine-status">
+              <i class="status__dot"></i>{{ engineStatus(engine).label }}
+            </span>
           </div>
           <dl class="fact-list">
             <div><dt>CPU</dt><dd>{{ percent(engine.cpuPercent) }}</dd></div>
@@ -76,7 +80,7 @@
       <div class="section-head">
         <div>
           <h2 class="section-title">队列深度</h2>
-          <p class="section-sub">RabbitMQ 不可用时显示为「未知」，不报错。</p>
+          <p class="section-sub">队列服务返回的当前数据；缺失字段显示「未知」。</p>
         </div>
       </div>
 
@@ -105,7 +109,7 @@
         </el-table-column>
         <template #empty>
           <div class="empty-state">
-            <p class="empty-state__text">没有队列数据</p>
+            <p class="empty-state__text">{{ error ? '队列数据不可用' : '没有队列数据' }}</p>
           </div>
         </template>
       </el-table>
@@ -119,12 +123,12 @@
         </div>
       </div>
 
-      <div v-if="!recentFailed.length" class="empty-state" data-test="failed-empty">
+      <div v-if="!error && !recentFailed.length" class="empty-state" data-test="failed-empty">
         <span class="empty-state__icon"><el-icon><CircleCheck /></el-icon></span>
         <p class="empty-state__title">没有失败任务</p>
         <p class="empty-state__text">最近没有扫描任务进入 FAILED 状态。</p>
       </div>
-      <el-table v-else :data="recentFailed" style="width: 100%" row-key="id" @row-click="openTask">
+      <el-table v-else-if="recentFailed.length" :data="recentFailed" style="width: 100%" row-key="id" @row-click="openTask">
         <el-table-column prop="taskName" label="任务" min-width="220">
           <template #default="{ row }">
             <div class="cell-main">{{ row.taskName || '未命名任务' }}</div>
@@ -139,6 +143,7 @@
         </el-table-column>
       </el-table>
     </section>
+    </template>
   </section>
 </template>
 
@@ -156,6 +161,7 @@ const overview = ref(null)
 const engines = ref([])
 const queue = ref(null)
 const loading = ref(false)
+const loaded = ref(false)
 const error = ref('')
 const updatedAt = ref(0)
 
@@ -172,6 +178,18 @@ function numberOr(value) {
   return value === null || value === undefined ? '未知' : value
 }
 
+function statNumber(value) {
+  if (error.value || !loaded.value) return '—'
+  if (value === null || value === undefined || value === '') return '—'
+  const number = Number(value)
+  return Number.isFinite(number) ? number : '—'
+}
+
+function hasNumber(value) {
+  if (value === null || value === undefined || value === '') return false
+  return Number.isFinite(Number(value))
+}
+
 function percent(value) {
   const n = Number(value)
   return Number.isFinite(n) ? `${Math.round(n)}%` : '—'
@@ -186,6 +204,22 @@ function bar(value) {
 function shortId(id) {
   if (!id) return '—'
   return String(id).slice(0, 8)
+}
+
+function engineStatus(engine) {
+  if (!engine) return { label: '未知', kind: 'stopped' }
+  if (typeof engine.online === 'boolean') {
+    return engine.online ? { label: '在线', kind: 'done' } : { label: '离线', kind: 'failed' }
+  }
+  const raw = String(engine.status || '').trim().toLowerCase()
+  if (['online', 'up', 'healthy', 'ok'].includes(raw)) return { label: '在线', kind: 'done' }
+  if (['offline', 'down', 'unhealthy', 'failed'].includes(raw)) return { label: '离线', kind: 'failed' }
+  let seconds = Number(engine.timestamp ?? engine.lastHeartbeat ?? engine.last_heartbeat)
+  if (!Number.isFinite(seconds) || seconds <= 0) return { label: '未知', kind: 'stopped' }
+  if (seconds > 1e12) seconds /= 1000
+  const age = Date.now() - seconds * 1000
+  if (age >= -5000 && age <= 30000) return { label: '在线', kind: 'done' }
+  return { label: '离线', kind: 'failed' }
 }
 
 function heartbeatLabel(timestamp) {
@@ -207,6 +241,7 @@ async function load(silent = false) {
     overview.value = ov?.data || null
     engines.value = Array.isArray(en?.data) ? en.data : []
     queue.value = q?.data || null
+    loaded.value = true
     updatedAt.value = Date.now()
   } catch (e) {
     error.value = e?.message || '运行状态加载失败'

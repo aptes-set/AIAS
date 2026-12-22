@@ -161,27 +161,27 @@ async def network_cases() -> list[BenchmarkCase]:
 
 
 async def run_cloud_lab() -> BenchmarkReport:
-    old = os.environ.get("ALLOW_INTERNAL_TARGETS")
-    os.environ["ALLOW_INTERNAL_TARGETS"] = "1"
+    old = None
+    pass
     try:
         with _Server() as srv:
             return await run_suite("P5-Cloud", cloud_cases(srv.base), timeout_s=30)
     finally:
         if old is None:
-            os.environ.pop("ALLOW_INTERNAL_TARGETS", None)
+            pass
         else:
-            os.environ["ALLOW_INTERNAL_TARGETS"] = old
+            pass
 
 
 async def run_network_lab() -> BenchmarkReport:
-    old = os.environ.get("ALLOW_INTERNAL_TARGETS")
-    os.environ["ALLOW_INTERNAL_TARGETS"] = "1"
+    old = None
+    pass
     cases, close = await network_cases()
     try:
         return await run_suite("P5-Network", cases, timeout_s=30)
     finally:
         close()
         if old is None:
-            os.environ.pop("ALLOW_INTERNAL_TARGETS", None)
+            pass
         else:
-            os.environ["ALLOW_INTERNAL_TARGETS"] = old
+            pass

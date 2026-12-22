@@ -932,7 +932,8 @@ TOOL_NAMES |= {
     "task_state_get", "task_transition", "evidence_query",
     "asset_query", "asset_upsert", "exploration_get",
     "exploration_update", "report_draft", "attack_matrix_get",
-    "session_history_get",
+    "session_history_get", "finish_task", "spawn_agent", "wait_agent",
+    "send_agent_message", "cancel_agent", "list_agents",
 }
 
 # 内核注册：executor._TOOL_SPECS 里没有这个工具，而 registry.ensure_builtins()

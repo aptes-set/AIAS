@@ -7,6 +7,7 @@ import com.sentinel.sentinel_x.common.ErrorCode;
 import com.sentinel.sentinel_x.dto.TaskMessageView;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
@@ -45,6 +46,9 @@ public class TaskMessageService {
 
     private final JdbcTemplate jdbc;
     private final TaskRuntimeService taskRuntimeService;
+    private final RedisTemplate<String, String> redisTemplate;
+
+    public static final String WAKE_KEY = "aias:runtime:wake";
 
     public Map<String, Object> listForUser(Long userId, String taskId, long since, int limit) {
         // 归属校验复用 TaskRuntimeService.requireOwned：他人的任务按 40401 处理。
@@ -59,8 +63,24 @@ public class TaskMessageService {
 
     @Transactional
     public TaskMessageView postUser(Long userId, String taskId, String content) {
-        taskRuntimeService.get(userId, taskId);
-        return append(taskId, "user", content, "message", null, null, null);
+        var task = taskRuntimeService.get(userId, taskId);
+        if ("waiting_user".equals(task.getState())) {
+            taskRuntimeService.transitionExternal(taskId, "running", "user",
+                    "user message", Map.of());
+        }
+        TaskMessageView view = append(taskId, "user", content, "message", null, null, null);
+        wake(taskId);
+        return view;
+    }
+
+    private void wake(String taskId) {
+        try {
+            if (redisTemplate != null && redisTemplate.getConnectionFactory() != null) {
+                redisTemplate.opsForList().leftPush(WAKE_KEY, taskId);
+            }
+        } catch (RuntimeException e) {
+            // Polling reconciliation remains as fallback when Redis is transiently down.
+        }
     }
 
     @Transactional
@@ -82,14 +102,15 @@ public class TaskMessageService {
                 || (toolCallId != null && toolCallId.length() > MAX_TOOL_FIELD_LENGTH)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "tool_name/tool_call_id 过长（上限 128 字符）");
         }
-        return append(taskId, sender, content, kind, toolName, toolCallId, safeBody.get("payload"));
+        String agentId = firstText(safeBody.get("agent_id"), safeBody.get("agentId"));
+        return append(taskId, sender, content, kind, toolName, toolCallId, safeBody.get("payload"), agentId);
     }
 
     private Map<String, Object> list(String taskId, long since, int limit) {
         long from = Math.max(0L, since);
         int safeLimit = limit <= 0 ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
         List<TaskMessageView> items = jdbc.query(
-                "SELECT id, task_id, sender, content, kind, tool_name, tool_call_id, payload, created_at "
+                "SELECT id, task_id, sender, content, kind, tool_name, tool_call_id, agent_id, payload, created_at "
                         + "FROM task_message WHERE task_id = ? AND id > ? ORDER BY id ASC LIMIT ?",
                 (rs, rowNum) -> mapRow(rs), taskId, from, safeLimit);
         long nextSince = items.isEmpty() ? from : items.get(items.size() - 1).getId();
@@ -104,6 +125,12 @@ public class TaskMessageService {
 
     private TaskMessageView append(String taskId, String sender, String content, String kind,
                                    String toolName, String toolCallId, Object rawPayload) {
+        return append(taskId, sender, content, kind, toolName, toolCallId, rawPayload, null);
+    }
+
+    private TaskMessageView append(String taskId, String sender, String content, String kind,
+                                   String toolName, String toolCallId, Object rawPayload,
+                                   String agentId) {
         if (content == null || content.trim().isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "content 必填");
         }
@@ -115,8 +142,8 @@ public class TaskMessageService {
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement(
                     "INSERT INTO task_message "
-                            + "(task_id, sender, content, kind, tool_name, tool_call_id, payload, created_at) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "(task_id, sender, content, kind, tool_name, tool_call_id, agent_id, payload, created_at) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, taskId);
             ps.setString(2, sender);
@@ -124,8 +151,9 @@ public class TaskMessageService {
             ps.setString(4, kind);
             if (toolName == null) ps.setNull(5, Types.VARCHAR); else ps.setString(5, toolName);
             if (toolCallId == null) ps.setNull(6, Types.VARCHAR); else ps.setString(6, toolCallId);
-            if (payloadJson == null) ps.setNull(7, Types.VARCHAR); else ps.setString(7, payloadJson);
-            ps.setTimestamp(8, Timestamp.valueOf(createdAt));
+            if (agentId == null) ps.setNull(7, Types.VARCHAR); else ps.setString(7, agentId);
+            if (payloadJson == null) ps.setNull(8, Types.VARCHAR); else ps.setString(8, payloadJson);
+            ps.setTimestamp(9, Timestamp.valueOf(createdAt));
             return ps;
         }, keyHolder);
         Number generatedKey = keyHolder.getKey();
@@ -141,6 +169,7 @@ public class TaskMessageService {
         view.setKind(kind);
         view.setToolName(toolName);
         view.setToolCallId(toolCallId);
+        view.setAgentId(agentId);
         view.setPayload(normalizedPayload);
         view.setCreatedAt(createdAt);
         // 追加同一份消息视图为 message 事件；payload 由 TaskRuntimeService 序列化为 JSON 字符串。
@@ -164,6 +193,7 @@ public class TaskMessageService {
         view.setKind(rs.getString("kind"));
         view.setToolName(rs.getString("tool_name"));
         view.setToolCallId(rs.getString("tool_call_id"));
+        view.setAgentId(rs.getString("agent_id"));
         view.setPayload(parsePayload(rs.getString("payload")));
         Timestamp createdAt = rs.getTimestamp("created_at");
         view.setCreatedAt(createdAt == null ? null : createdAt.toLocalDateTime());
@@ -212,6 +242,7 @@ public class TaskMessageService {
         payload.put("kind", view.getKind());
         payload.put("toolName", view.getToolName());
         payload.put("toolCallId", view.getToolCallId());
+        payload.put("agentId", view.getAgentId());
         payload.put("payload", view.getPayload());
         payload.put("createdAt", view.getCreatedAt() == null ? null : view.getCreatedAt().toString());
         return payload;

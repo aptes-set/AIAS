@@ -60,6 +60,8 @@ const EVENT_LABELS = {
   tool_result: '工具结果',
   tool_output: '工具输出',
   tool_error: '工具错误',
+  assistant_delta: '回复增量',
+  reasoning_delta: '推理增量',
   text_delta: '文本增量',
   content_delta: '文本增量',
   final_text: '最终回复',

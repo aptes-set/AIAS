@@ -79,7 +79,7 @@
           <el-tab-pane label="发现" name="findings">
             <div v-if="!findings.length" class="empty-state" data-test="findings-empty">
               <p class="empty-state__title">还没有发现</p>
-              <p class="empty-state__text">信息类扫描只在结果存在明确问题时列出发现项。</p>
+              <p class="empty-state__text">这里只列出发现项；敏感文件、路径命中等信息类结果在对应的类型标签页中显示。</p>
             </div>
             <el-table v-else :data="findings" style="width: 100%" row-key="__key">
               <el-table-column label="等级" width="90">
@@ -114,7 +114,7 @@
                 <span class="chip">测试路径 <b>{{ result.total_tested ?? '—' }}</b></span>
                 <span class="chip">命中文件 <b>{{ foundFiles.length }}</b></span>
               </div>
-              <el-table :data="foundFiles" style="width: 100%" empty-text="未发现敏感文件">
+              <el-table :data="foundFiles" style="width: 100%" empty-text="未发现敏感文件命中">
                 <el-table-column prop="path" label="路径" min-width="220" />
                 <el-table-column prop="url" label="URL" min-width="280" show-overflow-tooltip />
                 <el-table-column prop="size" label="大小(字节)" width="120" />
@@ -124,7 +124,7 @@
             <template v-else-if="task.scanType === 'dir_scan'">
               <div class="chips">
                 <span class="chip">测试路径 <b>{{ result.total_tested ?? '—' }}</b></span>
-                <span class="chip">命中 <b>{{ foundPaths.length }}</b></span>
+                <span class="chip">命中路径 <b>{{ foundPaths.length }}</b></span>
               </div>
               <el-table :data="foundPaths" style="width: 100%" empty-text="未发现可访问路径">
                 <el-table-column prop="path" label="路径" min-width="200" />
@@ -146,13 +146,15 @@
               <el-table :data="fingerprintMatches" style="width: 100%" empty-text="没有指纹命中">
                 <el-table-column prop="name" label="指纹" min-width="200" />
                 <el-table-column prop="category" label="类别" width="140" />
-                <el-table-column prop="confidence" label="置信度" width="120" />
+                <el-table-column prop="confidence" label="置信度" width="120">
+                  <template #default="{ row }">{{ row.confidence ?? '—' }}</template>
+                </el-table-column>
               </el-table>
             </template>
 
             <template v-else-if="task.scanType === 'port_scan'">
               <div v-if="result.is_cidr" class="small" style="margin-bottom: 10px">
-                网段扫描：{{ result.discovered_hosts ?? 0 }} 个存活目标
+                网段扫描：{{ result.discovered_hosts ?? '—' }} 个存活目标
               </div>
               <el-table :data="portRows" style="width: 100%" empty-text="没有开放端口">
                 <el-table-column prop="host" label="主机" min-width="180" />
@@ -166,7 +168,7 @@
               <div class="chips">
                 <span class="chip">测试 <b>{{ result.total_tested ?? '—' }}</b></span>
                 <span class="chip">发现 <b>{{ result.total_found ?? subdomains.length }}</b></span>
-                <span class="chip">可接管 <b>{{ result.takeover_count ?? 0 }}</b></span>
+                <span class="chip">可接管 <b>{{ result.takeover_count ?? '—' }}</b></span>
               </div>
               <el-table :data="subdomains" style="width: 100%" empty-text="未发现子域名">
                 <el-table-column prop="domain" label="子域名" min-width="220" />
@@ -197,7 +199,9 @@
               <el-table :data="cookieIssues" style="width: 100%" empty-text="Cookie 安全配置良好">
                 <el-table-column prop="cookie" label="Cookie" min-width="180" />
                 <el-table-column prop="issue" label="问题" min-width="260" show-overflow-tooltip />
-                <el-table-column prop="risk" label="风险" width="110" />
+                <el-table-column prop="risk" label="风险" width="110">
+                  <template #default="{ row }">{{ levelLabel(row.risk) }}</template>
+                </el-table-column>
               </el-table>
             </template>
 
@@ -209,7 +213,9 @@
               <el-table :data="configFindings" style="width: 100%" empty-text="未发现配置风险">
                 <el-table-column prop="path" label="路径" min-width="180" />
                 <el-table-column prop="detail" label="风险" min-width="240" show-overflow-tooltip />
-                <el-table-column prop="severity" label="级别" width="110" />
+                <el-table-column prop="severity" label="级别" width="110">
+                  <template #default="{ row }">{{ levelLabel(row.severity) }}</template>
+                </el-table-column>
                 <el-table-column prop="fix" label="修复建议" min-width="220" show-overflow-tooltip />
               </el-table>
             </template>
@@ -233,6 +239,10 @@
 
             <div v-if="crawlerLoading" class="skeleton-list">
               <div v-for="i in 3" :key="i" class="skeleton-row"></div>
+            </div>
+            <div v-else-if="crawlerError" class="inline-error" role="alert" data-test="crawler-error">
+              <span>{{ crawlerError }}</span>
+              <el-button link type="primary" @click="retryCrawler">重试</el-button>
             </div>
             <div v-else-if="!crawlerPages.length && !crawlerAllFindings.length" class="empty-state" data-test="crawler-empty">
               <span class="empty-state__icon"><el-icon><Connection /></el-icon></span>
@@ -308,6 +318,7 @@ const crawlerFindings = ref([])
 const crawlerSource = ref('')
 const crawlerLoading = ref(false)
 const crawlerLoaded = ref(false)
+const crawlerError = ref('')
 
 let timer = null
 
@@ -364,14 +375,15 @@ const typeTab = computed(() => {
 /* ---------------- findings ---------------- */
 
 function normalizeLevel(value) {
-  const raw = String(value || '').toUpperCase()
+  const raw = String(value ?? '').trim().toUpperCase()
   if (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(raw)) return raw
-  const cn = { 严重: 'CRITICAL', 高危: 'HIGH', 高: 'HIGH', 中危: 'MEDIUM', 中: 'MEDIUM', 低危: 'LOW', 低: 'LOW' }
-  return cn[value] || cn[raw] || 'LOW'
+  if (raw === 'INFO') return 'INFO'
+  const cn = { 严重: 'CRITICAL', 高危: 'HIGH', 高: 'HIGH', 中危: 'MEDIUM', 中: 'MEDIUM', 低危: 'LOW', 低: 'LOW', 信息: 'INFO' }
+  return cn[String(value ?? '').trim()] || cn[raw] || 'UNKNOWN'
 }
 
 function levelLabel(value) {
-  return { CRITICAL: '严重', HIGH: '高危', MEDIUM: '中危', LOW: '低危' }[normalizeLevel(value)]
+  return { CRITICAL: '严重', HIGH: '高危', MEDIUM: '中危', LOW: '低危', INFO: '信息', UNKNOWN: '未知' }[normalizeLevel(value)]
 }
 
 function stringifyEvidence(value) {
@@ -384,10 +396,10 @@ function stringifyEvidence(value) {
   }
 }
 
-function normalizeFinding(item, fallbackLevel = 'LOW') {
+function normalizeFinding(item) {
   if (item === null || item === undefined) return null
   if (typeof item !== 'object') {
-    return { vulnName: String(item), level: normalizeLevel(fallbackLevel), description: '', evidence: '' }
+    return { vulnName: String(item), level: 'UNKNOWN', description: '', evidence: '' }
   }
   const name =
     item.vuln_name ||
@@ -400,7 +412,7 @@ function normalizeFinding(item, fallbackLevel = 'LOW') {
     '发现项'
   return {
     vulnName: String(name),
-    level: normalizeLevel(item.level || item.severity || item.risk || item.risk_level || fallbackLevel),
+    level: normalizeLevel(item.level ?? item.severity ?? item.risk ?? item.risk_level),
     description: item.description || item.detail || item.issue || item.risk_description || item.recommendation || '',
     evidence: stringifyEvidence(item.evidence ?? item.value ?? item.url ?? item.path ?? '')
   }
@@ -430,17 +442,6 @@ const findings = computed(() => {
     })
   }
 
-  // 信息类扫描的明确问题项
-  if (Array.isArray(r.found_files)) {
-    for (const file of r.found_files) {
-      out.push({
-        vulnName: `敏感文件可达: ${file.path || file.url || ''}`,
-        level: 'MEDIUM',
-        description: file.url || '',
-        evidence: file.url || ''
-      })
-    }
-  }
   if (Array.isArray(r.issues)) {
     for (const issue of r.issues) {
       out.push({
@@ -451,17 +452,6 @@ const findings = computed(() => {
       })
     }
   }
-  if (Array.isArray(r.found_paths)) {
-    for (const p of r.found_paths) {
-      out.push({
-        vulnName: `可访问路径: ${p.path || p.url || ''}`,
-        level: 'LOW',
-        description: p.title || '',
-        evidence: `${p.status_code ?? ''} ${p.url || ''}`.trim()
-      })
-    }
-  }
-
   return out.map((item, index) => ({ ...item, __key: `${index}-${item.vulnName}` }))
 })
 
@@ -570,6 +560,8 @@ const crawlerSensitive = computed(() => {
 async function loadCrawler() {
   if (crawlerLoading.value || crawlerLoaded.value) return
   crawlerLoading.value = true
+  crawlerError.value = ''
+  let requestError = null
   try {
     // 爬虫结果落在 crawl_task，按 scanTaskId 反查；接口不可用（无 asset:list）时回退 result_json
     const res = await listCrawlerTasks({ pageNum: 1, pageSize: 50 }, { silent: true })
@@ -585,8 +577,8 @@ async function loadCrawler() {
       crawlerSource.value = 'crawler'
       return
     }
-  } catch {
-    // 忽略：回退到 result_json
+  } catch (e) {
+    requestError = e
   } finally {
     crawlerLoading.value = false
     crawlerLoaded.value = true
@@ -601,11 +593,18 @@ async function loadCrawler() {
     crawlerPages.value = []
     crawlerFindings.value = []
     crawlerSource.value = ''
+    if (requestError) crawlerError.value = requestError?.message || '爬虫结果加载失败'
     return
   }
   crawlerPages.value = Array.isArray(r.pages) ? r.pages : []
   crawlerFindings.value = Array.isArray(r.findings) ? r.findings : []
   crawlerSource.value = 'result_json'
+}
+
+function retryCrawler() {
+  crawlerLoaded.value = false
+  crawlerError.value = ''
+  loadCrawler()
 }
 
 /* ---------------- 主流程 ---------------- */
@@ -736,6 +735,8 @@ onBeforeUnmount(stopPolling)
 .level--high { background: rgba(178, 80, 0, 0.1); color: var(--orange); }
 .level--medium { background: rgba(180, 130, 0, 0.1); color: #8a6100; }
 .level--low { background: var(--fill); color: var(--text-2); }
+.level--unknown { background: var(--fill); color: var(--text-3); }
+.level--info { background: var(--fill); color: var(--text-2); }
 .subhead { margin: 18px 0 8px; font-size: 13px; font-weight: 600; }
 .code-block {
   margin: 0;

@@ -30,7 +30,7 @@
           <el-option v-for="item in VULN_STATUSES" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
         <el-button @click="search">筛选</el-button>
-        <span class="toolbar__count">{{ total }} 条漏洞</span>
+        <span class="toolbar__count" data-test="vuln-count">{{ loading && !loaded ? '…' : error ? '—' : `${total} 条漏洞` }}</span>
       </div>
 
       <div v-if="error" class="inline-error" data-test="vuln-error">
@@ -42,7 +42,7 @@
         <div v-for="i in 5" :key="i" class="skeleton-row"></div>
       </div>
 
-      <div v-else-if="!rows.length" class="empty-state" data-test="vuln-empty">
+      <div v-else-if="!error && !rows.length" class="empty-state" data-test="vuln-empty">
         <span class="empty-state__icon"><el-icon><Warning /></el-icon></span>
         <p class="empty-state__title">{{ hasFilter ? '没有匹配的漏洞' : '还没有漏洞' }}</p>
         <p class="empty-state__text">扫描完成后在详情页「一键入库」，或在这里手工登记。</p>
@@ -51,7 +51,7 @@
         </div>
       </div>
 
-      <el-table v-else :data="rows" style="width: 100%" row-key="id" @row-click="openDetail">
+      <el-table v-else-if="rows.length" :data="rows" style="width: 100%" row-key="id" @row-click="openDetail">
         <el-table-column label="漏洞" min-width="240">
           <template #default="{ row }">
             <div class="cell-main">{{ row.vulnName || '未命名漏洞' }}</div>
@@ -190,6 +190,7 @@ const total = ref(0)
 const pageNum = ref(1)
 const pageSize = 20
 const loading = ref(false)
+const loaded = ref(false)
 const error = ref('')
 const drawerOpen = ref(false)
 const detail = ref(null)
@@ -241,9 +242,11 @@ async function load() {
     })
     rows.value = res.data?.records || []
     total.value = Number(res.data?.total || 0)
+    loaded.value = true
   } catch (e) {
     rows.value = []
     total.value = 0
+    loaded.value = false
     error.value = e?.message || '漏洞加载失败'
   } finally {
     loading.value = false

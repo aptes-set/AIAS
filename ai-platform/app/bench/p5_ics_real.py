@@ -58,8 +58,8 @@ async def run_ics_real_lab():
 
     server = _ModbusServer()
     await server.start()
-    old = os.environ.get("ALLOW_INTERNAL_TARGETS")
-    os.environ["ALLOW_INTERNAL_TARGETS"] = "1"
+    old = None
+    pass
 
     async def read_holding():
         out = await modbus_read({"host": "127.0.0.1", "port": server.port,
@@ -98,6 +98,6 @@ async def run_ics_real_lab():
     finally:
         server.close()
         if old is None:
-            os.environ.pop("ALLOW_INTERNAL_TARGETS", None)
+            pass
         else:
-            os.environ["ALLOW_INTERNAL_TARGETS"] = old
+            pass

@@ -62,22 +62,12 @@ class TaskTreeFindingContractIntegrationTest {
     }
 
     @Test
-    void confirmedWithoutEvidenceIsAcceptedAsAiConfirmed() {
+    void confirmedWithoutEvidenceIsRejected() {
         TaskView task = newTask("https://finding-gate.example");
-        Map<String, Object> finding = taskTreeService.addFinding(
-                task.getTaskId(), null, "无证据的结论", "critical", "confirmed", List.of());
-
-        assertEquals("confirmed", finding.get("status"));
-        assertEquals("confirmed", finding.get("ai_verdict"));
-        assertEquals("ai_confirmed", finding.get("verification_level"));
-        assertEquals(List.of(), finding.get("evidence_ids"));
-        assertEquals(1, taskTreeService.findings(task.getTaskId()).size());
-        Map<String, Object> row = jdbc.queryForMap(
-                "SELECT status, ai_verdict, verification_level, evidence_ids FROM task_finding WHERE id = ?",
-                finding.get("id"));
-        assertEquals("confirmed", row.get("status"));
-        assertEquals("confirmed", row.get("ai_verdict"));
-        assertEquals("ai_confirmed", row.get("verification_level"));
+        BusinessException ex = assertThrows(BusinessException.class, () -> taskTreeService.addFinding(
+                task.getTaskId(), null, "无证据的结论", "critical", "confirmed", List.of()));
+        assertTrue(String.valueOf(ex.getMessage()).contains("evidence"), ex.getMessage());
+        assertTrue(taskTreeService.findings(task.getTaskId()).isEmpty());
     }
 
     @Test
@@ -96,9 +86,8 @@ class TaskTreeFindingContractIntegrationTest {
     @Test
     void sameHypothesisFindingIsIdempotentAndMergesEvidence() {
         TaskView task = newTask("https://finding-idempotent.example");
-        String hypothesisId = String.valueOf(
-                ((List<Map<String, Object>>) taskTreeService.get(task.getTaskId()).get("hypotheses"))
-                        .get(0).get("id"));
+        String hypothesisId = String.valueOf(taskTreeService.addHypothesis(
+                task.getTaskId(), "business", "idempotent", "", 0.5).get("id"));
         String ev1 = String.valueOf(taskTreeService.addEvidence(
                 task.getTaskId(), "tool_result", "http_request", "a", Map.of()).get("id"));
         String ev2 = String.valueOf(taskTreeService.addEvidence(
@@ -118,9 +107,8 @@ class TaskTreeFindingContractIntegrationTest {
     @Test
     void hypothesisStatusUpdateIsPersisted() {
         TaskView task = newTask("https://hypothesis-status.example");
-        String hypothesisId = String.valueOf(
-                ((List<Map<String, Object>>) taskTreeService.get(task.getTaskId()).get("hypotheses"))
-                        .get(0).get("id"));
+        String hypothesisId = String.valueOf(taskTreeService.addHypothesis(
+                task.getTaskId(), "business", "status", "", 0.5).get("id"));
 
         Map<String, Object> updated = taskTreeService.updateHypothesisStatus(
                 task.getTaskId(), hypothesisId, "dead", List.of());
@@ -136,9 +124,8 @@ class TaskTreeFindingContractIntegrationTest {
     @Test
     void hypothesisStatusRejectsVerified() {
         TaskView task = newTask("https://hypothesis-verified.example");
-        String hypothesisId = String.valueOf(
-                ((List<Map<String, Object>>) taskTreeService.get(task.getTaskId()).get("hypotheses"))
-                        .get(0).get("id"));
+        String hypothesisId = String.valueOf(taskTreeService.addHypothesis(
+                task.getTaskId(), "business", "reject verified", "", 0.5).get("id"));
         BusinessException ex = assertThrows(BusinessException.class, () -> taskTreeService
                 .updateHypothesisStatus(task.getTaskId(), hypothesisId, "verified", List.of()));
         assertTrue(String.valueOf(ex.getMessage()).contains("verified"), ex.getMessage());

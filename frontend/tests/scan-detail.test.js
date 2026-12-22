@@ -153,4 +153,67 @@ describe('ScanDetailView 扫描详情', () => {
 
     wrapper.unmount()
   })
+
+  it('shows unknown severity as 未知 and keeps found_files/found_paths out of vulnerability findings', async () => {
+    api.detail.mockResolvedValue({
+      code: 200,
+      data: {
+        id: 7,
+        taskName: '敏感文件扫描',
+        target: 'https://portal.test',
+        scanType: 'sensitive_file',
+        status: 'FINISHED',
+        progress: 100,
+        resultJson: JSON.stringify({
+          findings: [{ name: '未定级的发现项', description: '需要人工确认等级' }],
+          found_files: [{ path: '/.env', url: 'https://portal.test/.env', size: 128 }],
+          found_paths: [{ path: '/admin', status_code: 200, title: '后台入口' }]
+        })
+      }
+    })
+
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    const findingsPane = wrapper.findAll('.el-tab-pane')[0]
+    const level = findingsPane.find('.level')
+    expect(level.exists()).toBe(true)
+    expect(level.text()).toBe('未知')
+    expect(findingsPane.text()).toContain('未定级的发现项')
+    expect(findingsPane.text()).not.toContain('中危')
+    expect(findingsPane.text()).not.toContain('低危')
+    expect(findingsPane.text()).not.toContain('敏感文件可达')
+    expect(findingsPane.text()).not.toContain('可访问路径: /admin')
+    expect(findingsPane.text()).not.toContain('/.env')
+
+    const typedTab = wrapper.findAll('.el-tabs__item').find((item) => item.text() === '敏感文件')
+    expect(typedTab).toBeTruthy()
+    await typedTab.trigger('click')
+    await flushPromises()
+    const typedPane = wrapper.findAll('.el-tab-pane')[1]
+    expect(typedPane.text()).toContain('命中文件')
+    expect(typedPane.text()).toContain('/.env')
+    expect(typedPane.text()).toContain('https://portal.test/.env')
+    wrapper.unmount()
+  })
+
+  it('shows an explicit error with retry and no empty findings state when the detail API fails', async () => {
+    api.detail.mockRejectedValueOnce(new Error('扫描详情不可用'))
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    const error = wrapper.find('[data-test="scan-detail-error"]')
+    expect(error.exists()).toBe(true)
+    expect(error.text()).toContain('扫描详情不可用')
+    expect(error.find('button').exists()).toBe(true)
+    expect(wrapper.find('[data-test="findings-empty"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('还没有发现')
+
+    api.detail.mockResolvedValueOnce(httpHeaderTask('FINISHED'))
+    await error.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="scan-detail-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Content-Security-Policy')
+    wrapper.unmount()
+  })
 })

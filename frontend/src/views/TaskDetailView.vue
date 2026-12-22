@@ -91,25 +91,36 @@
         <div v-if="tab === 'findings'" class="tab-pane" data-test="findings-pane">
           <div class="row-between">
             <h2 class="section-title">发现与验证级别</h2>
-            <span class="small">只有 independent_verified 才代表独立 Verifier 重放通过</span>
+            <span class="small">AI 结论与独立验证级别分列显示</span>
           </div>
-          <el-alert
-            v-if="findingsError"
-            type="error"
-            :title="findingsError"
-            :closable="false"
-            style="margin-top: 12px"
-          />
+          <div v-if="investigationError" class="inline-error" role="alert" data-test="findings-error" style="margin-top: 12px">
+            <span>{{ investigationError }}</span>
+            <el-button link type="primary" @click="loadInvestigation">重试</el-button>
+          </div>
+          <div v-else-if="investigationLoading && !investigationLoaded" class="skeleton-list" data-test="findings-loading" style="margin-top: 12px">
+            <div v-for="i in 3" :key="i" class="skeleton-row"></div>
+          </div>
+          <div v-else-if="!findings.length" class="empty-state" data-test="findings-empty" style="min-height: 140px">
+            <span class="empty-state__icon"><el-icon><Collection /></el-icon></span>
+            <p class="empty-state__title">暂无发现</p>
+            <p class="empty-state__text">任务确认的发现会显示在这里。</p>
+          </div>
           <el-table
-            v-loading="findingsLoading"
+            v-else
             :data="findings"
             row-key="id"
             style="width: 100%; margin-top: 14px"
-            empty-text="暂无发现"
           >
             <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
-            <el-table-column prop="severity" label="严重级" width="92" />
-            <el-table-column prop="status" label="状态" width="100" />
+            <el-table-column label="严重级" width="92">
+              <template #default="{ row }">{{ severityLabel(row.severity) }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="100">
+              <template #default="{ row }">{{ row.status || '未知' }}</template>
+            </el-table-column>
+            <el-table-column label="AI 结论" width="120">
+              <template #default="{ row }">{{ row.ai_verdict || row.status || '未知' }}</template>
+            </el-table-column>
             <el-table-column label="验证级别" width="180">
               <template #default="{ row }">
                 <span
@@ -122,7 +133,7 @@
             </el-table-column>
             <el-table-column label="证据引用" min-width="180">
               <template #default="{ row }">
-                <span class="mono">{{ row.verification_evidence_ref || '暂无引用' }}</span>
+                <span class="mono">{{ findingEvidenceText(row) }}</span>
               </template>
             </el-table-column>
           </el-table>
@@ -169,6 +180,22 @@
             <span>{{ task.finalizeReason }}</span>
           </div>
 
+          <section class="investigation-overview" data-test="investigation-overview">
+            <AgentPanel
+              :agents="investigation.agents"
+              :loading="investigationLoading"
+              :error="investigationError"
+              @retry="loadInvestigation"
+            />
+            <hr class="divider" />
+            <InvestigationPanel
+              :investigation="investigation"
+              :loading="investigationLoading"
+              :error="investigationError"
+              @retry="loadInvestigation"
+            />
+          </section>
+
           <section class="intervention" data-test="intervention">
             <div class="row-between">
               <h3 class="subhead">人工干预</h3>
@@ -178,7 +205,7 @@
               v-model="interventionMessage"
               type="textarea"
               :rows="2"
-              placeholder="给任务补充说明或提示；不会伪造任务状态"
+              placeholder="补充说明或提示"
               data-test="intervention-input"
             />
             <div class="intervention__actions">
@@ -233,73 +260,69 @@
           />
         </div>
 
-        <div v-else-if="tab === 'tree'" class="tab-pane">
-          <section class="frontier" data-test="frontier-panel">
-            <div class="row-between">
-              <div>
-                <h3 class="section-title">frontier · 待验证队列</h3>
-                <p class="section-sub">来自 /frontier 接口，按 score 排序；接口无候选时回落到树里的未完成节点。</p>
-              </div>
-              <el-button size="small" :loading="frontierLoading" data-test="frontier-refresh" @click="loadFrontier">刷新</el-button>
+        <div v-else-if="tab === 'investigation'" class="tab-pane" data-test="investigation-pane">
+          <div class="row-between">
+            <div>
+              <h2 class="section-title">调查记录</h2>
+              <p class="section-sub">来自任务账本的执行单元、工具调用、证据、假设与发现。</p>
             </div>
-            <div v-if="frontierError" class="inline-error" data-test="frontier-error">
-              <span>{{ frontierError }}</span>
-              <span class="small">已回落到树里的未完成节点</span>
-            </div>
-            <ol v-if="frontierRows.length" class="frontier-list" data-test="frontier-list">
-              <li v-for="(item, index) in frontierRows" :key="item.id || index" class="frontier-row">
-                <span class="frontier-row__rank mono">{{ index + 1 }}</span>
-                <div class="frontier-row__main">
-                  <strong>{{ item.claim || item.id }}</strong>
-                  <span class="small">{{ frontierReason(item) }}</span>
-                </div>
-                <span class="frontier-row__score mono">{{ frontierScore(item) }}</span>
-              </li>
-            </ol>
-            <div v-else class="empty-state" data-test="frontier-empty" style="min-height: 120px">
-              <span class="empty-state__icon"><el-icon><Compass /></el-icon></span>
-              <p class="empty-state__title">还没有待验证分支</p>
-              <p class="empty-state__text">推理产生假设后，这里会按优先级列出下一步要验证的分支。</p>
-            </div>
-          </section>
-          <TaskTree :graph="treeGraph" />
-        </div>
-
-        <div v-else-if="tab === 'decision'" class="tab-pane">
-          <DecisionBoard :tree="treeData" :chain="attackChain" :task-id="taskId" />
-        </div>
-
-        <div v-else-if="tab === 'attack'" class="tab-pane">
-          <AttackChainView :chain="attackChain" :task-id="taskId" />
+            <el-button size="small" :loading="investigationLoading" data-test="investigation-refresh" @click="loadInvestigation">刷新</el-button>
+          </div>
+          <AgentPanel
+            :agents="investigation.agents"
+            :loading="investigationLoading"
+            :error="investigationError"
+            @retry="loadInvestigation"
+          />
+          <hr class="divider" />
+          <InvestigationPanel
+            :investigation="investigation"
+            :loading="investigationLoading"
+            :error="investigationError"
+            @retry="loadInvestigation"
+          />
         </div>
 
         <div v-else-if="tab === 'evidence'" class="tab-pane">
           <div class="row-between">
             <div>
               <h3 class="section-title">证据</h3>
-              <p class="section-sub">来自 /evidence 接口；点击查看来源与载荷。</p>
+              <p class="section-sub">来自任务账本；点击查看来源与载荷。</p>
             </div>
-            <el-button size="small" :loading="evidenceLoading" @click="loadEvidence">刷新</el-button>
+            <el-button size="small" :loading="investigationLoading" @click="loadInvestigation">刷新</el-button>
           </div>
-          <div v-if="!evidence.length" class="empty-state" data-test="evidence-empty">
+          <div v-if="investigationError" class="inline-error" role="alert" data-test="evidence-error">
+            <span>{{ investigationError }}</span>
+            <el-button link type="primary" @click="loadInvestigation">重试</el-button>
+          </div>
+          <div v-else-if="investigationLoading && !investigationLoaded" class="skeleton-list" data-test="evidence-loading">
+            <div v-for="i in 3" :key="i" class="skeleton-row"></div>
+          </div>
+          <div v-else-if="!evidence.length" class="empty-state" data-test="evidence-empty">
             <span class="empty-state__icon"><el-icon><Collection /></el-icon></span>
             <p class="empty-state__title">还没有证据</p>
-            <p class="empty-state__text">确认后的请求、响应、截图和 PoC 会出现在这里。</p>
+            <p class="empty-state__text">任务记录的工具结果会出现在这里。</p>
           </div>
           <div v-else class="evidence-list" data-test="evidence-list">
             <button
               v-for="(item, index) in evidence"
-              :key="item.id || index"
+              :key="item.evidence_id || item.id || index"
               type="button"
               class="evidence-card"
+              data-test="evidence-card"
               @click="openEvidence(item, index)"
             >
               <span class="row-between">
                 <strong>{{ item.type || `证据 ${index + 1}` }}</strong>
-                <span class="mono small">{{ shortId(item.id) }}</span>
+                <span class="mono small">{{ item.evidence_id || item.id || '证据 ID 缺失' }}</span>
               </span>
-              <span v-if="item.source" class="small evidence-source mono">{{ item.source }}</span>
+              <span v-if="item.source" class="small evidence-source mono">来源 {{ item.source }}</span>
+              <span v-if="item.agent_id || item.tool_call_id" class="small evidence-source mono">
+                {{ item.agent_id ? `执行单元 ${item.agent_id}` : '' }}{{ item.tool_call_id ? ` · 调用 ${item.tool_call_id}` : '' }}
+              </span>
               <span class="evidence-summary">{{ item.summary || '（无摘要）' }}</span>
+              <span v-if="item.content_sha256" class="small mono">sha256 {{ shortHash(item.content_sha256) }}</span>
+              <span class="small">{{ formatTime(item.created_at || item.createdAt) }}</span>
             </button>
           </div>
         </div>
@@ -350,7 +373,7 @@
           <div v-if="authScope.authorization_notes"><dt>补充规则</dt><dd>{{ authScope.authorization_notes }}</dd></div>
         </dl>
         <p v-if="!authorizationComplete" class="small auth-warning" data-test="authorization-missing">
-          授权凭证或允许目标白名单尚未填写完整，AI 可能会在对话里向你询问。
+          授权凭证或目标信息未填写完整。
         </p>
 
         <hr class="divider" />
@@ -369,8 +392,9 @@
       :open="evidenceDrawerOpen"
       :node="evidenceNode"
       :task-id="taskId"
-      :edges="attackChain.edges || []"
+      :edges="[]"
       :nodes="evidenceNodes"
+      :prefetched="evidencePrefetched"
       @close="evidenceDrawerOpen = false"
     />
 
@@ -408,6 +432,7 @@
       <p class="empty-state__title">任务不存在或没有权限</p>
       <p class="empty-state__text">{{ error || '请检查任务 ID，或返回任务列表。' }}</p>
       <div class="empty-state__actions">
+        <el-button type="primary" :loading="loading" data-test="task-load-retry" @click="loadAll">重试</el-button>
         <el-button @click="router.push('/tasks')">返回任务列表</el-button>
       </div>
     </div>
@@ -417,18 +442,14 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Clock, Collection, Compass, Refresh, Warning } from '@element-plus/icons-vue'
+import { ArrowLeft, Clock, Collection, Refresh, Warning } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getTask,
-  getTaskAttackChain,
-  getTaskEvidence,
   getTaskEvents,
-  getTaskFindings,
-  getTaskFrontier,
+  getTaskInvestigation,
   getTaskReport,
   getTaskTimeline,
-  getTaskTree,
   resumeTask,
   sendTaskMessage,
   sendTaskIntervention,
@@ -449,10 +470,8 @@ import {
 } from '@/utils/taskState'
 import { createTaskEventStream } from '@/utils/taskStream'
 import { extractAuthzHint } from '@/store/authzHint'
-import { toTreeGraph } from '@/utils/taskTree'
-import TaskTree from '@/components/TaskTree.vue'
-import DecisionBoard from '@/components/DecisionBoard.vue'
-import AttackChainView from '@/components/AttackChainView.vue'
+import AgentPanel from '@/components/AgentPanel.vue'
+import InvestigationPanel from '@/components/InvestigationPanel.vue'
 import AuthPanel from '@/components/AuthPanel.vue'
 import TaskConversation from '@/components/TaskConversation.vue'
 import TaskEventStream from '@/components/TaskEventStream.vue'
@@ -481,17 +500,10 @@ const eventError = ref('')
 const timeline = ref([])
 const timelineLoading = ref(false)
 const timelineError = ref('')
-const treeGraph = ref({ nodes: [], edges: [] })
-const treeData = ref({})
-const frontier = ref([])
-const frontierLoading = ref(false)
-const frontierError = ref('')
-const attackChain = ref({ candidate: [], confirmed: [], dead: [], edges: [] })
-const findings = ref([])
-const findingsLoading = ref(false)
-const findingsError = ref('')
-const evidence = ref([])
-const evidenceLoading = ref(false)
+const investigation = ref(emptyInvestigation())
+const investigationLoading = ref(false)
+const investigationError = ref('')
+const investigationLoaded = ref(false)
 const report = ref(null)
 const reportLoading = ref(false)
 const reportError = ref('')
@@ -521,9 +533,7 @@ const tabs = [
   { key: 'findings', label: '发现' },
   { key: 'timeline', label: '时间线' },
   { key: 'events', label: '事件' },
-  { key: 'tree', label: '树' },
-  { key: 'decision', label: '决策' },
-  { key: 'attack', label: '攻击链' },
+  { key: 'investigation', label: '调查' },
   { key: 'evidence', label: '证据' },
   { key: 'report', label: '报告' }
 ]
@@ -574,8 +584,13 @@ const treeVersion = computed(() => task.value?.treeVersion ?? task.value?.tree_v
 const reportKind = computed(() => task.value?.reportKind ?? task.value?.report_kind ?? '字段缺失')
 const findingCount = computed(() => {
   const value = task.value?.findingCount ?? task.value?.finding_count
-  return Number.isFinite(Number(value)) ? Number(value) : 0
+  if (value !== null && value !== undefined && String(value).trim() !== '' && Number.isFinite(Number(value))) {
+    return Number(value)
+  }
+  return investigationLoaded.value ? findings.value.length : '—'
 })
+const findings = computed(() => (Array.isArray(investigation.value?.findings) ? investigation.value.findings : []))
+const evidence = computed(() => (Array.isArray(investigation.value?.evidence) ? investigation.value.evidence : []))
 const scopeText = computed(() => {
   const scope = task.value?.scope
   if (!scope || (typeof scope === 'object' && !Object.keys(scope).length)) return '范围字段缺失'
@@ -618,27 +633,35 @@ const recentEvents = computed(() =>
       }
     })
 )
-const nextHypotheses = computed(() =>
-  (treeGraph.value?.nodes || []).filter((node) => ['pending', 'running'].includes(node.status))
-)
-/** frontier 面板：优先用 /frontier 的排序结果，接口空/失败时回落树里的未完成节点。 */
-const frontierRows = computed(() => {
-  if (frontier.value.length) return frontier.value
-  return nextHypotheses.value.map((node) => ({
-    id: node.id,
-    claim: node.claim || node.id,
-    score: node.confidence,
-    rank_reason: `confidence=${Number(node.confidence || 0).toFixed(2)} · source=tree`
+const evidenceNodes = computed(() =>
+  evidence.value.map((item, index) => ({
+    id: item.evidence_id || item.id || `evidence-${index}`,
+    claim: item.summary || item.type || '证据',
+    dimension: item.type || 'evidence',
+    status: 'evidence',
+    evidence_ids: [item.evidence_id || item.id].filter(Boolean)
   }))
+)
+const evidencePrefetched = computed(() => {
+  const map = {}
+  for (const item of evidence.value) {
+    const id = item?.evidence_id || item?.id
+    if (id) map[String(id)] = item
+  }
+  return map
 })
-const evidenceNodes = computed(() => [
-  ...(attackChain.value?.candidate || []),
-  ...(attackChain.value?.confirmed || []),
-  ...(attackChain.value?.dead || [])
-])
 
 function shortId(id) {
   return String(id || '').slice(0, 10)
+}
+
+function shortHash(value) {
+  const text = String(value || '')
+  return text.length > 16 ? `${text.slice(0, 16)}…` : text
+}
+
+function emptyInvestigation() {
+  return { task: null, agents: [], attempts: [], evidence: [], hypotheses: [], findings: [] }
 }
 
 function mergeEvents(incoming) {
@@ -704,98 +727,73 @@ async function loadTimeline() {
   }
 }
 
-async function loadTree() {
+async function loadInvestigation() {
+  investigationLoading.value = true
+  investigationError.value = ''
   try {
-    const res = await getTaskTree(taskId.value)
-    treeData.value = res?.data || {}
-    treeGraph.value = toTreeGraph(treeData.value)
-  } catch {
-    treeData.value = {}
-    treeGraph.value = { nodes: [], edges: [] }
-  }
-}
-
-/**
- * P9：frontier（待验证队列）走 /v1/tasks/{id}/frontier。
- * 失败不阻塞页面：提示原因并回落到树里的未完成节点，绝不伪造排序。
- */
-async function loadFrontier() {
-  frontierLoading.value = true
-  frontierError.value = ''
-  try {
-    const res = await getTaskFrontier(taskId.value)
+    const res = await getTaskInvestigation(taskId.value)
     const data = res?.data
-    frontier.value = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('调查数据为空或格式异常')
+    }
+    investigation.value = {
+      task: data.task || null,
+      agents: Array.isArray(data.agents) ? data.agents : [],
+      attempts: Array.isArray(data.attempts) ? data.attempts : [],
+      evidence: Array.isArray(data.evidence) ? data.evidence : [],
+      hypotheses: Array.isArray(data.hypotheses) ? data.hypotheses : [],
+      findings: Array.isArray(data.findings) ? data.findings : []
+    }
+    investigationLoaded.value = true
   } catch (e) {
-    frontier.value = []
-    frontierError.value = e?.message || 'frontier 加载失败'
+    investigation.value = emptyInvestigation()
+    investigationLoaded.value = false
+    investigationError.value = e?.message || '调查数据加载失败'
   } finally {
-    frontierLoading.value = false
-  }
-}
-
-function frontierScore(item) {
-  const score = Number(item?.score)
-  return Number.isFinite(score) ? score.toFixed(3) : '字段缺失'
-}
-
-function frontierReason(item) {
-  if (item?.rank_reason) return item.rank_reason
-  const bits = []
-  if (item?.dimension) bits.push(item.dimension)
-  if (item?.status) bits.push(item.status)
-  if (item?.evidence_ids?.length) bits.push(`${item.evidence_ids.length} 条证据`)
-  return bits.join(' · ') || '暂无说明'
-}
-
-async function loadAttack() {
-  try {
-    const res = await getTaskAttackChain(taskId.value)
-    attackChain.value = res?.data || { candidate: [], confirmed: [], dead: [], edges: [] }
-  } catch {
-    attackChain.value = { candidate: [], confirmed: [], dead: [], edges: [] }
+    investigationLoading.value = false
   }
 }
 
 function verificationLevelOf(row) {
   const level = String(row?.verification_level || row?.verification?.level || '').toLowerCase()
   if (level === 'independent_verified') return 'independent_verified'
+  if (level === 'ai_confirmed') return 'ai_confirmed'
   if (level === 'critic_only') return 'critic_only'
-  return 'candidate'
+  if (level === 'candidate') return 'candidate'
+  return 'unknown'
 }
 
 function verificationLabel(level) {
   if (level === 'independent_verified') return '独立验证'
+  if (level === 'ai_confirmed') return 'AI 结论（未独立验证）'
   if (level === 'critic_only') return '仅 critic 预检'
-  return '候选（未验证）'
+  if (level === 'candidate') return '候选（未验证）'
+  return '未知'
 }
 
-async function loadFindings() {
-  findingsLoading.value = true
-  findingsError.value = ''
-  try {
-    const res = await getTaskFindings(taskId.value)
-    const data = res?.data
-    findings.value = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
-  } catch (e) {
-    findings.value = []
-    findingsError.value = e?.message || '发现加载失败'
-  } finally {
-    findingsLoading.value = false
-  }
+function severityLabel(value) {
+  const key = String(value || '').trim().toLowerCase()
+  return { critical: '严重', high: '高危', medium: '中危', low: '低危', info: '信息' }[key] || '未知'
 }
 
-async function loadEvidence() {
-  evidenceLoading.value = true
-  try {
-    const res = await getTaskEvidence(taskId.value)
-    const data = res?.data
-    evidence.value = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
-  } catch {
-    evidence.value = []
-  } finally {
-    evidenceLoading.value = false
+function findingEvidenceText(row) {
+  const ids = evidenceIdList(row?.evidence_ids)
+  if (ids.length) return ids.join(', ')
+  if (row?.verification_evidence_ref) return String(row.verification_evidence_ref)
+  return '暂无引用'
+}
+
+function evidenceIdList(value) {
+  if (Array.isArray(value)) return value.filter(Boolean).map(String)
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value)
+      if (Array.isArray(parsed)) return parsed.filter(Boolean).map(String)
+    } catch {
+      return [value]
+    }
   }
+  return []
 }
 
 async function loadReport() {
@@ -815,9 +813,12 @@ async function loadReport() {
 async function loadAll() {
   loading.value = true
   error.value = ''
-  await loadTask()
-  await loadEvents(eventsCursor.value)
-  loading.value = false
+  try {
+    await loadTask()
+    await Promise.all([loadInvestigation(), loadEvents(eventsCursor.value)])
+  } finally {
+    loading.value = false
+  }
   if (task.value && !isTerminal(task.value.state) && !stream) connectStream()
 }
 
@@ -826,6 +827,15 @@ function scheduleTaskRefresh() {
   refreshTimer = window.setTimeout(() => {
     refreshTimer = null
     loadTask()
+  }, 400)
+}
+
+let investigationRefreshTimer = null
+function scheduleInvestigationRefresh() {
+  if (investigationRefreshTimer) return
+  investigationRefreshTimer = window.setTimeout(() => {
+    investigationRefreshTimer = null
+    loadInvestigation()
   }, 400)
 }
 
@@ -845,6 +855,7 @@ function connectStream() {
     onEvent(event) {
       mergeEvents([event])
       if (event.type === 'state_changed') scheduleTaskRefresh()
+      if (['tool_result', 'finding', 'report'].includes(event.type)) scheduleInvestigationRefresh()
     },
     onDone(state) {
       streamState.value = 'done'
@@ -853,6 +864,7 @@ function connectStream() {
       if (state && task.value) task.value = { ...task.value, state }
       loadTask()
       loadEvents(eventsCursor.value)
+      loadInvestigation()
       if (tab.value === 'report') loadReport()
     },
     onError() {
@@ -1005,7 +1017,7 @@ async function intervene(action) {
 }
 
 function openEvidence(item, index) {
-  const id = item?.id
+  const id = item?.evidence_id || item?.id
   evidenceNode.value = {
     id: id || `evidence-${index}`,
     claim: item?.summary || item?.type || `证据 ${index + 1}`,
@@ -1087,18 +1099,8 @@ async function saveAuthorization() {
 }
 
 watch(tab, (value) => {
-  if (value === 'findings') loadFindings()
   if (value === 'timeline') loadTimeline()
-  if (value === 'tree') {
-    loadTree()
-    loadFrontier()
-  }
-  if (value === 'decision') {
-    loadTree()
-    loadAttack()
-  }
-  if (value === 'attack') loadAttack()
-  if (value === 'evidence') loadEvidence()
+  if (['findings', 'investigation', 'evidence'].includes(value)) loadInvestigation()
   if (value === 'report') loadReport()
 })
 
@@ -1109,6 +1111,9 @@ watch(taskId, (next, prev) => {
   task.value = null
   events.value = []
   eventsCursor.value = 0
+  investigation.value = emptyInvestigation()
+  investigationError.value = ''
+  investigationLoaded.value = false
   tab.value = 'overview'
   loadAll()
 })
@@ -1122,6 +1127,8 @@ onBeforeUnmount(() => {
   stopPolling()
   if (refreshTimer) window.clearTimeout(refreshTimer)
   refreshTimer = null
+  if (investigationRefreshTimer) window.clearTimeout(investigationRefreshTimer)
+  investigationRefreshTimer = null
 })
 </script>
 
@@ -1394,72 +1401,6 @@ onBeforeUnmount(() => {
   color: var(--text-3);
   font-size: 11px;
   overflow-wrap: anywhere;
-}
-
-.frontier {
-  margin-bottom: 16px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-}
-
-.frontier .section-title {
-  margin: 0;
-}
-
-.frontier-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.frontier-row {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 58px;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-}
-
-.frontier-row__rank {
-  color: var(--blue);
-  font-size: 11px;
-  text-align: center;
-}
-
-.frontier-row__main {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.frontier-row__main strong {
-  overflow: hidden;
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.frontier-row__main .small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.frontier-row__score {
-  color: var(--text-2);
-  font-size: 11.5px;
-  text-align: right;
 }
 
 .evidence-list {

@@ -27,7 +27,7 @@
           <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
         <el-button @click="search">筛选</el-button>
-        <span class="toolbar__count">{{ total }} 个任务</span>
+        <span class="toolbar__count" data-test="scan-tasks-count">{{ loading && !loaded ? '…' : error ? '—' : `${total} 个任务` }}</span>
       </div>
 
       <div v-if="error" class="inline-error" data-test="scan-error">
@@ -39,7 +39,7 @@
         <div v-for="i in 5" :key="i" class="skeleton-row"></div>
       </div>
 
-      <div v-else-if="!rows.length" class="empty-state" data-test="scan-empty">
+      <div v-else-if="!error && !rows.length" class="empty-state" data-test="scan-empty">
         <span class="empty-state__icon"><el-icon><Aim /></el-icon></span>
         <p class="empty-state__title">{{ keyword || status ? '没有匹配的扫描任务' : '还没有扫描任务' }}</p>
         <p class="empty-state__text">新建扫描后，进度、结果和漏洞入库都从这里进入。</p>
@@ -48,7 +48,7 @@
         </div>
       </div>
 
-      <el-table v-else :data="rows" style="width: 100%" row-key="id" @row-click="openTask">
+      <el-table v-else-if="rows.length" :data="rows" style="width: 100%" row-key="id" @row-click="openTask">
         <el-table-column label="任务" min-width="220">
           <template #default="{ row }">
             <div class="cell-main">{{ row.taskName || '未命名任务' }}</div>
@@ -116,6 +116,7 @@ const pageSize = 20
 const keyword = ref('')
 const status = ref('')
 const loading = ref(false)
+const loaded = ref(false)
 const error = ref('')
 
 const statusOptions = [
@@ -161,10 +162,12 @@ async function load(silent = false) {
     )
     rows.value = res.data?.records || []
     total.value = Number(res.data?.total || 0)
+    loaded.value = true
   } catch (e) {
     if (!silent) {
       rows.value = []
       total.value = 0
+      loaded.value = false
       error.value = e?.message || '扫描任务加载失败'
     }
   } finally {

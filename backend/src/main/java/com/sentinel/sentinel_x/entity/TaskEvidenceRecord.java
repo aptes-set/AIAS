@@ -17,5 +17,8 @@ public class TaskEvidenceRecord {
     private String source;
     private String summary;
     private String payload;
+    private String agentId;
+    private String toolCallId;
+    private String contentSha256;
     private LocalDateTime createdAt;
 }

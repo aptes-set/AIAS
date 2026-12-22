@@ -33,7 +33,7 @@
         </span>
       </div>
       <p v-if="selected.summary" class="small">{{ selected.summary }}</p>
-      <p class="small">证据：{{ selected.evidenceCount || 0 }} 条 · 置信度：{{ Math.round((selected.confidence || 0) * 100) }}%</p>
+      <p class="small">证据：{{ selected.evidenceCount === null ? '—' : `${selected.evidenceCount} 条` }} · 置信度：{{ confidenceText(selected.confidence) }}</p>
     </div>
   </div>
 </template>
@@ -62,8 +62,8 @@ const nodes = computed(() => {
     type: n.nodeType || n.type || 'node',
     status: n.status || 'pending',
     summary: n.summary || n.contentPreview || '',
-    confidence: Number(n.confidence || 0),
-    evidenceCount: Number(n.evidenceCount || 0),
+    confidence: nullableNumber(n.confidence),
+    evidenceCount: nullableNumber(n.evidenceCount ?? n.evidence_count),
     depth: Number(n.depth ?? 0)
   }))
 })
@@ -125,6 +125,17 @@ const paths = computed(() =>
 function clip(text) {
   const s = String(text || '')
   return s.length > 18 ? `${s.slice(0, 18)}…` : s
+}
+
+function nullableNumber(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+function confidenceText(value) {
+  if (!Number.isFinite(value)) return '—'
+  return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`
 }
 
 function statusLabel(status) {

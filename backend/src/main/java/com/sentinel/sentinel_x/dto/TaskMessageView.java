@@ -16,6 +16,7 @@ public class TaskMessageView {
     private String kind;
     private String toolName;
     private String toolCallId;
+    private String agentId;
     /** Jackson 解析后的 JSON 对象/数组/标量；无 payload 时为 null。 */
     private Object payload;
     private LocalDateTime createdAt;

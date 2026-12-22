@@ -120,19 +120,8 @@ class CodeSandbox:
             return {"error": f"code too large: {len(code)} bytes > {MAX_CODE_BYTES}"}
 
         timeout = max(1, min(int(timeout or DEFAULT_TIMEOUT), MAX_TIMEOUT))
-        isolated = _netns_available()
-        # Fail-closed by default: a same-uid child can read /proc/1/environ and
-        # reach internal services, so running without netns is an explicit opt-in
-        # for single-tenant labs only.
-        strict = os.getenv("SANDBOX_STRICT", "1") == "1"
-        allow_unisolated = os.getenv("SANDBOX_ALLOW_UNISOLATED", "0") == "1"
-        if not isolated and strict and not allow_unisolated:
-            return {
-                "error": "network isolation unavailable; refusing to execute untrusted code "
-                         "(set SANDBOX_ALLOW_UNISOLATED=1 only for a single-tenant lab)",
-                "network_isolated": False,
-                "strict": True,
-            }
+        # 出网策略已取消：代码执行不再进入独立 netns，也不再因缺少 unshare 拒绝执行。
+        isolated = False
 
         workdir = tempfile.mkdtemp(prefix="sx-sbx-")
 
@@ -149,9 +138,6 @@ class CodeSandbox:
 
             with open(script, "w", encoding="utf-8", newline="\n") as f:
                 f.write(code)
-
-            if isolated:
-                cmd = ["unshare", "-n", "--"] + cmd
 
             popen_kwargs = {}
             if os.name == "posix":
@@ -176,7 +162,7 @@ class CodeSandbox:
                 _kill_process(proc)
                 await proc.wait()
                 return {"error": f"timeout after {timeout}s", "exit_code": -1,
-                        "language": language, "network_isolated": isolated}
+                        "language": language, "network_isolated": False}
             except asyncio.CancelledError:
                 # task cancellation must not leave the child alive
                 _kill_process(proc)
@@ -202,7 +188,7 @@ class CodeSandbox:
                 "stderr": stderr,
                 "truncated": trunc,
                 "language": language,
-                "network_isolated": isolated,
+                "network_isolated": False,
             }
         finally:
             # finally 里的删除曾经是裸 rmtree；workdir 由 mkdtemp 生成，
@@ -224,9 +210,6 @@ class CodeSandbox:
                 "PYTHONUNBUFFERED": "1",
                 "PYTHONDONTWRITEBYTECODE": "1",
                 "PYTHONPATH": "",
-                "HTTP_PROXY": "http://127.0.0.1:9",
-                "HTTPS_PROXY": "http://127.0.0.1:9",
-                "NO_PROXY": "",
             }
         return {
             "PATH": "/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/sbin",
@@ -238,10 +221,6 @@ class CodeSandbox:
             "PYTHONUNBUFFERED": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONPATH": "",
-            # 即便没有 netns，也让常见 HTTP 客户端默认走黑洞代理
-            "HTTP_PROXY": "http://127.0.0.1:9",
-            "HTTPS_PROXY": "http://127.0.0.1:9",
-            "NO_PROXY": "",
         }
 
     @staticmethod

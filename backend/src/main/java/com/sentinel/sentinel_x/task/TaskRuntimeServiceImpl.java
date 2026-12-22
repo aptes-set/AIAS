@@ -605,6 +605,60 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         return view(task);
     }
 
+    @Override
+    @Transactional
+    public TaskView heartbeatExternal(String taskId, String workerId) {
+        TaskRecord task = requireTask(taskId);
+        LocalDateTime now = LocalDateTime.now();
+        LambdaUpdateWrapper<TaskRecord> update = new LambdaUpdateWrapper<>();
+        update.eq(TaskRecord::getId, taskId)
+                .set(TaskRecord::getHeartbeatAt, now)
+                .set(TaskRecord::getWorkerId, workerId == null ? null : workerId.trim());
+        taskMapper.update(null, update);
+        task.setHeartbeatAt(now);
+        task.setWorkerId(workerId);
+        return view(task);
+    }
+
+    @Override
+    @Transactional
+    public TaskView completeExternal(String taskId, String reason) {
+        TaskRecord task = requireTask(taskId);
+        TaskState state = TaskState.from(task.getState());
+        if (state.terminal()) {
+            return view(task);
+        }
+        String safeReason = reason == null || reason.isBlank() ? "task completed by AI" : reason;
+        if (state != TaskState.FINALIZING) {
+            transition(task, TaskState.FINALIZING, "runtime", safeReason,
+                    Map.of("complete_requested", true));
+        }
+        if (reportFinalizerService.findReport(taskId) == null) {
+            String finalReason = safeReason.toLowerCase(Locale.ROOT).contains("ready_to_report")
+                    ? safeReason : safeReason + " [ready_to_report]";
+            try {
+                Map<String, Object> finalized =
+                        reportFinalizerService.finalizeForTerminalTask(task, finalReason);
+                appendEvent(taskId, "report_finalized", Map.of(
+                        "kind", String.valueOf(finalized.getOrDefault("kind", "final")),
+                        "report_id", String.valueOf(finalized.getOrDefault("report_id", "")),
+                        "section_count", ReportFinalizerService.SECTION_COUNT,
+                        "final_reason", safeReason,
+                        "report_version", finalized.getOrDefault("report_version",
+                                ReportFinalizerService.REPORT_VERSION_BASE)));
+            } catch (RuntimeException ex) {
+                log.error("final report failed taskId={}: {}", taskId, ex.toString());
+                appendEvent(taskId, "report_failed", Map.of(
+                        "reason", safeReason, "error", String.valueOf(ex.getMessage())));
+            }
+        }
+        if (TaskState.from(task.getState()) == TaskState.FINALIZING) {
+            transition(task, TaskState.DONE, "runtime", safeReason,
+                    Map.of("report_kind", "final"));
+        }
+        return view(task);
+    }
+
     private void finalizeIncomplete(TaskRecord task, String reason) {
         TaskReportRecord existing = reportFinalizerService.findReport(task.getId());
         if (existing == null) {
@@ -823,6 +877,8 @@ public class TaskRuntimeServiceImpl implements TaskRuntimeService {
         view.setFinalizeReason(task.getFinalizeReason());
         view.setCreatedAt(task.getCreatedAt());
         view.setUpdatedAt(task.getUpdatedAt());
+        view.setHeartbeatAt(task.getHeartbeatAt());
+        view.setWorkerId(task.getWorkerId());
         view.setStartedAt(task.getStartedAt());
         view.setFinishedAt(task.getFinishedAt());
         view.setVersion(task.getVersion());

@@ -35,8 +35,8 @@ def _case(id_, desc, fn):
 
 
 async def run_api_real_lab():
-    old = os.environ.get("ALLOW_INTERNAL_TARGETS")
-    os.environ["ALLOW_INTERNAL_TARGETS"] = "1"
+    old = None
+    pass
 
     async def health():
         out = await _req("GET", "/healthz")
@@ -72,9 +72,9 @@ async def run_api_real_lab():
         return await run_suite("P5-API-Real", cases, timeout_s=30)
     finally:
         if old is None:
-            os.environ.pop("ALLOW_INTERNAL_TARGETS", None)
+            pass
         else:
-            os.environ["ALLOW_INTERNAL_TARGETS"] = old
+            pass
 
 
 def _sid(out):

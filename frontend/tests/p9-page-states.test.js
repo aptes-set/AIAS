@@ -92,7 +92,8 @@ describe('P9 页面三态（空/错/载）', () => {
     expect(errorBox.exists()).toBe(true)
     expect(errorBox.text()).toContain('扫描列表不可用')
     expect(errorBox.find('button').exists()).toBe(true)
-    expect(wrapper.find('[data-test="ai-scan-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="ai-scan-empty"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('还没有 AI 扫描')
 
     wrapper.unmount()
   })

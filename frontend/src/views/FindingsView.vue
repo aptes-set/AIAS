@@ -4,7 +4,7 @@
       <div class="page-head__main">
         <p class="page-kicker">工作区</p>
         <h1 class="page-title">发现</h1>
-        <p class="page-sub">验证过的漏洞和证据，按风险排序。</p>
+        <p class="page-sub">漏洞发现与证据记录，按风险等级展示。</p>
       </div>
       <div class="page-head__actions">
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
@@ -29,19 +29,22 @@
           <el-option label="低危" value="LOW" />
         </el-select>
         <el-button @click="search">筛选</el-button>
-        <span class="toolbar__count">{{ total }} 条发现</span>
+        <span class="toolbar__count" data-test="findings-count">{{ loading && !loaded ? '…' : error ? '—' : `${total} 条发现` }}</span>
       </div>
 
-      <div v-if="error" class="inline-error">{{ error }}</div>
-      <div v-if="loading" class="skeleton-list">
+      <div v-if="error" class="inline-error" role="alert" data-test="findings-error">
+        <span>{{ error }}</span>
+        <el-button link type="primary" @click="load">重试</el-button>
+      </div>
+      <div v-if="loading" class="skeleton-list" data-test="findings-loading">
         <div v-for="i in 5" :key="i" class="skeleton-row"></div>
       </div>
-      <div v-else-if="!rows.length" class="empty-state">
+      <div v-else-if="!error && !rows.length" class="empty-state" data-test="findings-empty">
         <span class="empty-state__icon"><el-icon><Warning /></el-icon></span>
         <p class="empty-state__title">{{ keyword || level ? '没有匹配的发现' : '还没有发现' }}</p>
         <p class="empty-state__text">任务确认漏洞后，证据和建议会汇总到这里。</p>
       </div>
-      <el-table v-else :data="rows" style="width: 100%" row-key="id" @row-click="openDetail">
+      <el-table v-else-if="rows.length" :data="rows" style="width: 100%" row-key="id" @row-click="openDetail">
         <el-table-column prop="vulnName" label="漏洞" min-width="240">
           <template #default="{ row }">
             <div class="cell-main">{{ row.vulnName || '未命名发现' }}</div>
@@ -103,6 +106,7 @@ const pageSize = 20
 const keyword = ref('')
 const level = ref('')
 const loading = ref(false)
+const loaded = ref(false)
 const error = ref('')
 const drawerOpen = ref(false)
 const detail = ref(null)
@@ -124,8 +128,10 @@ async function load() {
     })
     rows.value = res.data?.records || []
     total.value = Number(res.data?.total || 0)
+    loaded.value = true
   } catch (e) {
     rows.value = []
+    loaded.value = false
     error.value = e?.message || '发现加载失败'
   } finally {
     loading.value = false

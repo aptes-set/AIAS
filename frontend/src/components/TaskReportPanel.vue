@@ -32,15 +32,18 @@
       <div v-for="i in 5" :key="i" class="skeleton-row"></div>
     </div>
 
-    <div v-else-if="!source" class="empty-state" data-test="report-empty">
+    <div v-else-if="!source && !error" class="empty-state" data-test="report-empty">
       <span class="empty-state__icon"><el-icon><Document /></el-icon></span>
       <p class="empty-state__title">报告将在任务结束后生成</p>
       <p class="empty-state__text">任务进入 finalizing 后，报告会在这里以阅读版式显示。</p>
     </div>
 
-    <template v-else>
+    <template v-else-if="source">
       <div class="report-meta">
-        <span class="tag">{{ report?.kind || 'report' }}</span>
+        <span class="tag" data-test="report-kind">{{ reportKindLabel }}</span>
+        <span v-if="isIncomplete" class="small" data-test="report-incomplete-reason">
+          {{ report?.finalReason || report?.final_reason || '未完成原因未记录' }}
+        </span>
         <span class="mono small">{{ report?.reportId || '—' }}</span>
         <span class="small">{{ formatTime(report?.createdAt) }}</span>
       </div>
@@ -70,10 +73,7 @@ defineEmits(['retry', 'refresh'])
 const html = ref('')
 const pdfLoading = ref(false)
 
-/**
- * P5：报告 PDF 导出（后端渲染，带鉴权与归属校验）。
- * 失败时给出明确提示，不静默失败——导出是交付动作，不能"看起来点了"。
- */
+/** P5：报告 PDF 导出（后端渲染，带鉴权与归属校验）；失败时给出明确提示。 */
 async function exportPdf() {
   const taskId = props.taskId || props.report?.taskId
   if (!taskId || pdfLoading.value) return
@@ -105,6 +105,14 @@ const source = computed(() => {
   if (!props.report) return ''
   return props.report.markdown || props.report.content || ''
 })
+
+const reportKindLabel = computed(() => {
+  const kind = String(props.report?.kind || '').trim().toLowerCase()
+  if (kind === 'final') return '完整报告（final）'
+  if (kind === 'incomplete') return '未完成报告（incomplete）'
+  return kind ? kind : '类型未知'
+})
+const isIncomplete = computed(() => String(props.report?.kind || '').trim().toLowerCase() === 'incomplete')
 
 watch(
   () => [props.report?.markdown, props.report?.content],

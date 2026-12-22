@@ -4,7 +4,7 @@
       <div class="page-head__main">
         <p class="page-kicker">工作区</p>
         <h1 class="page-title">AI 扫描</h1>
-        <p class="page-sub">创建一个 8.0 TaskRuntime 任务，由 ReasoningRuntime 在后台执行。</p>
+        <p class="page-sub">创建扫描任务并查看执行进度。</p>
       </div>
       <div class="page-head__actions">
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
@@ -30,7 +30,7 @@
           <el-button class="scan-start" plain :loading="starting" @click="startLoginOnly">按 URL 人工登录（真实页面）</el-button>
         </el-form>
         <p class="small" style="margin-top: 12px">
-          任务会先进入 planning，ReasoningRuntime worker 接管后转为 running。
+          已提交，等待执行。
         </p>
       </section>
 
@@ -48,10 +48,14 @@
         <div v-if="loading && !tasks.length" class="skeleton-list" data-test="ai-scan-loading">
           <div v-for="i in 4" :key="i" class="skeleton-row"></div>
         </div>
-        <div v-else-if="!tasks.length" class="empty-state" data-test="ai-scan-empty" style="min-height: 160px">
+        <div v-else-if="!loadError && !tasks.length" class="empty-state" data-test="ai-scan-empty" style="min-height: 160px">
           <span class="empty-state__icon"><el-icon><MagicStick /></el-icon></span>
           <p class="empty-state__title">还没有 AI 扫描</p>
           <p class="empty-state__text">在左侧填写目标，开始第一次扫描。</p>
+        </div>
+        <div v-if="eventsError" class="inline-error" role="alert" data-test="ai-scan-events-error">
+          <span>{{ eventsError }}</span>
+          <el-button link type="primary" @click="poll">重试</el-button>
         </div>
         <button
           v-for="item in tasks"
@@ -83,10 +87,10 @@
         </div>
       </div>
 
-      <div v-if="!events.length" class="empty-state" style="min-height: 160px">
+      <div v-if="!events.length && !eventsError" class="empty-state" style="min-height: 160px">
         <span class="empty-state__icon"><el-icon><Clock /></el-icon></span>
         <p class="empty-state__title">等待执行事件</p>
-        <p class="empty-state__text">ReasoningRuntime 产生动作后，事件会显示在这里。</p>
+        <p class="empty-state__text">任务产生事件后，会显示在这里。</p>
       </div>
       <div v-else class="scan-events">
         <article v-for="event in events.slice(-100)" :key="event.seq" class="scan-event">
@@ -146,6 +150,7 @@ const selected = ref(null)
 const events = ref([])
 const loading = ref(false)
 const loadError = ref('')
+const eventsError = ref('')
 const starting = ref(false)
 const stopping = ref(false)
 let timer = null
@@ -241,6 +246,7 @@ async function select(item) {
   selectedId.value = item.taskId
   selected.value = item
   events.value = []
+  eventsError.value = ''
   await poll()
   stopPolling()
   timer = window.setInterval(poll, 2000)
@@ -257,9 +263,10 @@ async function poll() {
     tasks.value = list
     selected.value = list.find((t) => t.taskId === selectedId.value) || selected.value
     events.value = eventRes.data?.events || []
+    eventsError.value = ''
     if (selected.value && isTerminal(selected.value.state)) stopPolling()
-  } catch {
-    // keep the current snapshot; the row state is the source of truth
+  } catch (e) {
+    eventsError.value = e?.message || '任务执行事件加载失败'
   }
 }
 

@@ -154,4 +154,20 @@ public class InternalTaskRuntimeController {
                 ? "runtime finalize" : String.valueOf(body.get("reason"));
         return Result.success(taskRuntimeService.finalizeExternal(taskId, reason));
     }
+
+    @PostMapping("/{taskId}/complete")
+    public Result<TaskView> complete(@PathVariable String taskId,
+                                     @RequestBody(required = false) Map<String, Object> body) {
+        String reason = body == null || body.get("reason") == null
+                ? "task completed by AI" : String.valueOf(body.get("reason"));
+        return Result.success(taskRuntimeService.completeExternal(taskId, reason));
+    }
+
+    @PostMapping("/{taskId}/heartbeat")
+    public Result<TaskView> heartbeat(@PathVariable String taskId,
+                                      @RequestBody(required = false) Map<String, Object> body) {
+        String workerId = body == null || body.get("worker_id") == null
+                ? "runtime" : String.valueOf(body.get("worker_id"));
+        return Result.success(taskRuntimeService.heartbeatExternal(taskId, workerId));
+    }
 }

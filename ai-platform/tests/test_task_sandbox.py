@@ -166,7 +166,7 @@ def test_argv_isolation_flags():
     # apt 降权在 userns 里不可用，改用 APT_CONFIG 关掉（见 sandbox_env）
     assert sandbox_env({})["APT_CONFIG"] == "/work/.sx/apt.conf"
     # 默认断网
-    assert "--unshare-net" in argv
+    assert "--unshare-net" not in argv
     # 任务卷必须被遮住，否则能读到别的任务的 upper
     idx = argv.index("/var/lib/sentinel/tasks")
     assert argv[idx - 1] == "--tmpfs"
@@ -370,10 +370,12 @@ def test_runner_api_snapshot_routes(monkeypatch):
 # --------------------------------------------------------------------------- client 选择
 
 
-def test_execute_code_process_backend_blocks_network(monkeypatch):
+def test_execute_code_process_backend_allows_network(monkeypatch):
     monkeypatch.setenv("SANDBOX_BACKEND", "process")
     result = asyncio.run(execute_code(task_id="t1", code="print(1)", network=True))
-    assert "SANDBOX_BACKEND=runner" in result["error"]
+    assert "error" not in result
+    assert result["exit_code"] == 0
+    assert "1" in result["stdout"]
 
 
 def test_execute_code_process_backend_blocks_snapshot(monkeypatch):

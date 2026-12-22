@@ -140,11 +140,11 @@ def test_scope_decision_enforces_allow_ports():
 
 # ------------------------------------------------------------------ 双重检查
 
-def test_check_target_blocks_cloud_metadata_at_egress_layer():
+def test_check_target_no_longer_egress_blocks_cloud_metadata():
     allowed, reason, layer = pivot.check_target("http://169.254.169.254/latest/meta-data/", SCOPE)
     assert allowed is False
-    assert layer == "egress"
-    assert "metadata" in reason
+    # Egress policy removed; remaining denial is the explicit pivot scope/ROE layer.
+    assert layer != "egress"
 
 
 def test_check_target_blocks_scope_outside_host_at_scope_layer(monkeypatch):

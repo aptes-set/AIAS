@@ -12,10 +12,7 @@ const { api, streamOptions, streamStart, streamStop } = vi.hoisted(() => {
       getTaskMessages: fn(),
       sendTaskMessage: fn(),
       getTaskTimeline: fn(),
-      getTaskTree: fn(),
-      getTaskFrontier: fn(),
-      getTaskAttackChain: fn(),
-      getTaskEvidence: fn(),
+      getTaskInvestigation: fn(),
       getTaskReport: fn(),
       getTaskEvidenceItem: fn(),
       sendTaskIntervention: fn(),
@@ -46,10 +43,7 @@ vi.mock('@/api/tasks', () => ({
   getTaskMessages: (...args) => api.getTaskMessages(...args),
   sendTaskMessage: (...args) => api.sendTaskMessage(...args),
   getTaskTimeline: (...args) => api.getTaskTimeline(...args),
-  getTaskTree: (...args) => api.getTaskTree(...args),
-  getTaskFrontier: (...args) => api.getTaskFrontier(...args),
-  getTaskAttackChain: (...args) => api.getTaskAttackChain(...args),
-  getTaskEvidence: (...args) => api.getTaskEvidence(...args),
+  getTaskInvestigation: (...args) => api.getTaskInvestigation(...args),
   getTaskReport: (...args) => api.getTaskReport(...args),
   getTaskEvidenceItem: (...args) => api.getTaskEvidenceItem(...args),
   sendTaskIntervention: (...args) => api.sendTaskIntervention(...args),
@@ -121,13 +115,17 @@ beforeEach(() => {
       createdAt: '2026-01-01T00:00:03'
     }
   })
-  api.getTaskTree.mockResolvedValue({ code: 200, data: { hypotheses: [], edges: [] } })
-  api.getTaskFrontier.mockResolvedValue({ code: 200, data: [] })
-  api.getTaskAttackChain.mockResolvedValue({
+  api.getTaskInvestigation.mockResolvedValue({
     code: 200,
-    data: { candidate: [], confirmed: [], dead: [], edges: [] }
+    data: {
+      task: { ...TASK },
+      agents: [],
+      attempts: [],
+      evidence: [],
+      hypotheses: [],
+      findings: []
+    }
   })
-  api.getTaskEvidence.mockResolvedValue({ code: 200, data: [] })
   api.getTaskReport.mockResolvedValue({
     code: 200,
     data: { reportId: 'r1', taskId: 't1', kind: 'final', markdown: '# 结论\n\n测试报告正文' }
@@ -191,53 +189,184 @@ describe('TaskDetailView 任务闭环', () => {
     expect(wrapper.find('[data-test="report-body"]').text()).toContain('测试报告正文')
   })
 
-  it('renders the frontier queue from /frontier on the tree tab', async () => {
-    api.getTaskFrontier.mockResolvedValue({
-      code: 200,
-      data: [
-        { id: 'h1', claim: '普通用户可越权读取订单', score: 0.732, rank_reason: 'confidence=0.72 impact=0.85 cost=0.20 freshness=1.00' },
-        { id: 'h2', claim: '下单接口缺少幂等', score: 0.51, rank_reason: 'confidence=0.50 impact=0.70 cost=0.40 freshness=1.00' }
-      ]
-    })
-    const wrapper = mountDetail()
-    await flushPromises()
-
-    const treeTab = wrapper.findAll('.detail-tab').find((tab) => tab.text() === '树')
-    await treeTab.trigger('click')
-    await flushPromises()
-
-    expect(api.getTaskFrontier).toHaveBeenCalledWith('t1')
-    const panel = wrapper.find('[data-test="frontier-panel"]')
-    expect(panel.exists()).toBe(true)
-    const rows = wrapper.findAll('[data-test="frontier-list"] .frontier-row')
-    expect(rows).toHaveLength(2)
-    expect(rows[0].text()).toContain('普通用户可越权读取订单')
-    expect(rows[0].text()).toContain('0.732')
-    expect(wrapper.find('[data-test="frontier-empty"]').exists()).toBe(false)
-  })
-
-  it('keeps the tree usable when /frontier fails (error shown, no fake ranking)', async () => {
-    api.getTaskFrontier.mockRejectedValue(new Error('frontier 不可用'))
-    api.getTaskTree.mockResolvedValue({
+  it('loads the real investigation ledger and renders agents, attempts, evidence, hypotheses and findings', async () => {
+    api.getTaskInvestigation.mockResolvedValue({
       code: 200,
       data: {
-        hypotheses: [
-          { id: 'h1', claim: '待验证分支', status: 'open', confidence: 0.4, evidence_ids: [] }
+        task: { ...TASK },
+        agents: [
+          {
+            id: 'main',
+            name: '主执行单元',
+            role: 'supervisor',
+            status: 'running',
+            created_at: '2026-01-01T00:00:00',
+            result: { summary: '正在核对越权订单证据' }
+          }
         ],
-        edges: []
+        attempts: [
+          {
+            id: 'a1',
+            tool: 'http_request',
+            status: 'success',
+            agent_id: 'main',
+            target: 'https://target.test/api/orders/42',
+            error: null,
+            evidence_ids: ['EV-42'],
+            content_sha256: 'abcdef1234567890abcdef',
+            created_at: '2026-01-01T00:01:00'
+          }
+        ],
+        evidence: [
+          {
+            evidence_id: 'EV-42',
+            type: 'tool_result',
+            source: 'http_request',
+            summary: '订单 42 返回 200',
+            payload: { status: 200 },
+            agent_id: 'main',
+            tool_call_id: 'call-42',
+            content_sha256: 'abcdef1234567890abcdef',
+            created_at: '2026-01-01T00:01:00'
+          }
+        ],
+        hypotheses: [
+          {
+            id: 'h-real',
+            claim: '普通用户可越权读取订单',
+            status: 'open',
+            confidence: null,
+            evidence_ids: ['EV-42'],
+            dimension: 'authz'
+          }
+        ],
+        findings: [
+          {
+            id: 'f1',
+            title: '越权读取订单',
+            severity: 'high',
+            status: 'confirmed',
+            ai_verdict: 'confirmed',
+            verification_level: 'ai_confirmed',
+            evidence_ids: ['EV-42']
+          }
+        ]
       }
     })
     const wrapper = mountDetail()
     await flushPromises()
 
-    const treeTab = wrapper.findAll('.detail-tab').find((tab) => tab.text() === '树')
-    await treeTab.trigger('click')
+    expect(api.getTaskInvestigation).toHaveBeenCalledWith('t1')
+    const text = wrapper.text()
+    expect(text).toContain('主执行单元')
+    expect(text).toContain('supervisor')
+    expect(text).toContain('运行中')
+    expect(text).toContain('正在核对越权订单证据')
+    expect(text).toContain('http_request')
+    expect(text).toContain('https://target.test/api/orders/42')
+    expect(text).toContain('EV-42')
+    expect(text).toContain('普通用户可越权读取订单')
+    expect(text).toContain('置信度：—')
+    expect(text).toContain('越权读取订单')
+    expect(text).toContain('AI 结论（未独立验证）')
+    expect(wrapper.find('[data-test="agent-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="attempt-row"]').text()).toContain('EV-42')
+
+    const findingsTab = wrapper.findAll('.detail-tab').find((tab) => tab.text() === '发现')
+    await findingsTab.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="findings-pane"]').text()).toContain('AI 结论（未独立验证）')
+    expect(wrapper.find('[data-test="findings-pane"]').text()).toContain('EV-42')
+    wrapper.unmount()
+  })
+
+  it('shows an empty hypothesis state without any seeded H1 or fabricated confidence', async () => {
+    const wrapper = mountDetail()
     await flushPromises()
 
-    expect(wrapper.find('[data-test="frontier-error"]').exists()).toBe(true)
-    // 回落：仍用树里的 open 节点，只是不带任何 fabricate 的 score 排序
-    expect(wrapper.find('[data-test="frontier-list"]').exists()).toBe(true)
-    expect(api.getTaskFrontier).toHaveBeenCalledWith('t1')
+    expect(wrapper.find('[data-test="hypotheses-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="hypotheses-section"]').text()).toContain('暂无假设记录')
+    expect(wrapper.find('[data-test="agents-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="attempts-empty"]').exists()).toBe(true)
+    expect(wrapper.find('.detail-tab').exists()).toBe(true)
+    expect(wrapper.findAll('.detail-tab').some((tab) => tab.text() === '树')).toBe(false)
+    expect(wrapper.text()).not.toContain('未建立目标模型')
+    expect(wrapper.text()).not.toContain('0%')
+    wrapper.unmount()
+  })
+
+  it('shows an investigation error with retry and does not fall back to fake rows', async () => {
+    api.getTaskInvestigation.mockRejectedValueOnce(new Error('调查账本不可用'))
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    const error = wrapper.find('[data-test="investigation-error"]')
+    expect(error.exists()).toBe(true)
+    expect(error.text()).toContain('调查账本不可用')
+    expect(wrapper.find('[data-test="hypotheses-row"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="agents-empty"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('暂无假设记录')
+
+    api.getTaskInvestigation.mockResolvedValueOnce({
+      code: 200,
+      data: {
+        task: { ...TASK },
+        agents: [],
+        attempts: [],
+        evidence: [],
+        hypotheses: [{ id: 'h2', claim: '重试后读取到的真实假设', status: 'open', evidence_ids: [] }],
+        findings: []
+      }
+    })
+    await wrapper.find('[data-test="investigation-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="investigation-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('重试后读取到的真实假设')
+    wrapper.unmount()
+  })
+
+  it('opens evidence detail from the real investigation payload without the legacy detail endpoint', async () => {
+    api.getTaskInvestigation.mockResolvedValue({
+      code: 200,
+      data: {
+        task: { ...TASK },
+        agents: [],
+        attempts: [],
+        evidence: [
+          {
+            evidence_id: 'EV-9',
+            type: 'tool_result',
+            source: 'http_request',
+            summary: '订单接口返回',
+            payload: { status: 200, body: '订单详情' },
+            agent_id: 'main',
+            tool_call_id: 'call-9',
+            content_sha256: 'fedcba0987654321',
+            created_at: '2026-01-01T00:02:00'
+          }
+        ],
+        hypotheses: [],
+        findings: []
+      }
+    })
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    const evidenceTab = wrapper.findAll('.detail-tab').find((tab) => tab.text() === '证据')
+    await evidenceTab.trigger('click')
+    await flushPromises()
+    const card = wrapper.find('[data-test="evidence-card"]')
+    expect(card.exists()).toBe(true)
+    expect(card.text()).toContain('EV-9')
+    await card.trigger('click')
+    await flushPromises()
+
+    const drawer = wrapper.find('[data-test="evidence-drawer"]')
+    expect(drawer.exists()).toBe(true)
+    expect(drawer.text()).toContain('订单接口返回')
+    expect(drawer.text()).toContain('订单详情')
+    expect(api.getTaskEvidenceItem).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('opens an independent chat window that stays beside task events and excludes tool trace rows', async () => {

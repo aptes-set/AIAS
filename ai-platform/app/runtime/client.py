@@ -109,6 +109,11 @@ class TaskRuntimeClient:
     async def get_task(self, task_id: str) -> dict[str, Any]:
         return await self._request("GET", f"/{task_id}")
 
+    async def heartbeat(self, task_id: str, worker_id: str = "runtime") -> dict[str, Any]:
+        """Refresh the authoritative worker heartbeat and return task state/stop flags."""
+        return await self._request(
+            "POST", f"/{task_id}/heartbeat", json={"worker_id": worker_id})
+
     async def get_task_ai_config(self, task_id: str) -> dict[str, Any]:
         """S5 BYOK：取任务所属用户的 AI 配置（后端解密后的 key）。
 
@@ -174,6 +179,7 @@ class TaskRuntimeClient:
         kind: str = "message",
         tool_name: str | None = None,
         tool_call_id: str | None = None,
+        agent_id: str | None = None,
         payload: Any = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -190,6 +196,9 @@ class TaskRuntimeClient:
             body["toolCallId"] = tool_call_id
         if payload is not None:
             body["payload"] = payload
+        if agent_id:
+            body["agent_id"] = agent_id
+            body["agentId"] = agent_id
         return await self._request("POST", f"/{task_id}/messages", json=body)
 
     async def get_report(self, task_id: str) -> dict[str, Any]:
@@ -311,6 +320,19 @@ class TaskRuntimeClient:
             json={"type": event_type, "payload": payload},
         )
 
+    async def record_observation(self, task_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", f"/{task_id}/observations", json=body)
+
+    async def upsert_agent(self, task_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", f"/{task_id}/agents", json=body)
+
+    async def get_agents(self, task_id: str) -> list[dict[str, Any]]:
+        data = await self._request("GET", f"/{task_id}/agents")
+        return data if isinstance(data, list) else []
+
+    async def get_investigation(self, task_id: str) -> dict[str, Any]:
+        return await self._request("GET", f"/{task_id}/investigation")
+
     async def transition(
         self,
         task_id: str,
@@ -332,3 +354,7 @@ class TaskRuntimeClient:
             f"/{task_id}/finalize",
             json={"reason": reason},
         )
+
+    async def complete(self, task_id: str, reason: str = "task completed by AI") -> dict[str, Any]:
+        return await self._request(
+            "POST", f"/{task_id}/complete", json={"reason": reason})

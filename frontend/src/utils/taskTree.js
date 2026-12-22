@@ -1,3 +1,9 @@
+function nullableNumber(value) {
+  if (value === null || value === undefined || value === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
 export function toTreeGraph(tree) {
   const hypotheses = Array.isArray(tree?.hypotheses) ? tree.hypotheses : []
   if (!hypotheses.length) return { nodes: [], edges: [], source: 'persisted' }
@@ -12,8 +18,10 @@ export function toTreeGraph(tree) {
     nodeType: item.dimension || 'hypothesis',
     label: item.claim || item.id,
     claim: item.claim || '',
-    confidence: Number(item.confidence || 0),
-    evidenceCount: Array.isArray(item.evidence_ids) ? item.evidence_ids.length : 0,
+    confidence: nullableNumber(item.confidence),
+    evidenceCount: Array.isArray(item.evidence_ids)
+      ? item.evidence_ids.length
+      : (nullableNumber(item.evidenceCount ?? item.evidence_count)),
     contentPreview: item.claim || '',
     depth: depthOf(item),
     status: {

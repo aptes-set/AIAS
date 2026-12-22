@@ -22,13 +22,13 @@
       <div v-for="i in 4" :key="i" class="skeleton-row"></div>
     </div>
 
-    <div v-else-if="!events.length" class="empty-state" data-test="event-empty">
+    <div v-else-if="!events.length && !error" class="empty-state" data-test="event-empty">
       <span class="empty-state__icon"><el-icon><Clock /></el-icon></span>
       <p class="empty-state__title">还没有事件</p>
       <p class="empty-state__text">任务开始执行后，推理、动作和观察会按顺序出现在这里。</p>
     </div>
 
-    <div v-else class="event-list" data-test="event-list">
+    <div v-else-if="events.length" class="event-list" data-test="event-list">
       <article v-for="row in rows" :key="row.key" class="event-card" data-test="event-card">
         <div class="event-card__head">
           <div class="event-card__title">

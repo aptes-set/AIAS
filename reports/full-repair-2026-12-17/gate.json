@@ -1,0 +1,137 @@
+{
+  "contract": "FULL-REPAIR-2026-12-17",
+  "generated_at": 1797903960.2667756,
+  "overall": true,
+  "passed": 22,
+  "total": 22,
+  "results": [
+    {
+      "name": "static.no_ALLOW_INTERNAL_TARGETS",
+      "ok": true,
+      "detail": "app production sources"
+    },
+    {
+      "name": "static.no_SANDBOX_EGRESS_ENABLED",
+      "ok": true,
+      "detail": "app production sources"
+    },
+    {
+      "name": "static.no_SANDBOX_EGRESS_ALLOW",
+      "ok": true,
+      "detail": "app production sources"
+    },
+    {
+      "name": "static.no_KERNEL_EGRESS_ENABLED",
+      "ok": true,
+      "detail": "app production sources"
+    },
+    {
+      "name": "static.compose_no_egress_flags",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "static.ai_slogans_removed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "static.runtime_init_no_legacy_imports",
+      "ok": true,
+      "detail": "\"\"\"AI-native runtime package: AgentSession + RuntimeWorker are the default.\"\"\"\n"
+    },
+    {
+      "name": "static.no_template_h1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "static.conftest_no_egress_bypass",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "static.exists_subagents.py",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "static.exists_V43__agent_runtime_and_heartbeat.sql",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "static.exists_V44__task_agent_composite_key.sql",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "python_runtime_tests",
+      "ok": true,
+      "exit_code": 0,
+      "duration": 8.89,
+      "log": "reports\\full-repair-2026-12-17\\logs\\python_runtime_tests.log",
+      "tail": ".........................................                                [100%]\n41 passed in 8.24s\n\n"
+    },
+    {
+      "name": "python_full_pytest",
+      "ok": true,
+      "exit_code": 0,
+      "duration": 305.67,
+      "log": "reports\\full-repair-2026-12-17\\logs\\python_full_pytest.log",
+      "tail": " UserWarning: Duplicate Operation ID delete_rule_api_v1_tasks__task_id__intercept_rules__rule_id__delete for function delete_rule at D:\\projects\\AIAS\\ai-platform\\app\\routers\\intercept_rules_api.py\n    warnings.warn(message, stacklevel=1)\n\ntests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes\n  C:\\Users\\gmj0x\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\fastapi\\openapi\\utils.py:303: UserWarning: Duplicate Operation ID toggle_rule_api_v1_tasks__task_id__intercept_rules__rule_id__toggle_post for function toggle_rule at D:\\projects\\AIAS\\ai-platform\\app\\routers\\intercept_rules_api.py\n    warnings.warn(message, stacklevel=1)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n4188 passed, 39 skipped, 271 warnings in 304.51s (0:05:04)\n\n"
+    },
+    {
+      "name": "frontend_tests",
+      "ok": true,
+      "exit_code": 0,
+      "duration": 6.32,
+      "log": "reports\\full-repair-2026-12-17\\logs\\frontend_tests.log",
+      "tail": "e:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:556:48)\n    at [insertBefore] (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/element/Element.js:1118:63)\n    at HTMLElement.insertBefore (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/node/Node.js:339:49)\n    at insert (D:\\projects\\AIAS\\frontend\\node_modules\\@vue\\runtime-dom\\dist\\runtime-dom.cjs.js:31:12)\n    at mountElement (D:\\projects\\AIAS\\frontend\\node_modules\\@vue\\runtime-core\\dist\\runtime-core.cjs.js:5764:5)\n    at processElement (D:\\projects\\AIAS\\frontend\\node_modules\\@vue\\runtime-core\\dist\\runtime-core.cjs.js:5680:7)\n(node:20652) Warning: `--localstorage-file` was provided without a valid path\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+    },
+    {
+      "name": "frontend_build",
+      "ok": true,
+      "exit_code": 0,
+      "duration": 4.89,
+      "log": "reports\\full-repair-2026-12-17\\logs\\frontend_build.log",
+      "tail": "9.02 kB │ gzip:  11.45 kB\ndist/static/marked.esm-CbkDfXxR.js                  35.34 kB │ gzip:  10.93 kB\ndist/static/_plugin-vue_export-helper-AyV952rI.js   64.78 kB │ gzip:  25.43 kB\ndist/static/TaskDetailView-a5Qo0XkX.js              99.60 kB │ gzip:  31.19 kB\ndist/static/user-BqgHij9g.js                       199.60 kB │ gzip:  70.85 kB\ndist/static/index-BogQOiaO.js                      837.15 kB │ gzip: 263.63 kB\n\n✓ built in 615ms\n\n[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n"
+    },
+    {
+      "name": "backend_full_tests",
+      "ok": true,
+      "exit_code": 0,
+      "duration": 56.96,
+      "log": "reports\\full-repair-2026-12-17\\logs\\backend_full_tests.log",
+      "tail": "   main] c.s.s.task.TaskRuntimeServiceImpl        : 任务创建未填�? authorizationRef（只提示不拦截）taskId=b3830e32-fe08-4c7c-a177-13ed2c90cdfe target=AIAS-TEST-cleanup-d496e750-7587-470b-8fc6-0515d107cd85\n2026-12-22T09:45:55.781+08:00  INFO 11352 --- [sentinel-x] [           main] c.s.s.task.TaskRuntimeServiceImpl        : Task created taskId=b3830e32-fe08-4c7c-a177-13ed2c90cdfe userId=999001 mode=auto tenant=public\n2026-12-22T09:45:55.864+08:00  INFO 11352 --- [sentinel-x] [           main] c.s.s.task.ReportFinalizerService        : 报告定稿 taskId=b3830e32-fe08-4c7c-a177-13ed2c90cdfe reportId=370f78dc-1048-4fae-a64b-6699d11f9ce6 kind=incomplete version=100 sections=9\n\nJava HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended\n"
+    },
+    {
+      "name": "live_private_nonce",
+      "ok": true,
+      "exit_code": 0,
+      "duration": 3.66,
+      "log": "reports\\full-repair-2026-12-17\\logs\\live_private_nonce.log",
+      "tail": "{\"ok\": true, \"task_id\": \"ea6768d6-2fa0-40ad-845f-6090055b5063\", \"state\": \"done\", \"agents\": [[\"main\", \"done\"]], \"attempts\": 2, \"evidence\": 2, \"findings\": 0, \"elapsed\": 3.1, \"evidence_ids\": [\"dbf07e4a-17a4-48d6-86ef-007aacbb628f\", \"d2950994-801d-4c19-bf34-9d0b0806b1e0\"]}\n\n"
+    },
+    {
+      "name": "live.state_done",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "live.evidence_present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "live.main_agent_done",
+      "ok": true,
+      "detail": "{'main': 'done'}"
+    },
+    {
+      "name": "live.attempts_present",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

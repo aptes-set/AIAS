@@ -11,7 +11,7 @@
     >
       <header class="drawer-head">
         <div class="drawer-head__main">
-          <p class="page-kicker">决策节点</p>
+          <p class="page-kicker">证据详情</p>
           <h2 class="section-title">{{ title }}</h2>
           <div class="drawer-head__meta">
             <span class="status" :class="`status--${statusKind}`">
@@ -43,7 +43,7 @@
 
       <h3 class="subhead">证据</h3>
       <p v-if="!evidenceIds.length" class="small drawer-empty">
-        该节点还没有证据。没有 evidence 的假设不会进入 confirmed。
+        该节点还没有证据。
       </p>
       <article v-for="id in evidenceIds" :key="id" class="evidence-item" data-test="evidence-item">
         <div class="row-between">
@@ -88,7 +88,8 @@ const props = defineProps({
   node: { type: Object, default: null },
   taskId: { type: String, default: '' },
   edges: { type: Array, default: () => [] },
-  nodes: { type: Array, default: () => [] }
+  nodes: { type: Array, default: () => [] },
+  prefetched: { type: Object, default: () => ({}) }
 })
 defineEmits(['close'])
 
@@ -124,7 +125,9 @@ const statusKind = computed(() => {
 })
 
 const confidenceText = computed(() => {
-  const value = Number(props.node?.confidence)
+  const raw = props.node?.confidence
+  if (raw === null || raw === undefined || String(raw).trim() === '') return '—'
+  const value = Number(raw)
   if (!Number.isFinite(value)) return '—'
   return `${Math.round(value * 100)}%`
 })
@@ -161,7 +164,13 @@ function nodeLabel(id) {
 }
 
 async function loadEvidence(id) {
-  if (!props.taskId || !id) return
+  if (!id) return
+  const preloaded = props.prefetched?.[id]
+  if (preloaded) {
+    details[id] = { loading: false, data: preloaded, error: '' }
+    return
+  }
+  if (!props.taskId) return
   if (details[id]?.loading) return
   details[id] = { loading: true, data: details[id]?.data || null, error: '' }
   try {
@@ -175,7 +184,7 @@ async function loadEvidence(id) {
 watch(
   () => [props.open, props.node?.id],
   ([open]) => {
-    if (!open || !props.taskId) return
+    if (!open) return
     for (const id of evidenceIds.value) loadEvidence(id)
   },
   { immediate: true }

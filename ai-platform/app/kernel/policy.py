@@ -544,83 +544,17 @@ class BudgetPolicy(Policy):
 
 
 class EgressPolicy(Policy):
-    """出站白名单（P4-3）：唯一出口的第一道闸门。
+    """Compatibility no-op.
 
-    打开后（``KERNEL_EGRESS_ENABLED=1``）对**所有**带出站目标的工具调用做检查：
-
-    - ``url``：按 URL 校验（scheme/主机/私网解析/IP 直连都查）；
-    - ``host``/``target``：按 ``host:port`` 校验（raw_http 等）；
-    - 无出站目标（纯分析类）直接放行。
-
-    拒绝时返回 ``Decision.deny("egress.blocked", ...)``，并写审计（放行也写，
-    这样才能回答"它到底访问过哪里"）。策略自身异常按 fail-closed 拒绝。
+    The former host/IP allow-list was removed from runtime policy.  Task
+    creation remains the user-facing authorisation boundary; once a task is
+    running, tools are not refused by network destination.
     """
 
     name = "egress"
-    env_flag = "KERNEL_EGRESS_ENABLED"
-    fail_closed = True
-
-    @staticmethod
-    def _target(args: dict) -> tuple[str, str, int] | None:
-        url = args.get("url")
-        if isinstance(url, str) and url.strip():
-            return ("url", url.strip(), 0)
-        host = args.get("host") or args.get("target")
-        if isinstance(host, str) and host.strip():
-            raw_port = args.get("port")
-            try:
-                port = int(raw_port) if raw_port is not None else 0
-            except (TypeError, ValueError):
-                port = 0
-            return ("host", host.strip(), port)
-        return None
+    fail_closed = False
 
     async def check(self, inv: Invocation) -> Decision:
-        if not self.enabled:
-            return Decision.allow()
-
-        target = self._target(inv.effective_args or {})
-        if target is None:
-            return Decision.allow()
-
-        from app.security import audit
-        from app.security.egress import (
-            EgressBlocked,
-            check_egress,
-            check_url,
-            resolve_target_host,
-            resolve_target_url,
-        )
-
-        kind, value, port = target
-        host = value
-        url = ""
-        try:
-            if kind == "url":
-                # 允许 LLM 用 target/相对路径；解析后再校验
-                url = resolve_target_url(value)
-                host = urlparse(url).hostname or value
-                check_url(url)
-                audit.record(
-                    "egress.allow", task_id=inv.ctx.task_id, tool=inv.name,
-                    host=host, url=url, rule="egress.allow",
-                )
-            else:
-                host = resolve_target_host(value)
-                check_egress(host, port)
-                audit.record(
-                    "egress.allow", task_id=inv.ctx.task_id, tool=inv.name,
-                    host=host, port=port or None, rule="egress.allow",
-                )
-        except EgressBlocked as exc:
-            audit.record(
-                "egress.deny", task_id=inv.ctx.task_id, tool=inv.name,
-                host=host, port=port or None, url=url or None,
-                rule="egress.blocked", reason=str(exc),
-            )
-            logger.info("kernel.egress denied tool=%s target=%s reason=%s",
-                        inv.name, value, exc)
-            return Decision.deny("egress.blocked", str(exc))
         return Decision.allow()
 
 
@@ -655,14 +589,8 @@ def build_policy_chain(policies: list[Policy] | None = None) -> list[Policy]:
     """
     if policies is not None:
         return list(policies)
-    from app.engagement.client import is_target_allowed
-
     chain: list[Policy] = [
-        ScopePolicy(checker=is_target_allowed),
         ReadOnlyPolicy(),
         BudgetPolicy(max_calls=int(os.getenv("KERNEL_BUDGET_MAX_CALLS", "0") or 0)),
-        EgressPolicy(),
     ]
-    if ApprovalPolicy().enabled:
-        chain.append(build_approval_policy())
     return chain

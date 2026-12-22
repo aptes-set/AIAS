@@ -42,11 +42,10 @@
         />
         <el-button @click="search">搜索</el-button>
         <span v-if="defaultTemplate" class="toolbar__hint">默认模板：{{ defaultTemplate.templateName }}</span>
-        <span class="toolbar__count">{{ total }} 份报告</span>
+        <span class="toolbar__count">{{ loading && !rows.length ? '…' : error ? '—' : `${total} 份报告` }}</span>
       </div>
 
-      <!-- P9/N-28：载态 / 错态 / 空态 / 列表 四选一（v-if / v-else-if 互斥，不靠 CSS 隐藏）。
-           错态下绝不能再渲染"还没有报告"，否则用户以为真的没数据。 -->
+      <!-- P9/N-28：载态 / 错态 / 空态 / 列表 四选一（v-if / v-else-if 互斥）。 -->
       <div v-if="loading" class="skeleton-list" data-test="report-loading">
         <div v-for="i in 5" :key="i" class="skeleton-row"></div>
       </div>
@@ -104,7 +103,7 @@
           @clear="searchAi"
         />
         <el-button @click="searchAi">搜索</el-button>
-        <span class="toolbar__count">{{ ai.total }} 份 AI 任务报告</span>
+        <span class="toolbar__count">{{ ai.loading && !ai.items.length ? '…' : ai.error ? '—' : `${ai.total} 份 AI 任务报告` }}</span>
       </div>
 
       <!-- 与扫描 tab 完全独立的一组三态：AI 接口挂掉不影响扫描报告，反之亦然。 -->
@@ -130,7 +129,10 @@
       <el-table v-else :data="ai.items" style="width: 100%" row-key="reportId" @row-click="openAiReport">
         <el-table-column label="报告类型" width="150">
           <template #default="{ row }">
-            <span class="ai-kind">{{ row.kind || 'task-report' }}</span>
+            <span class="ai-kind">{{ reportKindLabel(row.kind) }}</span>
+            <span v-if="isIncompleteKind(row.kind) && (row.finalReason || row.final_reason)" class="cell-sub">
+              {{ row.finalReason || row.final_reason }}
+            </span>
           </template>
         </el-table-column>
         <el-table-column label="任务" min-width="240">
@@ -366,7 +368,7 @@ const aiMeta = computed(() => {
   if (!row) return ''
   const bits = []
   if (row.taskId) bits.push(`任务 #${row.taskId}`)
-  if (row.kind) bits.push(String(row.kind))
+  if (row.kind) bits.push(reportKindLabel(row.kind))
   if (row.createdAt) bits.push(formatTime(row.createdAt))
   return bits.join(' · ')
 })
@@ -382,10 +384,22 @@ const aiPanelReport = computed(() => {
     reportId: row.reportId,
     taskId: aiCurrentTaskId.value,
     kind: row.kind,
+    finalReason: row.finalReason || row.final_reason || '',
     createdAt: row.createdAt,
     markdown: aiContent.value
   }
 })
+
+function isIncompleteKind(kind) {
+  return String(kind || '').trim().toLowerCase() === 'incomplete'
+}
+
+function reportKindLabel(kind) {
+  const value = String(kind || '').trim().toLowerCase()
+  if (value === 'final') return '完整报告（final）'
+  if (value === 'incomplete') return '未完成报告（incomplete）'
+  return value || '类型未知'
+}
 
 async function loadAiReports(reset = false) {
   if (reset) ai.page = 1

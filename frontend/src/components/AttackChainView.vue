@@ -19,7 +19,7 @@
           <span class="chain-node__dim">{{ item.dimension || 'hypothesis' }}</span>
           <strong>{{ item.claim || item.id }}</strong>
           <span class="small">
-            {{ (item.evidence_ids || []).length }} 条证据 · {{ Math.round((item.confidence || 0) * 100) }}%
+            {{ evidenceText(item) }} · {{ confidenceText(item.confidence) }}
           </span>
         </button>
       </section>
@@ -89,6 +89,18 @@ function select(item) {
   selectedNode.value = item
   drawerOpen.value = true
   emit('select', item)
+}
+
+function evidenceText(item) {
+  if (!Array.isArray(item?.evidence_ids)) return '证据 —'
+  return `${item.evidence_ids.length} 条证据`
+}
+
+function confidenceText(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return '置信度 —'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '置信度 —'
+  return `${Math.round(Math.max(0, Math.min(1, number)) * 100)}%`
 }
 </script>
 

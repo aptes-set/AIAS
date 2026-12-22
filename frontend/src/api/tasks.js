@@ -48,6 +48,14 @@ export function getTaskTimeline(taskId) {
   return request.get(`${BASE}/${taskId}/timeline`, { silent: true })
 }
 
+/**
+ * 真实任务事实投影（canonical ledger）。
+ * data: { task, agents, attempts, evidence, hypotheses, findings }
+ */
+export function getTaskInvestigation(taskId, config = {}) {
+  return request.get(`${BASE}/${taskId}/investigation`, { silent: true, ...config })
+}
+
 export function sendTaskIntervention(taskId, payload) {
   return request.post(`${BASE}/${taskId}/interventions`, payload)
 }
@@ -60,30 +68,10 @@ export function resumeTask(taskId, payload = {}) {
   return request.post(`${BASE}/${taskId}/resume`, payload)
 }
 
-/* ---------------- 树 / 攻击链 / 证据 / 报告 ---------------- */
-
-export function getTaskTree(taskId, config = {}) {
-  return request.get(`${BASE}/${taskId}/tree`, { silent: true, ...config })
-}
-
-export function getTaskFrontier(taskId, config = {}) {
-  return request.get(`${BASE}/${taskId}/frontier`, { silent: true, ...config })
-}
-
-export function getTaskAttackChain(taskId, config = {}) {
-  return request.get(`${BASE}/${taskId}/attack-chain`, { silent: true, ...config })
-}
-
-export function getTaskEvidence(taskId, config = {}) {
-  return request.get(`${BASE}/${taskId}/evidence`, { silent: true, ...config })
-}
+/* ---------------- 证据项 / 报告 ---------------- */
 
 export function getTaskEvidenceItem(taskId, evidenceId, config = {}) {
   return request.get(`${BASE}/${taskId}/evidence/${evidenceId}`, { silent: true, ...config })
-}
-
-export function getTaskFindings(taskId, config = {}) {
-  return request.get(`${BASE}/${taskId}/findings`, { silent: true, ...config })
 }
 
 export function getTaskReport(taskId, config = {}) {

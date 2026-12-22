@@ -341,4 +341,124 @@ describe('TaskConversation 任务对话', () => {
 
     errored.unmount()
   })
+
+  it('derives concise real tool progress rows from tool_call/tool_result events without leaking payloads', async () => {
+    getTaskMessages.mockResolvedValue(page([], 0, 0))
+    const toolCall = {
+      seq: 11,
+      type: 'tool_call',
+      payload: {
+        tool_call_id: 'call-1',
+        name: 'http_request',
+        arguments: { url: 'https://target.test/private', token: 'SECRET-TOKEN' },
+        raw_arguments: '{"token":"SECRET-TOKEN"}'
+      }
+    }
+    const wrapper = mountConversation({
+      liveEvents: [
+        { seq: 10, type: 'thinking', payload: { text: '很长的私有推理内容不应显示' } },
+        toolCall
+      ]
+    })
+    await settle()
+
+    const progress = wrapper.find('[data-test="tool-progress"]')
+    expect(progress.exists()).toBe(true)
+    expect(progress.text()).toContain('http_request')
+    expect(progress.text()).toContain('进行中')
+    expect(progress.text()).not.toContain('SECRET-TOKEN')
+    expect(progress.text()).not.toContain('https://target.test/private')
+    expect(wrapper.text()).not.toContain('很长的私有推理内容不应显示')
+
+    const withResult = [
+      toolCall,
+      {
+        seq: 12,
+        type: 'tool_result',
+        payload: {
+          tool_call_id: 'call-1',
+          name: 'http_request',
+          ok: true,
+          result: { status: 200, body: 'RAW-RESPONSE-BODY', evidence_id: 'ev-123' }
+        }
+      }
+    ]
+    await wrapper.setProps({ liveEvents: withResult })
+    await settle()
+    let rows = wrapper.findAll('[data-test="tool-progress-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('返回ok')
+    expect(rows[0].text()).toContain('ev-123')
+    expect(rows[0].attributes('data-state')).toBe('ok')
+    expect(rows[0].attributes('data-evidence-id')).toBe('ev-123')
+    expect(wrapper.text()).not.toContain('RAW-RESPONSE-BODY')
+
+    await wrapper.setProps({
+      liveEvents: [
+        ...withResult,
+        { seq: 13, type: 'tool_call', payload: { tool_call_id: 'call-2', name: 'file_download' } },
+        {
+          seq: 14,
+          type: 'tool_result',
+          payload: {
+            tool_call_id: 'call-2',
+            name: 'file_download',
+            ok: false,
+            result: { error: '目标返回 404', evidence_id: 'ev-err' }
+          }
+        }
+      ]
+    })
+    await settle()
+    rows = wrapper.findAll('[data-test="tool-progress-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[1].text()).toContain('file_download')
+    expect(rows[1].text()).toContain('错误')
+    expect(rows[1].text()).toContain('目标返回 404')
+    expect(rows[1].text()).toContain('ev-err')
+    wrapper.unmount()
+  })
+
+  it('merges assistant_delta text incrementally and removes the transient stream once the final message is persisted', async () => {
+    getTaskMessages.mockResolvedValue(page([], 0, 0))
+    const deltas = [
+      { seq: 20, type: 'assistant_delta', payload: { turn: 1, model_call: 1, delta: '证据' } },
+      { seq: 21, type: 'assistant_delta', payload: JSON.stringify({ turn: 1, model_call: 1, delta: '已返回' }) }
+    ]
+    const wrapper = mountConversation({ liveEvents: deltas })
+    await settle()
+
+    let streaming = wrapper.find('[data-test="streaming-message"]')
+    expect(streaming.exists()).toBe(true)
+    expect(streaming.text()).toContain('证据已返回')
+    expect(wrapper.findAll('[data-test="message-card"]')).toHaveLength(0)
+
+    const finalMessage = message(301, 'assistant', '证据已返回', 'message', { payload: { turn: 1 } })
+    getTaskMessages.mockResolvedValue(page([finalMessage], 301, 1))
+    await vi.advanceTimersByTimeAsync(3000)
+    await settle()
+
+    expect(wrapper.find('[data-test="streaming-message"]').exists()).toBe(false)
+    let cards = wrapper.findAll('[data-test="message-card"]')
+    expect(cards).toHaveLength(1)
+    expect(cards[0].text()).toContain('证据已返回')
+
+    // 最终消息也经 SSE 到达时按 id 去重，不会再次出现第二份文本。
+    await wrapper.setProps({
+      liveEvents: [
+        ...deltas,
+        {
+          seq: 22,
+          type: 'message',
+          payload: { ...finalMessage }
+        }
+      ]
+    })
+    await settle()
+    expect(wrapper.find('[data-test="streaming-message"]').exists()).toBe(false)
+    cards = wrapper.findAll('[data-test="message-card"]')
+    expect(cards).toHaveLength(1)
+    expect(cards.filter((card) => card.text().includes('证据已返回'))).toHaveLength(1)
+    wrapper.unmount()
+  })
 })

@@ -4,7 +4,6 @@
       <div class="page-head__main">
         <p class="page-kicker">工作区</p>
         <h1 class="page-title">概览</h1>
-        <p class="page-sub">先处理需要你介入的任务，再看正在运行和最近完成的工作。</p>
       </div>
       <div class="page-head__actions">
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
@@ -12,14 +11,14 @@
       </div>
     </header>
 
-    <div v-if="error" class="surface surface-pad" style="margin-bottom: 16px">
+    <div v-if="error" class="surface surface-pad" style="margin-bottom: 16px" role="alert" data-test="overview-error">
       <div class="row-between">
         <span class="small">{{ error }}</span>
         <el-button size="small" @click="load">重试</el-button>
       </div>
     </div>
 
-    <section v-if="waiting.length" class="surface surface-pad stack" style="margin-bottom: 16px">
+    <section v-if="!error && waiting.length" class="surface surface-pad stack" style="margin-bottom: 16px" data-test="overview-waiting">
       <div class="section-head">
         <div>
           <h2 class="section-title">需要你处理</h2>
@@ -46,26 +45,26 @@
       </button>
     </section>
 
-    <div class="summary-strip">
-      <div class="summary-item">
-        <span class="summary-value">{{ active.length }}</span>
+    <div class="summary-strip" data-test="overview-summary">
+      <div class="summary-item" data-test="summary-active">
+        <span class="summary-value">{{ summary.active }}</span>
         <span class="summary-label">进行中</span>
       </div>
-      <div class="summary-item">
-        <span class="summary-value">{{ waiting.length }}</span>
-        <span class="summary-label">等待处理</span>
+      <div class="summary-item" data-test="summary-waiting-user">
+        <span class="summary-value">{{ summary.waitingUser }}</span>
+        <span class="summary-label">等待输入</span>
       </div>
-      <div class="summary-item">
-        <span class="summary-value">{{ done.length }}</span>
-        <span class="summary-label">最近完成</span>
+      <div class="summary-item" data-test="summary-done">
+        <span class="summary-value">{{ summary.done }}</span>
+        <span class="summary-label">已完成</span>
       </div>
-      <div class="summary-item">
-        <span class="summary-value">{{ tasks.length }}</span>
+      <div class="summary-item" data-test="summary-total">
+        <span class="summary-value">{{ summary.total }}</span>
         <span class="summary-label">全部任务</span>
       </div>
     </div>
 
-    <div class="grid grid-2" style="margin-top: 16px; align-items: start">
+    <div v-if="!error" class="grid grid-2" style="margin-top: 16px; align-items: start">
       <section class="surface surface-pad">
         <div class="section-head">
           <div>
@@ -77,13 +76,13 @@
           </div>
         </div>
 
-        <div v-if="loading" class="skeleton-list">
+        <div v-if="loading" class="skeleton-list" data-test="overview-loading">
           <div v-for="i in 3" :key="i" class="skeleton-row"></div>
         </div>
-        <div v-else-if="!active.length" class="empty-state">
+        <div v-else-if="!active.length" class="empty-state" data-test="overview-active-empty">
           <span class="empty-state__icon"><el-icon><List /></el-icon></span>
           <p class="empty-state__title">没有进行中的任务</p>
-          <p class="empty-state__text">创建一个任务，从授权目标开始收集资产和验证假设。</p>
+          <p class="empty-state__text">新建任务后，运行中的任务会显示在这里。</p>
           <div class="empty-state__actions">
             <el-button type="primary" size="small" @click="$router.push('/ai-scan')">开始扫描</el-button>
           </div>
@@ -94,6 +93,7 @@
             :key="task.taskId"
             type="button"
             class="list-row task-row"
+            data-test="overview-active-row"
             @click="openTask(task.taskId)"
           >
             <span>
@@ -113,17 +113,20 @@
         <div class="section-head">
           <div>
             <h2 class="section-title">最近完成</h2>
-            <p class="section-sub">已完成或已停止的任务</p>
+            <p class="section-sub">最近完成的任务（仅状态为已完成）</p>
           </div>
           <div class="section-head__actions">
             <el-button link type="primary" @click="$router.push('/reports')">报告</el-button>
           </div>
         </div>
 
-        <div v-if="!done.length" class="empty-state">
+        <div v-if="loading" class="skeleton-list" data-test="overview-done-loading">
+          <div v-for="i in 3" :key="i" class="skeleton-row"></div>
+        </div>
+        <div v-else-if="!done.length" class="empty-state" data-test="overview-done-empty">
           <span class="empty-state__icon"><el-icon><Document /></el-icon></span>
-          <p class="empty-state__title">还没有完成的任务</p>
-          <p class="empty-state__text">任务完成后，报告和证据会出现在这里。</p>
+          <p class="empty-state__title">还没有已完成的任务</p>
+          <p class="empty-state__text">状态为已完成的任务会显示在这里。</p>
         </div>
         <div v-else class="list">
           <button
@@ -131,6 +134,7 @@
             :key="task.taskId"
             type="button"
             class="list-row task-row"
+            data-test="overview-done-row"
             @click="openTask(task.taskId)"
           >
             <span>
@@ -154,18 +158,43 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, Document, List, MagicStick, Refresh, Warning } from '@element-plus/icons-vue'
 import { listTasks } from '@/api/tasks'
-import { isTerminal, isWaiting, normalizeTaskPage, relativeTime, stateKind, stateLabel, waitingPrompt } from '@/utils/taskState'
+import { isWaiting, normalizeTaskPage, relativeTime, stateKind, stateLabel, waitingPrompt } from '@/utils/taskState'
 
 const router = useRouter()
 const tasks = ref([])
+const total = ref(null)
 const loading = ref(false)
+const loaded = ref(false)
 const error = ref('')
+const PAGE_SIZE = 100
 
 const waiting = computed(() => tasks.value.filter((t) => isWaiting(t.state)))
+const waitingUserCount = computed(() => tasks.value.filter((t) => t.state === 'waiting_user').length)
 const active = computed(() =>
   tasks.value.filter((t) => ['created', 'planning', 'running', 'finalizing'].includes(t.state))
 )
-const done = computed(() => tasks.value.filter((t) => isTerminal(t.state)).slice(0, 6))
+const doneAll = computed(() => {
+  const timestamp = (task) => {
+    const value = Date.parse(task.finishedAt || task.updatedAt || task.createdAt || '')
+    return Number.isFinite(value) ? value : 0
+  }
+  return tasks.value.filter((t) => t.state === 'done').sort((a, b) => timestamp(b) - timestamp(a))
+})
+const done = computed(() => doneAll.value.slice(0, 6))
+const summary = computed(() => {
+  if (loading.value && !loaded.value) {
+    return { active: '…', waitingUser: '…', done: '…', total: '…' }
+  }
+  if (error.value) {
+    return { active: '—', waitingUser: '—', done: '—', total: '—' }
+  }
+  return {
+    active: active.value.length,
+    waitingUser: waitingUserCount.value,
+    done: doneAll.value.length,
+    total: total.value ?? '—'
+  }
+})
 
 function waitingTitle(state) {
   return waitingPrompt(state).title
@@ -181,14 +210,35 @@ function openTask(id) {
   router.push(`/tasks/${id}`)
 }
 
+async function fetchAllTasks() {
+  const first = await listTasks({ page: 1, size: PAGE_SIZE })
+  const firstPage = normalizeTaskPage(first?.data, { page: 1, size: PAGE_SIZE })
+  const totalCount = Number(firstPage.total)
+  if (!Number.isFinite(totalCount) || totalCount < 0) {
+    throw new Error('任务总数缺失，无法确认完整列表')
+  }
+  const items = [...firstPage.items]
+  const pages = Math.ceil(totalCount / PAGE_SIZE)
+  for (let page = 2; page <= pages; page += 1) {
+    const res = await listTasks({ page, size: PAGE_SIZE })
+    const pageData = normalizeTaskPage(res?.data, { page, size: PAGE_SIZE })
+    items.push(...pageData.items)
+  }
+  return { items, total: totalCount }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const res = await listTasks({ page: 1, size: 50 })
-    tasks.value = normalizeTaskPage(res.data, { page: 1, size: 50 }).items
+    const result = await fetchAllTasks()
+    tasks.value = result.items
+    total.value = result.total
+    loaded.value = true
   } catch (e) {
     tasks.value = []
+    total.value = null
+    loaded.value = false
     error.value = e?.message || '任务加载失败，请检查后端服务。'
   } finally {
     loading.value = false

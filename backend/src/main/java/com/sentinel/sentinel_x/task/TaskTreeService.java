@@ -434,6 +434,10 @@ public class TaskTreeService {
                     "status 只允许 " + FINDING_STATUSES);
         }
         List<String> ids = requireOwnedEvidence(taskId, evidenceIds);
+        if ("confirmed".equals(normalizedStatus) && ids.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR,
+                    "confirmed finding 必须引用至少一条属于当前任务的 evidence");
+        }
         String safeTitle = title == null || title.isBlank() ? "(untitled)" : title.trim();
         String safeHypothesis = hypothesisId == null || hypothesisId.isBlank() ? null : hypothesisId.trim();
         String safeSeverity = severity == null || severity.isBlank() ? "medium" : severity.trim().toLowerCase();
@@ -671,20 +675,6 @@ public class TaskTreeService {
     }
 
     private Map<String, Object> initialTree(TaskRecord task) {
-        Map<String, Object> root = new LinkedHashMap<>();
-        root.put("id", UUID.randomUUID().toString());
-        root.put("parent_id", "");
-        root.put("dimension", "business");
-        root.put("claim", "先建立目标业务模型，再验证最可能的攻击面");
-        root.put("status", "open");
-        root.put("confidence", 0.5);
-        root.put("impact", 0.8);
-        root.put("cost", 0.3);
-        root.put("evidence_ids", new ArrayList<>());
-        root.put("failure_count", 0);
-        root.put("no_evidence_rounds", 0);
-        root.put("created_at", LocalDateTime.now().toString());
-
         Map<String, Object> target = new LinkedHashMap<>();
         target.put("url", task.getTargetUrl());
         target.put("tech_stack", new ArrayList<>());
@@ -699,7 +689,7 @@ public class TaskTreeService {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("version", 1);
         tree.put("target", target);
-        tree.put("hypotheses", new ArrayList<>(List.of(root)));
+        tree.put("hypotheses", new ArrayList<>());
         tree.put("attempts", new ArrayList<>());
         tree.put("edges", new ArrayList<>());
         tree.put("stats", new LinkedHashMap<>());

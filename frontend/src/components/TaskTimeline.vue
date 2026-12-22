@@ -17,13 +17,13 @@
       <div v-for="i in 4" :key="i" class="skeleton-row"></div>
     </div>
 
-    <div v-else-if="!items.length" class="empty-state" data-test="timeline-empty">
+    <div v-else-if="!items.length && !error" class="empty-state" data-test="timeline-empty">
       <span class="empty-state__icon"><el-icon><Clock /></el-icon></span>
       <p class="empty-state__title">还没有时间线记录</p>
       <p class="empty-state__text">任务状态变化和工具执行后，会在这里汇总。</p>
     </div>
 
-    <ol v-else class="timeline" data-test="timeline-list">
+    <ol v-else-if="items.length" class="timeline" data-test="timeline-list">
       <li v-for="(item, index) in items" :key="item.seq ?? index" class="timeline__item">
         <span class="timeline__dot" :class="`is-${tone(item.kind)}`"></span>
         <div class="timeline__body">

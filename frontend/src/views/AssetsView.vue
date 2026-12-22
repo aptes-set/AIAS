@@ -24,18 +24,18 @@
           @clear="search"
         />
         <el-button @click="search">搜索</el-button>
-        <span class="toolbar__count">{{ total }} 个资产</span>
+        <span class="toolbar__count" data-test="asset-count">{{ loading && !loaded ? '…' : error ? '—' : `${total} 个资产` }}</span>
       </div>
 
-      <div v-if="error" class="inline-error">
+      <div v-if="error" class="inline-error" role="alert" data-test="assets-error">
         <span>{{ error }}</span>
         <el-button link type="primary" @click="load">重试</el-button>
       </div>
 
-      <div v-if="loading" class="skeleton-list">
+      <div v-if="loading" class="skeleton-list" data-test="assets-loading">
         <div v-for="i in 5" :key="i" class="skeleton-row"></div>
       </div>
-      <div v-else-if="!rows.length" class="empty-state">
+      <div v-else-if="!error && !rows.length" class="empty-state" data-test="assets-empty">
         <span class="empty-state__icon"><el-icon><Box /></el-icon></span>
         <p class="empty-state__title">{{ keyword ? '没有匹配的资产' : '还没有资产' }}</p>
         <p class="empty-state__text">{{ keyword ? '换一个关键词试试。' : '新增一个资产，或让任务自动发现。' }}</p>
@@ -43,7 +43,7 @@
           <el-button v-if="!keyword" type="primary" @click="openCreate">新增资产</el-button>
         </div>
       </div>
-      <el-table v-else :data="rows" style="width: 100%" row-key="id" @row-click="openDetail">
+      <el-table v-else-if="rows.length" :data="rows" style="width: 100%" row-key="id" @row-click="openDetail">
         <el-table-column prop="assetName" label="资产" min-width="180">
           <template #default="{ row }">
             <div class="cell-main">{{ row.assetName || row.name || '—' }}</div>
@@ -120,6 +120,7 @@ const pageNum = ref(1)
 const pageSize = 20
 const keyword = ref('')
 const loading = ref(false)
+const loaded = ref(false)
 const error = ref('')
 const createOpen = ref(false)
 const creating = ref(false)
@@ -139,8 +140,10 @@ async function load() {
     })
     rows.value = res.data?.records || []
     total.value = Number(res.data?.total || 0)
+    loaded.value = true
   } catch (e) {
     rows.value = []
+    loaded.value = false
     error.value = e?.message || '资产加载失败'
   } finally {
     loading.value = false

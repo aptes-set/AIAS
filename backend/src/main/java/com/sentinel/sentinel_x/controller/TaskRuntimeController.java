@@ -12,9 +12,10 @@ import com.sentinel.sentinel_x.dto.TaskStopRequest;
 import com.sentinel.sentinel_x.dto.TaskView;
 import com.sentinel.sentinel_x.service.UserAccountService;
 import com.sentinel.sentinel_x.task.TaskRuntimeService;
+import com.sentinel.sentinel_x.task.TaskMessageService;
 import com.sentinel.sentinel_x.task.TaskState;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -33,7 +34,6 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/v1/tasks")
-@RequiredArgsConstructor
 public class TaskRuntimeController {
 
     private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
@@ -50,6 +50,22 @@ public class TaskRuntimeController {
 
     private final TaskRuntimeService taskRuntimeService;
     private final UserAccountService userAccountService;
+    private final TaskMessageService taskMessageService;
+
+    /** Compatibility constructor used by existing controller unit tests. */
+    public TaskRuntimeController(TaskRuntimeService taskRuntimeService,
+                                 UserAccountService userAccountService) {
+        this(taskRuntimeService, userAccountService, null);
+    }
+
+    @Autowired
+    public TaskRuntimeController(TaskRuntimeService taskRuntimeService,
+                                 UserAccountService userAccountService,
+                                 TaskMessageService taskMessageService) {
+        this.taskRuntimeService = taskRuntimeService;
+        this.userAccountService = userAccountService;
+        this.taskMessageService = taskMessageService;
+    }
 
     @PostMapping
     public Result<TaskView> create(@Valid @RequestBody TaskCreateRequest request) {
@@ -185,8 +201,16 @@ public class TaskRuntimeController {
     @PostMapping("/{taskId}/resume")
     public Result<TaskView> resume(@PathVariable String taskId,
                                    @RequestBody(required = false) TaskResumeRequest request) {
-        return Result.success(taskRuntimeService.resume(uid(), taskId,
-                request == null ? new TaskResumeRequest() : request));
+        TaskResumeRequest effective = request == null ? new TaskResumeRequest() : request;
+        Long userId = uid();
+        TaskView view = taskRuntimeService.resume(userId, taskId, effective);
+        if (taskMessageService != null) {
+            String payload = effective.getPayload() == null ? "" : String.valueOf(effective.getPayload());
+            String text = "继续任务（" + (effective.getType() == null ? "user" : effective.getType())
+                    + "）" + (payload.isBlank() ? "" : "：" + payload);
+            taskMessageService.postUser(userId, taskId, text);
+        }
+        return Result.success(view);
     }
 
     private void writeEvent(OutputStream output, com.sentinel.sentinel_x.dto.TaskEventView event)

@@ -6,7 +6,7 @@
           <el-icon><ArrowLeft /></el-icon> 设置
         </button>
         <h1 class="page-title">访问管理</h1>
-        <p class="page-sub">账户和角色。敏感操作仍由后端权限校验。</p>
+        <p class="page-sub">账户和角色列表。</p>
       </div>
       <div class="page-head__actions">
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
@@ -27,13 +27,16 @@
         </button>
       </div>
 
-      <div v-if="error" class="inline-error">{{ error }}</div>
+      <div v-if="error" class="inline-error" role="alert" data-test="access-error">
+        <span>{{ error }}</span>
+        <el-button link type="primary" @click="load">重试</el-button>
+      </div>
       <div v-if="loading" class="skeleton-list">
         <div v-for="i in 4" :key="i" class="skeleton-row"></div>
       </div>
 
-      <template v-else-if="tabKey === 'users'">
-        <el-table :data="users" style="width: 100%" row-key="id">
+      <template v-else-if="!error && tabKey === 'users'">
+        <el-table :data="users" style="width: 100%" row-key="id" empty-text="暂无用户">
           <el-table-column prop="username" label="用户名" min-width="180" />
           <el-table-column prop="status" label="状态" width="100">
             <template #default="{ row }">
@@ -49,8 +52,8 @@
         </el-table>
       </template>
 
-      <template v-else>
-        <el-table :data="roles" style="width: 100%" row-key="id">
+      <template v-else-if="!error">
+        <el-table :data="roles" style="width: 100%" row-key="id" empty-text="暂无角色">
           <el-table-column prop="roleName" label="角色" min-width="180" />
           <el-table-column prop="roleCode" label="代码" width="150" />
           <el-table-column prop="description" label="说明" min-width="220" />

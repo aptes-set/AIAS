@@ -1092,6 +1092,122 @@ class LLMClient:
             "usage": self.last_usage,
         }
 
+    async def chat_with_tools_stream(
+        self,
+        messages: list[dict],
+        tools: list[dict] | None = None,
+        tool_choice: str = "auto",
+        *,
+        preserve_context: bool = True,
+        on_delta: Any = None,
+    ) -> dict:
+        """OpenAI-compatible streaming tool call aggregation.
+
+        Content/reasoning deltas are forwarded to ``on_delta(kind, text)`` as
+        soon as the provider sends them.  Tool-call fragments are accumulated by
+        streaming index and only returned as the same final structure as
+        :meth:`chat_with_tools`.
+        """
+        api_key, base_url, model = self._resolve_credentials()
+        payload = {
+            "model": model,
+            "messages": list(messages or []) if preserve_context else _fit_messages(messages),
+            "temperature": llm_temperature(),
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = tool_choice
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        calls: dict[int, dict[str, Any]] = {}
+        finish_reason = "stop"
+        usage: dict[str, Any] = {}
+        url = base_url.rstrip("/") + "/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+        }
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with client.stream("POST", url, headers=headers, json=payload) as response:
+                response.raise_for_status()
+                ctype = (response.headers.get("content-type") or "").lower()
+                if "application/json" in ctype:
+                    data = json.loads((await response.aread()).decode("utf-8"))
+                    choice = (data.get("choices") or [{}])[0]
+                    msg = choice.get("message") or {}
+                    usage = data.get("usage") or {}
+                    self.last_usage = {
+                        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                        "completion_tokens": int(usage.get("completion_tokens") or 0),
+                    }
+                    return {
+                        "content": msg.get("content"), "tool_calls": msg.get("tool_calls"),
+                        "reasoning_content": msg.get("reasoning_content"),
+                        "finish_reason": choice.get("finish_reason", "stop"),
+                        "usage": self.last_usage,
+                    }
+                async for raw_line in response.aiter_lines():
+                    line = (raw_line or "").strip()
+                    if not line or line.startswith(":") or not line.startswith("data:"):
+                        continue
+                    chunk = line[5:].strip()
+                    if chunk == "[DONE]":
+                        break
+                    try:
+                        obj = json.loads(chunk)
+                    except ValueError:
+                        continue
+                    if isinstance(obj.get("usage"), dict):
+                        usage = obj["usage"]
+                    choices = obj.get("choices") or []
+                    if not choices:
+                        continue
+                    choice = choices[0] or {}
+                    if choice.get("finish_reason"):
+                        finish_reason = str(choice["finish_reason"])
+                    delta = choice.get("delta") or {}
+                    text_value = delta.get("content")
+                    if isinstance(text_value, str) and text_value:
+                        content_parts.append(text_value)
+                        if on_delta is not None:
+                            await on_delta("content", text_value)
+                    reasoning_value = delta.get("reasoning_content") or delta.get("reasoning") or delta.get("thinking")
+                    if isinstance(reasoning_value, str) and reasoning_value:
+                        reasoning_parts.append(reasoning_value)
+                        if on_delta is not None:
+                            await on_delta("reasoning", reasoning_value)
+                    for tc in delta.get("tool_calls") or []:
+                        if not isinstance(tc, dict):
+                            continue
+                        idx = int(tc.get("index") or 0)
+                        cur = calls.setdefault(idx, {"id": "", "type": "function",
+                                                     "function": {"name": "", "arguments": ""}})
+                        if tc.get("id"):
+                            cur["id"] = str(tc["id"])
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            cur["function"]["name"] += str(fn["name"])
+                        if fn.get("arguments"):
+                            cur["function"]["arguments"] += str(fn["arguments"])
+        self.last_usage = {
+            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+            "completion_tokens": int(usage.get("completion_tokens") or 0),
+        }
+        tool_list = [calls[i] for i in sorted(calls)] or None
+        for i, call in enumerate(tool_list or []):
+            if not call.get("id"):
+                call["id"] = f"call_stream_{int(time.time() * 1000)}_{i}"
+        return {
+            "content": "".join(content_parts) if content_parts else None,
+            "tool_calls": tool_list,
+            "reasoning_content": "".join(reasoning_parts) if reasoning_parts else None,
+            "finish_reason": finish_reason,
+            "usage": self.last_usage,
+        }
+
 
 llm = LLMClient()
 

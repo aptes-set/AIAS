@@ -78,4 +78,10 @@ public interface TaskRuntimeService {
 
     /** Internal worker: finalize the task and generate an incomplete report if needed. */
     TaskView finalizeExternal(String taskId, String reason);
+
+    /** Internal worker heartbeat.  Returns the task view incl. stopRequested/state. */
+    TaskView heartbeatExternal(String taskId, String workerId);
+
+    /** Internal worker: successful completion -> final report -> done. */
+    TaskView completeExternal(String taskId, String reason);
 }

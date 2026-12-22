@@ -1,0 +1,1099 @@
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+.............s..s...................ss.................................. [ 20%]
+.......................................................sss.............. [ 22%]
+........................................................................ [ 23%]
+....................................s................................... [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+................................................s....sssssssssssssssssss [ 44%]
+s....................................................................... [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+............................................................s........... [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+....................................................ss.....s............ [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................sssss........................... [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+..................s................................                      [100%]
+============================== warnings summary ===============================
+tests/test_ad_endpoint_tools.py::test_ldap_search_requires_host_and_base
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\ldap3\utils\asn1.py:50: DeprecationWarning: tagMap is deprecated. Please use TAG_MAP instead.
+    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder
+
+tests/test_ad_endpoint_tools.py::test_ldap_search_requires_host_and_base
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\ldap3\utils\asn1.py:50: DeprecationWarning: typeMap is deprecated. Please use TYPE_MAP instead.
+    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder
+
+tests/test_asset_graph_retirement.py::test_pivot_success_writes_only_runtime_graph_and_never_posts_legacy_asset_graph
+  D:\projects\AIAS\ai-platform\tests\test_asset_graph_retirement.py:57: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return await super().request(method, url, **kwargs)
+
+tests/test_conversations.py::test_main_registers_conversations_api
+tests/test_scopesentry_sync.py::test_router_is_mounted_in_app_main
+tests/test_wiring_main.py::test_new_routers_are_mounted_with_real_paths
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+tests/test_wiring_wave3.py::test_wave3_routers_mounted_on_production_entry
+tests/test_wiring_wave3.py::test_wave3_operations_are_not_mounted_twice
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID oob_http_oob_http__token__delete for function oob_http at D:\projects\AIAS\ai-platform\app\oob\routers.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_conversations.py::test_main_registers_conversations_api
+tests/test_scopesentry_sync.py::test_router_is_mounted_in_app_main
+tests/test_wiring_main.py::test_new_routers_are_mounted_with_real_paths
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+tests/test_wiring_wave3.py::test_wave3_routers_mounted_on_production_entry
+tests/test_wiring_wave3.py::test_wave3_operations_are_not_mounted_twice
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID oob_http_path_oob_http__token___rest__delete for function oob_http_path at D:\projects\AIAS\ai-platform\app\oob\routers.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_pivot_post.py::test_post_raw_body_is_echoed
+tests/test_pivot_post.py::test_put_json_body_is_echoed
+tests/test_pivot_post.py::test_patch_form_body_is_echoed
+tests/test_pivot_post.py::test_post_without_body_is_allowed
+tests/test_pivot_post.py::test_get_is_still_supported
+  D:\projects\AIAS\ai-platform\app\runtime\pivot.py:666: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    resp = await client.request(verb, request_url, **request_kwargs)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID health_health_get for function health at D:\projects\AIAS\ai-platform\app\routers\health.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID search_api_v1_search_post for function search at D:\projects\AIAS\ai-platform\app\routers\search.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID analyze_js_endpoint_api_v1_analyze_js_post for function analyze_js_endpoint at D:\projects\AIAS\ai-platform\app\routers\analyze.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID analyze_crypto_endpoint_api_v1_analyze_crypto_post for function analyze_crypto_endpoint at D:\projects\AIAS\ai-platform\app\routers\analyze.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID analyze_vuln_endpoint_api_v1_analyze_vuln_post for function analyze_vuln_endpoint at D:\projects\AIAS\ai-platform\app\routers\analyze.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID analyze_evidence_api_v1_analyze_evidence_post for function analyze_evidence at D:\projects\AIAS\ai-platform\app\routers\analyze.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID chat_api_v1_chat_post for function chat at D:\projects\AIAS\ai-platform\app\routers\chat.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID chat_mention_search_api_v1_chat_mentions_get for function chat_mention_search at D:\projects\AIAS\ai-platform\app\routers\chat.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID chat_upload_attachment_api_v1_chat_upload_post for function chat_upload_attachment at D:\projects\AIAS\ai-platform\app\routers\chat.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID summarize_batch_endpoint_api_v1_summarize_batch_post for function summarize_batch_endpoint at D:\projects\AIAS\ai-platform\app\routers\batch.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID generate_rule_endpoint_api_v1_generate_rule_post for function generate_rule_endpoint at D:\projects\AIAS\ai-platform\app\routers\intel.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID summarize_scan_endpoint_api_v1_summarize_scan_post for function summarize_scan_endpoint at D:\projects\AIAS\ai-platform\app\routers\intel.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID assess_authz_endpoint_api_v1_assess_authz_post for function assess_authz_endpoint at D:\projects\AIAS\ai-platform\app\routers\intel.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID fuse_evidence_endpoint_api_v1_fuse_evidence_post for function fuse_evidence_endpoint at D:\projects\AIAS\ai-platform\app\routers\intel.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID analyze_evidence_v4_v2_analyze_evidence_post for function analyze_evidence_v4 at D:\projects\AIAS\ai-platform\app\routers\intel.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID analyze_dev_mindset_endpoint_api_v1_analyze_dev_mindset_post for function analyze_dev_mindset_endpoint at D:\projects\AIAS\ai-platform\app\routers\dev_mindset.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID convert_expert_signal_endpoint_api_v1_convert_expert_signal_post for function convert_expert_signal_endpoint at D:\projects\AIAS\ai-platform\app\routers\expert_signal.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID extract_keywords_endpoint_api_v1_extract_keywords_post for function extract_keywords_endpoint at D:\projects\AIAS\ai-platform\app\routers\dataflow.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID analyze_dataflow_endpoint_api_v1_analyze_dataflow_post for function analyze_dataflow_endpoint at D:\projects\AIAS\ai-platform\app\routers\dataflow.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID detect_ai_code_endpoint_api_v1_detect_ai_code_post for function detect_ai_code_endpoint at D:\projects\AIAS\ai-platform\app\routers\psychology.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID analyze_developer_psychology_endpoint_api_v1_analyze_developer_psychology_post for function analyze_developer_psychology_endpoint at D:\projects\AIAS\ai-platform\app\routers\psychology.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ingest_contribution_endpoint_api_v1_ingest_contribution_post for function ingest_contribution_endpoint at D:\projects\AIAS\ai-platform\app\routers\contribution.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID knowledge_stats_endpoint_api_v1_knowledge_stats_get for function knowledge_stats_endpoint at D:\projects\AIAS\ai-platform\app\routers\contribution.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_models_api_v1_models_get for function list_models at D:\projects\AIAS\ai-platform\app\routers\models.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID cve_refresh_api_v1_cve_refresh_post for function cve_refresh at D:\projects\AIAS\ai-platform\app\routers\cve.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID cve_stats_api_v1_cve_stats_get for function cve_stats at D:\projects\AIAS\ai-platform\app\routers\cve.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID cve_fingerprint_api_v1_cve_fingerprint_post for function cve_fingerprint at D:\projects\AIAS\ai-platform\app\routers\cve.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID cve_search_api_v1_cve_search_get for function cve_search at D:\projects\AIAS\ai-platform\app\routers\cve.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID cve_detail_api_v1_cve__cve_id__get for function cve_detail at D:\projects\AIAS\ai-platform\app\routers\cve.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID cve_experience_api_v1_cve_experience_post for function cve_experience at D:\projects\AIAS\ai-platform\app\routers\cve.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ai_detect_api_v1_ai_security_detect_post for function ai_detect at D:\projects\AIAS\ai-platform\app\routers\ai_security.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ai_document_api_v1_ai_security_document_post for function ai_document at D:\projects\AIAS\ai-platform\app\routers\ai_security.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ai_redact_api_v1_ai_security_redact_post for function ai_redact at D:\projects\AIAS\ai-platform\app\routers\ai_security.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ai_guard_api_v1_ai_security_guard_post for function ai_guard at D:\projects\AIAS\ai-platform\app\routers\ai_security.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ai_corpus_api_v1_ai_security_corpus_get for function ai_corpus at D:\projects\AIAS\ai-platform\app\routers\ai_security.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ai_scan_api_v1_ai_security_scan_post for function ai_scan at D:\projects\AIAS\ai-platform\app\routers\ai_security.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ai_leak_check_api_v1_ai_security_leak_check_post for function ai_leak_check at D:\projects\AIAS\ai-platform\app\routers\ai_security.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID intent_analyze_api_v1_intent_analyze_post for function intent_analyze at D:\projects\AIAS\ai-platform\app\routers\intent.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID intent_capabilities_api_v1_intent_capabilities_get for function intent_capabilities at D:\projects\AIAS\ai-platform\app\routers\intent.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID freeze_plan_api_v1_intent_plan_freeze_post for function freeze_plan at D:\projects\AIAS\ai-platform\app\routers\intent.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID plan_status_api_v1_intent_plan_status_get for function plan_status at D:\projects\AIAS\ai-platform\app\routers\intent.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID research_capabilities_api_v1_research_capabilities_get for function research_capabilities at D:\projects\AIAS\ai-platform\app\routers\research.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID research_surface_api_v1_research_surface_post for function research_surface at D:\projects\AIAS\ai-platform\app\routers\research.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID research_taint_api_v1_research_taint_post for function research_taint at D:\projects\AIAS\ai-platform\app\routers\research.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID research_patchdiff_api_v1_research_patch_diff_post for function research_patchdiff at D:\projects\AIAS\ai-platform\app\routers\research.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID research_plan_api_v1_research_plan_post for function research_plan at D:\projects\AIAS\ai-platform\app\routers\research.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID research_campaign_api_v1_research_campaign_post for function research_campaign at D:\projects\AIAS\ai-platform\app\routers\research.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID research_probes_api_v1_research_probes_post for function research_probes at D:\projects\AIAS\ai-platform\app\routers\research.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID research_chain_api_v1_research_chain_post for function research_chain at D:\projects\AIAS\ai-platform\app\routers\research.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID knowledge_lookup_api_v1_knowledge_lookup_post for function knowledge_lookup at D:\projects\AIAS\ai-platform\app\routers\knowledge.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID knowledge_search_api_v1_knowledge_search_post for function knowledge_search at D:\projects\AIAS\ai-platform\app\routers\knowledge.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID knowledge_sources_api_v1_knowledge_sources_get for function knowledge_sources at D:\projects\AIAS\ai-platform\app\routers\knowledge.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID plan_next_api_api_v1_plan_next_post for function plan_next_api at D:\projects\AIAS\ai-platform\app\routers\plan.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_domains_api_v1_domains_get for function list_domains at D:\projects\AIAS\ai-platform\app\routers\domains.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID validate_domains_api_v1_domains_validate_get for function validate_domains at D:\projects\AIAS\ai-platform\app\routers\domains.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_domain_api_v1_domains__domain__get for function get_domain at D:\projects\AIAS\ai-platform\app\routers\domains.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ctf_run_api_v1_ctf_run_post for function ctf_run at D:\projects\AIAS\ai-platform\app\routers\ctf.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_adapters_api_v1_auth_adapters_get for function list_adapters at D:\projects\AIAS\ai-platform\app\routers\auth.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_challenge_api_v1_auth_challenge_post for function create_challenge at D:\projects\AIAS\ai-platform\app\routers\auth.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID send_api_v1_auth_send_code_post for function send at D:\projects\AIAS\ai-platform\app\routers\auth.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID submit_auth_api_v1_auth_submit_post for function submit_auth at D:\projects\AIAS\ai-platform\app\routers\auth.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID refresh_api_v1_auth_captcha_refresh_post for function refresh at D:\projects\AIAS\ai-platform\app\routers\auth.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID discover_fields_api_v1_auth_discover_post for function discover_fields at D:\projects\AIAS\ai-platform\app\routers\auth.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID report_pdf_api_internal_v1_report_pdf_post for function report_pdf at D:\projects\AIAS\ai-platform\app\routers\report_internal.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID report_compose_api_internal_v1_report_compose_post for function report_compose at D:\projects\AIAS\ai-platform\app\routers\report_internal.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_token_api_internal_v1_oob_tokens_post for function create_token at D:\projects\AIAS\ai-platform\app\oob\routers.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_tokens_api_internal_v1_oob_tokens_get for function list_tokens at D:\projects\AIAS\ai-platform\app\oob\routers.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_callbacks_api_internal_v1_oob_callbacks_get for function list_callbacks at D:\projects\AIAS\ai-platform\app\oob\routers.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID oob_health_api_internal_v1_oob_health_get for function oob_health at D:\projects\AIAS\ai-platform\app\oob\routers.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_channels_notify_channels_get for function list_channels at D:\projects\AIAS\ai-platform\app\routers\notify_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID upsert_channel_notify_channels_post for function upsert_channel at D:\projects\AIAS\ai-platform\app\routers\notify_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID toggle_channel_notify_channels__channel_id__enabled_patch for function toggle_channel at D:\projects\AIAS\ai-platform\app\routers\notify_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_channel_notify_channels__channel_id__delete for function delete_channel at D:\projects\AIAS\ai-platform\app\routers\notify_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_event_notify_events_post for function create_event at D:\projects\AIAS\ai-platform\app\routers\notify_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID preview_notify_template_notify_templates_preview_post for function preview_notify_template at D:\projects\AIAS\ai-platform\app\routers\notify_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID deliver_notify_deliver_post for function deliver at D:\projects\AIAS\ai-platform\app\routers\notify_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID notify_audit_notify_audit_get for function notify_audit at D:\projects\AIAS\ai-platform\app\routers\notify_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID update_check_update_check_get for function update_check at D:\projects\AIAS\ai-platform\app\routers\update_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID update_update_post for function update at D:\projects\AIAS\ai-platform\app\routers\update_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID update_rollback_update_rollback_post for function update_rollback at D:\projects\AIAS\ai-platform\app\routers\update_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ask_side_question_tasks__task_id__side_questions_post for function ask_side_question at D:\projects\AIAS\ai-platform\app\routers\sidequestion_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_side_questions_tasks__task_id__side_questions_get for function list_side_questions at D:\projects\AIAS\ai-platform\app\routers\sidequestion_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_side_questions_tasks__task_id__side_questions_delete for function delete_side_questions at D:\projects\AIAS\ai-platform\app\routers\sidequestion_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID query_assets_assets_get for function query_assets at D:\projects\AIAS\ai-platform\app\routers\assets.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID upsert_asset_assets_post for function upsert_asset at D:\projects\AIAS\ai-platform\app\routers\assets.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID enrich_asset_assets__asset_id__enrich_post for function enrich_asset at D:\projects\AIAS\ai-platform\app\routers\assets.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_asset_assets__asset_id__get for function get_asset at D:\projects\AIAS\ai-platform\app\routers\assets.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID query_assets_api_v1_assets_get for function query_assets at D:\projects\AIAS\ai-platform\app\routers\assets.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID upsert_asset_api_v1_assets_post for function upsert_asset at D:\projects\AIAS\ai-platform\app\routers\assets.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID enrich_asset_api_v1_assets__asset_id__enrich_post for function enrich_asset at D:\projects\AIAS\ai-platform\app\routers\assets.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_asset_api_v1_assets__asset_id__get for function get_asset at D:\projects\AIAS\ai-platform\app\routers\assets.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID export_task_archive_export_post for function export_task at D:\projects\AIAS\ai-platform\app\routers\archive_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID import_package_archive_import_post for function import_package at D:\projects\AIAS\ai-platform\app\routers\archive_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_archives_archive_list_get for function list_archives at D:\projects\AIAS\ai-platform\app\routers\archive_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID restore_archives_archive_restore_post for function restore_archives at D:\projects\AIAS\ai-platform\app\routers\archive_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_archive_archive__archive_id__get for function get_archive at D:\projects\AIAS\ai-platform\app\routers\archive_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_archive_archive__archive_id__delete for function delete_archive at D:\projects\AIAS\ai-platform\app\routers\archive_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID recover_archives_archive_recover_post for function recover_archives at D:\projects\AIAS\ai-platform\app\routers\archive_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_retest_retest_post for function create_retest at D:\projects\AIAS\ai-platform\app\routers\retest_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID finish_retest_retest__retest_id__finish_post for function finish_retest at D:\projects\AIAS\ai-platform\app\routers\retest_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_active_retests_retest_active_get for function list_active_retests at D:\projects\AIAS\ai-platform\app\routers\retest_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_finding_retests_retest_finding__finding_id__get for function list_finding_retests at D:\projects\AIAS\ai-platform\app\routers\retest_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_files_workspace__task_id__files_get for function list_files at D:\projects\AIAS\ai-platform\app\routers\workspace_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID read_file_workspace__task_id__files__path__get for function read_file at D:\projects\AIAS\ai-platform\app\routers\workspace_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID write_file_workspace__task_id__files__path__put for function write_file at D:\projects\AIAS\ai-platform\app\routers\workspace_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_file_workspace__task_id__files__path__delete for function delete_file at D:\projects\AIAS\ai-platform\app\routers\workspace_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_triggers_triggers_get for function list_triggers at D:\projects\AIAS\ai-platform\app\routers\trigger_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_due_triggers_due_get for function list_due at D:\projects\AIAS\ai-platform\app\routers\trigger_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_trigger_triggers_post for function create_trigger at D:\projects\AIAS\ai-platform\app\routers\trigger_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID patch_trigger_triggers__trigger_id__patch for function patch_trigger at D:\projects\AIAS\ai-platform\app\routers\trigger_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_trigger_triggers__trigger_id__delete for function delete_trigger at D:\projects\AIAS\ai-platform\app\routers\trigger_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID fire_trigger_triggers__trigger_id__fire_post for function fire_trigger at D:\projects\AIAS\ai-platform\app\routers\trigger_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID evaluate_triggers_evaluate_post for function evaluate at D:\projects\AIAS\ai-platform\app\routers\trigger_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_skills_skills_get for function list_skills at D:\projects\AIAS\ai-platform\app\routers\skillpkg_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID skill_usage_skills_usage_get for function skill_usage at D:\projects\AIAS\ai-platform\app\routers\skillpkg_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID install_skill_skills_install_post for function install_skill at D:\projects\AIAS\ai-platform\app\routers\skillpkg_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID uninstall_skill_skills__name__delete for function uninstall_skill at D:\projects\AIAS\ai-platform\app\routers\skillpkg_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID set_visibility_skills__name__visibility_patch for function set_visibility at D:\projects\AIAS\ai-platform\app\routers\skillpkg_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID check_method_skills_check_method_post for function check_method at D:\projects\AIAS\ai-platform\app\routers\skillpkg_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_templates_task_templates_get for function list_templates at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_template_task_templates_post for function create_template at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_template_task_templates__template_id__get for function get_template at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID patch_template_task_templates__template_id__patch for function patch_template at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_template_task_templates__template_id__delete for function delete_template at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID instantiate_template_task_templates__template_id__instantiate_post for function instantiate_template at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_categories_task_categories_get for function list_categories at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID category_tree_task_categories_tree_get for function category_tree at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID category_by_path_task_categories_path_get for function category_by_path at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_category_task_categories_post for function create_category at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID ensure_category_path_task_categories_ensure_path_post for function ensure_category_path at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_category_task_categories__category_id__get for function get_category at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID patch_category_task_categories__category_id__patch for function patch_category at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_category_task_categories__category_id__delete for function delete_category at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID category_tasks_task_categories__category_id__tasks_get for function category_tasks at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_metadata_schema_task_metadata_schema_get for function get_metadata_schema at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID put_metadata_schema_task_metadata_schema_put for function put_metadata_schema at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID validate_metadata_task_metadata_validate_post for function validate_metadata at D:\projects\AIAS\ai-platform\app\routers\taskmeta_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_tools_custom_tools_get for function list_tools at D:\projects\AIAS\ai-platform\app\routers\customtool_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_tool_custom_tools_post for function create_tool at D:\projects\AIAS\ai-platform\app\routers\customtool_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_tool_custom_tools__name__delete for function delete_tool at D:\projects\AIAS\ai-platform\app\routers\customtool_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID run_tool_custom_tools__name__run_post for function run_tool at D:\projects\AIAS\ai-platform\app\routers\customtool_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID usage_summary_tool_usage_get for function usage_summary at D:\projects\AIAS\ai-platform\app\routers\customtool_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID usage_of_tool_tool_usage__name__get for function usage_of_tool at D:\projects\AIAS\ai-platform\app\routers\customtool_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_companies_api_v1_companies_get for function list_companies at D:\projects\AIAS\ai-platform\app\routers\company_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_company_api_v1_companies_post for function create_company at D:\projects\AIAS\ai-platform\app\routers\company_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID reattribute_api_v1_companies_reattribute_post for function reattribute at D:\projects\AIAS\ai-platform\app\routers\company_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_company_api_v1_companies__company_id__get for function get_company at D:\projects\AIAS\ai-platform\app\routers\company_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_company_api_v1_companies__company_id__delete for function delete_company at D:\projects\AIAS\ai-platform\app\routers\company_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_scope_api_v1_companies__company_id__scope_get for function get_scope at D:\projects\AIAS\ai-platform\app\routers\company_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID add_scope_api_v1_companies__company_id__scope_post for function add_scope at D:\projects\AIAS\ai-platform\app\routers\company_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID update_scope_api_v1_companies__company_id__scope_put for function update_scope at D:\projects\AIAS\ai-platform\app\routers\company_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_findings_api_v1_exploration_findings_get for function list_findings at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_groups_api_v1_exploration_findings_groups_get for function list_groups at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_asset_tree_api_v1_exploration_findings_asset_tree_get for function get_asset_tree at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_stats_api_v1_exploration_findings_stats_get for function get_stats at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID export_findings_api_v1_exploration_findings_export_get for function export_findings at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_active_retests_api_v1_exploration_findings_retests_active_get for function list_active_retests at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_finding_api_v1_exploration_findings__finding_id__get for function get_finding at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_lineage_api_v1_exploration_findings__finding_id__lineage_get for function get_lineage at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID deepen_finding_api_v1_exploration_findings__finding_id__deepen_post for function deepen_finding at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_finding_retests_api_v1_exploration_findings__finding_id__retests_get for function list_finding_retests at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_finding_retest_api_v1_exploration_findings__finding_id__retests_post for function create_finding_retest at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID patch_finding_api_v1_exploration_findings__finding_id__patch for function patch_finding at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_finding_api_v1_exploration_findings__finding_id__delete for function delete_finding at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_traffic_api_v1_exploration_findings__finding_id__traffic_get for function list_traffic at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID bind_traffic_api_v1_exploration_findings__finding_id__traffic_post for function bind_traffic at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID bind_traffic_auto_api_v1_exploration_findings__finding_id__traffic_auto_post for function bind_traffic_auto at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID unbind_traffic_api_v1_exploration_findings__finding_id__traffic__binding_id__delete for function unbind_traffic at D:\projects\AIAS\ai-platform\app\routers\findings_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_session_api_v1_internal_tasks__task_id__sessions_post for function create_session at D:\projects\AIAS\ai-platform\app\routers\auth_session_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_sessions_api_v1_internal_tasks__task_id__sessions_get for function list_sessions at D:\projects\AIAS\ai-platform\app\routers\auth_session_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID revoke_sessions_by_label_api_v1_internal_tasks__task_id__sessions_revoke_by_label_post for function revoke_sessions_by_label at D:\projects\AIAS\ai-platform\app\routers\auth_session_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_session_api_v1_internal_tasks__task_id__sessions__session_id__get for function get_session at D:\projects\AIAS\ai-platform\app\routers\auth_session_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID revoke_session_api_v1_internal_tasks__task_id__sessions__session_id__revoke_post for function revoke_session at D:\projects\AIAS\ai-platform\app\routers\auth_session_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID purge_sessions_api_v1_internal_auth_sessions_purge_post for function purge_sessions at D:\projects\AIAS\ai-platform\app\routers\auth_session_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_rules_api_v1_asset_intercept_rules_get for function list_rules at D:\projects\AIAS\ai-platform\app\routers\asset_intercept_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_rule_api_v1_asset_intercept_rules_post for function create_rule at D:\projects\AIAS\ai-platform\app\routers\asset_intercept_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID patch_rule_api_v1_asset_intercept_rules__rule_id__patch for function patch_rule at D:\projects\AIAS\ai-platform\app\routers\asset_intercept_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_rule_api_v1_asset_intercept_rules__rule_id__delete for function delete_rule at D:\projects\AIAS\ai-platform\app\routers\asset_intercept_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_rules_api_v1_intent_intervention_rules_get for function list_rules at D:\projects\AIAS\ai-platform\app\routers\intent_intervention_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_rule_api_v1_intent_intervention_rules_post for function create_rule at D:\projects\AIAS\ai-platform\app\routers\intent_intervention_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_rule_api_v1_intent_intervention_rules__rule_id__delete for function delete_rule at D:\projects\AIAS\ai-platform\app\routers\intent_intervention_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID report_attempt_api_v1_intent_intervention_attempts_post for function report_attempt at D:\projects\AIAS\ai-platform\app\routers\intent_intervention_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID scopesentry_status_api_v1_sync_scopesentry_status_get for function scopesentry_status at D:\projects\AIAS\ai-platform\app\routers\scopesentry_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID scopesentry_datasource_api_v1_sync_scopesentry_datasource_post for function scopesentry_datasource at D:\projects\AIAS\ai-platform\app\routers\scopesentry_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID scopesentry_projects_api_v1_sync_scopesentry_projects_get for function scopesentry_projects at D:\projects\AIAS\ai-platform\app\routers\scopesentry_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID scopesentry_tasks_api_v1_sync_scopesentry_tasks_get for function scopesentry_tasks at D:\projects\AIAS\ai-platform\app\routers\scopesentry_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID scopesentry_sync_api_v1_sync_scopesentry_sync_post for function scopesentry_sync at D:\projects\AIAS\ai-platform\app\routers\scopesentry_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_conversations_api_v1_conversations_get for function list_conversations at D:\projects\AIAS\ai-platform\app\routers\conversations_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_conversation_api_v1_conversations_post for function create_conversation at D:\projects\AIAS\ai-platform\app\routers\conversations_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_conversation_api_v1_conversations__conversation_id__get for function get_conversation at D:\projects\AIAS\ai-platform\app\routers\conversations_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID update_conversation_api_v1_conversations__conversation_id__patch for function update_conversation at D:\projects\AIAS\ai-platform\app\routers\conversations_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_conversation_api_v1_conversations__conversation_id__delete for function delete_conversation at D:\projects\AIAS\ai-platform\app\routers\conversations_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_messages_api_v1_conversations__conversation_id__messages_get for function list_messages at D:\projects\AIAS\ai-platform\app\routers\conversations_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID post_message_api_v1_conversations__conversation_id__messages_post for function post_message at D:\projects\AIAS\ai-platform\app\routers\conversations_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_agents_api_v1_agents_get for function list_agents at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_agent_api_v1_agents_post for function create_agent at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_agent_api_v1_agents__agent_key__get for function get_agent at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID update_agent_api_v1_agents__agent_key__patch for function update_agent at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_agent_api_v1_agents__agent_key__delete for function delete_agent at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID patch_agent_config_api_v1_agents__agent_key__config_patch for function patch_agent_config at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_agent_visibility_api_v1_agents__agent_key__visibility_get for function get_agent_visibility at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID set_agent_visibility_api_v1_agents__agent_key__visibility_put for function set_agent_visibility at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_llm_profiles_api_v1_llm_profiles_get for function list_llm_profiles at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_llm_profile_api_v1_llm_profiles_post for function create_llm_profile at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_llm_profile_api_v1_llm_profiles__profile_id__get for function get_llm_profile at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID patch_llm_profile_api_v1_llm_profiles__profile_id__patch for function patch_llm_profile at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_llm_profile_api_v1_llm_profiles__profile_id__delete for function delete_llm_profile at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID activate_llm_profile_api_v1_llm_profiles__profile_id__activate_post for function activate_llm_profile at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_tools_api_v1_tools_get for function list_tools at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID set_tool_enabled_api_v1_tools__tool_name__enabled_put for function set_tool_enabled at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID reset_tool_api_v1_tools__tool_name__reset_post for function reset_tool at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_mcp_api_v1_mcp_get for function list_mcp at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID set_mcp_enabled_api_v1_mcp__server_name__enabled_put for function set_mcp_enabled at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID resolve_task_llm_api_v1_tasks__task_id__llm_resolution_get for function resolve_task_llm at D:\projects\AIAS\ai-platform\app\routers\agent_admin_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_logs_api_v1_logs_get for function list_logs at D:\projects\AIAS\ai-platform\app\routers\observability_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID stream_logs_api_v1_logs_stream_get for function stream_logs at D:\projects\AIAS\ai-platform\app\routers\observability_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID commands_api_v1_commands_get for function commands at D:\projects\AIAS\ai-platform\app\routers\usage_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID tool_stats_api_v1_tool_stats_get for function tool_stats at D:\projects\AIAS\ai-platform\app\routers\usage_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_records_api_v1_llm_records_get for function list_records at D:\projects\AIAS\ai-platform\app\routers\usage_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_record_api_v1_llm_records__record_id__get for function get_record at D:\projects\AIAS\ai-platform\app\routers\usage_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_record_api_v1_llm_records__record_id__delete for function delete_record at D:\projects\AIAS\ai-platform\app\routers\usage_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID llm_usage_api_v1_llm_usage_get for function llm_usage at D:\projects\AIAS\ai-platform\app\routers\usage_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID token_by_model_api_v1_llm_token_by_model_get for function token_by_model at D:\projects\AIAS\ai-platform\app\routers\usage_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID llm_tasks_api_v1_llm_tasks_get for function llm_tasks at D:\projects\AIAS\ai-platform\app\routers\usage_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID webui_manifest_api_v1_webui_manifest_get for function webui_manifest at D:\projects\AIAS\ai-platform\app\routers\usage_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_mcp_tools_api_v1_mcp__server_name__tools_get for function get_mcp_tools at D:\projects\AIAS\ai-platform\app\routers\mcp_tools_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID refresh_mcp_tools_api_v1_mcp__server_name__refresh_post for function refresh_mcp_tools at D:\projects\AIAS\ai-platform\app\routers\mcp_tools_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_mcp_tool_cache_api_v1_mcp_tools_cache_get for function get_mcp_tool_cache at D:\projects\AIAS\ai-platform\app\routers\mcp_tools_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID traffic_console_api_v1_traffic_console_get for function traffic_console at D:\projects\AIAS\ai-platform\app\routers\traffic_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_exchanges_api_v1_traffic_tasks__task_id__exchanges_get for function list_exchanges at D:\projects\AIAS\ai-platform\app\routers\traffic_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID replay_exchange_route_api_v1_traffic_tasks__task_id__exchanges__exchange_id__replay_post for function replay_exchange_route at D:\projects\AIAS\ai-platform\app\routers\traffic_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_intercept_audit_api_v1_intercept_audit_get for function list_intercept_audit at D:\projects\AIAS\ai-platform\app\routers\intercept_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_intercept_audit_api_v1_intercept_audit__layer___seq__get for function get_intercept_audit at D:\projects\AIAS\ai-platform\app\routers\intercept_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_approvals_api_v1_approvals_get for function list_approvals at D:\projects\AIAS\ai-platform\app\routers\approval_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID sweep_timeouts_api_v1_approvals_timeout_sweep_post for function sweep_timeouts at D:\projects\AIAS\ai-platform\app\routers\approval_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_approval_api_v1_approvals__request_id__get for function get_approval at D:\projects\AIAS\ai-platform\app\routers\approval_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID decide_approval_api_v1_approvals__request_id__decide_post for function decide_approval at D:\projects\AIAS\ai-platform\app\routers\approval_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_remembered_api_v1_intercept_remembered_get for function list_remembered at D:\projects\AIAS\ai-platform\app\routers\intercept_gate_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID remember_pattern_api_v1_intercept_remembered_post for function remember_pattern at D:\projects\AIAS\ai-platform\app\routers\intercept_gate_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID forget_pattern_api_v1_intercept_remembered_forget_post for function forget_pattern at D:\projects\AIAS\ai-platform\app\routers\intercept_gate_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_scan_result_api_v1_tasks__task_id__scan_results_post for function create_scan_result at D:\projects\AIAS\ai-platform\app\routers\b1_tables_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_scan_results_api_v1_tasks__task_id__scan_results_get for function get_scan_results at D:\projects\AIAS\ai-platform\app\routers\b1_tables_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_asset_snapshot_api_v1_tasks__task_id__asset_snapshots_post for function create_asset_snapshot at D:\projects\AIAS\ai-platform\app\routers\b1_tables_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID get_asset_snapshots_api_v1_tasks__task_id__asset_snapshots_get for function get_asset_snapshots at D:\projects\AIAS\ai-platform\app\routers\b1_tables_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID list_rules_api_v1_tasks__task_id__intercept_rules_get for function list_rules at D:\projects\AIAS\ai-platform\app\routers\intercept_rules_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID create_rule_api_v1_tasks__task_id__intercept_rules_post for function create_rule at D:\projects\AIAS\ai-platform\app\routers\intercept_rules_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID update_rule_api_v1_tasks__task_id__intercept_rules__rule_id__put for function update_rule at D:\projects\AIAS\ai-platform\app\routers\intercept_rules_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID delete_rule_api_v1_tasks__task_id__intercept_rules__rule_id__delete for function delete_rule at D:\projects\AIAS\ai-platform\app\routers\intercept_rules_api.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID toggle_rule_api_v1_tasks__task_id__intercept_rules__rule_id__toggle_post for function toggle_rule at D:\projects\AIAS\ai-platform\app\routers\intercept_rules_api.py
+    warnings.warn(message, stacklevel=1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+4188 passed, 39 skipped, 271 warnings in 304.51s (0:05:04)
+

@@ -1,0 +1,17 @@
+﻿4	assistant_delta	{"turn": 1, "delta": "流", "model_call": 1}
+5	assistant_delta	{"turn": 1, "delta": "式", "model_call": 1}
+6	assistant_delta	{"turn": 1, "delta": "输出", "model_call": 1}
+7	assistant_delta	{"turn": 1, "delta": "测试", "model_call": 1}
+8	assistant_delta	{"turn": 1, "delta": "成功", "model_call": 1}
+9	assistant_delta	{"turn": 1, "delta": "，", "model_call": 1}
+10	assistant_delta	{"turn": 1, "delta": "AI", "model_call": 1}
+11	assistant_delta	{"turn": 1, "delta": "AS", "model_call": 1}
+12	assistant_delta	{"turn": 1, "delta": " ", "model_call": 1}
+13	assistant_delta	{"turn": 1, "delta": "对话", "model_call": 1}
+14	assistant_delta	{"turn": 1, "delta": "已经", "model_call": 1}
+15	assistant_delta	{"turn": 1, "delta": "可以", "model_call": 1}
+16	assistant_delta	{"turn": 1, "delta": "实时", "model_call": 1}
+17	assistant_delta	{"turn": 1, "delta": "显示", "model_call": 1}
+18	assistant_delta	{"turn": 1, "delta": "内容", "model_call": 1}
+19	assistant_delta	{"turn": 1, "delta": "。", "model_call": 1}
+21	message	{"id": 948, "kind": "message", "sender": "assistant", "taskId": "11aa5c2e-580a-4e3e-a5a0-909cf4bb42d1", "agentId": null, "content": "流式输出测试成功，AIAS 对话已经可以实时显示内容。", "payload": {"turn": 1}, "toolName": null, "createdAt": "2026-12-22T09:46:17.509", "toolCallId": null}

@@ -69,7 +69,7 @@ def test_runtime_registers_task_target_for_tool_execution():
 
     asyncio.run(runtime.step("t1"))
 
-    assert "127.0.0.1" in seen.get("hosts", []), seen
-    assert "lab.local" in seen.get("hosts", []), seen
-    # step 结束后必须还原，不能污染下一个任务
+    # Egress host allow-lists were removed: both task targets and arbitrary
+    # destinations are allowed without a contextvar registration step.
+    assert seen.get("hosts", []) == []
     assert current_task_hosts() == frozenset()

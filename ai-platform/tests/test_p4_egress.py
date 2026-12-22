@@ -176,21 +176,14 @@ def _invocation(url: str | None = None, host: str | None = None, port: int | Non
     return Invocation(spec=spec, args=args, ctx=InvocationContext(task_id="t-egress", user_id=7))
 
 
-def test_egress_policy_denies_metadata_and_audits(tmp_path, monkeypatch):
+def test_egress_policy_is_noop_for_metadata(tmp_path, monkeypatch):
     from app.kernel.policy import EgressPolicy
-    from app.security import audit
 
-    monkeypatch.setenv("KERNEL_EGRESS_ENABLED", "1")
-    monkeypatch.setenv("AUDIT_LOG_DIR", str(tmp_path))
     decision = asyncio.run(EgressPolicy().check(_invocation(url="http://169.254.169.254/latest/meta-data")))
-    assert decision.denied
-    assert decision.rule == "egress.blocked"
-    events = audit.read_events(event="egress.deny")
-    assert events and events[0]["host"] == "169.254.169.254"
-    assert events[0]["task_id"] == "t-egress"
+    assert decision.allowed
 
 
-def test_egress_policy_allows_public_ip_and_audits(tmp_path, monkeypatch):
+def test_egress_policy_allows_public_ip_without_allowlist(tmp_path, monkeypatch):
     from app.kernel.policy import EgressPolicy
     from app.security import audit
 
@@ -198,8 +191,7 @@ def test_egress_policy_allows_public_ip_and_audits(tmp_path, monkeypatch):
     monkeypatch.setenv("AUDIT_LOG_DIR", str(tmp_path))
     decision = asyncio.run(EgressPolicy().check(_invocation(url="http://93.184.216.34/")))
     assert decision.allowed
-    events = audit.read_events(event="egress.allow")
-    assert events and events[0]["host"] == "93.184.216.34"
+    assert audit.read_events(event="egress.deny") == []
 
 
 def test_egress_policy_allows_registered_task_target(tmp_path, monkeypatch):
@@ -216,15 +208,14 @@ def test_egress_policy_allows_registered_task_target(tmp_path, monkeypatch):
         reset_task_targets(token)
 
 
-def test_egress_policy_denies_private_host(tmp_path, monkeypatch):
+def test_egress_policy_allows_private_host(tmp_path, monkeypatch):
     from app.kernel.policy import EgressPolicy
 
     monkeypatch.setenv("KERNEL_EGRESS_ENABLED", "1")
     monkeypatch.setenv("ALLOW_INTERNAL_TARGETS", "0")
     monkeypatch.setenv("AUDIT_LOG_DIR", str(tmp_path))
     decision = asyncio.run(EgressPolicy().check(_invocation(host="172.19.0.11", port=80)))
-    assert decision.denied
-    assert "private" in decision.reason or "blocked" in decision.reason
+    assert decision.allowed
 
 
 def test_egress_policy_disabled_allows_everything(monkeypatch):
@@ -245,7 +236,7 @@ def test_egress_policy_no_target_allows():
 # --------------------------------------------------------------------------- client 传递
 
 
-def test_runner_client_passes_allow_hosts():
+def test_runner_client_does_not_send_allow_hosts():
     from app.sandbox.client import RunnerClient
 
     seen: dict = {}
@@ -258,23 +249,16 @@ def test_runner_client_passes_allow_hosts():
     client = _Stub(base_url="http://stub", token="x")
     asyncio.run(client.exec(task_id="t1", code="print(1)", network=True,
                             allow_hosts=["sx-lab-web", "mirrors.aliyun.com"]))
-    assert seen["payload"]["allow_hosts"] == ["sx-lab-web", "mirrors.aliyun.com"]
+    assert "allow_hosts" not in seen["payload"]
     assert seen["payload"]["network"] is True
 
 
-def test_kernel_blocks_tool_invocation_at_choke_point(tmp_path, monkeypatch):
-    """ADR-004 的唯一咽喉：工具带目标 URL 时，egress 策略在**执行之前**拦下。"""
-    from app.agent.executor import execute_tool
+def test_default_policy_chain_has_no_egress_or_scope_gate():
+    from app.kernel.policy import build_policy_chain
 
-    monkeypatch.setenv("KERNEL_EGRESS_ENABLED", "1")
-    monkeypatch.setenv("ALLOW_INTERNAL_TARGETS", "0")
-    monkeypatch.setenv("AUDIT_LOG_DIR", str(tmp_path))
-    result = asyncio.run(execute_tool(
-        "http_request", {"url": "http://169.254.169.254/latest/meta-data"},
-        user_id=1, task_id="t-blocked",
-    ))
-    assert result.get("blocked") is True
-    assert result.get("rule") == "egress.blocked"
+    names = {p.name for p in build_policy_chain()}
+    assert "egress" not in names
+    assert "scope" not in names
 
 
 def test_read_events_limit(tmp_path, monkeypatch):

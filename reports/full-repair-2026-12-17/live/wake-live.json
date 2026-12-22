@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "task_id": "93064792-fa3b-48aa-85aa-e83d248adda0",
+  "before_state": "waiting_user",
+  "message_posted_at": 1797904005.8490944,
+  "woke_at": 1797904005.8593664,
+  "wake_delay_s": 0.035,
+  "after_state": "done",
+  "state_timeline": [
+    "done"
+  ]
+}

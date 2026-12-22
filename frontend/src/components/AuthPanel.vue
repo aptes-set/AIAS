@@ -64,7 +64,7 @@
     <div v-if="needsBrowser" class="auth-banner" role="status" data-test="needs-browser">
       <div>
         <strong>该步骤需要在浏览器中完成</strong>
-        <p>字段无法可靠识别，不在前端硬猜。请用浏览器窗口继续登录。</p>
+        <p>未能识别登录字段，请使用浏览器窗口继续登录。</p>
       </div>
       <el-button :loading="browserLoading" @click="openBrowser">打开浏览器接管</el-button>
     </div>
@@ -80,9 +80,8 @@
       </p>
     </div>
 
-    <!-- 真实画面兜底：任何形态的验证码/滑块/点选/扫码都不必依赖我猜字段 -->
     <div v-if="!handoff && mode === 'login'" class="auth-banner" role="note">
-      <span>这是登录任务：会自动按目标 URL 探测真实登录页（不走本地 adapter）。</span>
+      <span>登录任务会按目标 URL 探测登录页。</span>
       <el-button size="small" type="primary" :loading="loading" @click="autoProbe">
         重新探测真实页面
       </el-button>
@@ -91,7 +90,7 @@
     <div v-if="handoff" class="auth-banner" role="note" data-test="real-screen-hint">
       <div class="auth-screen__text">
         <p class="auth-screen__title">在真实画面里登录</p>
-        <p class="auth-screen__desc">那就是后台浏览器的屏幕。滑块、点选、扫码、人脸、多步，按真人方式处理。</p>
+        <p class="auth-screen__desc">此处显示目标网站的登录页面。完成滑块、点选、扫码等验证后，点击「我已完成登录」。</p>
       </div>
     </div>
 
@@ -200,7 +199,7 @@
     <div v-else-if="!session" class="empty-state" data-test="auth-empty">
       <span class="empty-state__icon"><el-icon><Warning /></el-icon></span>
       <p class="empty-state__title">{{ handoff ? '正在探测登录页…' : (adapters.length ? '请选择 Adapter' : '这个任务没有可用的登录 Adapter') }}</p>
-      <p class="empty-state__text">没有字段声明时不会硬猜登录表单，可以直接改用浏览器接管。</p>
+      <p class="empty-state__text">当前没有可填写的登录字段，可使用浏览器接管。</p>
       <div class="empty-state__actions">
         <el-button :loading="browserLoading" @click="openBrowser">打开浏览器接管</el-button>
       </div>
@@ -223,13 +222,9 @@
       <!-- 自由 URL 模式不再渲染字段表单：环境检测/前端加密/一次性 CSRF 让它天然不可靠。
            登录统一走"打开真实画面"，人做完把 cookie 交给扫描。 -->
       <p v-if="handoff" class="auth-note">
-        登录请在真实画面里完成（右侧按钮），登录成功后点「我已在画面里登录完成」。
-        这样不经过任何模拟输入，站点的环境检测、加密、CSRF 全部按真人处理。
+        登录请在真实画面里完成，成功后点击「我已完成登录」。
       </p>
-      <!-- 2A/T3：多步登录的第二步字段（邮箱码/图形码/安全问题）由 refresh 自动带出来，
-           这里只是把它渲染成可填的表单；不填也行，真实画面始终可用。
-           只在"分析器真的给出了字段"时渲染（__analyzed）—— 纯 roles 兜底的账号密码框
-           仍然不渲染，避免退回"猜字段再模拟输入"的老路。 -->
+      <!-- 2A/T3：分析器给出字段时渲染可填写的表单，真实画面入口始终可用。 -->
       <form v-if="handoff && fields.length && session.__analyzed" class="auth-form"
             data-test="handoff-form" @submit.prevent="submit">
         <label v-for="field in fields" :key="field.key" class="auth-field"
@@ -427,8 +422,7 @@ async function removeSession(target) {
   }
 }
 
-/** 后端在 screen / screen-close 的响应里会带 labels（真实存在的画面会话）；
- *  有就以后端为准（事实优先），没有就只用本地列表。 */
+/** 后端在 screen / screen-close 的响应里会带 labels（画面会话列表）。 */
 function normalizeLabel(item) {
   const raw = typeof item === 'string'
     ? item
@@ -694,7 +688,7 @@ function startCooldown(seconds) {
  * 登录模式 + 没有 handoff 数据 → 直接用任务目标 URL 探测真实页面。
  * 为什么需要（用户实测）：/login-handoff 失败时，面板会回落到 adapter 列表，
  * 显示"AIAS 本地登录 / /login"，看起来像"又变成本地了"。
- * 这里改成：先按真实 URL 自动探测，失败才提示错误，绝不静默换成 adapter。
+ * 先按目标 URL 自动探测，失败时显示错误。
  */
 async function autoProbe() {
   const url = String(props.target || '').trim()
@@ -1228,7 +1222,7 @@ watch(() => props.preferredAdapter, (next) => {
   background: rgba(215, 0, 21, 0.045);
 }
 
-/* Phase 1.2 越权提示条：注意是"条"，不是弹窗；窄屏时按钮换行而不是把文字挤成竖列。 */
+  /* Phase 1.2 越权提示条；窄屏时按钮换行布局。 */
 .auth-banner--authz {
   border-color: rgba(0, 113, 227, 0.24);
   background: rgba(0, 113, 227, 0.04);

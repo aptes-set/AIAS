@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "task_id": "2bc219c2-ad7a-433e-81e8-71a94f58b8b5",
+  "first_delta_at": "2026-12-22T09:46:29.888",
+  "final_message_at": "2026-12-22T09:46:30.11",
+  "delta_text": "流式输出测试成功，AIAS 对话已经可以实时显示内容。",
+  "final_text": "流式输出测试成功，AIAS 对话已经可以实时显示内容。",
+  "event_types": [
+    "agent_model_response",
+    "agent_turn_start",
+    "assistant_delta",
+    "message",
+    "state_changed",
+    "turn_ended"
+  ]
+}
