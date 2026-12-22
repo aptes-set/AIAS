@@ -65,6 +65,7 @@ const STATUS = {
   queued: { text: '排队中', kind: 'waiting' },
   pending: { text: '排队中', kind: 'waiting' },
   running: { text: '运行中', kind: 'running' },
+  paused: { text: '已暂停', kind: 'waiting' },
   waiting_user: { text: '等待输入', kind: 'waiting' },
   done: { text: '已完成', kind: 'done' },
   completed: { text: '已完成', kind: 'done' },
