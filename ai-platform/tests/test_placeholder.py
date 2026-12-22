@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from app.runtime import placeholder
+from app.runtime import placeholder, step_history
 from app.runtime.executor import Executor
 from app.runtime.models import DecisionFrame, RoutedTool
 
@@ -152,6 +152,36 @@ def test_missing_cookie_name_is_reported():
         placeholder.resolve_args({"sid": "{{session.cookie.nope}}"}, session=SESSION)
     assert excinfo.value.code == placeholder.CODE_UNDEFINED
     assert "session.cookie.sid" in excinfo.value.available
+
+
+def test_placeholder_unknown_step_raises():
+    # 引用一个根本不存在的步骤（只有 1 步历史）：必须显式报错，不许变成空串。
+    with pytest.raises(placeholder.PlaceholderError) as excinfo:
+        placeholder.resolve_args({"url": "{{step5.token}}"}, history=[STEP1])
+    assert excinfo.value.code == placeholder.CODE_UNDEFINED
+    assert "step5" in str(excinfo.value)
+    assert "step1.body.token" in excinfo.value.available
+
+
+def test_placeholder_out_of_window_raises():
+    # 步骤 1..5 已滑出最近 20 步的窗口，history_for_placeholders 对这些步位留空表：
+    # 引用它们必须报 placeholder_undefined，并说明可能在窗口之外。
+    cache = {step: dict(STEP2) for step in range(6, 6 + placeholder.STEP_WINDOW_STEPS)}
+    history = step_history.history_for_placeholders(cache=cache)
+    assert len(history) == 5 + placeholder.STEP_WINDOW_STEPS
+    with pytest.raises(placeholder.PlaceholderError) as excinfo:
+        placeholder.resolve_args({"url": "{{step1.body.session}}"}, history=history)
+    assert excinfo.value.code == placeholder.CODE_UNDEFINED
+    assert "窗口之外" in str(excinfo.value)
+
+
+def test_placeholder_missing_field_raises():
+    # 步骤存在，但它的响应里没有被引用的字段：必须显式报错，不许静默返回空值。
+    with pytest.raises(placeholder.PlaceholderError) as excinfo:
+        placeholder.resolve_args({"url": "{{step1.session}}"}, history=[STEP1])
+    assert excinfo.value.code == placeholder.CODE_UNDEFINED
+    assert "step1.session" in str(excinfo.value)
+    assert "step1.body.token" in excinfo.value.available
 
 
 # --------------------------------------------------------------------------- #
