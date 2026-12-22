@@ -518,6 +518,23 @@ class AgentSession:
             "kind": kind, "reason": reason, "error": error,
             "note": "AI session paused on a real technical error; no local rule planner was substituted.",
         })
+        await self._post_message(
+            task_id, state, sender="assistant",
+            content=(f"运行暂停（{reason}）：{error or kind}。"
+                     "这不是在等你补充业务信息；问题恢复后点击“继续任务”即可重试。"),
+            kind="progress",
+            payload={"source": "runtime_pause", "kind": kind, "reason": reason, "error": error},
+        )
+        upsert_agent = getattr(self.client, "upsert_agent", None)
+        if callable(upsert_agent):
+            try:
+                await upsert_agent(task_id, {
+                    "id": "main", "parent_agent_id": None, "name": "main",
+                    "role": "supervisor", "status": "paused", "brief": "",
+                    "result": {"agent_id": "main", "status": "paused", "summary": error},
+                })
+            except Exception:  # noqa: BLE001
+                pass
 
     async def _poll_user_messages(self, task_id: str, state: dict[str, Any]) -> int:
         getter = getattr(self.client, "get_messages", None)
@@ -911,9 +928,28 @@ class AgentSession:
                     )
 
                 try:
-                    response = await _call_model(messages)
+                    transport_retry = 0
+                    while True:
+                        try:
+                            response = await _call_model(messages)
+                            break
+                        except Exception as transport_exc:  # noqa: BLE001
+                            transient = type(transport_exc).__name__ in (
+                                "ConnectError", "ConnectTimeout", "ReadTimeout",
+                                "RemoteProtocolError", "ReadError",
+                            )
+                            if transient and transport_retry < 2:
+                                transport_retry += 1
+                                await self._emit(task_id, "llm_transport_retry", {
+                                    "attempt": transport_retry,
+                                    "error": repr(transport_exc)[:500],
+                                })
+                                await asyncio.sleep(1.0 * transport_retry)
+                                continue
+                            raise
                 except Exception as exc:  # noqa: BLE001
-                    message = f"{type(exc).__name__}: {exc}"
+                    detail = str(exc).strip() or repr(exc)
+                    message = f"{type(exc).__name__}: {detail}"
                     lowered = message.lower()
                     is_context_error = any(token in lowered for token in (
                         "context length", "context_length", "context window", "maximum context",

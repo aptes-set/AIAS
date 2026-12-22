@@ -538,7 +538,33 @@ const tabs = [
   { key: 'report', label: '报告' }
 ]
 
-const waiting = computed(() => waitingPrompt(task.value?.state))
+const latestRuntimePause = computed(() => {
+  let lastPause = null
+  let lastEnd = null
+  for (const event of events.value || []) {
+    if (event?.type === 'runtime_paused') lastPause = event
+    if (event?.type === 'turn_ended') lastEnd = event
+  }
+  if (!lastPause) return null
+  if (lastEnd && Number(lastEnd.seq || 0) > Number(lastPause.seq || 0)) return null
+  const payload = parsePayload(lastPause.payload)
+  return payload && typeof payload === 'object' ? payload : {}
+})
+const waiting = computed(() => {
+  const base = waitingPrompt(task.value?.state)
+  if (task.value?.state !== 'waiting_user' || !latestRuntimePause.value) return base
+  const pause = latestRuntimePause.value
+  const reason = String(pause.reason || '')
+  const detail = String(pause.error || '').trim() || reason || '未知技术错误'
+  const llm = reason === 'llm_error' || String(pause.kind || '') === 'llm_error'
+  return {
+    title: llm ? '任务暂停：模型服务连接失败' : '任务暂停：运行错误',
+    text: llm
+      ? `已收到你的消息，但当前模型调用失败：${detail}。请检查模型服务/网络后点“继续任务”，这不是在等你补充业务信息。`
+      : `等待你补充信息或确认下一步；当前记录：${detail}`,
+    action: '重试'
+  }
+})
 const taskId = computed(() => String(route.params.taskId || ''))
 const showAuth = computed(() => {
   if (!task.value) return false
