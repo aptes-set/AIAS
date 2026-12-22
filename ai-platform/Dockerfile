@@ -54,6 +54,7 @@ COPY app ./app
 COPY services ./services
 # 预置示例知识文档，容器内可直接运行导入脚本填充 Qdrant
 COPY knowledge ./knowledge
+COPY reference ./reference
 
 # 非 root 运行，缩小容器攻击面
 RUN useradd --create-home --shell /usr/sbin/nologin appuser \
