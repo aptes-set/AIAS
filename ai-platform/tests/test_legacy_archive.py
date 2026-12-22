@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from app.runtime.core_tools import CORE_TOOL_NAMES
-from app.runtime.executor import core_tool_names
+from reference.legacy_runtime.executor import core_tool_names
 from reference.legacy import intent_rollup, intent_session, scheduler, tree_feedback
 from reference.legacy.planner import planner_constraints_message, run_agent
 
