@@ -618,6 +618,146 @@ class AgentSession:
             return host
         return ""
 
+    def _real_runtime(self) -> bool:
+        """True only for the deployed HTTP LLM + backend client, not unit-test doubles."""
+        llm_cls = type(self.llm)
+        client_cls = type(self.client)
+        return llm_cls.__name__ == "LLMClient" and client_cls.__module__.endswith("app.runtime.client")
+
+    async def _preflight_target(self, task_id: str, state: dict[str, Any]) -> tuple[bool, str]:
+        """Fast deterministic reachability gate before spending model/tool turns.
+
+        Skipped for non-HTTP targets and test doubles. Returns (ok, detail).
+        """
+        if not self._real_runtime() or os.getenv("AIAS_TARGET_PREFLIGHT", "1") not in ("1", "true", "yes"):
+            return True, "preflight_skipped"
+        target = str((self._task_views.get(task_id) or {}).get("target") or "").strip()
+        if not target.lower().startswith(("http://", "https://")):
+            return True, "preflight_non_http"
+        try:
+            timeout = max(1.0, float(os.getenv("AIAS_TARGET_PREFLIGHT_TIMEOUT", "5")))
+        except ValueError:
+            timeout = 5.0
+        detail = ""
+        try:
+            import httpx
+
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False) as probe:
+                response = await probe.get(target)
+            detail = f"HTTP {response.status_code}"
+        except Exception as exc:  # noqa: BLE001
+            detail = f"{type(exc).__name__}: {str(exc).strip() or repr(exc)}"[:300]
+            await self._emit(task_id, "target_unreachable_preflight", {
+                "target": target, "error": detail, "timeout": timeout,
+            })
+            await self._post_message(
+                task_id, state, sender="assistant",
+                content=(f"目标 {target} 连通性预检失败（{detail}）。已停止探测并直接生成报告。"),
+                kind="progress", payload={"source": "preflight", "target": target, "error": detail},
+            )
+            if task_id not in self._circuit_completed:
+                self._circuit_completed.add(task_id)
+                completer = getattr(self.client, "complete", None)
+                if callable(completer):
+                    try:
+                        await completer(task_id, f"目标 {target} 连通性预检失败，停止探测并生成报告：{detail}")
+                    except Exception as complete_exc:  # noqa: BLE001
+                        logger.warning("preflight complete failed %s: %s", task_id, complete_exc)
+            state["status"] = "done"
+            state["paused_reason"] = ""
+            state["updated_at"] = _now()
+            self.store.save(task_id, state)
+            upsert = getattr(self.client, "upsert_agent", None)
+            if callable(upsert):
+                try:
+                    await upsert(task_id, {
+                        "id": "main", "parent_agent_id": None, "name": "main",
+                        "role": "supervisor", "status": "done", "brief": "",
+                        "result": {"agent_id": "main", "status": "done",
+                                   "summary": f"目标 {target} 连通性预检失败，已输出报告"},
+                    })
+                except Exception:  # noqa: BLE001
+                    pass
+            return False, detail
+        await self._emit(task_id, "target_reachable_preflight", {
+            "target": target, "detail": detail, "timeout": timeout,
+        })
+        return True, detail
+
+    async def _auto_parallel_orchestrate(
+        self, task_id: str, state: dict[str, Any], manager: Any, turn_index: int,
+    ) -> None:
+        """Pre-spawn three independent recon lanes for broad first-turn tasks.
+
+        The parent still owns synthesis. Explicit narrow tasks and user-directed
+        sub-agent choreography are left to the model.
+        """
+        if turn_index != 1 or state.get("auto_parallel_done"):
+            return
+        if not self._real_runtime() or os.getenv("AIAS_AUTO_PARALLEL", "1") not in ("1", "true", "yes"):
+            return
+        target = str((self._task_views.get(task_id) or {}).get("target") or "").strip()
+        if not target:
+            return
+        hint = "\n".join(
+            str(m.get("content") or "") for m in state.get("raw_messages", [])
+            if isinstance(m, Mapping) and m.get("role") == "user"
+        )[:6000]
+        from app.runtime.auto_parallel import default_roles, should_auto_parallel
+
+        if not should_auto_parallel(hint):
+            state["auto_parallel_done"] = "skipped_by_policy"
+            self.store.save(task_id, state)
+            await self._emit(task_id, "auto_parallel_skipped", {"reason": "narrow_or_explicit_choreography"})
+            return
+        roles = default_roles(target, hint)
+        spawned: list[dict[str, Any]] = []
+        for role in roles:
+            await self._post_message(
+                task_id, state, sender="assistant",
+                content=f"自动并行派工：{role['name']}（{role['role']}）— {role['brief'][:220]}",
+                kind="progress", payload={"source": "auto_parallel", "role": role["role"]},
+            )
+            res = await manager.spawn(
+                name=role["name"], role=role["role"], brief=role["brief"],
+                budget={"max_rounds": role.get("max_rounds", 8)},
+            )
+            if isinstance(res, Mapping) and res.get("ok"):
+                spawned.append(dict(res))
+            else:
+                await self._emit(task_id, "auto_parallel_spawn_failed", {"role": role["name"], "result": res})
+        state["auto_parallel_done"] = True
+        state["auto_parallel_agents"] = [a.get("agent_id") for a in spawned]
+        self.store.save(task_id, state)
+        if not spawned:
+            return
+        try:
+            timeout = max(5.0, float(os.getenv("AIAS_AUTO_PARALLEL_TIMEOUT", "75")))
+        except ValueError:
+            timeout = 75.0
+        waited = await manager.wait(ids=state["auto_parallel_agents"], mode="all", timeout=timeout)
+        completed = waited.get("agents") or []
+        parts = []
+        for r in completed:
+            name = r.get("name") or r.get("agent_id")
+            status = r.get("status")
+            evidence_ids = r.get("evidence_ids") or []
+            summary = str(r.get("summary") or "")[:2500]
+            parts.append(f"[{name} / {status}] evidence={len(evidence_ids)} summary={summary}")
+        summary_text = "；".join(f"{r.get('agent_id')}: {r.get('status')}" for r in completed)
+        await self._post_message(
+            task_id, state, sender="assistant",
+            content=f"自动并行子任务已汇总（{waited.get('completed', 0)}/{len(spawned)} 完成）：{summary_text}",
+            kind="progress", payload={"source": "auto_parallel_wait", "agents": state["auto_parallel_agents"]},
+        )
+        state.setdefault("raw_messages", []).append({
+            "role": "user",
+            "content": ("【运行时自动并行侦察结果（真实子 agent 产出，请核验 evidence 后综合判断，不要当成已验证漏洞）】\n"
+                        + "\n".join(parts)),
+            "_auto_parallel_results": True,
+        })
+        self.store.save(task_id, state)
+
     async def _pause(
         self,
         task_id: str,
@@ -985,6 +1125,16 @@ class AgentSession:
                 "message_count": len(state["raw_messages"]),
                 "trigger": trigger,
             })
+            reachable, preflight_detail = await self._preflight_target(task_id, state)
+            if not reachable:
+                await self._emit(task_id, "turn_ended", {
+                    "turn": turn_index, "reason": "target_unreachable_preflight",
+                    "awaiting_user": False, "detail": preflight_detail,
+                })
+                return {"ok": True, "task_id": task_id, "status": "done",
+                        "reason": "target_unreachable_preflight",
+                        "model_calls": 0, "tool_calls": 0}
+            await self._auto_parallel_orchestrate(task_id, state, subagent_manager, turn_index)
             model_calls = 0
             tool_calls_total = 0
             context_retry_used = False

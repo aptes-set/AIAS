@@ -171,13 +171,19 @@ class SubagentSession:
             await self._emit("subagent_finished", self.result)
             raise
         except Exception as exc:  # noqa: BLE001
+            detail = str(exc)
+            budget_hit = detail.startswith("max_rounds_exhausted") or detail.startswith("token_budget_exhausted")
             self.result = {
-                "agent_id": self.id, "status": "failed", "summary": "",
+                "agent_id": self.id, "status": "partial" if budget_hit else "failed",
+                "summary": (
+                    f"达到子任务预算上限（{detail}），保留 {len(set(self.evidence_ids))} 条真实证据，未提交最终结论。"
+                    if budget_hit else ""
+                ),
                 "findings": [], "evidence_ids": list(dict.fromkeys(self.evidence_ids)),
                 "next_steps": [], "errors": [f"{type(exc).__name__}: {exc}"],
                 "usage": dict(self.usage),
             }
-            await self._persist("failed", self.result)
+            await self._persist(self.result["status"], self.result)
             await self._emit("subagent_finished", self.result)
             return self.result
 

@@ -10,6 +10,8 @@
     </div>
 
     <template v-else>
+      <TaskGraphPanel :graph="investigation?.graph" />
+
       <section class="inv-section" data-test="hypotheses-section">
         <h3 class="subhead">假设</h3>
         <p v-if="!hypotheses.length" class="empty-inline" data-test="hypotheses-empty">暂无假设记录。</p>
@@ -97,6 +99,7 @@
 <script setup>
 import { computed } from 'vue'
 import { formatTime } from '@/utils/taskState'
+import TaskGraphPanel from '@/components/TaskGraphPanel.vue'
 
 const props = defineProps({
   investigation: { type: Object, default: () => ({}) },
@@ -113,8 +116,13 @@ const hypotheses = computed(() => listOf(props.investigation?.hypotheses))
 const attempts = computed(() => listOf(props.investigation?.attempts))
 const evidence = computed(() => listOf(props.investigation?.evidence))
 const findings = computed(() => listOf(props.investigation?.findings))
+const graphSize = computed(() => {
+  const graph = props.investigation?.graph
+  if (!graph || typeof graph !== 'object' || Array.isArray(graph)) return 0
+  return listOf(graph.nodes).length + listOf(graph.edges).length
+})
 const hasAny = computed(() =>
-  hypotheses.value.length + attempts.value.length + evidence.value.length + findings.value.length > 0
+  hypotheses.value.length + attempts.value.length + evidence.value.length + findings.value.length + graphSize.value > 0
 )
 
 function evidenceIdsOf(item) {
