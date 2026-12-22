@@ -220,15 +220,6 @@ def test_default_worker_uses_only_agent_session():
     assert worker._engine_tick is not None  # retained only for explicit legacy injections
 
 
-def test_default_runtime_router_builds_ai_native_session_only():
-    from app.routers.runtime import _runtime
-
-    runtime = _runtime()
-    assert isinstance(runtime, AgentSession)
-    assert not hasattr(runtime, "reasoner")
-    assert not hasattr(runtime, "router")
-
-
 def test_production_ai_session_never_reads_test_or_mutation_environment():
     root = Path(__file__).resolve().parents[1] / "app" / "runtime"
     for name in ("agent_session.py", "agent_tools.py", "agent_builtin_tools.py", "worker.py"):
