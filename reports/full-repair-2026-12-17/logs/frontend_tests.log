@@ -9,15 +9,17 @@
 
  Test Files  33 passed (33)
       Tests  166 passed (166)
-   Start at  14:11:31
-   Duration  5.68s (transform 16.89s, setup 0ms, import 88.34s, tests 16.41s, environment 28.93s)
+   Start at  14:22:53
+   Duration  6.06s (transform 18.83s, setup 0ms, import 95.18s, tests 15.58s, environment 31.30s)
 
 
-(node:8740) Warning: `--localstorage-file` was provided without a valid path
+(node:5960) Warning: `--localstorage-file` was provided without a valid path
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:30920) Warning: `--localstorage-file` was provided without a valid path
+(node:6712) Warning: `--localstorage-file` was provided without a valid path
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:28768) Warning: `--localstorage-file` was provided without a valid path
+(node:34776) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:6880) Warning: `--localstorage-file` was provided without a valid path
 (Use `node --trace-warnings ...` to show where the warning was created)
 DOMException [NotSupportedError]: Failed to load iframe page "https://novnc.example/session/1". Iframe page loading is disabled.
     at #loadPage (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/html-iframe-element/HTMLIFrameElement.js:334:27)
@@ -30,5 +32,3 @@ DOMException [NotSupportedError]: Failed to load iframe page "https://novnc.exam
     at insert (D:\projects\AIAS\frontend\node_modules\@vue\runtime-dom\dist\runtime-dom.cjs.js:31:12)
     at mountElement (D:\projects\AIAS\frontend\node_modules\@vue\runtime-core\dist\runtime-core.cjs.js:5764:5)
     at processElement (D:\projects\AIAS\frontend\node_modules\@vue\runtime-core\dist\runtime-core.cjs.js:5680:7)
-(node:23168) Warning: `--localstorage-file` was provided without a valid path
-(Use `node --trace-warnings ...` to show where the warning was created)

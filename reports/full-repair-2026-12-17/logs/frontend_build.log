@@ -67,7 +67,7 @@ dist/static/TaskDetailView-D_FDoOQQ.js             112.43 kB │ gzip:  34.60 kB
 dist/static/user-Cjp88_gS.js                       200.43 kB │ gzip:  71.33 kB
 dist/static/index-CQGML691.js                      837.23 kB │ gzip: 263.62 kB
 
-✓ built in 615ms
+✓ built in 613ms
 
 [plugin builtin:vite-reporter]
 (!) Some chunks are larger than 500 kB after minification. Consider:
