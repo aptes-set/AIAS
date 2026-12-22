@@ -5,21 +5,21 @@
 
  RUN  v4.1.12 D:/projects/AIAS/frontend
 
-··················································································································································
+·····························································································································································
 
- Test Files  31 passed (31)
-      Tests  146 passed (146)
-   Start at  10:55:42
-   Duration  5.90s (transform 14.54s, setup 0ms, import 86.40s, tests 14.98s, environment 32.62s)
+ Test Files  32 passed (32)
+      Tests  157 passed (157)
+   Start at  13:10:26
+   Duration  7.47s (transform 19.27s, setup 0ms, import 113.78s, tests 14.96s, environment 50.87s)
 
 
-(node:23976) Warning: `--localstorage-file` was provided without a valid path
+(node:17232) Warning: `--localstorage-file` was provided without a valid path
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:18844) Warning: `--localstorage-file` was provided without a valid path
+(node:2276) Warning: `--localstorage-file` was provided without a valid path
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:24364) Warning: `--localstorage-file` was provided without a valid path
+(node:11016) Warning: `--localstorage-file` was provided without a valid path
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:31300) Warning: `--localstorage-file` was provided without a valid path
+(node:16588) Warning: `--localstorage-file` was provided without a valid path
 (Use `node --trace-warnings ...` to show where the warning was created)
 DOMException [NotSupportedError]: Failed to load iframe page "https://novnc.example/session/1". Iframe page loading is disabled.
     at #loadPage (file:///D:/projects/AIAS/frontend/node_modules/happy-dom/lib/nodes/html-iframe-element/HTMLIFrameElement.js:334:27)

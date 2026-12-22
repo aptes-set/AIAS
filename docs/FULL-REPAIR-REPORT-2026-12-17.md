@@ -93,3 +93,12 @@
 - 前端：删除 4 个死组件/工具与 3 个死测试；删除 11 个无调用旧 API 及 AuthPanel 旧链代码；Assets 真详情抽屉、AiScan 真实提交结果、Settings 真版本、Monitor 真实状态；版本不再硬编码 8.0。
 - 工具/脚本/文档：tools 56 个一次性脚本移入 `reference/tools`，只保留生产 helper；删除旧 AI-first 验收脚本；旧 9.0/FINAL/AI-FIRST 报告加历史归档声明。
 - 收尾验证：`full_repair_acceptance.py --full --live` 再次 **PASS 22/22**；Python **4191 passed / 39 skipped**，后端 **348 tests / 0 failures/errors**（clean build），前端 **146 tests passed + build**；live nonce 任务 `93a301e0-b5a1-4aae-8598-f0df6936cb88` 状态 done、final 报告、2 evidence。
+
+## 5. 双图任务黑板与旧控制面归档（2026-12-22 第二轮）
+
+- **默认自动并行编排**：`app/runtime/auto_parallel.py` 为广泛调查任务默认预派 `recon` / `surface` / `api` 三个独立只读子任务；父 AgentSession 等待并汇总真实 evidence，窄任务/显式子 agent 指令/不可达目标不重复派工。子 agent 临近预算会被强制停止工具调用并返回总结；耗尽预算时保留证据并标记 `partial` 而不是清空成 failed。
+- **共享任务黑板**：V46 新增 `task_graph_node` / `task_graph_edge`。`RuntimeLedgerService` 把每次工具有关观察自动投影为 `agent -> evidence -> asset`，把子 agent 投影为 `agent -> intent -> subagent`；`investigation` 与 `GET /api/v1/tasks/{id}/graph` 返回图，旧任务首次读取自动回填。
+- **前端任务图**：新增 `TaskGraphPanel.vue` 并置于任务详情调查区顶部，展示执行单元/意图状态、资产、证据关系；智能体面板支持 `partial`。
+- **自动并行 live 验收**：任务 `2e9a8077-48fe-4ff0-91f1-4c18e5ee4d4e` 在 30.4 秒内完成，main + recon/surface/api 三个子 agent 全部 `done`，产生 61 次真实工具尝试、61 条 evidence、2 条 finding，并在 MySQL 投影出 agent/intent/asset/evidence 节点及 spawned/assigned_to/produced/observed_by 边。
+- **旧 Python 控制面物理归档**：35 个旧模块约 17,301 行移入 `reference/legacy_runtime/`，`app/runtime/` 原位置只留几行兼容 shim；旧测试仍可导入验证，默认 AgentSession 不加载旧控制面。Dockerfile 与 compose 只读挂载 `reference` 保证容器内 shim 可解析。
+- **最终复验**：`full_repair_acceptance.py --full --live` **PASS 22/22**；Python **4193 passed / 39 skipped**，后端 **348 tests / 0 failures/errors**，前端 **157 tests passed + build**；自动并行 live 任务与普通 live smoke 均状态 done。

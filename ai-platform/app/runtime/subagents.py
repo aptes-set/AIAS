@@ -118,8 +118,18 @@ class SubagentSession:
                     self.messages.append({"role": "user", "content": self.inbox.pop(0)})
                 if self.token_budget and self.usage["total_tokens"] >= self.token_budget:
                     raise RuntimeError(f"token_budget_exhausted:{self.usage['total_tokens']}")
+                remaining = self.max_rounds - round_index
+                if remaining <= 2:
+                    self.messages.append({
+                        "role": "user",
+                        "content": (
+                            f"【运行时预算提醒】只剩 {remaining} 轮模型调用。不要再发起新的工具调用，"
+                            "立即基于已有证据返回简短 JSON 总结；没有结论的部分写入 limitations。"
+                        ),
+                    })
                 response = await self.manager.llm.chat_with_tools(
-                    messages=self.messages, tools=tools, tool_choice="auto", preserve_context=True)
+                    messages=self.messages, tools=tools,
+                    tool_choice="none" if remaining == 1 else "auto", preserve_context=True)
                 if not isinstance(response, Mapping):
                     response = {"content": response}
                 content = response.get("content")

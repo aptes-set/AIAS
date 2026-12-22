@@ -323,8 +323,10 @@ def test_compaction_error_does_not_leak_state_between_calls(monkeypatch):
 
 def test_reasoner_source_matches_the_gate_import_regex():
     """门禁 #60 只查 import 文本：这里直接跑它的正则，接线不是"看起来像"。"""
-    source = Path(__file__).resolve().parents[1].joinpath(
-        "app", "runtime", "reasoner.py").read_text(encoding="utf-8")
+    # Implementation physically archived in reference/legacy_runtime; follow
+    # the compatibility shim's module __file__ instead of the old app path.
+    import app.runtime.reasoner as reasoner_module
+    source = Path(reasoner_module.__file__).read_text(encoding="utf-8")
     assert re.search(r"(from|import)\s+[\w.]*\bcompaction\b", source), \
         "reasoner.py 缺少门禁可见的 compaction import 行"
 
