@@ -120,6 +120,8 @@ public class RuntimeLedgerService {
                 attemptId, taskId, "", toolName, fingerprint, ok ? "success" : "error",
                 json(List.of(evidenceId)), Timestamp.valueOf(now),
                 sha256(argsJson == null ? "" : argsJson), contentHash, agentId, target, errorText);
+        projectObservationGraph(taskId, agentId, toolName, target, ok, evidenceId, summary,
+                errorText, safe.get("args"), safe.get("result"));
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("evidence_id", evidenceId);
@@ -151,7 +153,183 @@ public class RuntimeLedgerService {
         jdbc.update("INSERT INTO task_agent (id, task_id, parent_agent_id, name, role, brief, status, result_json, usage_json, created_at, updated_at, finished_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
                         + "ON DUPLICATE KEY UPDATE parent_agent_id=VALUES(parent_agent_id), name=VALUES(name), role=VALUES(role), brief=VALUES(brief), status=VALUES(status), result_json=VALUES(result_json), usage_json=VALUES(usage_json), updated_at=VALUES(updated_at), finished_at=VALUES(finished_at)",
                 id, taskId, parent, name, role, brief, status, resultJson, usageJson, Timestamp.valueOf(now), Timestamp.valueOf(now), finished);
+        projectAgentGraph(taskId, id, parent, name, role, brief, status, safe.get("result"));
         return agentView(id, taskId);
+    }
+
+    private static String graphNodeId(String taskId, String key) {
+        return UUID.nameUUIDFromBytes((taskId + "|node|" + key).getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private static String graphEdgeId(String taskId, String src, String dst, String relation) {
+        return UUID.nameUUIDFromBytes((taskId + "|edge|" + src + "|" + dst + "|" + relation).getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private void upsertGraphNode(String taskId, String key, String type, String label, String status, Object data) {
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("INSERT INTO task_graph_node (id, task_id, node_key, node_type, label, status, data_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?) "
+                        + "ON DUPLICATE KEY UPDATE node_type=VALUES(node_type), label=VALUES(label), status=COALESCE(VALUES(status),status), data_json=COALESCE(VALUES(data_json),data_json), updated_at=VALUES(updated_at)",
+                graphNodeId(taskId, key), taskId, key, type, label == null ? "" : label, status, json(data),
+                Timestamp.valueOf(now), Timestamp.valueOf(now));
+    }
+
+    private void upsertGraphEdge(String taskId, String src, String dst, String relation) {
+        jdbc.update("INSERT IGNORE INTO task_graph_edge (id, task_id, src_key, dst_key, relation, created_at) VALUES (?,?,?,?,?,?)",
+                graphEdgeId(taskId, src, dst, relation), taskId, src, dst, relation, Timestamp.valueOf(LocalDateTime.now()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void projectObservationGraph(String taskId, String agentId, String toolName, String target,
+                                         boolean ok, String evidenceId, String summary, String error,
+                                         Object rawArgs, Object rawResult) {
+        try {
+            String actualTarget = target == null ? "" : target.trim();
+            if (actualTarget.isEmpty() && rawArgs instanceof Map<?, ?> args) {
+                for (String key : List.of("url", "target", "host", "domain")) {
+                    Object v = args.get(key);
+                    if (v != null && !String.valueOf(v).isBlank()) {
+                        actualTarget = String.valueOf(v).trim();
+                        break;
+                    }
+                }
+            }
+            ensureAgentNode(taskId, agentId);
+            String evidenceKey = "evidence:" + evidenceId;
+            Map<String, Object> evidenceData = new LinkedHashMap<>();
+            evidenceData.put("evidence_id", evidenceId);
+            evidenceData.put("tool", toolName);
+            evidenceData.put("agent_id", agentId);
+            evidenceData.put("target", actualTarget);
+            evidenceData.put("ok", ok);
+            if (error != null) evidenceData.put("error", error);
+            String label = toolName + (ok ? " · " : " 失败 · ")
+                    + (summary == null || summary.isBlank() ? evidenceId.substring(0, 8) : summary.substring(0, Math.min(120, summary.length())));
+            upsertGraphNode(taskId, evidenceKey, "evidence", label, ok ? "ok" : "error", evidenceData);
+            upsertGraphEdge(taskId, "agent:" + agentId, evidenceKey, "produced");
+            if (!actualTarget.isEmpty()) {
+                String assetKey = "asset:" + actualTarget;
+                Map<String, Object> assetData = new LinkedHashMap<>();
+                assetData.put("target", actualTarget);
+                assetData.put("last_tool", toolName);
+                upsertGraphNode(taskId, assetKey, "asset", actualTarget, ok ? "observed" : "error", assetData);
+                upsertGraphEdge(taskId, assetKey, evidenceKey, "observed_by");
+            }
+        } catch (Exception ignored) {
+            // Graph projection is additive evidence; never break the canonical ledger write.
+        }
+    }
+
+    private void ensureAgentNode(String taskId, String agentId) {
+        if (agentId == null || agentId.isBlank()) return;
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT name, role, parent_agent_id FROM task_agent WHERE task_id=? AND id=?", taskId, agentId);
+        if (rows.isEmpty()) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("agent_id", agentId);
+            upsertGraphNode(taskId, "agent:" + agentId, "agent", agentId, "running", data);
+            return;
+        }
+        Map<String, Object> row = rows.get(0);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("agent_id", agentId);
+        data.put("role", row.get("role"));
+        data.put("parent_agent_id", row.get("parent_agent_id"));
+        upsertGraphNode(taskId, "agent:" + agentId, "agent", text(row.get("name"), agentId), "running", data);
+    }
+
+    private void projectAgentGraph(String taskId, String id, String parent, String name, String role,
+                                   String brief, String status, Object result) {
+        try {
+            String key = "agent:" + id;
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("agent_id", id);
+            data.put("name", name);
+            data.put("role", role);
+            data.put("parent_agent_id", parent);
+            if (result != null) data.put("result", result);
+            String agentStatus = switch (status == null ? "" : status) {
+                case "done", "completed", "success" -> "done";
+                case "failed", "error" -> "failed";
+                case "cancelled", "canceled", "interrupted", "stopped" -> "stopped";
+                case "queued", "pending" -> "queued";
+                case "paused" -> "paused";
+                case "partial" -> "partial";
+                default -> "running";
+            };
+            upsertGraphNode(taskId, key, "agent", name + (role == null || role.isBlank() ? "" : " · " + role), agentStatus, data);
+            if (!"main".equals(id)) {
+                String intentKey = "intent:" + id;
+                String intentLabel = brief == null || brief.isBlank() ? name : brief;
+                if (intentLabel.length() > 160) intentLabel = intentLabel.substring(0, 160) + "…";
+                Map<String, Object> intentData = new LinkedHashMap<>();
+                intentData.put("agent_id", id);
+                intentData.put("name", name);
+                intentData.put("role", role);
+                intentData.put("brief", brief);
+                if (result != null) intentData.put("result", result);
+                upsertGraphNode(taskId, intentKey, "intent", intentLabel, agentStatus, intentData);
+                String root = "agent:" + (parent == null || parent.isBlank() ? "main" : parent);
+                upsertGraphEdge(taskId, root, intentKey, "spawned");
+                upsertGraphEdge(taskId, intentKey, key, "assigned_to");
+            }
+        } catch (Exception ignored) {
+            // see projectObservationGraph
+        }
+    }
+
+    /** Materialize graph for agents/evidence recorded before V46 projection existed. */
+    private void backfillGraphIfEmpty(String taskId) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM task_graph_node WHERE task_id=?", Integer.class, taskId);
+        if (count != null && count > 0) return;
+        for (Map<String, Object> a : listAgents(taskId)) {
+            projectAgentGraph(taskId, text(a.get("id"), null), text(a.get("parent_agent_id"), null),
+                    text(a.get("name"), "agent"), text(a.get("role"), "worker"),
+                    text(a.get("brief"), ""), text(a.get("status"), "queued"), a.get("result"));
+        }
+        for (Map<String, Object> e : evidence(taskId)) {
+            Object p = e.get("payload");
+            Map<?, ?> payload = p instanceof Map<?, ?> m ? m : Map.of();
+            Object args = payload.get("args");
+            Object res = payload.get("result");
+            projectObservationGraph(taskId, text(e.get("agent_id"), "main"), text(e.get("source"), "unknown"),
+                    text(payload.get("target"), ""), !Boolean.FALSE.equals(payload.get("ok")),
+                    text(e.get("evidence_id"), ""), text(e.get("summary"), ""),
+                    payload.get("error") == null ? null : String.valueOf(payload.get("error")), args, res);
+        }
+    }
+
+    public Map<String, Object> graph(String taskId) {
+        requireTask(taskId);
+        backfillGraphIfEmpty(taskId);
+        List<Map<String, Object>> nodes = jdbc.query(
+                "SELECT id, node_key, node_type, label, status, data_json, created_at, updated_at FROM task_graph_node WHERE task_id=? ORDER BY created_at ASC",
+                (rs, n) -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", rs.getString("id"));
+                    m.put("key", rs.getString("node_key"));
+                    m.put("type", rs.getString("node_type"));
+                    m.put("label", rs.getString("label"));
+                    m.put("status", rs.getString("status"));
+                    m.put("data", parse(rs.getString("data_json")));
+                    m.put("created_at", rs.getTimestamp("created_at"));
+                    m.put("updated_at", rs.getTimestamp("updated_at"));
+                    return m;
+                }, taskId);
+        List<Map<String, Object>> edges = jdbc.query(
+                "SELECT id, task_id, src_key, dst_key, relation, created_at FROM task_graph_edge WHERE task_id=? ORDER BY created_at ASC",
+                (rs, n) -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", rs.getString("id"));
+                    m.put("source", rs.getString("src_key"));
+                    m.put("target", rs.getString("dst_key"));
+                    m.put("relation", rs.getString("relation"));
+                    m.put("created_at", rs.getTimestamp("created_at"));
+                    return m;
+                }, taskId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("nodes", nodes);
+        out.put("edges", edges);
+        return out;
     }
 
     private Map<String, Object> agentView(String id, String taskId) {
@@ -230,6 +408,7 @@ public class RuntimeLedgerService {
         Map<String, Object> tree = taskTreeService.get(taskId);
         out.put("hypotheses", tree.getOrDefault("hypotheses", List.of()));
         out.put("findings", taskTreeService.findings(taskId));
+        out.put("graph", graph(taskId));
         return out;
     }
 }

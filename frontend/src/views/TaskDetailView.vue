@@ -686,8 +686,32 @@ function shortHash(value) {
   return text.length > 16 ? `${text.slice(0, 16)}…` : text
 }
 
+function normalizeGraph(raw) {
+  let value = raw
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      value = null
+    }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { nodes: [], edges: [] }
+  return {
+    nodes: Array.isArray(value.nodes) ? value.nodes.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : [],
+    edges: Array.isArray(value.edges) ? value.edges.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : []
+  }
+}
+
 function emptyInvestigation() {
-  return { task: null, agents: [], attempts: [], evidence: [], hypotheses: [], findings: [] }
+  return {
+    task: null,
+    agents: [],
+    attempts: [],
+    evidence: [],
+    hypotheses: [],
+    findings: [],
+    graph: { nodes: [], edges: [] }
+  }
 }
 
 function mergeEvents(incoming) {
@@ -768,7 +792,8 @@ async function loadInvestigation() {
       attempts: Array.isArray(data.attempts) ? data.attempts : [],
       evidence: Array.isArray(data.evidence) ? data.evidence : [],
       hypotheses: Array.isArray(data.hypotheses) ? data.hypotheses : [],
-      findings: Array.isArray(data.findings) ? data.findings : []
+      findings: Array.isArray(data.findings) ? data.findings : [],
+      graph: normalizeGraph(data.graph)
     }
     investigationLoaded.value = true
   } catch (e) {

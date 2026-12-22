@@ -50,10 +50,19 @@ export function getTaskTimeline(taskId) {
 
 /**
  * 真实任务事实投影（canonical ledger）。
- * data: { task, agents, attempts, evidence, hypotheses, findings }
+ * data: { task, agents, attempts, evidence, hypotheses, findings, graph }
+ * graph: { nodes: [{ id, key, type, label, status, data, created_at, updated_at }], edges: [{ id, source, target, relation, created_at }] }
  */
 export function getTaskInvestigation(taskId, config = {}) {
   return request.get(`${BASE}/${taskId}/investigation`, { silent: true, ...config })
+}
+
+/**
+ * 任务黑板图（独立端点，与 investigation.graph 同一份投影）。
+ * data: { nodes, edges }；主详情直接使用 investigation.graph，避免重复请求。
+ */
+export function getTaskGraph(taskId, config = {}) {
+  return request.get(`${BASE}/${taskId}/graph`, { silent: true, ...config })
 }
 
 export function sendTaskIntervention(taskId, payload) {

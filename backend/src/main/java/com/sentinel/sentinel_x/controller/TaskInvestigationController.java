@@ -25,4 +25,12 @@ public class TaskInvestigationController {
         taskRuntimeService.get(userId, taskId); // ownership check
         return Result.success(ledger.investigation(taskId));
     }
+
+    @GetMapping("/{taskId}/graph")
+    public Result<Map<String, Object>> graph(@PathVariable String taskId) {
+        String username = SecurityContextHolder.getContext().getAuthentication().getName();
+        Long userId = userAccountService.getUserIdByUsername(username);
+        taskRuntimeService.get(userId, taskId);
+        return Result.success(ledger.graph(taskId));
+    }
 }

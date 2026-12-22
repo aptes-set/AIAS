@@ -117,7 +117,8 @@ beforeEach(() => {
       attempts: [],
       evidence: [],
       hypotheses: [],
-      findings: []
+      findings: [],
+      graph: { nodes: [], edges: [] }
     }
   })
   api.getTaskReport.mockResolvedValue({
@@ -535,6 +536,143 @@ describe('TaskDetailView 任务闭环', () => {
       expect.stringContaining('SRC-2026-00123')
     )
     expect(api.sendTaskMessage.mock.calls[0][1]).toContain('www.example.com, api.example.com')
+    wrapper.unmount()
+  })
+
+  it('shows the task blackboard graph from investigation.graph in the visible overview and keeps one instance on the investigation tab', async () => {
+    const assetTarget = 'https://target.test/api/orders/42'
+    api.getTaskInvestigation.mockResolvedValue({
+      code: 200,
+      data: {
+        task: { ...TASK },
+        agents: [],
+        attempts: [],
+        evidence: [],
+        hypotheses: [],
+        findings: [],
+        graph: {
+          nodes: [
+            {
+              id: 'n-main',
+              key: 'agent:main',
+              type: 'agent',
+              label: '主执行单元 · supervisor',
+              status: 'running',
+              data: { agent_id: 'main', name: '主执行单元', role: 'supervisor' }
+            },
+            {
+              id: 'n-intent',
+              key: 'intent:sub1',
+              type: 'intent',
+              label: '检查订单接口越权',
+              status: 'running',
+              data: { agent_id: 'sub1', name: '子执行单元 A', role: 'worker', brief: '检查订单接口越权' }
+            },
+            {
+              id: 'n-sub',
+              key: 'agent:sub1',
+              type: 'agent',
+              label: '子执行单元 A · worker',
+              status: 'done',
+              data: { agent_id: 'sub1', name: '子执行单元 A', role: 'worker', parent_agent_id: 'main' }
+            },
+            {
+              id: 'n-asset',
+              key: `asset:${assetTarget}`,
+              type: 'asset',
+              label: assetTarget,
+              status: 'observed',
+              data: { target: assetTarget, last_tool: 'http_request' }
+            },
+            {
+              id: 'n-ev',
+              key: 'evidence:EV-42',
+              type: 'evidence',
+              label: 'http_request · 订单 42 返回 200',
+              status: 'ok',
+              data: { evidence_id: 'EV-42', tool: 'http_request', agent_id: 'sub1', target: assetTarget, ok: true }
+            }
+          ],
+          edges: [
+            { id: 'e1', source: 'agent:main', target: 'intent:sub1', relation: 'spawned' },
+            { id: 'e2', source: 'intent:sub1', target: 'agent:sub1', relation: 'assigned_to' },
+            { id: 'e3', source: 'agent:sub1', target: 'evidence:EV-42', relation: 'produced' },
+            { id: 'e4', source: `asset:${assetTarget}`, target: 'evidence:EV-42', relation: 'observed_by' }
+          ]
+        }
+      }
+    })
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    // 默认“概览”标签页的 InvestigationPanel 顶部直接可见任务黑板图。
+    const overview = wrapper.find('[data-test="investigation-overview"]')
+    expect(overview.exists()).toBe(true)
+    expect(overview.find('[data-test="graph-panel"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-test="graph-panel"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="graph-node-card"]')).toHaveLength(5)
+    expect(wrapper.findAll('[data-test="graph-edge"]')).toHaveLength(4)
+
+    const overviewText = overview.text()
+    expect(overviewText).toContain('任务黑板')
+    expect(overviewText).toContain('检查订单接口越权')
+    expect(overviewText).toContain('子执行单元 A · worker')
+    expect(overviewText).toContain('产出')
+    expect(overviewText).toContain('http_request · 订单 42 返回 200')
+    expect(overviewText.indexOf('任务黑板')).toBeLessThan(overviewText.indexOf('假设'))
+
+    // 状态来自真实节点：运行中、已完成、成功、已观测分别对应各自节点。
+    const mainRow = wrapper
+      .findAll('[data-test="graph-status-row"]')
+      .find((row) => row.text().includes('主执行单元 · supervisor'))
+    expect(mainRow.attributes('data-status')).toBe('running')
+    expect(mainRow.text()).toContain('运行中')
+    const subCard = wrapper
+      .findAll('[data-test="graph-node-card"]')
+      .find((card) => card.text().includes('子执行单元 A · worker'))
+    expect(subCard.attributes('data-status')).toBe('done')
+    expect(subCard.find('[data-test="graph-node-status"]').text()).toBe('已完成')
+    expect(wrapper.find('[data-test="graph-asset-row"]').text()).toContain('已观测')
+    expect(wrapper.find('[data-test="graph-asset-row"]').text()).toContain(assetTarget)
+    expect(wrapper.find('[data-test="graph-panel"]').text()).toContain('节点 5')
+    expect(wrapper.find('[data-test="graph-panel"]').text()).toContain('关系边 4')
+    expect(api.getTaskInvestigation).toHaveBeenCalledWith('t1')
+
+    const investigationTab = wrapper.findAll('.detail-tab').find((tab) => tab.text() === '调查')
+    expect(investigationTab).toBeTruthy()
+    await investigationTab.trigger('click')
+    await flushPromises()
+
+    const pane = wrapper.find('[data-test="investigation-pane"]')
+    expect(pane.exists()).toBe(true)
+    expect(pane.find('[data-test="graph-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="investigation-overview"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="graph-panel"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="graph-node-card"]')).toHaveLength(5)
+    expect(wrapper.findAll('[data-test="graph-edge"]')).toHaveLength(4)
+    expect(pane.find('[data-test="graph-panel"]').text()).toContain('检查订单接口越权')
+    wrapper.unmount()
+  })
+
+  it('shows the empty blackboard hint when the investigation payload has no graph', async () => {
+    api.getTaskInvestigation.mockResolvedValue({
+      code: 200,
+      data: {
+        task: { ...TASK },
+        agents: [],
+        attempts: [],
+        evidence: [],
+        hypotheses: [],
+        findings: []
+      }
+    })
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-test="graph-panel"]')).toHaveLength(1)
+    expect(wrapper.find('[data-test="graph-empty"]').text()).toBe('暂无任务黑板节点')
+    expect(wrapper.find('[data-test="graph-node-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="graph-edge"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })
