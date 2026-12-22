@@ -102,3 +102,11 @@
 - **自动并行 live 验收**：任务 `2e9a8077-48fe-4ff0-91f1-4c18e5ee4d4e` 在 30.4 秒内完成，main + recon/surface/api 三个子 agent 全部 `done`，产生 61 次真实工具尝试、61 条 evidence、2 条 finding，并在 MySQL 投影出 agent/intent/asset/evidence 节点及 spawned/assigned_to/produced/observed_by 边。
 - **旧 Python 控制面物理归档**：35 个旧模块约 17,301 行移入 `reference/legacy_runtime/`，`app/runtime/` 原位置只留几行兼容 shim；旧测试仍可导入验证，默认 AgentSession 不加载旧控制面。Dockerfile 与 compose 只读挂载 `reference` 保证容器内 shim 可解析。
 - **最终复验**：`full_repair_acceptance.py --full --live` **PASS 22/22**；Python **4193 passed / 39 skipped**，后端 **348 tests / 0 failures/errors**，前端 **157 tests passed + build**；自动并行 live 任务与普通 live smoke 均状态 done。
+
+## 6. 登录/欢迎页重塑与第二轮清场（2026-12-22）
+
+- **登录页**：按项目 `apple.css` light-first Apple 设计规范重做；桌面 60/40、100dvh 整屏，左侧 20vw 级系统字体 AIAS 石墨字标、石墨/银灰单色 `currentColor` 龙首符号（`AiasDragonMark.vue`，遮罩负形、后掠双角、利齿、小而克制的 Apple 蓝眼睛）、细蓝轨道弧与指针轻视差；右侧高不透明度 material 身份校验卡片（`var(--surface)` / `var(--blue)` / `var(--line)` / `var(--shadow-float)`，无绿/金/霓虹）。保留真实验证码/登录/记住我/错误提示/强制改密/权限加载/版本读取，含 `prefers-reduced-motion` / `prefers-reduced-transparency` 与 `html[data-theme=dark]` 适配。
+- **欢迎页**：统一 Apple light-first tokens（#f5f5f7/#ffffff/#1d1d1f/#0071e3，深色主题跟随 token），品牌顶栏、双栏任务入口/最近任务、完整真实状态（未登录/加载/错误重试/空/列表）、响应式布局；保留全部原 data-test 与真实 API 行为。
+- **旧运行时进一步剥离**：`worker.py` 移除顶层 `intent_parallel/topology` 导入，改为只在旧显式分支内延迟导入；`app/routers/__init__.py` 不再隐式加载已归档 runtime router。实测 `import app.runtime.worker` 与 `import app.main` 后 `reference.legacy_runtime` 加载数为 **0**。旧 runtime router 约 1,721 行归档到 `reference/legacy_runtime/runtime_router.py`，只留兼容 shim。
+- **后端旧接口清理**：删除 `AiProxyController`（515 行，含旧测试）、`LocalLoginController`、`InternalAttackStateController`、`TargetProfileController`、`TaskAssetGraphController`、`ResearchController`；删除无引用 `app/services/js_intelligence.py`。
+- **验证补充**：前端 **166 tests / 33 files + build**；登录/欢迎页 Edge headless 在 1600×1000、390×844、320×568 浅色/深色主题下无横向溢出，Apple 蓝 focus ring、错误/空态/列表态与 reduced-motion 静态降级通过目视/浏览器检查。
