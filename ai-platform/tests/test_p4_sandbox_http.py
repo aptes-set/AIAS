@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
+import sys
 
 from app.sandbox.client import RunnerClient
 from app.sandbox.manager import TaskSandboxManager
@@ -91,3 +93,31 @@ def test_sandbox_http_tool_passes_task_id(monkeypatch):
     assert result["status"] == 200
     assert seen["task_id"] == "smoke-autoplan"
     assert seen["url"].endswith("/x")
+
+
+def test_sandbox_http_script_returns_json_for_connection_error():
+    from app.sandbox.manager import HTTP_IN_SANDBOX_SCRIPT
+
+    proc = subprocess.run(
+        [sys.executable, "-c", HTTP_IN_SANDBOX_SCRIPT],
+        input=json.dumps({"url": "http://127.0.0.1:1/", "timeout": 1}),
+        capture_output=True, text=True, timeout=10,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads((proc.stdout or "").strip().splitlines()[-1])
+    assert data["status"] == 0
+    assert "error" in data and data["error"]
+
+
+def test_manager_propagates_structured_sandbox_http_error(tmp_path, monkeypatch):
+    mgr = TaskSandboxManager(root=tmp_path, bwrap="/bin/true")
+
+    async def fake_exec(**kwargs):
+        return {"exit_code": 0, "stdout": json.dumps({"status": 0, "error": "URLError: timed out"}),
+                "stderr": ""}
+
+    monkeypatch.setattr(mgr, "exec", fake_exec)
+    result = asyncio.run(mgr.http_request(task_id="t-err", url="http://unreachable.invalid/", timeout=1))
+    assert result["ok"] is False
+    assert result["sandbox_http"] is True
+    assert "URLError" in result["error"]

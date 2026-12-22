@@ -118,6 +118,19 @@ except urllib.error.HTTPError as exc:
     status = exc.code
     headers = {k: v for k, v in exc.headers.items()}
     raw = exc.read(200000)
+except Exception as exc:
+    # Timeout / DNS / refused / TLS errors are real HTTP observations too.
+    # Always emit one JSON line so callers do not mistake an empty stdout for
+    # a broken script parser.
+    print(json.dumps({
+        "status": 0,
+        "headers": {},
+        "body": "",
+        "body_len": 0,
+        "set_cookies": [],
+        "error": f"{type(exc).__name__}: {exc}",
+    }, ensure_ascii=False))
+    raise SystemExit(0)
 set_cookies = [v for k, v in headers.items() if k.lower() == "set-cookie"]
 try:
     jar.save(ignore_discard=True, ignore_expires=True)
@@ -551,7 +564,13 @@ class TaskSandboxManager:
             break
         if not isinstance(data, dict):
             return _error("sandbox http: 无法解析脚本输出", task_id=task_id,
-                          stdout=(result.get("stdout") or "")[-500:])
+                          stdout=(result.get("stdout") or "")[-500:],
+                          stderr=(result.get("stderr") or "")[-1000:],
+                          exit_code=result.get("exit_code"))
+        if data.get("error") and not data.get("status"):
+            data.update({"ok": False, "sandbox": "bwrap", "sandbox_http": True,
+                         "task_id": task_id, "network": True})
+            return data
         data.update({
             "sandbox": "bwrap",
             "sandbox_http": True,
