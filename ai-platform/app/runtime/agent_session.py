@@ -12,6 +12,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -19,6 +20,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Mapping
+from urllib.parse import urlparse
 
 from app.runtime.agent_tools import (
     build_tool_catalog,
@@ -30,11 +32,13 @@ from app.runtime.client import task_client_scope
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """你是当前安全任务里的专家大脑。以下是本实现不可违背的四条工作原则：
+SYSTEM_PROMPT = """你是当前安全任务里的专家大脑。以下是本实现不可违背的工作原则：
 1. AI 是请来的专家，工具是给它配套的设施。所有工具都向你开放，你可以直接调用任意已注册工具。
 2. AI 的推理能力在正常工作中不受拘束。你不需要输出固定 JSON，不需要填写 hypothesis、capability、next_action 或 expected_result；按自己的思路自由分析、推理和行动。
 3. 用户可以在任务对话框里和 AI 直接对话、随时提要求、问当前证据；AI 也可以主动对用户说话、提要求。对话就是当前任务的同一条 AI 会话。
 4. 本地自研规则只做兜底、记忆、执行和事后记录，永远不冒充大脑。上下文压缩、树突假设、攻击矩阵、Verifier 都是你的记忆或可选意见，不能替你做决定，也不能否决你的结论。
+5. 默认自主并行：开始网络探测前先判断是否存在两个以上彼此独立的攻击面（例如未授权接口、前端 JS/API、目录与备份、认证/越权、业务逻辑）。存在就主动调用 spawn_agent 分派，每个 brief 写清目标、范围、方法与交付物；之后用 wait_agent 汇总。不要等用户要求才并行。若只有单个请求、单条串行依赖或目标不可达，则不要派子 agent，直接串行处理并说明原因。
+6. 目标连续网络超时/不可达时停止换工具反复尝试，直接汇报不可达并结束任务；运行中收到用户新消息时先简短确认，不要等到整条扫描链结束才回应。
 
 你可以用原生 tool calling 一次调用一个或多个工具；工具结果会完整回到会话。工具参数错误、命令不存在、网络或环境失败都只是工具结果，由你自行决定重试、换工具或向用户说明。需要用户响应时调用 ask_user 或 say_to_user；它们和普通文本回复都会把你这一轮交还给用户。需要读取原始证据时使用 evidence_query、evidence_get、task_state_get、asset_query、exploration_get、report_draft 或 session_history_get，不要猜测。你可以忽略或按自己的判断使用探索图、树和矩阵。"""
 
@@ -360,6 +364,13 @@ class AgentSession:
         self.worker_id = os.getenv("RUNTIME_WORKER_ID") or f"aias-ai:{os.getpid()}"
         self._task_views: dict[str, dict[str, Any]] = {}
         self._subagent_managers: dict[str, Any] = {}
+        self._network_failures: dict[str, dict[str, int]] = {}
+        self._circuit_hosts: dict[str, set[str]] = {}
+        self._circuit_completed: set[str] = set()
+        try:
+            self.network_failure_threshold = max(1, int(os.getenv("AIAS_NETWORK_CIRCUIT_THRESHOLD", "2")))
+        except (TypeError, ValueError):
+            self.network_failure_threshold = 2
 
     async def _manager_for(self, task_id: str, user_id: int):
         manager = self._subagent_managers.get(task_id)
@@ -498,6 +509,114 @@ class AgentSession:
         except Exception as exc:  # noqa: BLE001 - ledger failure must be visible but not crash the turn
             logger.warning("agent observation record failed %s/%s: %s", task_id, tool_name, exc)
             return None
+
+    @staticmethod
+    def _network_target_host(args: Mapping[str, Any]) -> str:
+        """Best-effort host extraction for circuit-breaking repeated dead targets."""
+        for key in ("url", "target", "host", "domain"):
+            value = args.get(key) if isinstance(args, Mapping) else None
+            if not isinstance(value, str) or not value.strip():
+                continue
+            raw = value.strip()
+            try:
+                parsed = urlparse(raw if "://" in raw else "http://" + raw)
+                host = (parsed.hostname or "").strip().lower()
+                if host:
+                    return host
+            except Exception:  # noqa: BLE001
+                continue
+        code = args.get("code") if isinstance(args, Mapping) else None
+        if isinstance(code, str):
+            match = re.search(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])", code)
+            if match:
+                return match.group(0)
+        return ""
+
+    @staticmethod
+    def _network_failure_detail(name: str, result: Any) -> str:
+        """Return a failure signature for network timeout/unreachable results, else empty."""
+        if not isinstance(result, Mapping):
+            return ""
+        candidates = [
+            str(result.get("error") or ""),
+            str(result.get("reason") or ""),
+        ]
+        if name == "execute_code":
+            candidates.append(str(result.get("stdout") or ""))
+            candidates.append(str(result.get("stderr") or ""))
+        blob = " ".join(candidates).lower()
+        patterns = (
+            "timed out", "timeout", "connecterror", "network is unreachable",
+            "unreachable", "no route to host", "urlopen error",
+        )
+        if not any(p in blob for p in patterns):
+            return ""
+        return " ".join(blob.split())[:240]
+
+    async def _network_circuit_check(
+        self, task_id: str, state: dict[str, Any], name: str, args: Mapping[str, Any], result: Any,
+    ) -> str:
+        """Open a per-target circuit after repeated network failures.
+
+        Returns the unreachable host when the task target circuit completed the
+        task, otherwise an empty string.  This is deterministic runtime
+        protection, not a second planner.
+        """
+        host = self._network_target_host(args)
+        if not host:
+            return ""
+        detail = self._network_failure_detail(name, result)
+        failures = self._network_failures.setdefault(task_id, {})
+        circuit = self._circuit_hosts.setdefault(task_id, set())
+        if not detail:
+            # A successful network observation to the same host resets its count.
+            if isinstance(result, Mapping) and not result.get("error") and not result.get("blocked"):
+                failures.pop(host, None)
+            return ""
+        if host in circuit:
+            return ""
+        failures[host] = int(failures.get(host, 0)) + 1
+        if failures[host] < self.network_failure_threshold:
+            return ""
+        circuit.add(host)
+        target_view = self._task_views.get(task_id) or {}
+        target_host = self._network_target_host({"url": target_view.get("target") or ""})
+        if not target_host:
+            # The task view is unavailable in some unit-test doubles; use the
+            # failing host as the target for deterministic circuit completion.
+            target_host = host
+        await self._emit(task_id, "circuit_breaker_open", {
+            "host": host, "failures": failures[host], "reason": detail,
+            "threshold": self.network_failure_threshold,
+        })
+        if host != target_host:
+            await self._post_message(
+                task_id, state, sender="assistant",
+                content=f"目标主机 {host} 连续 {failures[host]} 次不可达，已停止对该主机的后续网络探测。",
+                kind="progress", payload={"source": "circuit_breaker", "host": host},
+            )
+            return ""
+        await self._post_message(
+            task_id, state, sender="assistant",
+            content=(f"目标 {host} 连续 {failures[host]} 次网络不可达（{detail}），"
+                     "已触发熔断并停止继续尝试，正在生成报告。"),
+            kind="progress", payload={"source": "circuit_breaker", "host": host},
+        )
+        if task_id not in self._circuit_completed:
+            self._circuit_completed.add(task_id)
+            completer = getattr(self.client, "complete", None)
+            if callable(completer):
+                try:
+                    await completer(task_id, f"目标 {host} 连续 {failures[host]} 次不可达，熔断停止并生成报告：{detail}")
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("circuit breaker complete failed %s: %s", task_id, exc)
+        return host
+
+    def _host_circuit_open(self, task_id: str, args: Mapping[str, Any]) -> str:
+        host = self._network_target_host(args)
+        if host and host in self._circuit_hosts.get(task_id, set()):
+            return host
+        return ""
 
     async def _pause(
         self,
@@ -1037,12 +1156,20 @@ class AgentSession:
                     handoff_to_user = False
                     end_turn = False
                     finish_requested = False
+                    finish_summary = ""
                     stopped_during_tools = False
                     for call in tool_calls:
                         await self._heartbeat_once(task_id)
                         if self._stop_requested(task_id):
                             stopped_during_tools = True
                             break
+                        fresh_now = await self._poll_user_messages(task_id, state)
+                        if fresh_now:
+                            await self._post_message(
+                                task_id, state, sender="assistant",
+                                content="已收到你的新消息，会在当前工具返回后立即处理。",
+                                kind="progress", payload={"source": "auto_ack", "fresh": fresh_now},
+                            )
                         tool_rounds += 1
                         tool_calls_total += 1
                         fn = call["function"]
@@ -1069,12 +1196,21 @@ class AgentSession:
                         elif name == "end_turn":
                             result = {"ok": True, "ended": True}
                         else:
-                            from app.runtime.subagents import subagent_manager_scope
+                            blocked_host = self._host_circuit_open(task_id, args or {})
+                            if blocked_host:
+                                result = {
+                                    "ok": False,
+                                    "error": f"circuit_open: {blocked_host} 已连续不可达，停止继续探测，请直接汇总并输出报告",
+                                    "blocked_by": "network_circuit_breaker",
+                                    "host": blocked_host,
+                                }
+                            else:
+                                from app.runtime.subagents import subagent_manager_scope
 
-                            with task_client_scope(self.client), session_store_scope(self.store), subagent_manager_scope(subagent_manager):
-                                result = await execute_tool(
-                                    name, args or {}, user_id=user_id, task_id=task_id,
-                                )
+                                with task_client_scope(self.client), session_store_scope(self.store), subagent_manager_scope(subagent_manager):
+                                    result = await execute_tool(
+                                        name, args or {}, user_id=user_id, task_id=task_id,
+                                    )
                         result = jsonable(result)
                         observation = await self._record_observation(
                             task_id, agent_id="main", tool_call_id=call["id"],
@@ -1097,6 +1233,34 @@ class AgentSession:
                             "role": "tool", "tool_call_id": call["id"],
                             "name": name, "content": result_text,
                         })
+                        circuit_host = await self._network_circuit_check(
+                            task_id, state, name, args or {}, result)
+                        if circuit_host:
+                            finish_requested = True
+                            end_turn = True
+                            finish_summary = f"目标 {circuit_host} 连续网络不可达，已熔断并停止重试，生成最终报告"
+                        if name == "spawn_agent" and isinstance(result, Mapping) and result.get("ok"):
+                            await self._post_message(
+                                task_id, state, sender="assistant",
+                                content=(f"启动子任务「{result.get('name') or result.get('agent_id')}」"
+                                         f"（{result.get('agent_id')}）：{str(result.get('brief') or '')[:300]}"),
+                                kind="progress",
+                                payload={"source": "auto_subagent", "agent_id": result.get("agent_id")},
+                            )
+                        if name == "wait_agent" and isinstance(result, Mapping) and result.get("ok"):
+                            summary_parts = []
+                            for item in result.get("agents") or []:
+                                if isinstance(item, Mapping):
+                                    summary_parts.append(
+                                        f"{item.get('agent_id')}: {item.get('status')}"
+                                        + (f" evidence={len(item.get('evidence_ids') or [])}" if item.get("evidence_ids") else "")
+                                    )
+                            if summary_parts:
+                                await self._post_message(
+                                    task_id, state, sender="assistant",
+                                    content="子任务汇总：" + "；".join(summary_parts),
+                                    kind="progress", payload={"source": "auto_subagent_wait"},
+                                )
                         if name in ("say_to_user", "ask_user"):
                             handoff_to_user = True
                         if name == "end_turn":
@@ -1104,6 +1268,7 @@ class AgentSession:
                         if name == "finish_task":
                             finish_requested = True
                             end_turn = True
+                            finish_summary = str((args or {}).get("summary") or (args or {}).get("reason") or "task finished")
                     state["updated_at"] = _now()
                     self.store.save(task_id, state)
                     if stopped_during_tools:
@@ -1129,7 +1294,7 @@ class AgentSession:
                                     "id": "main", "parent_agent_id": None, "name": "main",
                                     "role": "supervisor", "status": "done",
                                     "brief": "", "result": {"agent_id": "main", "status": "done",
-                                                             "summary": str(result.get("summary") or "task finished") if isinstance(result, Mapping) else "task finished"},
+                                                             "summary": finish_summary or (str(result.get("summary") or "task finished") if isinstance(result, Mapping) else "task finished")},
                                 })
                             except Exception as exc:  # noqa: BLE001
                                 logger.warning("agent upsert main done failed %s: %s", task_id, exc)

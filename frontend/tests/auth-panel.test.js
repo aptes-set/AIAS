@@ -6,21 +6,18 @@ import AuthPanel from '@/components/AuthPanel.vue'
 // 2026-12-10：面板已删账号密码表单（登录统一走"真实画面"），这里同步把 mock 扩到
 // handoff/finish 这组 API —— 旧测试还在找 [data-test="auth-form"]，导致 6 条恒红。
 const {
-  adaptersMock, challengeMock, refreshMock, sendCodeMock, submitMock, browserMock,
-  handoffStartMock, handoffScreenMock, handoffFinishMock, handoffAnswerMock,
-  handoffRefreshMock, handoffCaptchaMock, screensMock
+  adaptersMock, challengeMock, browserMock,
+  handoffStartMock, handoffScreenMock, handoffCloseMock, handoffFinishMock, handoffAnswerMock,
+  handoffCaptchaMock, screensMock
 } = vi.hoisted(() => ({
   adaptersMock: vi.fn(),
   challengeMock: vi.fn(),
-  refreshMock: vi.fn(),
-  sendCodeMock: vi.fn(),
-  submitMock: vi.fn(),
   browserMock: vi.fn(),
   handoffStartMock: vi.fn(),
   handoffScreenMock: vi.fn(),
+  handoffCloseMock: vi.fn(),
   handoffFinishMock: vi.fn(),
   handoffAnswerMock: vi.fn(),
-  handoffRefreshMock: vi.fn(),
   handoffCaptchaMock: vi.fn(),
   screensMock: vi.fn()
 }))
@@ -28,15 +25,12 @@ const {
 vi.mock('@/api/tasks', () => ({
   getTaskAuthAdapters: (...args) => adaptersMock(...args),
   createTaskAuthChallenge: (...args) => challengeMock(...args),
-  refreshTaskAuthCaptcha: (...args) => refreshMock(...args),
-  sendTaskAuthCode: (...args) => sendCodeMock(...args),
-  submitTaskAuth: (...args) => submitMock(...args),
   openTaskBrowser: (...args) => browserMock(...args),
   startLoginHandoff: (...args) => handoffStartMock(...args),
   showLoginHandoffScreen: (...args) => handoffScreenMock(...args),
+  closeLoginHandoffScreen: (...args) => handoffCloseMock(...args),
   finishLoginHandoff: (...args) => handoffFinishMock(...args),
   answerLoginHandoff: (...args) => handoffAnswerMock(...args),
-  refreshLoginHandoff: (...args) => handoffRefreshMock(...args),
   grabLoginHandoffCaptcha: (...args) => handoffCaptchaMock(...args),
   fetchLoginHandoffScreens: (...args) => screensMock(...args)
 }))
@@ -101,15 +95,12 @@ let storage
 beforeEach(() => {
   adaptersMock.mockReset().mockResolvedValue({ code: 200, data: ADAPTERS })
   challengeMock.mockReset().mockResolvedValue({ code: 200, data: JSON.parse(JSON.stringify(CHALLENGE)) })
-  refreshMock.mockReset()
-  sendCodeMock.mockReset()
-  submitMock.mockReset()
   browserMock.mockReset()
   handoffStartMock.mockReset()
   handoffScreenMock.mockReset().mockResolvedValue({ code: 200, data: { ok: true } })
+  handoffCloseMock.mockReset().mockResolvedValue({ code: 200, data: { ok: true } })
   handoffFinishMock.mockReset()
   handoffAnswerMock.mockReset()
-  handoffRefreshMock.mockReset()
   handoffCaptchaMock.mockReset()
   // N-36：默认"别的任务里没有会话"，避免每个用例都被跨任务下拉干扰
   screensMock.mockReset().mockResolvedValue({ code: 200, data: [] })
@@ -159,7 +150,6 @@ describe('AuthPanel 表单已删除（登录只走真实画面）', () => {
     await flushPromises()
 
     expect(handoffAnswerMock).not.toHaveBeenCalled()
-    expect(submitMock).not.toHaveBeenCalled()
     expect(handoffFinishMock).not.toHaveBeenCalled()
   })
 })
@@ -260,7 +250,6 @@ describe('AuthPanel 多步登录（2A/T3：提交后自动进入第二步）', (
 
     expect(wrapper.find('[data-test="handoff-form"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('图形验证码错误')
-    expect(handoffRefreshMock).not.toHaveBeenCalled()
   })
 })
 

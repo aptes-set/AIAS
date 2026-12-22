@@ -277,7 +277,8 @@ class SubagentManager:
                 result = s.result or {"agent_id": aid, "status": "failed", "errors": [str(exc)]}
             self.results[aid] = result
         self.jobs[agent_id].add_done_callback(lambda job: asyncio.create_task(_done(job)))
-        return {"ok": True, "agent_id": agent_id, "status": "queued",
+        return {"ok": True, "agent_id": agent_id, "name": s.name, "role": s.role,
+                "brief": s.brief, "status": "queued",
                 "message": "sub-agent spawned; use wait_agent(ids=[...]) to join it"}
 
     async def _run(self, session: SubagentSession) -> dict[str, Any]:

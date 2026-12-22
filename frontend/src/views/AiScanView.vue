@@ -29,16 +29,23 @@
           <el-button type="primary" class="scan-start" :loading="starting" @click="start">开始扫描</el-button>
           <el-button class="scan-start" plain :loading="starting" @click="startLoginOnly">按 URL 人工登录（真实页面）</el-button>
         </el-form>
-        <p class="small" style="margin-top: 12px">
-          已提交，等待执行。
-        </p>
+        <div v-if="submitError" class="inline-error" role="alert" data-test="ai-scan-submit-error">
+          <span>{{ submitError }}</span>
+        </div>
+        <div v-if="submitResult" class="scan-created" role="status" data-test="ai-scan-submit-result">
+          <span>
+            任务 <span class="mono" data-test="ai-scan-created-id">{{ submitResult.taskId }}</span>
+            已创建，状态：<span data-test="ai-scan-created-state">{{ stateLabel(submitResult.state) }}</span>
+          </span>
+          <el-button link type="primary" data-test="ai-scan-open-task" @click="openTask(submitResult.taskId)">查看任务</el-button>
+        </div>
       </section>
 
       <section class="surface surface-pad">
         <div class="section-head">
           <div>
             <h2 class="section-title">扫描任务</h2>
-            <p class="section-sub">最近创建的 8.0 任务</p>
+            <p class="section-sub">最近创建的任务</p>
           </div>
         </div>
         <div v-if="loadError" class="inline-error" data-test="ai-scan-error">
@@ -153,6 +160,8 @@ const loadError = ref('')
 const eventsError = ref('')
 const starting = ref(false)
 const stopping = ref(false)
+const submitError = ref('')
+const submitResult = ref(null)
 let timer = null
 
 function eventSummary(event) {
@@ -185,6 +194,8 @@ async function start() {
     return
   }
   starting.value = true
+  submitError.value = ''
+  submitResult.value = null
   try {
     const authorization = buildAuthorizationPayload(form)
     const res = await createTask({
@@ -195,11 +206,22 @@ async function start() {
       engagementId: authorization.engagementId,
       scope: authorization.scope
     })
-    ElMessage.success('扫描已创建')
+    const created = res?.data || {}
+    const taskId = created.taskId || ''
+    if (!taskId) throw new Error('任务创建响应缺少 taskId')
+    submitResult.value = {
+      taskId,
+      state: created.state || '',
+      target: created.target || form.target.trim(),
+      mode: created.mode || 'auto'
+    }
+    ElMessage.success('任务已创建')
     await load()
-    if (res.data?.taskId) select({ taskId: res.data.taskId, target: form.target, mode: 'auto', state: 'planning' })
+    const listed = tasks.value.find((item) => item.taskId === taskId)
+    await select(listed || submitResult.value)
   } catch (e) {
-    ElMessage.error(e?.message || '扫描启动失败')
+    submitError.value = e?.message || '扫描启动失败'
+    ElMessage.error(submitError.value)
   } finally {
     starting.value = false
   }
@@ -214,6 +236,8 @@ async function startLoginOnly() {
     return
   }
   starting.value = true
+  submitError.value = ''
+  submitResult.value = null
   let taskId = ''
   try {
     const target = form.target.trim()
@@ -228,18 +252,30 @@ async function startLoginOnly() {
       scope: authorization.scope,
       readOnly: true
     })
-    taskId = res.data?.taskId || ''
-    if (!taskId) throw new Error('任务创建失败')
+    const created = res?.data || {}
+    taskId = created.taskId || ''
+    if (!taskId) throw new Error('任务创建响应缺少 taskId')
+    submitResult.value = {
+      taskId,
+      state: created.state || '',
+      target: created.target || target,
+      mode: created.mode || 'login'
+    }
     // 真实页面：探测 → 任务转 waiting → 任务详情页弹出人工登录面板
     await startLoginHandoff(taskId, { url: target, settle_ms: 2500 })
-    ElMessage.success('已探测登录页，请在弹出的面板里填写')
+    ElMessage.success('登录任务已创建，请在任务详情页完成登录')
     await router.push(`/tasks/${taskId}`)
   } catch (e) {
-    ElMessage.error(e?.message || '登录测试启动失败')
+    submitError.value = e?.message || '登录测试启动失败'
+    ElMessage.error(submitError.value)
     if (taskId) await load()
   } finally {
     starting.value = false
   }
+}
+
+function openTask(taskId) {
+  if (taskId) router.push(`/tasks/${taskId}`)
 }
 
 async function select(item) {
@@ -318,6 +354,20 @@ onBeforeUnmount(stopPolling)
 .skeleton-row { height: 52px; border-radius: 8px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }
 .scan-start { width: 100%; height: 40px; margin-top: 8px; }
+.scan-created {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 12.5px;
+  word-break: break-all;
+}
 .scan-row {
   display: flex;
   align-items: center;

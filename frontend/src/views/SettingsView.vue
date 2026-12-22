@@ -4,7 +4,7 @@
       <div class="page-head__main">
         <p class="page-kicker">工作区</p>
         <h1 class="page-title">设置</h1>
-        <p class="page-sub">外观、账户和当前运行环境。</p>
+        <p class="page-sub">外观和账户。</p>
       </div>
     </header>
 
@@ -33,21 +33,10 @@
       </section>
 
       <section class="surface surface-pad">
-        <h2 class="section-title">任务运行时</h2>
-        <p class="section-sub">任务状态、事件和报告接口。</p>
-        <dl class="fact-list">
-          <div><dt>API</dt><dd class="mono">/api/v1/tasks</dd></div>
-          <div><dt>事件</dt><dd class="mono">/api/v1/tasks/:id/events</dd></div>
-          <div><dt>状态</dt><dd>UUID · waiting_* · finalizing</dd></div>
-        </dl>
-      </section>
-
-      <section class="surface surface-pad">
         <h2 class="section-title">关于</h2>
         <dl class="fact-list">
-          <div><dt>版本</dt><dd>AIAS 8.0</dd></div>
+          <div><dt>版本</dt><dd data-test="app-version">v{{ appVersion }}</dd></div>
           <div><dt>界面</dt><dd>Web 控制台</dd></div>
-          <div><dt>运行模式</dt><dd>本地 / Docker</dd></div>
         </dl>
       </section>
     </div>
@@ -57,11 +46,13 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import pkg from '../../package.json'
 import { useUserStore } from '@/store/user'
 import { applyTheme } from '@/utils/theme'
 
 const router = useRouter()
 const userStore = useUserStore()
+const appVersion = pkg?.version || '未知'
 const themeChoice = ref(localStorage.getItem('aias-theme') || 'system')
 
 function changeTheme(value) {

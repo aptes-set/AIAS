@@ -21,9 +21,6 @@ const { api, streamOptions, streamStart, streamStop } = vi.hoisted(() => {
       resumeTask: fn(),
       getTaskAuthAdapters: fn(),
       createTaskAuthChallenge: fn(),
-      refreshTaskAuthCaptcha: fn(),
-      sendTaskAuthCode: fn(),
-      submitTaskAuth: fn(),
       openTaskBrowser: fn()
     },
     streamOptions: [],
@@ -52,9 +49,6 @@ vi.mock('@/api/tasks', () => ({
   resumeTask: (...args) => api.resumeTask(...args),
   getTaskAuthAdapters: (...args) => api.getTaskAuthAdapters(...args),
   createTaskAuthChallenge: (...args) => api.createTaskAuthChallenge(...args),
-  refreshTaskAuthCaptcha: (...args) => api.refreshTaskAuthCaptcha(...args),
-  sendTaskAuthCode: (...args) => api.sendTaskAuthCode(...args),
-  submitTaskAuth: (...args) => api.submitTaskAuth(...args),
   openTaskBrowser: (...args) => api.openTaskBrowser(...args)
 }))
 

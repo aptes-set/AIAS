@@ -143,4 +143,70 @@ describe('MonitorView 运行状态', () => {
     expect(statuses.filter((text) => text === '在线')).toHaveLength(1)
     wrapper.unmount()
   })
+
+  it('reads actual WAITING/FINISHED task stats instead of showing zero for wait/done columns', async () => {
+    api.overview.mockResolvedValue({
+      code: 200,
+      data: {
+        engine: { onlineCount: 1, avgCpuPercent: 10, avgMemoryPercent: 20, activeTasks: 1, totalCapacity: 4 },
+        queue: { taskQueueDepth: 0, resultQueueDepth: 0, deadLetterQueueDepth: 0 }
+      }
+    })
+    api.engines.mockResolvedValue({ code: 200, data: [] })
+    api.queue.mockResolvedValue({
+      code: 200,
+      data: {
+        queues: [],
+        taskStats: { WAITING: 4, RUNNING: 2, FINISHED: 7, FAILED: 1, STOPPED: 3 },
+        recentFailed: []
+      }
+    })
+
+    const wrapper = mountMonitor()
+    await flushPromises()
+
+    const chips = wrapper.findAll('[data-test="task-stat"]').map((node) => node.text().replace(/\s+/g, ''))
+    expect(chips).toEqual(['等待4', '运行2', '完成7', '失败1', '停止3'])
+    wrapper.unmount()
+  })
+
+  it('keeps compatibility with legacy PENDING/SUCCESS keys and prefers a non-zero alias', async () => {
+    api.overview.mockResolvedValue({
+      code: 200,
+      data: {
+        engine: { onlineCount: 1, avgCpuPercent: 10, avgMemoryPercent: 20, activeTasks: 1, totalCapacity: 4 },
+        queue: { taskQueueDepth: 0, resultQueueDepth: 0, deadLetterQueueDepth: 0 }
+      }
+    })
+    api.engines.mockResolvedValue({ code: 200, data: [] })
+    api.queue.mockResolvedValue({
+      code: 200,
+      data: {
+        queues: [],
+        taskStats: { PENDING: 2, RUNNING: 1, SUCCESS: 5, FAILED: 0, STOPPED: 1 },
+        recentFailed: []
+      }
+    })
+
+    const legacy = mountMonitor()
+    await flushPromises()
+    expect(legacy.findAll('[data-test="task-stat"]').map((node) => node.text().replace(/\s+/g, '')))
+      .toEqual(['等待2', '运行1', '完成5', '失败0', '停止1'])
+    legacy.unmount()
+
+    api.queue.mockResolvedValue({
+      code: 200,
+      data: {
+        queues: [],
+        taskStats: { PENDING: 0, WAITING: 6, SUCCESS: 0, FINISHED: 9, RUNNING: 1, FAILED: 0, STOPPED: 0 },
+        recentFailed: []
+      }
+    })
+
+    const mixed = mountMonitor()
+    await flushPromises()
+    const chips = mixed.findAll('[data-test="task-stat"]').map((node) => node.text().replace(/\s+/g, ''))
+    expect(chips).toEqual(['等待6', '运行1', '完成9', '失败0', '停止0'])
+    mixed.unmount()
+  })
 })

@@ -5,7 +5,7 @@
         <span class="login-brand__mark">A</span>
         <div>
           <div style="font-size: 14px; font-weight: 650">AIAS</div>
-          <div class="small">安全运营工作台 · 8.0</div>
+          <div class="small">安全运营工作台 · v{{ appVersion }}</div>
         </div>
       </div>
 
@@ -33,7 +33,6 @@
 
       <div class="login-links">
         <router-link to="/welcome">返回首页</router-link>
-        <router-link v-if="showRegister" to="/register">注册账号</router-link>
       </div>
     </main>
   </div>
@@ -42,6 +41,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import pkg from '../../package.json'
 import request from '@/utils/request'
 import { useUserStore } from '@/store/user'
 import { saveSession } from '@/utils/auth'
@@ -50,7 +50,7 @@ import router from '@/router'
 const formRef = ref(null)
 const loading = ref(false)
 const captchaImage = ref('')
-const showRegister = false
+const appVersion = pkg?.version || '未知'
 
 const form = reactive({
   username: '',

@@ -23,24 +23,24 @@
 ........................................................................ [ 39%]
 ........................................................................ [ 40%]
 ........................................................................ [ 42%]
-................................................s....sssssssssssssssssss [ 44%]
-s....................................................................... [ 45%]
+.................................................s....ssssssssssssssssss [ 44%]
+ss...................................................................... [ 45%]
 ........................................................................ [ 47%]
 ........................................................................ [ 49%]
 ........................................................................ [ 51%]
-............................................................s........... [ 52%]
+.............................................................s.......... [ 52%]
 ........................................................................ [ 54%]
 ........................................................................ [ 56%]
 ........................................................................ [ 57%]
 ........................................................................ [ 59%]
 ........................................................................ [ 61%]
-........................................................................ [ 63%]
+........................................................................ [ 62%]
 ........................................................................ [ 64%]
 ........................................................................ [ 66%]
 ........................................................................ [ 68%]
 ........................................................................ [ 69%]
 ........................................................................ [ 71%]
-....................................................ss.....s............ [ 73%]
+.......................................................ss.....s......... [ 73%]
 ........................................................................ [ 74%]
 ........................................................................ [ 76%]
 ........................................................................ [ 78%]
@@ -51,12 +51,12 @@ s....................................................................... [ 45%]
 ........................................................................ [ 86%]
 ........................................................................ [ 88%]
 ........................................................................ [ 90%]
-........................................sssss........................... [ 91%]
+...........................................sssss........................ [ 91%]
 ........................................................................ [ 93%]
 ........................................................................ [ 95%]
 ........................................................................ [ 97%]
 ........................................................................ [ 98%]
-..................s................................                      [100%]
+.....................s................................                   [100%]
 ============================== warnings summary ===============================
 tests/test_ad_endpoint_tools.py::test_ldap_search_requires_host_and_base
   C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\ldap3\utils\asn1.py:50: DeprecationWarning: tagMap is deprecated. Please use TAG_MAP instead.
@@ -77,7 +77,7 @@ tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
 tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
 tests/test_wiring_wave3.py::test_wave3_routers_mounted_on_production_entry
 tests/test_wiring_wave3.py::test_wave3_operations_are_not_mounted_twice
-  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID oob_http_oob_http__token__delete for function oob_http at D:\projects\AIAS\ai-platform\app\oob\routers.py
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID oob_http_oob_http__token__options for function oob_http at D:\projects\AIAS\ai-platform\app\oob\routers.py
     warnings.warn(message, stacklevel=1)
 
 tests/test_conversations.py::test_main_registers_conversations_api
@@ -87,7 +87,7 @@ tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
 tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
 tests/test_wiring_wave3.py::test_wave3_routers_mounted_on_production_entry
 tests/test_wiring_wave3.py::test_wave3_operations_are_not_mounted_twice
-  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID oob_http_path_oob_http__token___rest__delete for function oob_http_path at D:\projects\AIAS\ai-platform\app\oob\routers.py
+  C:\Users\gmj0x\AppData\Local\Programs\Python\Python310\lib\site-packages\fastapi\openapi\utils.py:303: UserWarning: Duplicate Operation ID oob_http_path_oob_http__token___rest__options for function oob_http_path at D:\projects\AIAS\ai-platform\app\oob\routers.py
     warnings.warn(message, stacklevel=1)
 
 tests/test_pivot_post.py::test_post_raw_body_is_echoed
@@ -1095,5 +1095,5 @@ tests/test_wiring_main.py::test_mounting_is_idempotent_and_keeps_existing_routes
     warnings.warn(message, stacklevel=1)
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-4188 passed, 39 skipped, 271 warnings in 304.51s (0:05:04)
+4191 passed, 39 skipped, 271 warnings in 304.56s (0:05:04)
 

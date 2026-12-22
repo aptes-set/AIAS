@@ -84,4 +84,12 @@
 - 旧 `docs/RELEASE-9.0.md`、`AI-FIRST-REPORT-2026-12-15.md` 仍在 docs 中作为历史记录，当前 README/新 gate 不引用它们作为通过证据。
 - 前端 `LogsView` 对旧非 JSON 文本日志保留精确“异常:”前缀兼容；新后端若提供显式状态字段优先使用。
 - 未单独逐项输出 69 个 R 编号的独立日志，机器 gate 以 22 个聚合组 + 4 个 live 证据覆盖；每组对应命令与退出码在 gate.json。
-- 未做 git commit/push；改动仍在工作树，需用户自行提交。
+- 首轮交付已提交并推送 `ef6c641`；后续修复/清理提交见 `git log`，Gitee 与 GitHub 同步。
+
+## 4. 清理收尾补丁（2026-12-22）
+
+- 运行时：网络连续超时/不可达连续 2 次触发目标熔断（`circuit_breaker_open` + 自动 complete final 报告）；工具执行中检测到用户新消息先自动确认；`SYSTEM_PROMPT` 增加默认自主并行编排要求；`spawn_agent/wait_agent` 进度自动进入对话；模型连接失败重试和暂停说明已补齐。
+- 后端：新增内部 `GET /api/internal/v1/tasks/{taskId}/evidence`（修复 evidence_query 404）；删除 AgentProxyService、TaskStateMachineService/Impl、FindingStatusHistory/Mapper、TaskStateMapper 等死代码；删除空方法；V45 清理 19 张未使用旧表；QueueStatsService 改用真实 WAITING/FINISHED 状态。
+- 前端：删除 4 个死组件/工具与 3 个死测试；删除 11 个无调用旧 API 及 AuthPanel 旧链代码；Assets 真详情抽屉、AiScan 真实提交结果、Settings 真版本、Monitor 真实状态；版本不再硬编码 8.0。
+- 工具/脚本/文档：tools 56 个一次性脚本移入 `reference/tools`，只保留生产 helper；删除旧 AI-first 验收脚本；旧 9.0/FINAL/AI-FIRST 报告加历史归档声明。
+- 收尾验证：`full_repair_acceptance.py --full --live` 再次 **PASS 22/22**；Python **4191 passed / 39 skipped**，后端 **348 tests / 0 failures/errors**（clean build），前端 **146 tests passed + build**；live nonce 任务 `93a301e0-b5a1-4aae-8598-f0df6936cb88` 状态 done、final 报告、2 evidence。

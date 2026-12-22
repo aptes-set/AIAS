@@ -61,14 +61,6 @@
       </el-button>
     </div>
 
-    <div v-if="needsBrowser" class="auth-banner" role="status" data-test="needs-browser">
-      <div>
-        <strong>该步骤需要在浏览器中完成</strong>
-        <p>未能识别登录字段，请使用浏览器窗口继续登录。</p>
-      </div>
-      <el-button :loading="browserLoading" @click="openBrowser">打开浏览器接管</el-button>
-    </div>
-
     <div v-if="browserSession" class="auth-browser" data-test="browser-session">
       <template v-if="browserSession.mode === 'novnc'">
         <p class="small">已创建 noVNC 会话，可直接在下方操作，或在新标签页打开。</p>
@@ -268,10 +260,10 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { CopyDocument, Link, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import {createTaskAuthChallenge, getTaskAuthAdapters, openTaskBrowser, refreshTaskAuthCaptcha, sendTaskAuthCode, submitTaskAuth, answerLoginHandoff, startLoginHandoff, refreshLoginHandoff, grabLoginHandoffCaptcha, showLoginHandoffScreen, fetchLoginHandoffScreenCookies, finishLoginHandoff, closeLoginHandoffScreen, fetchLoginHandoffScreens } from '@/api/tasks'
+import { answerLoginHandoff, closeLoginHandoffScreen, createTaskAuthChallenge, fetchLoginHandoffScreens, finishLoginHandoff, getTaskAuthAdapters, grabLoginHandoffCaptcha, openTaskBrowser, showLoginHandoffScreen, startLoginHandoff } from '@/api/tasks'
 import { dismissAuthzHint, readAuthzHintDismissed } from '@/store/authzHint'
 
 const props = defineProps({
@@ -306,19 +298,13 @@ const session = ref(null)
 const values = reactive({})
 const loading = ref(false)
 const submitting = ref(false)
-const sendingCode = ref(false)
 const captchaLoading = ref(false)
 const screenLoading = ref(false)
 const cookieLoading = ref(false)
 const browserLoading = ref(false)
 const browserSession = ref(null)
 const errorMessage = ref('')
-const lastOutcome = ref('')
 const statusMessage = ref('')
-const blockedBiometric = ref(false)
-const needsBrowser = ref(false)
-const cooldown = ref(0)
-let cooldownTimer = null
 
 watch(() => props.handoff, (info) => {
   if (!info || !info.session_id) return
@@ -539,7 +525,7 @@ function dismissAuthzHintForever() {
   authzHintDismissed.value = true
 }
 
-const showBlocked = computed(() => blockedBiometric.value || props.state === 'blocked_biometric')
+const showBlocked = computed(() => props.state === 'blocked_biometric')
 const fields = computed(() => (Array.isArray(session.value?.fields) ? session.value.fields : []))
 const steps = computed(() => {
   const list = Array.isArray(session.value?.steps) ? session.value.steps : []
@@ -551,7 +537,6 @@ const stepIndex = computed(() => {
   const index = steps.value.findIndex((step) => step.id === current)
   return index >= 0 ? index : 0
 })
-const formKey = computed(() => `${adapterId.value}-${session.value?.step?.id || 'step'}-${fields.value.length}`)
 const loginUrl = computed(() => {
   const meta = adapters.value.find((item) => item.id === adapterId.value)
   return session.value?.login_url || meta?.login_url || props.target || ''
@@ -576,36 +561,6 @@ function seedValues(list, reset = false) {
  * 自由 URL 模式：把 /probe 的结果映射成面板认识的 session 形状。
  * 复用同一个渲染器，避免再造一套表单。
  */
-/**
- * 自由 URL 模式的"重置本步"：重新探测同一 URL（验证码会换一张、页面状态也刷新）。
- * 之前的实现调用 loadChallenge，但没有 adapter 就什么都不做 —— 点了没反应。
- */
-async function reprobe() {
-  if (!props.handoff || !props.handoff.url) return
-  loading.value = true
-  errorMessage.value = ''
-  statusMessage.value = '正在重新加载登录页（同一会话，站点才会下发验证码）…'
-  try {
-    // 必须走 refresh：/probe 会新开浏览器上下文，没有失败计数，验证码不会出现
-    const res = await refreshLoginHandoff(props.taskId, {
-      session_id: props.handoff.session_id,
-      url: props.handoff.url,
-      settle_ms: 1500
-    })
-    const info = res?.data || res || {}
-    if (info && info.session_id) {
-      await applyHandoff(info)
-      statusMessage.value = '已重新探测'
-    } else {
-      errorMessage.value = '重新探测没有返回会话，请稍后再试'
-    }
-  } catch (e) {
-    errorMessage.value = e?.message || '重新探测失败'
-  } finally {
-    loading.value = false
-  }
-}
-
 async function applyHandoff(info, options = {}) {
   if (!info || !info.session_id) return
   const roles = info.roles || {}
@@ -657,7 +612,7 @@ async function applyHandoff(info, options = {}) {
   if (capKind && capKind !== 'none' && !cap.image) {
     // 第二步的验证码是 api-json 形态，靠 grab 现取；reload 会把刚进入的页面刷回第一步，
     // 所以第 2 步之后一律 reload=false。
-    await refreshCaptcha(stepNumber <= 1)
+    await refreshCaptcha(stepNumber <= 1, info)
   }
 }
 
@@ -665,23 +620,6 @@ function clearPasswordValues() {
   for (const field of fields.value) {
     if (field.type === 'password') values[field.key] = ''
   }
-}
-
-function stopCooldown() {
-  if (cooldownTimer) {
-    clearInterval(cooldownTimer)
-    cooldownTimer = null
-  }
-}
-
-function startCooldown(seconds) {
-  stopCooldown()
-  cooldown.value = Math.max(0, Number(seconds) || 0)
-  if (cooldown.value <= 0) return
-  cooldownTimer = window.setInterval(() => {
-    cooldown.value -= 1
-    if (cooldown.value <= 0) stopCooldown()
-  }, 1000)
 }
 
 /**
@@ -758,10 +696,7 @@ async function loadChallenge() {
   loading.value = true
   errorMessage.value = ''
   statusMessage.value = ''
-  needsBrowser.value = false
   browserSession.value = null
-  stopCooldown()
-  cooldown.value = 0
   try {
     const res = await createTaskAuthChallenge(props.taskId, adapterId.value)
     // 自由 URL 模式优先：loadAdapters 的异步 challenge 可能在 applyHandoff 之后返回，
@@ -781,223 +716,128 @@ async function loadChallenge() {
   }
 }
 
-async function refreshCaptcha(reload = true) {
-  // 自由 URL 模式：走 /login-handoff/captcha（helper grab）。
-  // 原来这里调 adapter 的 refreshTaskAuthCaptcha，没有 adapter_id 就报"adapter_id 必填"，
-  // 验证码图永远加载不出来 —— 用户截图里的满屏 toast 就是这个。
-  if (props.handoff && props.handoff.session_id) {
-    captchaLoading.value = true
-    errorMessage.value = ''
-    try {
-      const res = await grabLoginHandoffCaptcha(props.taskId, {
-        session_id: props.handoff.session_id,
-        selector: '',
-        reload: Boolean(reload),
-        url: props.handoff.url || ''
-      })
-      const data = res?.data || res || {}
-      if (data.ok && data.image) {
-        if (session.value) {
-          session.value = {
-            ...session.value,
-            captcha: { ...(session.value.captcha || {}), id: props.handoff.session_id, image: data.image }
-          }
-        }
-        statusMessage.value = `验证码已更新（${data.source || 'grab'}，${data.bytes || 0} 字节）`
-      } else {
-        errorMessage.value = data.reason || data.error || '没取到验证码图'
-        if (data.error === 'captcha_not_found') {
-          errorMessage.value = '当前页面上没有验证码元素；如果站点要求验证码，请点"打开真实画面"看一眼'
-        }
-      }
-    } catch (e) {
-      errorMessage.value = e?.message || '取图失败'
-    } finally {
-      captchaLoading.value = false
-    }
-    return
-  }
-  await refreshCaptchaAdapter()
-}
-
-async function refreshCaptchaAdapter() {
-  if (!session.value || captchaLoading.value) return
+/** 按 URL 探测的登录会话：通过 login-handoff/captcha 取当前页面上的验证码图。 */
+async function refreshCaptcha(reload = true, handoff = props.handoff) {
+  if (!handoff || !handoff.session_id) return
   captchaLoading.value = true
   errorMessage.value = ''
   try {
-    const res = await refreshTaskAuthCaptcha(props.taskId, {
-      adapter_id: adapterId.value,
-      session_token: session.value.session_token
+    const res = await grabLoginHandoffCaptcha(props.taskId, {
+      session_id: handoff.session_id,
+      selector: '',
+      reload: Boolean(reload),
+      url: handoff.url || ''
     })
-    const data = res?.data || {}
-    const next = data.captcha || data
-    if (next && (next.id || next.image)) {
-      session.value = { ...session.value, captcha: next }
+    const data = res?.data || res || {}
+    if (data.ok && data.image) {
+      if (session.value) {
+        session.value = {
+          ...session.value,
+          captcha: { ...(session.value.captcha || {}), id: handoff.session_id, image: data.image }
+        }
+      }
+      statusMessage.value = `验证码已更新（${data.source || 'grab'}，${data.bytes || 0} 字节）`
+    } else {
+      errorMessage.value = data.reason || data.error || '没取到验证码图'
+      if (data.error === 'captcha_not_found') {
+        errorMessage.value = '当前页面上没有验证码元素；如果站点要求验证码，请点"打开真实画面"看一眼'
+      }
     }
   } catch (e) {
-    errorMessage.value = e?.message || '验证码刷新失败'
+    errorMessage.value = e?.message || '取图失败'
   } finally {
     captchaLoading.value = false
   }
 }
 
-async function sendCode() {
-  if (!session.value || cooldown.value > 0 || sendingCode.value) return
-  sendingCode.value = true
-  errorMessage.value = ''
-  try {
-    const res = await sendTaskAuthCode(props.taskId, {
-      adapter_id: adapterId.value,
-      session_token: session.value.session_token,
-      values: { ...values }
-    })
-    const seconds = Number(
-      res?.data?.cooldown_seconds ?? session.value?.send_code?.cooldown_seconds ?? 60
-    )
-    startCooldown(seconds || 60)
-    statusMessage.value = res?.data?.message || '验证码已发送，请在目标站点查看'
-  } catch (e) {
-    errorMessage.value = e?.message || '发送验证码失败'
-  } finally {
-    sendingCode.value = false
-  }
-}
-
+/** 提交当前真实画面上的登录字段，交给 login-handoff/answer 完成一屏。 */
 async function submit() {
-  // 自由 URL 模式：交给 login-handoff/answer（账号+验证码+提交一次完成）
   const handoff = session.value?.__handoff
-  if (handoff && handoff.session_id) {
-    submitting.value = true
-    errorMessage.value = ''
-    try {
-      // 2A/T3：字段不再写死 username/password —— 第二步是 email_code / captchaCode /
-      // question / invite 这类任意 key，必须把自己这一屏的字段连选择器一起发过去。
-      const payloadFields = {}
-      for (const field of fields.value) {
-        if (field.type === 'captcha') continue
-        const value = values[field.key] ?? ''
-        if (field.type === 'select' && !value) continue  // 选择框留空就让站点用它自己的默认值
-        payloadFields[field.key] = field.selector
-          ? { value, selector: field.selector }
-          : value
-      }
-      const captchaField = fields.value.find((field) => field.type === 'captcha')
-      const res = await answerLoginHandoff(props.taskId, {
-        session_id: handoff.session_id,
-        value: values.captchaCode || '',
-        // 显式给图形码输入框的选择器：多步站点的 email_code 里也含 "code"，
-        // 让 helper 自己猜会把验证码填进邮箱码框（实测）。
-        selector: captchaField?.selector || '',
-        fields: payloadFields,
-        submit: true
-      })
-      const data = res?.data || res || {}
-      const siteText = (data.site_message && data.site_message.text) || ''
-      const filledCount = Object.keys((data.fill && data.fill.filled) || {}).length
-      const fillErrors = (data.fill && data.fill.errors) || []
-      if (data.ok === false) {
-        errorMessage.value = data.error || data.reason || '提交失败'
-      } else if (data.outcome === 'login_succeeded') {
-        // 站点已经说"登录成功"（URL 可能还挂在 /login）：自动落库登录态 + 回 running，
-        // 不再要求人再点一次"我已完成"（2A/T3 ④）。
-        statusMessage.value = '站点已确认登录成功，正在落库登录态…'
-        try {
-          const fin = await finishLoginHandoff(props.taskId, {
-            url: handoff.url,
-            resume: true,
-            label: screenLabel.value,
-            session_id: handoff.session_id
-          })
-          const finData = fin?.data || fin || {}
-          if (finData.stored) {
-            statusMessage.value = `登录态已落库（${finData.cookie_count || 0} 个 cookie）`
-              + (finData.resumed ? '，任务已回到 running' : '，任务状态未切换')
-            emit('refresh')
-          } else {
-            errorMessage.value = finData.reason || '登录成功但没有可用 cookie'
-          }
-        } catch (e) {
-          errorMessage.value = e?.message || '登录态落库失败'
-        }
-      } else if (data.outcome === 'still_login') {
-        // 服务端已在同一会话里刷新过一次：能拿到新字段就是"自动进入下一步"，
-        // 拿不到（step_advanced=false）就保持原样，不再无意义刷新。
-        if (data.step_advanced && Array.isArray(data.fields) && data.fields.length) {
-          await applyHandoff({ ...data, session_id: handoff.session_id, url: handoff.url },
-            { keepValues: true })
-          statusMessage.value = `已进入第 ${data.step} 步，字段已自动更新`
-        } else {
-          statusMessage.value = ''
-        }
-        errorMessage.value = siteText
-          ? `站点返回：${siteText}`
-          : '站点未通过但没给错误文案（常见：验证码与图不配对、密码错，'
-            + '或 CSRF token 已过期）。建议直接用「打开真实画面」登录。'
-        if (fillErrors.length) {
-          errorMessage.value += `（未填上的字段：${fillErrors.join(', ')}）`
-        }
-      } else if (data.outcome === 'left_login') {
-        errorMessage.value = ''
-        statusMessage.value = `已离开登录页（cookie ${data.cookie_count || 0} 个），继续扫描`
-        clearPasswordValues()
-      } else {
-        errorMessage.value = ''
-        statusMessage.value = data.submitted
-          ? `已提交：填了 ${filledCount} 个字段，当前 URL ${data.url || ''}`
-          : '已填好，等待提交'
-        if (siteText) statusMessage.value += `｜站点：${siteText}`
-      }
-    } catch (e) {
-      errorMessage.value = e?.message || '提交失败'
-    } finally {
-      submitting.value = false
-    }
-    return
-  }
-  if (!session.value || submitting.value) return
+  if (!handoff || !handoff.session_id || submitting.value) return
   submitting.value = true
   errorMessage.value = ''
-  statusMessage.value = ''
   try {
-    const res = await submitTaskAuth(props.taskId, {
-      adapter_id: adapterId.value,
-      session_token: session.value.session_token,
-      step: session.value.step?.id,
-      values: { ...values }
+    // 2A/T3：字段不再写死 username/password —— 第二步是 email_code / captchaCode /
+    // question / invite 这类任意 key，必须把自己这一屏的字段连选择器一起发过去。
+    const payloadFields = {}
+    for (const field of fields.value) {
+      if (field.type === 'captcha') continue
+      const value = values[field.key] ?? ''
+      if (field.type === 'select' && !value) continue  // 选择框留空就让站点用它自己的默认值
+      payloadFields[field.key] = field.selector
+        ? { value, selector: field.selector }
+        : value
+    }
+    const captchaField = fields.value.find((field) => field.type === 'captcha')
+    const res = await answerLoginHandoff(props.taskId, {
+      session_id: handoff.session_id,
+      value: values.captchaCode || '',
+      // 显式给图形码输入框的选择器：多步站点的 email_code 里也含 "code"，
+      // 让 helper 自己猜会把验证码填进邮箱码框（实测）。
+      selector: captchaField?.selector || '',
+      fields: payloadFields,
+      submit: true
     })
-    const data = res?.data || {}
-    if (data.blocked_biometric) {
-      blockedBiometric.value = true
-      needsBrowser.value = false
-      errorMessage.value = data.message || '目标站点要求刷脸验证，请改用浏览器接管。'
-      return
-    }
-    if (data.needs_browser) {
-      needsBrowser.value = true
-    }
-    if (!data.ok) {
-      errorMessage.value = data.message || '提交失败，请检查字段后重试'
-      return
-    }
-    if (data.next_step) {
-      session.value = {
-        ...session.value,
-        step: data.next_step,
-        fields: Array.isArray(data.fields) && data.fields.length ? data.fields : session.value.fields,
-        // 下一步可能自带新的图形验证码（AI 在 next_step 时下发），必须一起更新，
-        // 否则第二步会显示“验证码图片未加载”。
-        captcha: data.captcha || session.value.captcha
+    const data = res?.data || res || {}
+    const siteText = (data.site_message && data.site_message.text) || ''
+    const filledCount = Object.keys((data.fill && data.fill.filled) || {}).length
+    const fillErrors = (data.fill && data.fill.errors) || []
+    if (data.ok === false) {
+      errorMessage.value = data.error || data.reason || '提交失败'
+    } else if (data.outcome === 'login_succeeded') {
+      // 站点已经说"登录成功"（URL 可能还挂在 /login）：自动落库登录态 + 回 running，
+      // 不再要求人再点一次"我已完成"（2A/T3 ④）。
+      statusMessage.value = '站点已确认登录成功，正在落库登录态…'
+      try {
+        const fin = await finishLoginHandoff(props.taskId, {
+          url: handoff.url,
+          resume: true,
+          label: screenLabel.value,
+          session_id: handoff.session_id
+        })
+        const finData = fin?.data || fin || {}
+        if (finData.stored) {
+          statusMessage.value = `登录态已落库（${finData.cookie_count || 0} 个 cookie）`
+            + (finData.resumed ? '，任务已回到 running' : '，任务状态未切换')
+          emit('refresh')
+        } else {
+          errorMessage.value = finData.reason || '登录成功但没有可用 cookie'
+        }
+      } catch (e) {
+        errorMessage.value = e?.message || '登录态落库失败'
       }
-      seedValues(fields.value)
+    } else if (data.outcome === 'still_login') {
+      // 服务端已在同一会话里刷新过一次：能拿到新字段就是"自动进入下一步"，
+      // 拿不到（step_advanced=false）就保持原样，不再无意义刷新。
+      if (data.step_advanced && Array.isArray(data.fields) && data.fields.length) {
+        await applyHandoff({ ...data, session_id: handoff.session_id, url: handoff.url },
+          { keepValues: true })
+        statusMessage.value = `已进入第 ${data.step} 步，字段已自动更新`
+      } else {
+        statusMessage.value = ''
+      }
+      errorMessage.value = siteText
+        ? `站点返回：${siteText}`
+        : '站点未通过但没给错误文案（常见：验证码与图不配对、密码错，'
+          + '或 CSRF token 已过期）。建议直接用「打开真实画面」登录。'
+      if (fillErrors.length) {
+        errorMessage.value += `（未填上的字段：${fillErrors.join(', ')}）`
+      }
+    } else if (data.outcome === 'left_login') {
+      errorMessage.value = ''
+      statusMessage.value = `已离开登录页（cookie ${data.cookie_count || 0} 个），继续扫描`
+      clearPasswordValues()
     } else {
-      statusMessage.value = data.message || '登录完成，任务继续执行'
-      emit('refresh')
+      errorMessage.value = ''
+      statusMessage.value = data.submitted
+        ? `已提交：填了 ${filledCount} 个字段，当前 URL ${data.url || ''}`
+        : '已填好，等待提交'
+      if (siteText) statusMessage.value += `｜站点：${siteText}`
     }
   } catch (e) {
-    errorMessage.value = e?.message || '提交失败，请重试'
+    errorMessage.value = e?.message || '提交失败'
   } finally {
     submitting.value = false
-    clearPasswordValues()
   }
 }
 
@@ -1079,7 +919,6 @@ onMounted(() => {
   loadAdapters()
   loadRemoteLabels()
 })
-onBeforeUnmount(stopCooldown)
 
 // 事件是异步加载的：面板先挂载、随后才知道任务实际在用的 Adapter。
 watch(() => props.preferredAdapter, (next) => {

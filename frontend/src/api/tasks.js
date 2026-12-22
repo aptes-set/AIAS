@@ -90,7 +90,7 @@ export function getTaskReportPdf(taskId) {
   })
 }
 
-/* ---------------- AUTH（按任务的人工登录） ---------------- */
+/* ---------------- 人工登录（Adapter 选择 / 浏览器接管） ---------------- */
 
 export function getTaskAuthAdapters(taskId) {
   return request.get(`${BASE}/${taskId}/auth/adapters`)
@@ -100,23 +100,12 @@ export function createTaskAuthChallenge(taskId, adapterId) {
   return request.post(`${BASE}/${taskId}/auth/challenge`, { adapter_id: adapterId })
 }
 
-export function refreshTaskAuthCaptcha(taskId, payload) {
-  return request.post(`${BASE}/${taskId}/auth/captcha/refresh`, payload)
-}
-
-export function sendTaskAuthCode(taskId, payload) {
-  return request.post(`${BASE}/${taskId}/auth/send-code`, payload)
-}
-
-export function submitTaskAuth(taskId, payload) {
-  return request.post(`${BASE}/${taskId}/auth/submit`, payload)
-}
-
+/** 目标要求刷脸时，在宿主机或 noVNC 里打开真实浏览器窗口接管。 */
 export function openTaskBrowser(taskId, url) {
   return request.post(`${BASE}/${taskId}/browser/open`, { url })
 }
 
-/* ---------------- 旧 local-login 交接（保留兼容） ---------------- */
+/* ---------------- 真实画面登录（按 URL 探测的 login-handoff） ---------------- */
 
 export function startLoginHandoff(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff`, payload)
@@ -131,16 +120,8 @@ export function closeLoginHandoffScreen(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff/screen/close`, payload)
 }
 
-export function fetchLoginHandoffScreenCookies(taskId, payload) {
-  return request.post(`${BASE}/${taskId}/login-handoff/screen/cookies`, payload || {})
-}
-
 export function grabLoginHandoffCaptcha(taskId, payload) {
   return request.post(`${BASE}/${taskId}/login-handoff/captcha`, payload)
-}
-
-export function refreshLoginHandoff(taskId, payload) {
-  return request.post(`${BASE}/${taskId}/login-handoff/refresh`, payload)
 }
 
 export function finishLoginHandoff(taskId, payload) {
@@ -157,24 +138,4 @@ export function answerLoginHandoff(taskId, payload) {
  */
 export function fetchLoginHandoffScreens(params) {
   return request.get('/login-handoff/screens', { params: params || {} })
-}
-
-export function fetchLocalLoginCaptcha(taskId) {
-  return request.post(`${BASE}/${taskId}/local-login/captcha`)
-}
-
-export function submitLocalLogin(taskId, payload) {
-  return request.post(`${BASE}/${taskId}/local-login/submit`, payload)
-}
-
-export function openBrowserHandoff(taskId, url) {
-  return request.post(`${BASE}/${taskId}/browser/open`, { url })
-}
-
-export function browserHandoffStatus(taskId, sessionId) {
-  return request.post(`${BASE}/${taskId}/browser/status`, { session_id: sessionId })
-}
-
-export function closeBrowserHandoff(taskId, sessionId) {
-  return request.post(`${BASE}/${taskId}/browser/close`, { session_id: sessionId })
 }
